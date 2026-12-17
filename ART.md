@@ -1,0 +1,63 @@
+# WRECKFANG 그래픽 제작 기록
+
+피트, 차체, 바퀴, 무장, 파손 부위와 서킷은 Three.js로 모델링했습니다. 레이스의 화염은 시간에 따라 정점과 색, 투명도가 달라지는 셰이더로 렌더링합니다. 탄두와 탄피, 불꽃, 금속 파편은 인스턴스 메시를 사용합니다. 경기 중 연기와 광륜, 이름표는 3D 위치를 화면으로 투영한 뒤 보조 캔버스에 그립니다.
+
+## 0.5의 노면, 환경과 차량 손상
+
+- 세 코스에 연속적인 노면 메시를 사용합니다. 코너 곡률에 따라 바퀴가 지나간 길과 마모 정도가 달라집니다. 흙길 진입점 앞뒤 6m에서 포장과 자갈의 질감 및 표면 높이를 혼합합니다. 물기 표현은 시각 효과입니다. 실제 접지는 기존 포장·비포장 구분을 따릅니다.
+- 추가한 Poly Haven [Gravel](https://polyhaven.com/a/gravel), [Muddy Tracks](https://polyhaven.com/a/muddy_tracks), [Rocks Ground 05](https://polyhaven.com/a/rocks_ground_05)의 색상과 OpenGL 노멀 맵은 CC0 1.0 자료입니다. 1K 원본을 WebP로 변환했습니다. 파일명은 각각 gravel, muddy_tracks, rocks_ground_05로 시작합니다.
+- 수풀과 침엽수는 가지, 잎과 줄기를 그리는 절차적 텍스처와 여러 방향의 평면을 결합했습니다. 원경 능선은 고정된 월드 좌표로 생성합니다. 스톰 리지에는 아치형 터널과 조명 반사를 적용합니다.
+- 차체에 최근 8개 충격 위치를 저장해 탄흔, 열변색, 긁힌 자국, 유리 균열을 재질에 표시합니다. 비포장 주행으로 쌓인 흙과 개별 램프 파손은 리스폰 때 초기화됩니다. 셰이더는 파손 전의 차체 좌표를 읽어 떨어져 나간 패널에도 흔적을 유지합니다.
+- 모든 차량의 타이어와 무장 외형을 갱신했습니다. AI 차량의 휠 내부는 간소화하고 멀리 있는 차량의 작은 부품과 반사 장면의 자갈은 렌더링에서 제외합니다.
+
+## 0.4의 재질과 조명
+
+- [Forza Horizon 6 도로 환경 제작 사례](https://www.artstation.com/artwork/Baoa2z)를 참고해 타이어 자국, 굵은 골재, 재포장 경계, 아스팔트 보수 자국을 서로 다른 크기로 겹쳤습니다. 보수 구간은 도로 좌표로 계산해 경사면에 붙고 가장자리와 내부의 거칠기가 다릅니다.
+- [NVIDIA의 자동차 도장 가이드](https://docs.omniverse.nvidia.com/guide_rtx-best-practices/latest/prod-materials.html)를 참고해 펄 입자와 투명 코팅을 분리했습니다. 차고에서는 차량을 배치하기 전에 주변을 한 번 캡처합니다. 경기에서는 고품질 설정일 때 한 프레임에 큐브맵 한 면씩 갱신해 주변 지형과 구조물이 차체와 유리에 반사되도록 했습니다.
+- 전조등과 후미등은 차체에 결합한 렌즈와 시선 각도에 따라 달라지는 광륜을 사용합니다. 제동 시 보조 제동등이 켜집니다. 동적 광원은 플레이어 차량에만 적용합니다.
+
+## public/surface
+
+[Poly Haven의 CC0 자료](https://polyhaven.com/license)를 내려받아 게임과 함께 배포합니다. 실행 중 외부 요청은 없습니다.
+
+- 암벽과 바위는 [Namaqualand Cliff 01](https://polyhaven.com/a/namaqualand_cliff_01), [Namaqualand Cliff 02](https://polyhaven.com/a/namaqualand_cliff_02), [Namaqualand Boulder 04](https://polyhaven.com/a/namaqualand_boulder_04)를 각각 crag, bluff, granite로 변환했습니다. Meshopt로 삼각형 수를 줄이고 구간 단위로 인스턴싱합니다.
+- 포장도로는 [Asphalt Track](https://polyhaven.com/a/asphalt_track), 비포장도로는 [Gravel Road](https://polyhaven.com/a/gravel_road)를 사용합니다. 색상, 노멀과 재질 맵은 WebP로 압축했습니다.
+- 차체와 유리의 반사 및 환경광에는 [Zwartkops Straight Sunset](https://polyhaven.com/a/zwartkops_straight_sunset)을 사용합니다.
+
+src/scenery.js가 읽는 .bin 파일은 리틀 엔디안입니다. 첫 4바이트는 정점 수(uint32)이고 정점마다 위치 3개, 법선 3개, UV 2개의 float32가 이어집니다. 나머지는 삼각형 정점 인덱스(uint16)입니다.
+
+## 배경 및 질감 제작 기록
+
+아래는 image_gen으로 생성하고 WebP로 저장한 배경과 재질의 최종 프롬프트입니다. grid.webp는 서브 메뉴 배경이고 prop4.webp는 아틀라스에서 분리한 식생입니다. 실제 플레이 차량이나 폭발에 이미지 프레임을 사용하지 않습니다.
+
+## public/grid.webp
+
+Create a brand new premium arcade racing title screen BACKGROUND art only, cinematic 16:9. Stunning photo-real racing photograph, extreme speed, dramatic low road level wide angle, rival armored racing cars fighting for first place in a pack entering a banked curve on a real worn asphalt racetrack in the red rock canyons of southwestern USA, vivid petrol blue sky with storm clouds and brilliant golden sunlight from upper right, atmospheric haze in the distance, dust, red and white curbing, racing flag banners and fencing. Hero huge highly modified matte graphite black 1970s fastback pro touring race car with twin ivory racing stripes and vivid orange accents, wide fenders, large rear spoiler, low suspension, wide slick racing wheels with motion blur, blazing four amber headlamps, twin small recessed gun ports integrated in fenders, strong front three-quarter view drifting towards camera facing left. Hero car is tack sharp dominating right half x=40-97%, y=33-89%. A mustard yellow racing car side by side on its left scraping fenders and throwing brilliant shower of sparks, vermilion and blue rival racers in pursuit, flying flecks of rubber. Bright kinetic gritty premium video game cover artwork. Left third kept very dark in deep shadow, without important details, room for UI later. No title, lettering, logos or UI, no explosion, no trucks, no massive guns. Full bleed.
+
+## public/panorama.webp
+
+An extremely wide 3:1 equirectangular environment panorama landscape for 3D racing game skybox, entire 360-degree view in one single continuous wide flat strip. In the bottom quarter a sweeping photoreal view of faraway cinematic western US red desert sandstone mountains, epic mesas and a hazy mountain range. The upper 3/4 of image is a gorgeous vast moody sky, rich deep turquoise blue sky at zenith contrasting warm wispy varied clouds, sun dramatically shining through golden illuminated cumulus storm clouds, long streaks of god rays in light orange dust, hazy warm golden late afternoon. A single small brilliant sun at 62% from left, 62% below top. Flat horizon 77% from top, bottom 23% flat barren sandy ground. No foreground elements or structures anywhere. No vehicles or buildings. Left and right edges should align seamlessly. No text, no border, full bleed photorealistic detailed HDRI environment map.
+
+## public/wearplate.webp
+
+Square seamless grayscale racing game texture map for subtle dirt, scratches and road wear over racecar paint. Flat very light gray painted smooth aluminum metal evenly lit. Scattered tiny peppered dark dust flecks, black and gray hairline scrape marks and chipped paint, fine gritty road mud spray, streaks of soot mostly near bottom third, race used rally car battle damage. No graffiti, no text, no objects, no seams, no bolts, no logos, no reflections or shadows or bends, flat top down PBR albedo texture. Keep about 85% of texture areas near white.
+
+## public/vista.webp
+
+Original panoramic game skybox matte painting for AAA racing game in the American southwest postapocalyptic wasteland. Very wide 2.4:1 horizontal cinematic image. Immersive gorgeous warm late afternoon sun on right glinting in dust, muted rich teal blue sky fading into pale golden light near the horizon, huge dramatic layered volumetric cumulus clouds with cream highlights, sun rays, vast sweeping realistic eroded Monument Valley orange sandstone mesas, rocky layered red canyons at left and right frame edges, distant blue hazy mountains through the center valley, two thin black smoke columns rising into the sunset in the distance, far away industrial oil refinery silhouettes. View looking straight forward from ground height. Horizon exactly 76 percent from top, lower quarter is flat open empty sandy desert ground, endless arid plain, some tiny distant scrub. Strong atmospheric depth. Cinematic photorealism with crisp textured concept art finish, very detailed, rich colors and warm shadows. Sky takes most of image. No vehicles, no roads, no foreground objects, no text or game UI or border.
+
+## public/refinery.webp
+
+Original 2.4:1 ultrawide panoramic racing game sky background matte painting of a monumental derelict oil refinery in flat southwest US desert at golden hour, dusty haze, pipes smoking industrial chimneys concentrated on both sides, flaming smokestacks, powerlines, oil storage silos arranged along the horizon, road will pass through the open center. Intense orange sun at right burning through dense smoke. Epic stormy dark teal clouds fill the top, rich dark rusty oranges, black shadows, gold rim light, coherent extremely detailed photorealistic AAA cinematic concept art with atmospheric depth and scale, dramatic. Straight ahead view at ground level. Keep horizon 80 percent from top. Bottom 20 percent flat EMPTY orange sand desert ground, no roads, no foreground objects, no vehicles, no text, no branding, no UI.
+
+## public/storm.webp
+
+Original ultrawide 2.4:1 horizontal panoramic matte painting for a desert racing video game skybox. Postapocalyptic southwest US badlands at dusk under a raging dramatic approaching sandstorm. Great ominous rolling wave of deep dark crimson dust clouds lit by slivers of blazing orange red sunset at right, a few thin jagged white lightning bolts illuminating the distant dark red-black sky, rocky silhouetted desert mountains and jagged rock spires at edges. Smoky intense cinematic palette. Rich dark warm shadow, orange-red sun glow and light through dust. Moody, epic, hyper realistic detailed AAA game concept art, deep atmospheric perspective. View looking straight forward from ground level. Horizon at exactly 80 percent from top, bottom fifth flat empty dusty sand ground, no foreground objects, no roads, no vehicles, no text or HUD. Clouds fill most of image.
+
+## public/prop4.webp
+
+Game asset atlas. Six different separate ISOLATED photoreal objects on transparent background. Perfect regular grid of 3 columns x 2 rows on landscape 3:2 canvas. One item centered and fully contained within each grid square leaving generous TRANSPARENT padding on every side. Front view from ground level, full object visible, no ground plane, no scenery. American southwest postapocalyptic desert road props. Top row left: a single large rugged orange sandstone butte with eroded vertical striations and loose rocks at base. Top row center: a tall rusty steel lattice electricity transmission pylon without wires. Top row right: one broken weathered roadside billboard on two posts with tattered red banner bearing a white skull emblem. Bottom row left: single irregular pile of rugged sandstone boulders. Bottom row middle: a clump of dry straw desert grass and spiky yucca. Bottom row right: a rusty industrial oil pumpjack. Golden hour sunlight from right, deep shadows, warm rich orange and brown tones, cinematic, highly detailed, AAA realistic racing game quality. No text, no grid lines, no shadows outside objects.
+
+## public/tar.webp
+
+Square seamless repeating overhead video game texture map, extremely realistic aged charcoal gray weathered asphalt highway surface with irregular subtle hairline cracks scattered, small faded patches of bitumen repairs, tiny flecks of stones, salt and pepper aggregate in dark worn asphalt, some subtle vertical tire wear. Covers an area of roughly 6 meters wide. Perfectly even light, flat albedo, exact orthographic top down view, full bleed. No lane lines, no painted markings, no road edge, no shadows, no plants, no text. Tileable.
