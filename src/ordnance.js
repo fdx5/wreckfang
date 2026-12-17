@@ -626,6 +626,16 @@ export class Ordnance {
           0.08,
           b.k > 0.5 ? 0xa7bdc2 : 0x477079,
         );
+      } else if (b.type === "pickup") {
+        stamp(
+          bright,
+          b.p,
+          b.v,
+          0.054 * (1 - t),
+          0.054 * (1 - t),
+          0.45 * (1 - t),
+          b.tint,
+        );
       } else if (b.type === "hit") {
         const r = (b.life > 0.12 ? 0.73 : 0.42) * (1 - t);
         stamp(this.aura, b.p, b.v, r * 2.61, r * 2.61, r * 2.61, b.tint);

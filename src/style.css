@@ -764,16 +764,30 @@ body.play {
   background: #fa5b14;
   color: #131619;
 }
-.ending #shade:after {
-  content: "FINISH";
-  position: absolute;
-  top: 16%;
-  left: 50%;
-  transform: translateX(-50%) skew(-11deg);
-  font: 10rem Anton;
-  letter-spacing: -0.025em;
-  text-shadow: 0 0.8rem 0 black;
+.ending #shade {
+  background:linear-gradient(#070c14a6,transparent 32%,transparent 81%,#04071088),rgba(5,9,14,calc(var(--fade,0)*.94));
 }
+.ending #shade:before,.ending #shade:after{
+  position:absolute;
+  left:50%;
+  transform:translateX(-50%) skew(-9deg);
+  white-space:nowrap;
+}
+.ending #shade:before {
+  content:"FINISH";
+  top:6%;
+  font:clamp(40px,9vh,106px)/1 Anton;
+  text-shadow:0 4px 8px #0009;
+}
+.ending #shade:after {
+  content:attr(data-result);
+  top:calc(6% + clamp(40px,9vh,106px) + 9px);
+  padding:6px 18px;
+  background:#12171ee6;
+  border-left:4px solid var(--accent);
+  font:900 clamp(14px,2.25vh,24px) KR;
+}
+
 @media (max-aspect-ratio: 3/4) {
   nav {
     bottom: 10%;

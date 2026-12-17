@@ -214,6 +214,8 @@ export class World {
     this.shock = null;
     this.kickback = 0;
     this.kickRate = 0;
+    this.recoilYaw = 0;
+    this.muzzleLight = null;
     this.lean = 0;
     this.cam.clearViewOffset();
     this.cam.fov = 52 + max(0, 1 - this.cam.aspect) * 18;
@@ -297,6 +299,27 @@ export class World {
     if (!c && name !== "shot") return;
     const obj = this.models[c?.id ?? e.owner.id];
     if (name === "activate") this.items.activate(c, e.type);
+    if (name === "pickup") {
+      const frame = g.track.at(c.s),
+        pos = g.pos(c, 1.1);
+      const tint = {
+        weapon: 0xffad2f,
+        repair: 0x64f990,
+        shield: 0x44beff,
+        emp: 0xb886ff,
+      }[e.type];
+      this.light.color.set(tint);
+      this.light.position.copy(pos).addScaledVector(frame.u, 1.6);
+      this.light.intensity = 29;
+      for (let i = 0; i < 16; i++) {
+        const v = frame.f
+          .clone()
+          .multiplyScalar(c.v * 0.56)
+          .addScaledVector(frame.u, rand() * 6)
+          .addScaledVector(frame.r, (i % 2 ? -1 : 1) * (4 + rand() * 5));
+        this.ordnance.chip(pos, v, c.s, "pickup", 0.32 + rand() * 0.22, tint);
+      }
+    }
     if (name === "block") {
       this.light.color.set(0x53bcff);
       this.light.position.copy(e.impact || g.pos(c, 1.9));
@@ -377,6 +400,13 @@ export class World {
               twin: 11,
             }[e.kind] || 5.2;
         this.shake = max(this.shake, e.rocket ? 0.104 : 0.032);
+        const power = this.kickRate / 18;
+        this.recoilYaw = clamp(
+          this.recoilYaw + power * e.side * 0.008,
+          -0.012,
+          0.012,
+        );
+        this.muzzleLight = { age: 0, side: e.side, power, kind: e.kind };
       }
       return;
     }
@@ -471,23 +501,25 @@ export class World {
       }
     }
   }
-  finish(t) {
-    const g = this.race,
-      c = g.player,
-      f = g.track.at(c.s),
-      obj = this.models[0];
-    const center = g.pos(c, 0.72),
-      angle = t * 0.92 + 0.47;
-    this.cam.position
-      .copy(center)
-      .addScaledVector(f.r, (c.x < 0 ? 1 : -1) * Math.sin(angle) * 6)
-      .addScaledVector(f.f, Math.cos(angle) * 6)
-      .addScaledVector(f.u, 1.23 + t * 0.28);
-    this.cam.fov = 42;
-    this.cam.updateProjectionMatrix();
-    this.cam.lookAt(center);
-    this.ctx.clearRect(0, 0, this.w, this.h);
-    this.gl.render(this.scene, this.cam);
+  // Blend out of the chase camera in track space. The side is fixed at
+  // the line, so drifting across the centre never reverses the camera move.
+  runoutCamera(origin, target, frame) {
+    const p = this.race.player,
+      cam = this.cam;
+    const slide = T.MathUtils.smoothstep(p.runout, 0.26, 3.98);
+    const portrait = clamp((1.22 - cam.aspect) / 0.76);
+    const inside = p.finishLane < 0 ? 1 : -1;
+    const focus = this.race.pos(p, p.height * 0.53);
+    const distance = 1 + portrait * 0.74 + max(0, p.height - 1.6) * 0.185;
+    const end = focus
+      .clone()
+      .addScaledVector(frame.f, -(5.96 - 2.25 * slide) * distance)
+      .addScaledVector(frame.r, inside * (4.96 - portrait * 0.82) * slide)
+      .addScaledVector(frame.u, 0.66 + 0.82 * portrait + 0.57 * (1 - slide));
+    origin.lerp(end, slide);
+    // Pull focus forward with the boom, avoiding a sudden pan at the end.
+    target.lerp(focus.addScaledVector(frame.f, 0.45), 1 - (1 - slide) ** 4);
+    return slide;
   }
   direction(u, v, rocket = false) {
     const c = this.race.player;
@@ -527,7 +559,7 @@ export class World {
       obj.quaternion.copy(a.q);
       obj.rotateY(-c.yaw);
       const gap = g.gap(p, c);
-      obj.visible = (!c.finish || c === p) && (!c.id || abs(gap) < 200);
+      obj.visible = (!c.finish || c.runout < 9) && (!c.id || abs(gap) < 200);
       if (c.id)
         for (const wheel of wheels)
           for (const m of wheel.children)
@@ -536,9 +568,12 @@ export class World {
         const behind = look ? gap : -gap;
         const fade =
           clamp((behind - 1.5) / 2.4) * clamp((3.6 - abs(c.x - p.x)) / 1.6);
-        obj.userData.fade = fade;
+        obj.userData.fade = Math.max(
+          fade,
+          c.finish ? clamp((c.runout - 8) * 1.15) : 0,
+        );
         for (const material of obj.userData.occluders)
-          material.opacity = 1 - 0.88 * fade;
+          material.opacity = 1 - 0.88 * obj.userData.fade;
       }
       obj.userData.equip(c.weapon);
       for (const gun of Object.values(obj.userData.guns)) {
@@ -704,23 +739,30 @@ export class World {
       0.72 - 0.21 * speed,
     );
     origin.addScaledVector(f.r, -intro * 4.38);
+    const slide = p.finish ? this.runoutCamera(origin, target, f) : 0;
     camera.position
       .copy(origin)
       .add(new V((rand() - 0.5) * shakeSize, (rand() - 0.5) * shakeSize, 0));
     camera.up.lerp(f.u, clamp(dt * 7 + 0.01));
     camera.lookAt(target);
-    if (shake) camera.rotateX(0.042 * this.kickback);
+    this.recoilYaw *= Math.exp(-dt * 18);
+    if (shake) {
+      camera.rotateX(0.051 * this.kickback);
+      camera.rotateY(this.recoilYaw);
+    }
     camera.rotateZ(
       -p.side * 0.0025 -
         this.lean * 0.064 +
         (shake ? p.hitSide * p.damage * p.hitForce * 0.093 : 0),
     );
+    const chaseFov =
+      51 +
+      19.5 * this.rush +
+      3.4 * this.pull +
+      p.thrust * 11 +
+      max(0, 1 - camera.aspect) * 18;
     camera.fov +=
-      (51 +
-        19.5 * this.rush +
-        3.4 * this.pull +
-        p.thrust * 11 +
-        max(0, 1 - camera.aspect) * 18 -
+      (T.MathUtils.lerp(chaseFov, 40 + max(0, 1 - camera.aspect) * 40, slide) -
         camera.fov) *
       clamp(dt * 6);
     camera.updateProjectionMatrix();
@@ -772,7 +814,7 @@ export class World {
     this.post(
       this.scene,
       camera,
-      this.rush * 1.48 + p.thrust * 0.39,
+      (this.rush * 1.48 + p.thrust * 0.39) * (1 - slide * 0.84),
       p.damage * 3.1 * p.hitForce,
       this.gl.shadowMap.enabled,
       this.sunVector,
@@ -803,6 +845,25 @@ export class World {
       c.fillRect(x - size, y - size, 2 * size, 2 * size);
       c.globalAlpha = 1;
     };
+    if (this.muzzleLight) {
+      const light = this.muzzleLight;
+      light.age += dt;
+      const [x, y, z] = this.project(g.muzzle(p, light.side));
+      if (z > 0 && z < 1) {
+        const color =
+          { laser: "#53cbff", rail: "#bf63ff", pulse: "#62ffd6" }[light.kind] ||
+          "#ff9627";
+        const power = Math.exp(-light.age * 26) * light.power;
+        c.save();
+        c.globalCompositeOperation = "lighter";
+        glow(x, y, h * 0.22, color, power * 0.33);
+        c.translate(x, y);
+        c.scale(1, 0.077);
+        glow(0, 0, h * 0.31, color, power * 0.49);
+        c.restore();
+      }
+      if (light.age > 0.18) this.muzzleLight = null;
+    }
     for (const car of g.cars) {
       const obj = this.models[car.id];
       if (!obj.visible || car.dead || obj.userData.fade > 0.28) continue;
@@ -812,7 +873,15 @@ export class World {
       const scale = focal / dist;
       const [x, y, z] = this.project(g.pos(car, car.height + 0.44));
       if (z > 1 || z < 0) continue;
-      if (car.id && dist > 10 && dist < 47 && g.t > 0 && abs(car.x - p.x) < 9) {
+      if (
+        !p.finish &&
+        !car.finish &&
+        car.id &&
+        dist > 10 &&
+        dist < 47 &&
+        g.t > 0 &&
+        abs(car.x - p.x) < 9
+      ) {
         c.save();
         const size = clamp(scale * 0.42, (10 * h) / 720, (15 * h) / 720);
         c.font = "italic bold " + size + 'px "Barlow Condensed", Arial';

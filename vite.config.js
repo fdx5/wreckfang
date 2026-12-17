@@ -1,6 +1,22 @@
 import { defineConfig } from "vite";
 import version from "./asset-version.json" with { type: "json" };
+async function localApi(server, preview = false) {
+  const { openStore, api } = await import("./server/api.js");
+  const db = await openStore(
+    !preview && server.config.mode !== "qa" ? {} : { url: "file::memory:" },
+  );
+  server.middlewares.use(api(db));
+  server.httpServer?.once("close", () => db.close());
+}
 export default defineConfig(({ mode }) => ({
+  plugins: [
+    {
+      name: "local-driver-api",
+      apply: "serve",
+      configureServer: localApi,
+      configurePreviewServer: (server) => localApi(server, true),
+    },
+  ],
   experimental: {
     renderBuiltUrl(file, { type }) {
       if (type === "public" && mode !== "local-assets")

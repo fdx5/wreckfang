@@ -1,3 +1,13 @@
+import {
+  session,
+  login,
+  logout,
+  connect,
+  saveDriver,
+  flush,
+  bindSync,
+  showRecords,
+} from "./drivers.js";
 import { asset } from "./assets.js";
 import {
   Controls,
@@ -13,6 +23,7 @@ import { supplies } from "./salvage.js";
 import "@fontsource/anton/latin-400.css";
 import "@fontsource/barlow-condensed/latin-700.css";
 import "./style.css";
+import "./entry.css";
 import { Audio } from "./audio.js";
 import {
   builds,
@@ -71,11 +82,19 @@ const opts = {
   wins: 0,
   cup: null,
 };
-try {
-  Object.assign(opts, JSON.parse(localStorage.wfSave || "{}"));
-} catch {}
-delete opts.weapon;
-opts.keys = restoreKeys(opts.keys);
+let driver,
+  loginMessage = "",
+  raceId;
+opts.keys = restoreKeys();
+function openDriver(account) {
+  driver = account;
+  Object.assign(opts, account.state);
+  opts.keys = restoreKeys(opts.keys);
+  connect(account.handle);
+  audio.apply();
+  menu("home");
+  resize();
+}
 const keyName = (action) => label(opts.keys[action]);
 const controls = new Controls(),
   held = controls.held;
@@ -83,10 +102,8 @@ let editing = null,
   touchMode = matchMedia("(pointer:coarse)").matches,
   touchGuide = touchMode,
   guideBack = "home";
-function save() {
-  try {
-    localStorage.wfSave = JSON.stringify(opts);
-  } catch {}
+function save(race) {
+  if (driver) saveDriver(opts, race);
 }
 let hitTimer, confirmedTimer, burst;
 function switchWeapon() {
@@ -137,7 +154,6 @@ let mode = "loading",
   back = "home",
   game,
   view,
-  delay = 0,
   slow = 0,
   frame = 0,
   total = 0,
@@ -211,7 +227,9 @@ function menu(next) {
   if (mode === "play") setDevice(touchMode);
   hud.hidden = mode !== "play";
   const road =
-    ["home", "play", "garage", "pause", "result", "ending"].includes(mode) ||
+    ["login", "home", "play", "garage", "pause", "result", "ending"].includes(
+      mode,
+    ) ||
     (mode === "options" && back === "pause");
   document.body.className = (road ? "road " : "") + mode;
   main.hidden = mode === "play" || mode === "ending";
@@ -219,14 +237,72 @@ function menu(next) {
     main.innerHTML = "";
     return;
   }
-  if (mode === "home") {
+  if (mode === "login") {
     view.garage(opts.kit, opts.color);
-    main.innerHTML = `${toggles()}
+    main.innerHTML = `<section class="signin">
+    <div class="entryStrip"><i></i> MOTORSPORT　 /　 COMBAT SERIES</div><h1>WRECK<span>FANG</span></h1>
+    <form><label for="handle">드라이버 ID <span>DRIVER　/　01</span></label><div class="idField"><b>27</b>
+    <input id="handle" name="handle" autocomplete="username" placeholder="아이디 입력 · 4자 이상" maxlength="24" spellcheck="false" autocapitalize="off"><i></i></div>
+    <p role="status">${loginMessage || "처음 입력한 ID는 자동 가입됩니다."}</p>
+    <button type="submit" class="menu hot">로그인 / 회원가입${icon("next")}</button>
+    <button class="menu" type="button" id="guest">${icon("flag")}게스트로 시작</button>
+    <p>비밀번호 없이 ID만으로 접속합니다. 다른 사람도 같은 ID로 접속할 수 있으니 개인정보는 사용하지 마세요. 완주 기록은 전체 공개됩니다.</p></form></section>`;
+    const enter = async (guest) => {
+      const form = $(".signin form");
+      const status = $(".signin [role=status]");
+      const name = $("#handle").value.trim().normalize("NFC");
+      if (
+        !guest &&
+        (!/^[\p{L}\p{N}_-]{4,24}$/u.test(name) || /^guest[0-9]+$/i.test(name))
+      ) {
+        status.textContent =
+          "문자·숫자·_·- 4~24자 · Guest 번호는 전용 ID입니다.";
+        return;
+      }
+      if (form.inert) return;
+      form.inert = true;
+      status.textContent = "드라이버 확인 중…";
+      audio.unlock();
+      try {
+        openDriver(await login(name, guest));
+      } catch (e) {
+        status.textContent =
+          e.status === 429
+            ? "잠시 후 다시 시도해 주세요."
+            : "로그인 실패 · 서버 연결을 확인해 주세요.";
+        form.inert = false;
+      }
+    };
+    $("form").onsubmit = (e) => {
+      e.preventDefault();
+      enter(false);
+    };
+    $("#guest").onclick = () => enter(true);
+  } else if (mode === "records") {
+    main.innerHTML = page(
+      "TIMING　/　03",
+      "기록",
+      `
+      <div class="listTools">
+        <div class="tabs"><button data-list="all">전체 기록</button><button data-list="mine">내 이력</button></div>
+        <select name="course" aria-label="코스"><option value="-1">전체 코스</option>${tracks.map(([name], i) => '<option value="' + i + '">' + name + "</option>").join("")}</select>
+        <select name="order" aria-label="정렬"><option value="fast">빠른 기록순</option><option value="latest">최신순</option></select>
+      </div>
+      <div class="rankNote">코스별 개인 최고 기록에 순위를 표시합니다.</div>
+      <div class="timings" aria-live="polite"></div>
+      <div class="pager"><button data-list="prev">‹ 이전</button><span class="pageNumber">1</span><button data-list="next">다음 ›</button></div>
+    `,
+    );
+    showRecords($(".records section"), driver.handle, icon);
+  } else if (mode === "home") {
+    view.garage(opts.kit, opts.color);
+    main.innerHTML = `${toggles()}<button data-go="logout" id="driverName"><strong></strong>　로그아웃</button>
  <div id="mark"><h1>WRECK<span>FANG<i></i></span></h1></div>
  <nav>${[
    ["select", "레이스 시작"],
    ["cup", opts.cup ? "챔피언십 계속" : "챔피언십"],
    ["garage", "차고"],
+   ["records", "기록"],
    ["guide", "조작법"],
    ["options", "설정"],
  ]
@@ -244,6 +320,7 @@ function menu(next) {
    )
    .join("")}</nav>
  <div class="pitplate"><b>27</b><div>${kits[opts.kit][0]}<small>통산 우승　${opts.wins}</small></div></div>`;
+    $("#driverName strong").textContent = driver.handle;
   } else if (mode === "garage") {
     view.garage(opts.kit, opts.color);
     main.innerHTML =
@@ -444,7 +521,11 @@ function event(name, e) {
     if (!car.id)
       audio.event(e.impact ? "strike" : e.amount < 9 ? "metal" : "damage", e);
     else if (e.source === game.player && e.impact) {
-      audio.event("strike", e);
+      audio.event("strike", {
+        ...e,
+        distance: e.impact.distanceTo(game.pos(game.player)),
+        lateral: car.x - game.player.x,
+      });
     }
   }
   if (name === "wreck") {
@@ -477,13 +558,15 @@ function prepareGrid(id, cup) {
   round = id;
   opts.course = id;
   save();
+  raceId = Array.from(crypto.getRandomValues(new Uint8Array(16)), (n) =>
+    n.toString(16).padStart(2, "0"),
+  ).join("");
   game = new Race(courses[id], opts.kit, event);
   burst = null;
   $("#damageReadout")
     .getAnimations()
     .forEach((a) => a.cancel());
   $("#feedback").textContent = "";
-  delay = 0;
   aim.x = 0.5;
   aim.y = 0.41;
   menu("play");
@@ -492,9 +575,7 @@ function prepareGrid(id, cup) {
   updateHud();
 }
 function resolveRace() {
-  // All eight cars must cross the line. Continue the same simulation after the player finishes.
-  game.emit = () => {};
-  for (let i = 0; i < 27000 && game.results.length < 8; i++) game.step(1 / 60);
+  if (!game.settle()) return;
   leaderboard = game.order;
   place = leaderboard.indexOf(game.player) + 1;
   if (place === 1) opts.wins++;
@@ -516,13 +597,42 @@ function resolveRace() {
       opts.cup = null;
     }
   }
-  save();
+  save({
+    id: raceId,
+    course: round,
+    kit: opts.kit,
+    color: opts.color,
+    cup: cupMode,
+    place,
+    clean: game.player.clean,
+    wrecks: game.player.destroyed,
+    laps: game.player.splits.map((t) => Math.round(t * 1000)),
+    standings: game.order.map((c) => ({
+      kit: c.kit,
+      ms: Math.round(c.finish * 1000),
+    })),
+  });
   menu("result");
 }
-function act(a) {
+async function act(a) {
   audio.unlock();
   if (a !== "mute") audio.event("select");
-  if (a === "guide") {
+  if (a === "logout") {
+    if (
+      driver.guest &&
+      !confirm(
+        "로그아웃하면 이 게스트로 다시 접속할 수 없습니다. 공개 기록은 남습니다. 로그아웃할까요?",
+      )
+    )
+      return;
+    if (!(await flush())) return;
+    try {
+      await logout();
+      location.reload();
+    } catch {
+      alert("로그아웃하지 못했습니다. 다시 시도해 주세요.");
+    }
+  } else if (a === "guide") {
     guideBack = mode;
     touchGuide = touchMode;
     menu("guide");
@@ -641,7 +751,7 @@ addEventListener("keydown", (e) => {
   if (e.code === "Escape" && !e.repeat) {
     if (mode === "play") act("pause");
     else if (mode === "pause") act("resume");
-    else if (["select", "garage", "guide", "options"].includes(mode))
+    else if (["select", "garage", "guide", "options", "records"].includes(mode))
       act("back");
     return;
   }
@@ -839,7 +949,7 @@ function updateHud() {
   );
   set(
     "#speed",
-    `<i class="gear">${c.v < 1 ? "N" : Math.min(6, 1 + Math.floor(c.v / 13))}</i> <b>${String(Math.round(g.speed)).padStart(3, "0")}</b> KM/H ${bar((c.v % 13) / 13, "#ff7429")}<div class="rocket">${icon("rocket")} ${c.rocket ? c.rocket.toFixed(1) + " s" : "ROCKET"} <kbd>${keyName("rocket")}</kbd></div>`,
+    `<i class="gear">${c.v < 1 ? "N" : c.gear}</i> <b>${String(Math.round(g.speed)).padStart(3, "0")}</b> KM/H ${bar(Math.min(1, Math.max(0, c.v / 13 - c.gear + 1)), "#ff7429")}<div class="rocket">${icon("rocket")} ${c.rocket ? c.rocket.toFixed(1) + " s" : "ROCKET"} <kbd>${keyName("rocket")}</kbd></div>`,
   );
   let note = g.toast
     ? g.notice
@@ -987,7 +1097,9 @@ function loop(now) {
     view.draw(dt, opts.shake, held.look);
     if (g.player.finish) {
       menu("ending");
-      delay = 2.45;
+      $("#shade").dataset.result =
+        game.rank + "위　 /　 " + time(game.player.finish);
+      $("#shade").style.setProperty("--fade", 0);
     } else if (now - ui > 32) {
       updateHud();
       ui = now;
@@ -1009,17 +1121,23 @@ function loop(now) {
       }
     }
   } else if (mode === "ending") {
-    view.finish(2.45 - delay);
-    delay -= dt;
-    if (delay <= 0) resolveRace();
-  } else if (mode === "garage" || mode === "home") {
+    if (game.player.runout < 4.45) {
+      for (let left = dt; left > 0; left -= 0.01)
+        game.step(Math.min(left, 0.01));
+      view.draw(dt, opts.shake);
+      $("#shade").style.setProperty(
+        "--fade",
+        clamp((game.player.runout - 4) / 0.45),
+      );
+    } else resolveRace();
+  } else if (mode === "garage" || mode === "home" || mode === "login") {
     pitElapsed += dt;
     if (mode === "garage" || pitElapsed >= 0.032) {
-      view.showroom(pitElapsed, mode === "home");
+      view.showroom(pitElapsed, mode !== "garage");
       pitElapsed = 0;
     }
   }
-  audio.update(game, mode === "play");
+  audio.update(game, mode === "play" || (mode === "ending" && !game.settling));
   requestAnimationFrame(loop);
 }
 function dust() {
@@ -1042,13 +1160,19 @@ function dust() {
 const init = async () => {
   try {
     view = new World();
-    await Promise.all([
+    bindSync();
+    const [account] = await Promise.all([
+      session().catch(() => {
+        loginMessage = "서버 연결을 확인하고 다시 시도해 주세요.";
+        return {};
+      }),
       view.init(),
       document.fonts.load("100px Anton"),
       document.fonts.load('700 60px "Barlow Condensed"'),
     ]);
     dust();
-    menu("home");
+    if (account.handle) openDriver(account);
+    else menu("login");
     resize();
     requestAnimationFrame(loop);
   } catch (e) {

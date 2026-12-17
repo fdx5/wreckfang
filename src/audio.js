@@ -173,12 +173,14 @@ export class Audio {
           ) * Math.min(1, p * 300)
         );
       }),
+      // Separate tyre pressure from the finer spray. No periodic tremolo.
       gravel: sample(
-        2.5,
-        (t, r, l, m, p) =>
-          (0.6 * m + 1.24 * l + 0.09 * r) *
-          (1 + 0.44 * sin(t * 52) + 0.19 * sin(t * 153)) *
-          Math.min(1, p * 24, (1 - p) * 24),
+        5.71,
+        (t, r, l, m, p) => (1.53 * l + 0.17 * m) * Math.min(1, p * 520),
+      ),
+      sand: sample(
+        3.17,
+        (t, r, l, m, p) => (0.68 * (m - l) + 0.08 * r) * Math.min(1, p * 340),
       ),
       // Broad friction noise, no pitched oscillator or repeating squeal.
       skid: sample(
@@ -277,6 +279,13 @@ export class Audio {
     this.motor = this.play("motor", 0, 1, true);
     this.wind = this.play("wind", 0, 1, true);
     this.gravel = this.play("gravel", 0, 1, true);
+    this.sandFilter = ac.createBiquadFilter();
+    this.sandFilter.type = "lowpass";
+    this.sandFilter.Q.value = 0.36;
+    this.sandFilter.connect(this.fx);
+    this.sand = this.play("sand", 0, 1, true, 0, this.sandFilter);
+    this.nextSand = 0;
+    this.grain = 1;
     this.tyreFilter = ac.createBiquadFilter();
     this.tyreFilter.type = "lowpass";
     this.tyreFilter.Q.value = 0.24;
@@ -470,10 +479,23 @@ export class Audio {
         tap("breach", 0.29, 0.75, 0.41);
         break;
       case "strike": {
-        const pan = e.c.hitSide * (e.c.id ? -0.26 : 0.51);
-        const level = e.c.id ? 0.79 : 1;
+        const distance = e.distance || 0;
+        const pan = e.c.id
+          ? Math.min(
+              0.78,
+              Math.max(-0.78, (e.lateral || 0) * 0.1 - e.c.hitSide * 0.11),
+            )
+          : e.c.hitSide * 0.51;
+        const level = e.c.id ? 0.93 / (1 + distance * 0.013) : 1;
         const strike = (sample, gain, pitch, delay = 0, duration = 0.28) =>
-          tap(sample, gain * level, p * pitch, delay, pan, duration);
+          tap(
+            sample,
+            gain * level,
+            p * pitch,
+            delay + distance / 343,
+            pan,
+            duration,
+          );
         if (e.kind === "flame") {
           if (now - this.lastScorch < 0.14) return;
           this.lastScorch = now;
@@ -530,6 +552,28 @@ export class Audio {
             0.16,
           );
           strike("smack", heavy ? 0.41 : 0.31, 1.22, 0.012, 0.115);
+        }
+        if (now - (this.lastPanel ?? -1) > 0.052) {
+          this.lastPanel = now;
+          const heavy = e.amount >= 19;
+          const pitch =
+            e.part === "hood" ? 1.23 : e.part === "rear" ? 0.88 : 1.06;
+          strike(
+            "smash",
+            heavy ? 0.46 : 0.19,
+            pitch * (heavy ? 0.74 : 1.29),
+            0.017,
+            heavy ? 0.29 : 0.136,
+          );
+          if (heavy || e.breach) strike("sub", 0.36, 0.92, 0.028, 0.28);
+          tap(
+            "metal",
+            0.11 * level,
+            pitch * 1.4,
+            0.064 + distance / 343,
+            -pan * 0.77,
+            0.12,
+          );
         }
         if (e.breach) strike("shards", 0.24, 1.22, 0.09);
         break;
@@ -642,14 +686,13 @@ export class Audio {
     if (!this.ac) return;
     const now = this.ac.currentTime;
     const p = g?.player;
-    const rpm = active ? (g.t < 0 ? 36 + 20 * Math.sin(now * 10) : g.speed) : 0;
     const rolling = active && !p.dead;
     const dirt = rolling && g.track.at(p.s).dirt;
     const rival =
       rolling &&
       g.cars
         .slice(1)
-        .filter((c) => !c.finish && !c.dead)
+        .filter((c) => (!c.finish || c.runout < 8) && !c.dead)
         .sort((a, b) => Math.abs(g.gap(p, a)) - Math.abs(g.gap(p, b)))[0];
     this.rivals.gain.setTargetAtTime(
       rival ? Math.max(0, 0.22 - Math.abs(g.gap(p, rival)) * 0.004) : 0,
@@ -664,13 +707,33 @@ export class Audio {
         now,
         0.14,
       );
-    this.gravel.gain.setTargetAtTime(
-      dirt ? Math.min(0.29, p.v * 0.0034 + 0.085 * p.scrub) : 0,
-      now,
-      0.07,
-    );
-    this.gravel.src.playbackRate.setTargetAtTime(0.68 + rpm / 385, now, 0.11);
     const scrub = rolling ? p.scrub : 0;
+    const sandSpeed = dirt ? Math.min(1, p.v / 64) : 0;
+    if (sandSpeed && now >= this.nextSand) {
+      this.nextSand = now + 0.42 + Math.random() * 1.09;
+      this.grain = 0.82 + Math.random() * 0.36;
+    }
+    this.gravel.gain.setTargetAtTime(0.15 * Math.sqrt(sandSpeed), now, 0.14);
+    this.gravel.src.playbackRate.setTargetAtTime(
+      0.59 + 0.39 * sandSpeed + 0.1 * this.grain,
+      now,
+      0.24,
+    );
+    this.sandFilter.frequency.setTargetAtTime(
+      (820 + 1280 * sandSpeed + 620 * scrub) * this.grain,
+      now,
+      0.22,
+    );
+    this.sand.gain.setTargetAtTime(
+      sandSpeed * (0.068 + 0.086 * scrub) * this.grain,
+      now,
+      0.15,
+    );
+    this.sand.src.playbackRate.setTargetAtTime(
+      0.52 + 0.31 * sandSpeed + 0.32 / this.grain,
+      now,
+      0.26,
+    );
     this.tyreFilter.frequency.setTargetAtTime(540 + scrub * 765, now, 0.09);
     this.skid.gain.setTargetAtTime(
       dirt ? 0 : 0.179 * scrub ** 1.18,
@@ -760,7 +823,7 @@ export class Audio {
       this.play("bark", 0.081, 0.73, false, now + 0.145);
     }
     this.drive = drive;
-    if (rolling && p.v > 37) {
+    if (rolling && !dirt && p.v > 37) {
       const post = Math.floor(p.s / 24);
       if (this.post !== post) {
         const whoosh = this.play(

@@ -55,7 +55,76 @@ export function suppliesFX(scene, g, models) {
     );
     group.position.copy(g.track.point(p.s, p.x, 0.067));
     group.quaternion.copy(g.track.at(p.s).q);
-    group.add(icon, base);
+    const dock = new T.Group();
+    const alloy = new T.MeshStandardMaterial({
+      color: 0x384454,
+      metalness: 0.72,
+      roughness: 0.28,
+    });
+    const lit = new T.MeshBasicMaterial({ color });
+    // A chamfered armoured case with a three-dimensional insert and a luminous rim.
+    const path = new T.Shape();
+    for (let i = 0; i < 6; i++) {
+      const a = (i * Math.PI) / 3;
+      path[i ? "lineTo" : "moveTo"](Math.sin(a) * 0.918, Math.cos(a) * 0.918);
+    }
+    path.closePath();
+    const body = new T.Mesh(
+      new T.ExtrudeGeometry(path, {
+        depth: 0.42,
+        bevelSegments: 2,
+        bevelSize: 0.067,
+        bevelThickness: 0.065,
+      }),
+      alloy,
+    );
+    body.position.z = -0.21;
+    body.castShadow = true;
+    const bezel = new T.Mesh(new T.TorusGeometry(0.936, 0.044, 5, 6), lit);
+    bezel.rotation.z = Math.PI / 6;
+    bezel.position.z = 0.25;
+    icon.position.z = 0.288;
+    dock.add(body, bezel, icon);
+    const halo = new T.Mesh(
+      new T.RingGeometry(1.49, 1.56, 48),
+      new T.MeshBasicMaterial({
+        color,
+        transparent: true,
+        opacity: 0.64,
+        depthWrite: false,
+      }),
+    );
+    halo.rotation.x = -Math.PI / 2;
+    const chevrons = [];
+    for (let i = 0; i < 3; i++)
+      for (const side of [-1, 1]) {
+        const x = side * 1.92,
+          z = 2 + i * 1.06;
+        chevrons.push(
+          x,
+          0.105,
+          z,
+          x * 0.6,
+          0.105,
+          z - 0.51,
+          x * 0.6,
+          0.105,
+          z - 0.21,
+          x,
+          0.105,
+          z,
+          x * 0.6,
+          0.105,
+          z - 0.21,
+          x,
+          0.105,
+          z + 0.3,
+        );
+      }
+    const guide = new T.BufferGeometry();
+    guide.setAttribute("position", new T.Float32BufferAttribute(chevrons, 3));
+    const approach = new T.Mesh(guide, base.material);
+    group.add(dock, base, halo, approach);
     if (p.type === "weapon") {
       const map = texture(320, 88 * g.laps, (ctx) => {
         ctx.fillStyle = "#140e08fa";
@@ -82,10 +151,10 @@ export function suppliesFX(scene, g, models) {
         }),
       );
       plate.position.y = 1.51;
-      icon.add(plate);
+      dock.add(plate);
     }
     scene.add(group);
-    return { group, icon, p };
+    return { group, dock, halo, p };
   });
   const shields = models.map((obj) => {
     const mat = new T.ShaderMaterial({
@@ -132,8 +201,9 @@ export function suppliesFX(scene, g, models) {
       fx.wave.material.color.set(supplies[type][1]);
     },
     update(dt) {
-      for (const { group, icon, p } of pads) {
+      for (const { group, dock, halo, p } of pads) {
         group.visible =
+          !g.player.finish &&
           (p.type === "weapon"
             ? p.taken[0] !== g.player.lap
             : g.t >= p.ready) &&
@@ -142,8 +212,15 @@ export function suppliesFX(scene, g, models) {
               g.track.length / 2,
           ) < 186;
         if (group.visible && p.type === "weapon")
-          icon.children[0].material.map.offset.y = 1 - g.player.lap / g.laps;
-        icon.position.y = 1.34 + 0.15 * Math.sin(g.t * 3 + p.s);
+          dock.children[3].material.map.offset.y = 1 - g.player.lap / g.laps;
+        if (!group.visible) continue;
+        const phase = g.t * 2.4 + p.s;
+        dock.position.y = 1.35 + 0.14 * Math.sin(phase);
+        dock.rotation.y = 0.48 * Math.sin(phase * 0.67);
+        dock.rotation.x = -0.15 + 0.052 * Math.cos(phase);
+        const pulse = (g.t * 1.38) % 1;
+        halo.scale.setScalar(0.74 + 0.62 * pulse);
+        halo.material.opacity = 0.75 * (1 - pulse);
       }
       shields.forEach((fx, i) => {
         const { bubble, wave } = fx,

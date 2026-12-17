@@ -589,7 +589,7 @@ export class Race {
       if (
         before > pass ||
         c.s < pass ||
-        abs(c.x - pad.x) > 1.92 ||
+        abs(c.x - pad.x) > 2.32 ||
         c.ghost ||
         c.dead ||
         c.finish ||
@@ -613,14 +613,16 @@ export class Race {
       }
       if (c.item || pad.ready > this.t) continue;
       pad.ready = this.t + 1.65;
+      const perfect = abs(c.x - pad.x) < 0.72;
+      if (perfect) c.boost = min(100, c.boost + 10);
       c.item = pad.type;
       this.emit("pickup", { c, type: c.item });
       if (!c.id)
         this.message(
           { shield: "실드 획득", repair: "긴급 수리 획득", emp: "EMP 획득" }[
             c.item
-          ],
-          0.8,
+          ] + (perfect ? "　·　정중앙 +10 NITRO" : ""),
+          1.1,
         );
     }
   }
@@ -1055,7 +1057,7 @@ export class Race {
       abs(this.track.at(c.s + 24).k),
       abs(this.track.at(c.s + 50).k) * 0.85,
     );
-    const chase = clamp((this.player.s - c.s) / 98, -1, 1);
+    const chase = clamp((min(this.goal, this.player.s) - c.s) / 98, -1, 1);
     const pace = c.skill + 0.065 + chase * 0.11;
     const turn = this.corner(c);
     const limit =
@@ -1095,8 +1097,42 @@ export class Race {
         (!frame.dirt || chase > 0.45),
     };
   }
+  // Run out on the real circuit, preserving the interpolated finish time.
+  // Use a separate driving state so no fourth lap, boost or hit can be scored.
+  coast(c, dt) {
+    const track = this.track,
+      frame = track.at(c.s);
+    const age = (c.runout += dt);
+    c.turbo = c.drift = c.draft = false;
+    c.thrust *= Math.exp(-dt * 5);
+    c.damage = max(0, c.damage - dt);
+    c.tail *= Math.exp(-dt * 4.8);
+    c.scrub *= Math.exp(-dt * 6);
+    c.ignite = max(0, c.ignite - dt);
+    c.guard = max(0, c.guard - dt);
+    if (!c.guard) c.shield = 0;
+    // Lift first, then shed speed under braking. A slow finish still rolls ahead.
+    const bend = max(abs(frame.k), abs(track.at(c.s + max(10, c.v * 0.82)).k));
+    const target = min(36, Math.sqrt(28 / max(0.001, bend)));
+    const lift = clamp((age - 0.26) / 0.94);
+    c.braking = lift > 0.28 && c.v > target + 5;
+    c.v += dt * clamp((target - c.v) * 0.85, -(1.8 + 13 * lift), 6);
+    c.throttle += ((c.v < target ? 0.46 : 0.09) - c.throttle) * min(1, dt * 5);
+    const lane = clamp(c.finishLane, -4.45, 4.45);
+    c.side += dt * (8 * (lane - c.x) - 5.6 * c.side);
+    const bound = 8 + frame.widthDelta - c.halfWidth + 0.98;
+    c.x = clamp(c.x + c.side * dt, -bound, bound);
+    c.yaw +=
+      (Math.atan2(c.side, max(c.v, 12)) + c.tail - c.yaw) * min(1, dt * 9);
+    c.steer +=
+      (clamp(frame.k * 27 + c.side * 0.053, -1, 1) - c.steer) * min(1, dt * 6);
+    c.s += (dt * c.v * cos(c.yaw * 0.8)) / clamp(1 - frame.k * c.x, 0.8, 1.2);
+  }
   advance(c, dt, input) {
-    if (c.finish) return;
+    if (c.finish) {
+      if (c.runout < 10 && !this.settling) this.coast(c, dt);
+      return;
+    }
     const track = this.track,
       frame = track.at(c.s);
     c.damage = max(0, c.damage - dt);
@@ -1153,7 +1189,9 @@ export class Race {
     c.steer +=
       (steering - c.steer) * min(1, dt * (steering ? builds[c.kit].steer : 18));
     c.throttle += (+!!control.gas - c.throttle) * min(1, dt * 10);
-    const gear = clamp(1 + Math.floor(c.v / 13), 1, 6);
+    // Allow small speed losses on loose surfaces without hunting between gears.
+    const down = c.v < (c.gear - 1) * 13;
+    const gear = clamp(1 + Math.floor((c.v + (down ? 2.4 : 0)) / 13), 1, 6);
     if (gear !== c.gear && !c.shift) {
       c.shift = 0.19;
       this.emit("shift", { c, up: gear > c.gear });
@@ -1337,6 +1375,8 @@ export class Race {
       c.split = t;
       if (c.lap >= this.laps) {
         c.finish = t;
+        c.finishLane = c.x;
+        c.runout = 0;
         this.results.push(c);
         this.emit("finish", { c });
       } else {
@@ -1399,6 +1439,23 @@ export class Race {
       bp,
       a,
     );
+  }
+  // Resolve late finishers without ever spending a long frame on the standings.
+  settle(maxSteps = 180) {
+    if (!this.settling) {
+      this.settling = true;
+      this.emit = () => {};
+      this.timeout = this.t + 450;
+    }
+    for (
+      let i = 0;
+      i < maxSteps &&
+      this.results.length < this.cars.length &&
+      this.t < this.timeout;
+      i++
+    )
+      this.step(1 / 60);
+    return this.results.length === this.cars.length || this.t >= this.timeout;
   }
   step(dt, input = {}) {
     const last = this.t;

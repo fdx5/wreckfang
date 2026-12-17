@@ -197,6 +197,58 @@ export function buildCircuit(scene, track) {
     1.28,
   );
   const chunks = [];
+  const rotors = [];
+  const towerMat = new T.MeshStandardMaterial({
+    color: 0xccc9ba,
+    metalness: 0.36,
+    roughness: 0.45,
+  });
+  const turbinePole = new T.CylinderGeometry(0.51, 1.18, 55, 10);
+  const bladeGeo = new T.BufferGeometry();
+  const blade = [];
+  for (let i = 0; i < 3; i++) {
+    const a = i * 2.094395;
+    for (const [x, y] of [
+      [-0.19, 0],
+      [1, 3],
+      [-0.43, 16],
+      [-0.19, 0],
+      [-0.43, 16],
+      [-0.94, 4],
+    ])
+      blade.push(x * cos(a) - y * sin(a), y * cos(a) + x * sin(a), 0.024 * y);
+  }
+  bladeGeo.setAttribute("position", new T.Float32BufferAttribute(blade, 3));
+  bladeGeo.computeVertexNormals();
+  const rotorMat = new T.MeshStandardMaterial({
+    color: 0xf8ebcf,
+    side: T.DoubleSide,
+  });
+  for (let i = 0; i < 7; i++) {
+    const site = track.at(125 + id * 230 + i * 81);
+    const pos = site.p
+      .clone()
+      .addScaledVector(site.r, (id === 1 ? -1 : 1) * (72 + 17 * sin(i * 4)));
+    // Don't site the wind farm over a different leg of the circuit.
+    if (
+      track.frames.some(
+        (f, n) => n % 7 === 0 && Math.hypot(f.p.x - pos.x, f.p.z - pos.z) < 45,
+      )
+    )
+      continue;
+    const pole = new T.Mesh(turbinePole, towerMat);
+    pole.position.copy(pos);
+    pole.position.y += 6.8 + id * 3.7;
+    const rotor = new T.Mesh(bladeGeo, rotorMat);
+    rotor.position.copy(pole.position);
+    rotor.position.y += 27.5;
+    rotor.rotation.y = Math.atan2(-site.r.x, -site.r.z) + 0.32;
+    rotor.translateZ(0.58);
+    const hub = new T.Mesh(new T.SphereGeometry(1.14, 10, 8), towerMat);
+    hub.position.copy(rotor.position);
+    rotors.push(rotor);
+    scene.add(pole, rotor, hub);
+  }
   const mark = new T.MeshBasicMaterial({
     color: 0xffc05c,
     side: T.DoubleSide,
@@ -232,7 +284,10 @@ export function buildCircuit(scene, track) {
     marks.push({ turn, mesh });
   }
   function line(race) {
-    const a = race.corner(race.player);
+    rotors.forEach((r, j) => {
+      r.rotation.z = j + race.t * (0.66 + 0.039 * j);
+    });
+    const a = !race.player.finish && race.corner(race.player);
     for (const { turn, mesh } of marks)
       mesh.visible =
         !!a && turn.s === a.s && a.distance < 139 && a.distance > -18;
@@ -617,6 +672,15 @@ export function buildCircuit(scene, track) {
           for (const lane of [3.98, 7.76]) {
             slab(i, lane * side, 0.023, 0.104, 0.02, 0.215, 0xffdf99);
           }
+        }
+        if (
+          !dirt &&
+          i % 3 === 0 &&
+          Math.abs(track.at(i + 38).k) > 0.013 &&
+          Math.abs(k) < 0.008
+        ) {
+          const shoulder = side * 8.02;
+          strip(plain, shoulder, shoulder - side * 1.09, 0.027, 0xf0ddac);
         }
         if (!dirt && i % 12 < 4)
           strip(plain, side * 4.05, side * 4.125, 0.022, 0xcecdc1);

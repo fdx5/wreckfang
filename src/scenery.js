@@ -81,7 +81,7 @@ export function stoneMaterial(key, color, roughness, normal) {
     color,
     roughness,
     normalScale: new T.Vector2(normal, normal),
-    roughnessMap: key === "rally" ? null : props.aoMap,
+    roughnessMap: key === "rally" ? null : (props.aoMap ?? null),
     side: T.DoubleSide,
   });
   mat.aoMapIntensity = 1;

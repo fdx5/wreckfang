@@ -40,7 +40,17 @@ try {
       waitUntil: "domcontentloaded",
     });
     await page.evaluate(() => window.dispatchEvent(new Event("resize")));
+    await page.waitForSelector("#handle", { timeout: 35000 });
+    await snap("signin");
+    if (mobile) await page.tap("#guest");
+    else {
+      await page.fill("#handle", "TestDriver");
+      await page.keyboard.press("Enter");
+    }
     await page.waitForSelector("nav", { timeout: 35000 });
+    await click("records");
+    await page.click("[data-list=mine]");
+    await click("back");
     await page.evaluate(() => document.fonts.ready);
     await snap("menu");
     await click("garage");
@@ -58,12 +68,13 @@ try {
     await click("options");
     await click("shake");
     await click("back");
-    await page.reload();
     if (!mobile)
-      assert.equal(
-        await page.evaluate(() => JSON.parse(localStorage.wfSave).keys.fire),
-        "KeyB",
+      await page.waitForFunction(
+        async () =>
+          (await (await fetch("/api/session")).json()).state?.keys?.fire ===
+          "KeyB",
       );
+    await page.reload();
     await page.waitForSelector("nav", { timeout: 35000 });
     await click("garage");
     assert.match(await page.locator(".chosen").innerText(), /팬텀/);
@@ -73,7 +84,7 @@ try {
     await click("track0");
     if (!mobile) await page.keyboard.down("w");
     await page.waitForSelector(".play #hud", { timeout: 30000 });
-    await page.waitForSelector("#sight:not([hidden])",{timeout:30000});
+    await page.waitForSelector("#sight:not([hidden])", { timeout: 30000 });
     await page.waitForTimeout(420);
     assert.match(await page.locator("#weapon").textContent(), /레이저포/);
     if (!mobile) {
@@ -81,9 +92,13 @@ try {
       await page.keyboard.press("r");
       assert.match(await page.locator("#weapon").textContent(), /레이저포/);
       await page.keyboard.press("h");
-      await page.waitForFunction(()=>parseFloat(document.querySelector("#sight").style.left)===50);
+      await page.waitForFunction(
+        () => parseFloat(document.querySelector("#sight").style.left) === 50,
+      );
       await page.keyboard.down("j");
-      await page.waitForFunction(()=>parseFloat(document.querySelector("#sight").style.left)<48);
+      await page.waitForFunction(
+        () => parseFloat(document.querySelector("#sight").style.left) < 48,
+      );
       await page.keyboard.up("j");
       await page.keyboard.press("h");
     }

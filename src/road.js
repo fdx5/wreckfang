@@ -72,7 +72,11 @@ export function roadSurface(track, macro) {
  float polish=trackWeight*(.36+.53*vSurface.z);
  vec3 tar=paving*1.38+grain*1.02;
  tar*=.63+clamp(stones*3.+grit*1.68,.06,.83);
- tar*=1.-.52*polish;
+ // Rubber builds up where riders brake, with pairs of long, fading skid arcs.
+ float braking=smoothstep(.29,.87,vSurface.z)*smoothstep(-.6,.41,sin(s*.139+.7));
+ float twinLines=1.-smoothstep(.068,.156,pairTrack(lane1+.33*sin(s*.117)+.16*stones));
+ float rubber=braking*twinLines*(.42+.37*field);
+ tar*=1.-.48*polish-.46*rubber;
  float edge=abs(abs(x+.034*field)-4.19);
  tar*=.99-.33*(1.-smoothstep(.007,.027,edge));
  // Repaired cuts, sealed cracks and fragmented edges.
@@ -109,7 +113,7 @@ export function roadSurface(track, macro) {
         .replace(
           "#include <roughnessmap_fragment>",
           `
- float roughnessFactor=mix(.81-.23*polish-.19*seal-.08*repair,.94-.28*erosion,dirt);
+ float roughnessFactor=mix(.81-.27*polish-.2*rubber-.19*seal-.08*repair,.94-.28*erosion,dirt);
  roughnessFactor=mix(roughnessFactor,.125,puddle);
  `,
         )

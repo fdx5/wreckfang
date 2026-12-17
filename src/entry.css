@@ -1,0 +1,399 @@
+/* Registration and timing screens */
+body.login #shade {
+  backdrop-filter: none;
+  background:
+    linear-gradient(
+      90deg,
+      #070b10fa 0%,
+      #070a10df 25%,
+      #070b1066 47%,
+      transparent 76%
+    ),
+    linear-gradient(transparent 72%, #05080daf);
+}
+.login .signin {
+  width: min(40vw, 46vh, 490px);
+  left: 7vw;
+  font-size: clamp(13px, 1.6vh, 18px);
+}
+.entryStrip,
+.signin label span {
+  font: 700 0.88em var(--digit);
+  letter-spacing: 0.16em;
+  color: #c1c4c7;
+  display: flex;
+  gap: 12px;
+  align-items: center;
+}
+.entryStrip i,
+.idField i {
+  display: block;
+  transform: skew(-23deg);
+  width: 38px;
+  height: 12px;
+  background: repeating-linear-gradient(
+    90deg,
+    var(--accent) 0 6px,
+    transparent 6px 9px
+  );
+}
+.signin h1 {
+  margin: 0.21em 0 0.49em;
+  letter-spacing: -0.043em;
+  font: 400 min(8.1vw, 9.35vh, 99px)/1 Anton;
+  transform: skew(-10deg);
+  transform-origin: left bottom;
+  mask: url(/wear.png) 0 0/370px;
+}
+.signin h1 span {
+  color: #ff5e21;
+}
+.signin label {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  font-size: 1.1em;
+  color: #fff8e8;
+}
+.signin label span {
+  font-size: 0.72em;
+  color: #efb584;
+}
+.idField {
+  display: flex;
+  align-items: center;
+  gap: 0.96em;
+  margin-top: 0.69em;
+  height: 4.25em;
+  padding: 0 1.08em;
+  border: 1px solid #a4b0be80;
+  background: #121921e8;
+  box-shadow: inset 4px 0 #abb4b9;
+  transition:
+    box-shadow 0.17s,
+    border-color 0.17s;
+}
+.idField:focus-within {
+  box-shadow:
+    inset 4px 0 #ff6826,
+    0 0 23px #ff5b191c;
+  border-color: #ff7c45;
+}
+.idField b {
+  font: italic 2em/1 Anton;
+  color: #aab4bc;
+  padding-right: 0.5em;
+  border-right: 1px solid #8796a966;
+}
+.idField:focus-within b {
+  color: #ff8747;
+}
+.idField i {
+  width: 22px;
+  height: 16px;
+  opacity: 0.39;
+  flex: none;
+}
+.idField input {
+  margin: 0;
+  min-width: 0;
+  width: 100%;
+  height: 100%;
+  outline: none;
+  border: 0;
+  user-select: text;
+  touch-action: manipulation;
+  background: transparent;
+  color: white;
+  caret-color: var(--accent);
+  font: 700 max(16px, 1.15em) KR;
+}
+.idField input::placeholder {
+  color: #a0aab3;
+  font-size: 0.88em;
+}
+.signin p {
+  font-size: 0.91em;
+  line-height: 1.55;
+  color: #aeb9c2;
+  margin: 1.2em 0 0;
+}
+.signin [role="status"] {
+  margin: 0.58em 0 1.45em;
+  color: #ddd8cd;
+}
+.signin .menu {
+  width: 100%;
+  height: 3.52em;
+  margin: 0 0 0.53em;
+  font-size: 1.12em;
+  transform: skew(-6deg);
+  justify-content: center;
+  padding: 0 1em;
+  gap: 0.62em;
+  border: 1px solid #b7bfc759;
+  background: #111920d6;
+}
+.signin .menu.hot {
+  background: linear-gradient(102deg, #ff8134, #ff5018);
+  color: #160f0a;
+  border-color: #ff8b4b;
+  font-size: 1.22em;
+  height: 3.23em;
+}
+.signin .menu svg {
+  margin: 0;
+  width: 1.33em;
+  height: 1.33em;
+}
+.signin .menu:hover,
+.signin .menu:focus-visible {
+  background: #fff0d7;
+  color: #0c1015;
+}
+.signin form[inert] {
+  opacity: 0.66;
+}
+#driverName,
+#sync {
+  position: absolute;
+  right: 4%;
+  top: 12%;
+  color: #dadde2;
+  font-size: max(12px, 1.69rem);
+  padding: 0.7em 1em;
+  background: #070d15ce;
+}
+#driverName strong {
+  color: #ffb77f;
+  display: inline-block;
+  max-width: 20vw;
+  vertical-align: bottom;
+  text-overflow: ellipsis;
+  overflow: hidden;
+  white-space: nowrap;
+}
+#sync {
+  z-index: 12;
+  top: 2%;
+  left: 50%;
+  right: auto;
+  transform: translateX(-50%);
+  color: #ffb84c;
+}
+.records section {
+  width: min(90vw, 90rem);
+  max-height: 93dvh;
+  overflow-y: auto;
+  font-size: clamp(14px, 1.85rem, 20px);
+  left: 5vw;
+  padding: 5px;
+}
+.records section,
+.records section *,
+.login section,
+.login form,
+.login p {
+  touch-action: pan-y;
+}
+.records h2 {
+  margin: 0.25em 0 0.58em;
+  font-size: 2.5em;
+}
+.listTools {
+  display: flex;
+  gap: 7px;
+}
+.listTools .tabs {
+  margin: 0;
+  flex: 1;
+}
+.listTools select,
+.pager button {
+  background: #121921ef;
+  border: 1px solid #ffffff4a;
+  color: #fff3df;
+  font: 700 0.95em KR;
+  padding: 0.58em 0.84em;
+  min-height: 40px;
+}
+.rankNote {
+  color: #d3d8dd;
+  margin: 1.1em 0 0.66em;
+  font-size: 0.91em;
+}
+.timing {
+  display: grid;
+  grid-template-columns: 9% 1fr 28% 22%;
+  align-items: center;
+  padding: 0.54em 0.88em;
+  background: #0c141df2;
+  border-bottom: 1px solid #dce6f127;
+}
+.timing.self {
+  background: #452116ed;
+  box-shadow: inset 3px 0 #ff6e29;
+}
+.timing > div {
+  min-width: 0;
+}
+.timing strong {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.timing b {
+  text-align: right;
+  font: 700 1.31em var(--digit);
+  font-variant-numeric: tabular-nums;
+}
+.timing em {
+  display: block;
+  font: normal 0.8em KR;
+  color: #b9c4ca;
+  margin-top: 3px;
+}
+.timing b em {
+  font: 700 0.7em var(--digit);
+  color: #ffbd83;
+}
+.rank {
+  display: flex;
+  align-items: center;
+  font: 700 1.4em var(--digit);
+  gap: 0.12em;
+}
+.rank svg {
+  width: 1.07em;
+  height: 1.07em;
+  fill: currentColor;
+  stroke-width: 1.5;
+}
+.trophy1 {
+  color: #ffcf44;
+}
+.trophy2 {
+  color: #d2e1f2;
+}
+.trophy3 {
+  color: #ed8c54;
+}
+.pager {
+  display: flex;
+  gap: 0.82em;
+  align-items: center;
+  float: right;
+  margin-top: 1em;
+}
+.pager button:disabled {
+  opacity: 0.4;
+}
+.records .menu[data-go="back"] {
+  margin-top: 1em;
+  width: 10em;
+  font-size: 1em;
+  min-height: 40px;
+}
+@media (max-aspect-ratio: 1/1) {
+  body.login #shade {
+    background: linear-gradient(
+      #070b1154 10%,
+      transparent 29%,
+      #070b1094 46%,
+      #070b10f2 68%
+    );
+  }
+  .login .signin {
+    width: 86vw;
+    top: auto;
+    bottom: max(4dvh, env(safe-area-inset-bottom));
+    transform: none;
+    font-size: clamp(13px, 1.75dvh, 18px);
+  }
+  .signin h1 {
+    font-size: 16.9vw;
+    margin: 0.22em 0 0.37em;
+  }
+  .home nav {
+    top: 51%;
+  }
+  .home nav button {
+    height: 6.77vh;
+  }
+  #driverName {
+    top: 14%;
+    font-size: 12px;
+  }
+  .records section {
+    font-size: clamp(12px, 3.4vw, 17px);
+    width: 96vw;
+    left: 2vw;
+  }
+  .listTools {
+    flex-wrap: wrap;
+  }
+  .listTools .tabs {
+    flex: 0 0 100%;
+  }
+  .listTools select {
+    flex: 1;
+  }
+  .timing {
+    grid-template-columns: 11% 33% 31% 25%;
+    padding: 0.69em 0.44em;
+  }
+  .timing b {
+    font-size: 1.14em;
+  }
+  .timing em {
+    font-size: 0.73em;
+  }
+  .rank {
+    font-size: 1.09em;
+  }
+  .records .menu[data-go="back"] {
+    width: 8.5em;
+  }
+}
+@media (max-height: 630px) {
+  .login .signin {
+    width: min(89vw, 370px);
+    font-size: 13px;
+    top: 50%;
+    transform: translateY(-50%);
+    bottom: auto;
+    max-height: 96dvh;
+    overflow: auto;
+    padding: 8px 10px;
+  }
+  .entryStrip {
+    display: none;
+  }
+  .signin h1 {
+    font-size: clamp(26px, 10vh, 56px);
+    margin: 0 0 0.3em;
+  }
+  .idField {
+    height: 3.5em;
+  }
+  .signin .menu,
+  .signin .menu.hot {
+    height: 42px;
+  }
+  .signin p,
+  .signin [role="status"] {
+    margin: 0.51em 0;
+    font-size: 12px;
+  }
+  .signin form {
+    padding-bottom: 6px;
+  }
+  .records section {
+    width: 94vw;
+    left: 3vw;
+  }
+  .home #driverName {
+    top: 16%;
+  }
+}
