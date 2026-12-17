@@ -1,0 +1,315 @@
+const tau = Math.PI * 2;
+// Synthesise short, reusable samples once. Only the engine and wind run continuously.
+export class Audio {
+  constructor(settings) {
+    this.s = settings;
+    this.samples = ["engine", "wreck", "cannon", "blast", "sub"].map(
+      async (key) => {
+        try {
+          const r = await fetch("/audio/" + key + ".wav");
+          if (r.ok) return [key, await r.arrayBuffer()];
+        } catch {
+          /* Synth layers remain playable offline. */
+        }
+      },
+    );
+  }
+  unlock() {
+    if (this.ac) {
+      this.ac.resume();
+      return;
+    }
+    const ac = (this.ac = new AudioContext());
+    const limiter = ac.createDynamicsCompressor();
+    limiter.threshold.value = -13;
+    limiter.knee.value = 8;
+    limiter.ratio.value = 5;
+    limiter.attack.value = 0.004;
+    limiter.release.value = 0.2;
+    limiter.connect(ac.destination);
+    this.master = ac.createGain();
+    this.master.connect(limiter);
+    this.music = ac.createGain();
+    this.music.connect(this.master);
+    this.fx = ac.createGain();
+    this.fx.connect(this.master);
+    this.apply();
+    const sample = (duration, fn) => {
+      const b = ac.createBuffer(
+        1,
+        Math.floor(ac.sampleRate * duration),
+        ac.sampleRate,
+      );
+      const a = b.getChannelData(0);
+      let low = 0,
+        mid = 0;
+      for (let i = 0; i < a.length; i++) {
+        const r = Math.random() * 2 - 1;
+        low += (r - low) * 0.023;
+        mid += (r - mid) * 0.27;
+        a[i] =
+          fn(i / ac.sampleRate, r, low, mid, i / a.length) *
+          Math.min(1, (a.length - i) / 80);
+      }
+      return b;
+    };
+    const { exp, sin, tanh } = Math;
+    this.buffers = {
+      motor: sample(2, (t, r, l, m, p) => {
+        const f = t * tau * 23;
+        return (
+          tanh(
+            0.42 * sin(2 * f) +
+              0.55 * sin(f * 4 + 0.3 * sin(2 * f)) +
+              0.31 * sin(8 * f) +
+              0.2 * sin(12 * f) +
+              0.16 * sin(9 * f) +
+              0.07 * sin(17 * f) +
+              0.53 * m * (0.7 + sin(4 * f)) +
+              0.65 * l,
+          ) * Math.min(1, p * 300)
+        );
+      }),
+      wind: sample(
+        3,
+        (t, r, l, m, p) =>
+          (l + 0.16 * m + 0.018 * r) * Math.min(1, p * 9, (1 - p) * 9),
+      ),
+      gun: sample(0.32, (t, r, l, m) =>
+        tanh(
+          2.4 * (m + r * 0.33) * exp(-27 * t) +
+            sin(tau * (85 * t + 1.4 * (1 - exp(-75 * t)))) * exp(-22 * t) +
+            1.35 * l * exp(-10 * t),
+        ),
+      ),
+      metal: sample(
+        0.17,
+        (t, r, l, m) =>
+          (r * 0.33 + m + 0.4 * sin(21317 * t) + 0.23 * sin(13441 * t)) *
+          exp(-46 * t),
+      ),
+      blast: sample(
+        2.1,
+        (t, r, l, m) =>
+          tanh(
+            (6 * l +
+              1.4 * m * exp(-6 * t) +
+              r * 0.4 * exp(-14 * t) +
+              0.65 *
+                sin(tau * (32 * t + 2.7 * (1 - exp(-26 * t)))) *
+                exp(-4 * t)) *
+              exp(-2.45 * t),
+          ) * Math.min(1, t * 850),
+      ),
+      boost: sample(
+        1.4,
+        (t, r, l, m) =>
+          (m * 0.53 + l * 2 + sin(tau * (43 * t + 145 * t * t)) * 0.15) *
+          Math.min(1, t * 12) *
+          exp(-2.9 * t),
+      ),
+      kick: sample(0.5, (t) =>
+        tanh(2 * sin(tau * (46 * t + 1.8 * (1 - exp(-42 * t)))) * exp(-9 * t)),
+      ),
+      snare: sample(
+        0.34,
+        (t, r, l, m) =>
+          (r * 0.55 + m + 0.6 * sin(tau * 167 * t)) * exp(-14 * t),
+      ),
+      hat: sample(0.13, (t, r, l, m) => (r - m) * exp(-42 * t)),
+      bass: sample(0.46, (t) => {
+        const x = tau * 41.2 * t;
+        return (
+          tanh(
+            2.4 * sin(x) +
+              sin(x * 2) +
+              0.6 * sin(x * 3.009) +
+              0.36 * sin(x * 6.02),
+          ) *
+          exp(-5 * t) *
+          Math.min(1, t * 170)
+        );
+      }),
+      lead: sample(0.69, (t) => {
+        const phase = tau * 329.6 * t + 0.52 * sin(30 * t);
+        return (
+          (sin(phase) + 0.6 * sin(2 * phase) + 0.32 * sin(phase * 0.501)) *
+          exp(-5 * t) *
+          Math.min(1, t * 120)
+        );
+      }),
+      riff: sample(0.55, (t) => {
+        const x = tau * 82.4 * t;
+        return (
+          (tanh(3 * sin(x) + sin(x * 1.5) + sin(x * 2.001)) +
+            tanh(3 * sin(x * 0.995) + sin(x * 1.496) + sin(x * 2.02))) *
+          0.5 *
+          exp(-4.9 * t) *
+          Math.min(t * 160, 1)
+        );
+      }),
+    };
+    this.motor = this.play("motor", 0, 1, true);
+    this.wind = this.play("wind", 0, 1, true);
+    this.beat = 0;
+    this.next = 0;
+    for (const load of this.samples)
+      load
+        .then(async (sample) => {
+          if (!sample) return;
+          const [name, data] = sample;
+          this.buffers[name] = await ac.decodeAudioData(data);
+          if (name === "engine") this.engine = this.play("engine", 0, 1, true);
+        })
+        .catch(() => {});
+  }
+  apply() {
+    if (!this.ac) return;
+    this.master.gain.setTargetAtTime(
+      this.s.mute ? 0 : 0.69,
+      this.ac.currentTime,
+      0.02,
+    );
+    this.music.gain.setTargetAtTime(
+      this.s.music / 81,
+      this.ac.currentTime,
+      0.02,
+    );
+    this.fx.gain.setTargetAtTime(this.s.sfx / 100, this.ac.currentTime, 0.02);
+  }
+  play(key, level, pitch = 1, loop = false, when = 0, bus = this.fx) {
+    if (!this.ac) return;
+    const src = this.ac.createBufferSource(),
+      gain = this.ac.createGain();
+    src.buffer = this.buffers[key];
+    src.loop = loop;
+    src.playbackRate.value = pitch;
+    gain.gain.value = level;
+    src.connect(gain);
+    gain.connect(bus);
+    src.start(when);
+    return { src, gain: gain.gain };
+  }
+  ping(hz, volume = 0.11, delay = 0, duration = 0.12) {
+    if (!this.ac) return;
+    const t = this.ac.currentTime + delay,
+      o = this.ac.createOscillator(),
+      g = this.ac.createGain();
+    o.type = "triangle";
+    o.frequency.value = hz;
+    o.connect(g);
+    g.connect(this.fx);
+    g.gain.setValueAtTime(volume, t);
+    g.gain.exponentialRampToValueAtTime(0.0001, t + duration);
+    o.start(t);
+    o.stop(t + duration);
+  }
+  event(k, e) {
+    const p = 0.89 + Math.random() * 0.21;
+    switch (k) {
+      case "gun":
+        this.play("gun", 0.215, p);
+        if (this.buffers.cannon) this.play("cannon", 0.48, p * 1.22);
+        break;
+      case "metal":
+        this.play("metal", 0.15, p);
+        break;
+      case "damage":
+        this.play("metal", 0.48, 0.5);
+        this.play("blast", 0.48, 1.36);
+        if (this.buffers.wreck) this.play("wreck", 0.9, 0.78);
+        break;
+      case "blast":
+        this.play("blast", 0.69, e.type === 3 ? 0.69 : p);
+        if (this.buffers.sub) this.play("sub", 0.69, p);
+        if (this.buffers.wreck) this.play("wreck", 0.74, p * 0.89);
+        this.play("kick", 0.34);
+        break;
+      case "detonate":
+        this.play("blast", 0.29, 1.5 * p);
+        break;
+      case "boost":
+      case "rocket":
+        this.play("boost", 0.73, k === "boost" ? 0.83 : 1.44);
+        break;
+      case "warning":
+        this.ping(970, 0.24);
+        this.ping(720, 0.21, 0.12);
+        break;
+      case "repair":
+      case "pit":
+        [440, 660, 880].forEach((v, i) => this.ping(v, 0.23, 0.09 * i, 0.38));
+        break;
+      case "rage":
+        this.play("blast", 0.48, 0.8);
+        this.ping(180, 0.26, 0.12, 0.61);
+        break;
+      case "boss":
+        this.play("bass", 0.65, 0.72);
+        break;
+      case "select":
+        this.play("metal", 0.18, 0.79);
+        this.ping(350, 0.18);
+        this.ping(660, 0.1, 0.05);
+        break;
+    }
+  }
+  update(g, active) {
+    if (!this.ac) return;
+    const now = this.ac.currentTime;
+    const rpm = active ? g.speed : 0;
+    if (this.engine) {
+      this.engine.gain.setTargetAtTime(active ? 0.153 : 0, now, 0.09);
+      this.engine.src.playbackRate.setTargetAtTime(
+        0.7 + rpm / 204 + (rpm % 62) / 156 + 0.05 * Math.sin(now * 3.6),
+        now,
+        0.083,
+      );
+    }
+    this.motor.gain.setTargetAtTime(
+      active ? (this.engine ? 0.087 : 0.165) : 0,
+      now,
+      0.06,
+    );
+    this.wind.gain.setTargetAtTime(active ? rpm / 815 : 0, now, 0.14);
+    this.motor.src.playbackRate.setTargetAtTime(
+      0.62 +
+        rpm / 195 +
+        (rpm % 62) / 185 +
+        0.055 * Math.sin(now * 3.6) +
+        0.04 * Math.sin(now * 1.45),
+      now,
+      0.085,
+    );
+    if (document.hidden || this.s.mute || !this.s.music) return;
+    if (this.next < now) this.next = now + 0.01;
+    while (this.next < now + 0.09) {
+      const i = this.beat++ % 64,
+        j = i % 16;
+      const root = [0, 0, 3, -2][Math.floor(i / 16)];
+      const note = 2 ** ((root + (j === 14 ? 7 : j === 11 ? 3 : 0)) / 12);
+      const hit = (k, l, p = 1) =>
+        this.play(k, l, p, false, this.next, this.music);
+      if ([0, 6, 8, 11].includes(j)) hit("kick", active ? 0.68 : 0.44);
+      if (j % 8 === 4) hit("snare", 0.32);
+      if (j % 2 === 0 || (active && j > 11))
+        hit("hat", j % 4 === 2 ? 0.18 : 0.087, 1 + Math.random() * 0.14);
+      if ([0, 3, 6, 8, 10, 11, 14].includes(j)) hit("bass", 0.46, note);
+      if ([0, 6, 8, 14].includes(j) || (active && j % 2 === 0))
+        hit("riff", active ? 0.24 : 0.12, note);
+      if (active && [0, 3, 6, 10, 14].includes(j)) {
+        const melody = [
+          0, 7, 12, 10, 7, 0, 7, 14, 12, 10, 3, 7, 10, 12, 15, 5, 3, 2, -2, 2,
+        ];
+        hit(
+          "lead",
+          0.115,
+          2 **
+            (melody[Math.floor(i / 16) * 5 + [0, 3, 6, 10, 14].indexOf(j)] /
+              12),
+        );
+      }
+      this.next += 15 / (active ? 141 : 102);
+    }
+  }
+}

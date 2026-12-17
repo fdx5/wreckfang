@@ -1,0 +1,40 @@
+<!doctype html>
+<html lang="ko">
+  <head>
+    <meta charset="UTF-8" />
+    <meta
+      name="viewport"
+      content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover"
+    />
+    <meta name="theme-color" content="#101316" />
+    <title>WRECKFANG • 레크팽</title>
+    <link rel="icon" href="/fang.svg" />
+    <link rel="preload" href="/cover.webp" as="image" />
+  </head>
+  <body>
+    <div id="art"></div>
+    <div id="embers"></div>
+    <div id="scene">
+      <canvas id="ground"></canvas><canvas id="actors"></canvas>
+    </div>
+    <div id="shade"></div>
+    <div id="hud" hidden>
+      <div id="score"></div>
+      <div id="route"></div>
+      <button id="pause" data-go="pause" aria-label="일시정지"></button>
+      <div id="status"></div>
+      <div id="speed"></div>
+      <div id="note"></div>
+      <div id="pad">
+        <button data-key="left">◀</button><button data-key="right">▶</button
+        ><i></i><button data-key="brake">감속</button
+        ><button data-key="rocket">미사일</button
+        ><button data-key="boost">부스트</button>
+      </div>
+    </div>
+    <main>
+      <div class="loading">WRECK<span>FANG</span></div>
+    </main>
+    <script type="module" src="/src/main.js"></script>
+  </body>
+</html>
