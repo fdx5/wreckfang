@@ -21,6 +21,8 @@ function dispose(scene) {
   scene.traverse((o) => {
     if (o.isInstancedMesh) o.dispose();
     if (o.geometry) geometries.add(o.geometry);
+    if (o.userData.lod)
+      for (const geo of Object.values(o.userData.lod)) geometries.add(geo);
     if (o.material) materials.add(o.material);
   });
   for (const g of geometries) g.dispose();
@@ -863,7 +865,18 @@ export class World {
       group.visible = look ? d > -520 && d < 90 : d > -156 && d < 490;
       if (group.visible)
         for (const child of group.children)
-          if (child.name === "loose-gravel") child.visible = d > -143 && d < 83;
+          if (child.name === "loose-gravel" || child.name === "fern")
+            child.visible = look ? d > -178 && d < 32 : d > -143 && d < 83;
+          else if (child.name === "evergreen" || child.name === "timber") {
+            child.visible = look ? d > -348 && d < 89 : d > -156 && d < 280;
+            const lod = child.userData.lod;
+            if (lod) {
+              const near =
+                Math.abs(d + 42) < (this.gl.shadowMap.enabled ? 166 : 114);
+              child.geometry = near ? lod.near : lod.far;
+              child.castShadow = near;
+            }
+          }
     }
     for (const bit of this.bits) {
       bit.age += dt;

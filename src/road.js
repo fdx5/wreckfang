@@ -3,7 +3,7 @@ import { stoneMaterial, textures } from "./scenery.js";
 
 // Coordinates are metres from the centreline and metres around the lap.
 // Use one continuous mesh so normals and masks interpolate across surface changes.
-export function roadSurface(track, macro) {
+export function roadSurface(track, macro, clock) {
   const mat = stoneMaterial("race", 0xffffff, 0.82, 1);
   mat.aoMap = null;
   mat.roughnessMap = null;
@@ -28,9 +28,10 @@ export function roadSurface(track, macro) {
     shader.uniforms.climate = {
       value: [0, 0.19, 0.66, 0.28, 0.37, 0.08][track.id],
     };
+    shader.uniforms.sunTime = clock;
     shader.uniforms.zone = { value: track.id };
     shader.vertexShader =
-      "attribute vec3 surface; varying vec3 vSurface;\n" +
+      "attribute vec4 surface; varying vec4 vSurface;\n" +
       shader.vertexShader.replace(
         "#include <begin_vertex>",
         "#include <begin_vertex>\nvSurface=surface;",
@@ -38,8 +39,8 @@ export function roadSurface(track, macro) {
     shader.fragmentShader =
       declarations +
       `
- uniform float climate,zone;
- varying vec3 vSurface;
+ uniform float climate,zone,sunTime;
+ varying vec4 vSurface;
  float pairTrack(float x){return abs(abs(x)-1.01);}
  float stripWear(float x,float w){return 1.-smoothstep(.054,w,pairTrack(x));}
  ` +
@@ -146,6 +147,12 @@ export function roadSurface(track, macro) {
     puddle=wetLine*.26;
     tar=mix(tar,soil,.59*shoulder);
  }
+ // Filled longitudinal saw-cuts follow the paving lanes. Small pools collect at the seam.
+ float joint=abs(abs(x+.013*sin(s*2.4)+.04*(field-.5))-3.29);
+ float sealLine=(1.-smoothstep(.012,.053,joint))*(1.-smoothstep(14.,42.,length(vViewPosition)));
+ tar*=1.-.51*sealLine;
+ puddle=max(puddle,climate*.65*sealLine*(1.-dirt));
+ if(zone==4.) puddle=max(puddle,.84*smoothstep(.54,.71,.53*field+drainage*1.15+.15*rut+.16*vSurface.w));
  diffuseColor.rgb=mix(tar,soil,dirt)*(1.-.46*puddle);
  float section=mod(s,610.);
  float roof=step(.52,climate)*smoothstep(604.,615.,s)*(1.-smoothstep(2410.,2440.,s));
@@ -194,6 +201,25 @@ export function roadSurface(track, macro) {
    outgoingLight=mix(outgoingLight,cold,dirt*.72);
  }
  outgoingLight=mix(outgoingLight,outgoingLight*.51+vec3(.17,.124,.071)*reflection*(.32+field*1.41),shade);
+ // Cloud fronts and dappled light in metres, anchored to the circuit.
+ vec2 castUV=vec2(x+.31*s,s);
+ float mist=texture2D(macro,castUV*.009+sunTime*vec2(.002,.003)).r;
+ float sunlight=smoothstep(.048,.185,mist);
+ float cover=0.;
+ if(zone==4.||zone==2.){
+    vec2 sway=vec2(.006*sin(sunTime*1.26+.61*x),.004*cos(sunTime*.87+s*.35));
+    float crown=texture2D(macro,castUV*vec2(.098,.074)+sway).r;
+    float lace=texture2D(macro,castUV*.47+sway*2.).r;
+    cover=smoothstep(.16,.36,crown*1.41+lace*.69+.063*shoulder)*(zone==4.?1.:.47);
+ }
+ vec3 day=mix(vec3(.81,.86,.94),vec3(1.22,1.14,1.04),sunlight);
+ outgoingLight*=mix(day,vec3(.43,.55,.64),cover*(1.-vSurface.w));
+ float grazing=pow(1.-clamp(dot(normal,normalize(vViewPosition)),0.,1.),4.);
+ outgoingLight+=mix(vec3(.39,.58,.78),vec3(.077,.141,.109),cover)*grazing*puddle*.46*(1.-vSurface.w);
+ if(zone==4.){
+   float lamp=exp(-abs(abs(x)-8.87)*.71-abs(mod(s+4.5,9.)-4.5)*.98);
+   outgoingLight+=vSurface.w*vec3(1.,.41,.105)*lamp*(.41+2.3*puddle);
+ }
  #include <opaque_fragment>
  `,
         );
@@ -245,7 +271,7 @@ export function roadMesh(track, mat, first, end) {
         a.u.y - a.r.y * slope,
         a.u.z - a.r.z * slope,
       );
-      surface.push(dirt, apex, load);
+      surface.push(dirt, apex, load, a.cave ? 1 : 0);
       uv.push(x, i);
       if (i > first && j > 0)
         idx.push(
@@ -261,7 +287,7 @@ export function roadMesh(track, mat, first, end) {
   g.setAttribute("position", new T.Float32BufferAttribute(pos, 3));
   g.setAttribute("uv", new T.Float32BufferAttribute(uv, 2));
   g.setAttribute("normal", new T.Float32BufferAttribute(normal, 3));
-  g.setAttribute("surface", new T.Float32BufferAttribute(surface, 3));
+  g.setAttribute("surface", new T.Float32BufferAttribute(surface, 4));
   g.setIndex(idx);
   const mesh = new T.Mesh(g, mat);
   mesh.receiveShadow = true;

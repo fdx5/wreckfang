@@ -722,7 +722,8 @@ body.play {
     center,
     center var(--strip);
 }
-.select .circuit:nth-child(n + 4) {
+.select .circuit:nth-child(4),
+.select .circuit:nth-child(6) {
   background-size:
     auto,
     100% 300%;

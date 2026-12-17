@@ -8,7 +8,7 @@ export function ridges(scene, id) {
   const positions = [],
     indices = [],
     uv = [];
-  const alpine = id === 2 || id === 3;
+  const alpine = id === 2 || id === 3 || id === 4;
   const count = 512;
   const profile = [
     [-134, -103],
@@ -99,6 +99,21 @@ export function ridges(scene, id) {
      face=mix(vec3(.07,.105,.16)*(.59+1.66*grain),vec3(.69,.82,.93),deposit)*(.59+fractures*.54+sun*.18);
   }else if(zone==5.){
      face=mix(vec3(.24,.21,.16),vec3(.035,.146,.075),smoothstep(-1.,6.,world.y+grain*3.))*(grain*1.4+.65+sun*.32);
+  }
+  // A second, anisotropic scale breaks up repeated strata and deepens gullies.
+  vec2 veinUV=coord*vec2(.71,2.18)+vec2(.05,.14)*grain;
+  vec2 cuts=texture2D(rock,veinUV).rg;
+  float shelf=smoothstep(.24,.6,abs(n.y)+.26*cuts.y);
+  float exposure=clamp(grain+cuts.x*.77+sun*.26,.0,1.);
+  face*=.66+.59*exposure+.14*shelf;
+  if(zone==0.||zone==1.){
+    float seam=sin(world.y*.32+cuts.y*1.72+coord.x*.382);
+    face*=mix(vec3(.67,.57,.49),vec3(1.36,1.18,1.01),smoothstep(-.84,.83,seam));
+    face+=vec3(.19,.09,.032)*shelf;
+  }
+  if(zone==2.||zone==4.){
+    float treeline=1.-smoothstep(24.,126.,world.y+grain*26.);
+    face=mix(face,vec3(.035,.125,.074)*(.33+exposure*1.9),treeline*shelf);
   }
   float distanceFog=smoothstep(113.,749.,d);
   float dust=1.-smoothstep(-44.,62.,world.y);

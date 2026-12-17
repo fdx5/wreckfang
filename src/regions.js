@@ -60,32 +60,49 @@ export function region(scene, track) {
     water.layers.enable(2);
     scene.add(water);
   }
-  let snow;
-  if (ice) {
+  // World-space motes wrap outside the visible sphere, not in screen space.
+  const [count, r, g, b, vx, vy, size, density] = [
+    [1030, 1, 0.76, 0.48, 2.4, -0.27, 16, 0.46],
+    [780, 1, 0.64, 0.34, 1.8, 0.74, 19, 0.57],
+    [2650, 0.65, 0.85, 1, 3.1, -12, 39, 0.35],
+    [3700, 0.95, 1, 1, 2, -3.1, 17, 0.78],
+    [1350, 1, 0.91, 0.54, 0.97, -0.63, 22, 0.76],
+    [710, 0.82, 0.96, 1, 3.2, 0.41, 15, 0.44],
+  ][track.id];
+  {
     const geo = new T.BufferGeometry();
     const points = Float32Array.from(
-      { length: 3700 * 3 },
+      { length: count * 3 },
       (_, i) => noise(i) * 54 - 27,
     );
     geo.setAttribute("position", new T.BufferAttribute(points, 3));
-    snow = new T.Points(
+    const motes = new T.Points(
       geo,
       new T.ShaderMaterial({
         transparent: true,
         depthWrite: false,
-        uniforms: { t: clock },
-        vertexShader: `uniform float t;varying float alpha;
-      void main(){vec3 p=position+vec3(t*2.,-t*3.1,0.);
+        uniforms: {
+          t: clock,
+          wind: { value: new T.Vector2(vx, vy) },
+          size: { value: size },
+          tint: { value: new T.Vector4(r, g, b, density) },
+        },
+        vertexShader: `uniform float t,size;uniform vec2 wind;varying float alpha;
+      void main(){vec3 p=position+vec3(wind*t,.45*sin(.91*t+position.x));
         vec3 d=mod(p-cameraPosition+27.,54.)-27.;
         vec4 v=viewMatrix*vec4(cameraPosition+d,1.);
-        alpha=.78*smoothstep(1.2,4.,-v.z)*(1.-smoothstep(17.,26.,length(d)));
-        gl_PointSize=clamp(17./max(1.,-v.z),1.,3.);
+        alpha=smoothstep(1.2,4.,-v.z)*(1.-smoothstep(17.,26.,length(d)));
+        gl_PointSize=clamp(size/max(1.,-v.z),1.,size*.24);
         gl_Position=projectionMatrix*v;}`,
-        fragmentShader: `varying float alpha;void main(){gl_FragColor=vec4(.95,1.,1.,alpha*(1.-smoothstep(.18,.5,length(gl_PointCoord-.5))));}`,
+        fragmentShader: `uniform vec4 tint; varying float alpha;void main(){
+        vec2 d=gl_PointCoord-.5;
+        ${track.id === 2 ? "d.x=(d.x+d.y*.28)*3.1;" : ""}
+        gl_FragColor=vec4(tint.rgb,tint.a*alpha*(1.-smoothstep(.14,.5,length(d))));}`,
       }),
     );
-    snow.frustumCulled = false;
-    scene.add(snow);
+    motes.frustumCulled = false;
+    motes.userData.skipProbe = true;
+    scene.add(motes);
   }
   return clock;
 }
@@ -122,6 +139,43 @@ export function cavern(i, p, quad, rock, glow, slab) {
       (i + 1) / 5,
       (n + 1) / 5,
     ]);
+  }
+  // Mineral flutes grow inward from the actual arch and vary in length within each cluster.
+  if (noise(i * 5 + 12) < 0.103 && i > start + 2 && i < end - 3) {
+    const center = 10 + noise(i) * 16;
+    for (let j = 0; j < 2 + noise(i + 82) * 6; j++) {
+      const u = i + j * 0.58;
+      const n = center + 3.2 * (noise(i + j + 83) - 0.5);
+      const origin = section(u, n);
+      const axis = p(u, 0, 0).sub(origin);
+      const len = Math.min(
+        axis.length() * 0.225,
+        0.61 + noise(i + j * 13) * 1.59,
+      );
+      axis.normalize();
+      const girth = 0.26 + len * 0.24;
+      let last;
+      for (let ring = 0; ring < 5; ring++) {
+        const radius = girth * [1.65, 1.14, 0.81, 0.44, 0.108][ring];
+        const row = Array.from({ length: 10 }, (_, k) => {
+          const angle = ((k % 9) * 2 * Math.PI) / 9;
+          const w = radius * (0.83 + 0.31 * noise(i + (k % 9) * 71 + j));
+          return origin
+            .clone()
+            .addScaledVector(axis, len * ring * 0.25 - 0.32)
+            .add(new T.Vector3(w * sin(angle), 0, w * cos(angle)));
+        });
+        if (last)
+          for (let k = 0; k < 9; k++)
+            quad(rock, last[k], last[k + 1], row[k + 1], row[k], [
+              u / 5 + k / 14,
+              n / 5 + (ring - 1) / 11,
+              u / 5 + (k + 1) / 14,
+              n / 5 + ring / 11,
+            ]);
+        last = row;
+      }
+    }
   }
   if (i === start || i === end - 1) {
     const s = i === start ? start : end,
@@ -206,7 +260,7 @@ export function glacier(i, side, rocks) {
       1.38,
     );
 }
-export function palmLeaves() {
+export function palmLeaves(clock) {
   const mat = new T.MeshStandardMaterial({
     vertexColors: true,
     side: T.DoubleSide,
@@ -214,11 +268,12 @@ export function palmLeaves() {
     alphaToCoverage: true,
   });
   mat.onBeforeCompile = (s) => {
+    s.uniforms.breeze = clock;
     s.vertexShader =
-      "varying vec2 leafUV;\n" +
+      "uniform float breeze; varying vec2 leafUV;\n" +
       s.vertexShader.replace(
         "#include <begin_vertex>",
-        "#include <begin_vertex>\nleafUV=uv;",
+        "#include <begin_vertex>\nleafUV=uv; float arc=uv.x*uv.x; transformed.x+=arc*(.17+.22*sin(1.79*breeze+position.z*.29+position.x*.47)); transformed.y+=arc*.19*sin(2.41*breeze+position.x*.89+uv.y*.5);",
       );
     s.fragmentShader =
       "varying vec2 leafUV;\n" +
@@ -232,10 +287,10 @@ export function palmLeaves() {
      float slit=abs(fract(f)-.5);
      float edge=smoothstep(.04,.98,v);
      float aa=clamp(fwidth(f),.003,.6);
-     if(v>.78+.215*seed&&aa<.57)discard;
-     float mask=1.-smoothstep(.49-edge*.135-aa*.36,.49-edge*.135+aa*.36,slit);
+     if(v>.64+.35*seed&&aa<.57)discard;
+     float mask=1.-smoothstep(.49-edge*.217-aa*.36,.49-edge*.217+aa*.36,slit);
      if(mask<.48&&aa<.48&&v>.14)discard;
-     diffuseColor.rgb*=.78+.54*seed+.28*mask;
+     diffuseColor.rgb*=.61+.42*seed+.21*mask;
      diffuseColor.rgb+=vec3(.16,.13,.022)*(1.-smoothstep(.01,.06,v));
    `,
       );
@@ -245,7 +300,7 @@ export function palmLeaves() {
 export function coast(i, side, p, quad, mat, fronds) {
   // Curved palm trunks and folded fronds. Keep the seaward side open.
   const n = i + side * 361;
-  if (n % 23 === 0 && (side > 0 || noise(n) > 0.58)) {
+  if (noise(n * 17) < (side > 0 ? 0.075 : 0.033)) {
     const h = 6.8 + noise(n + 3) * 5.2,
       x = side * (12.2 + noise(n) * 3.7);
     const at = (v, j) =>
@@ -274,16 +329,18 @@ export function coast(i, side, p, quad, mat, fronds) {
         );
     }
     const crown = at(1, 0);
-    for (let j = 0; j < 14; j++) {
+    for (let j = 0; j < 21; j++) {
       const a = j * 2.4 + n;
-      const len = 3.1 + 1.9 * noise(n + j);
+      const len = 2.39 + 2.39 * noise(n + j);
       const tip = (t, b) =>
         crown
           .clone()
           .add(
             new T.Vector3(
               len * t * cos(a) - b * sin(a),
-              t * (2.4 + 2 * sin(j * 71)) - 4.1 * t * t - abs(b) * 0.38,
+              t * (2.88 + 2.36 * sin(j * 71)) -
+                3.91 * t * t -
+                abs(b) * (0.68 + 0.21 * sin(a)),
               len * t * sin(a) + b * cos(a),
             ),
           );
@@ -291,7 +348,7 @@ export function coast(i, side, p, quad, mat, fronds) {
         const t = k / 6,
           u = (k + 1) / 6;
         for (const d of [-1, 1]) {
-          const width = (v) => (0.031 + 0.59 * sin(0.12 + 2.99 * v)) * d;
+          const width = (v) => (0.031 + 0.49 * sin(0.12 + 2.99 * v)) * d;
           quad(
             fronds,
             tip(t, 0),
@@ -299,7 +356,7 @@ export function coast(i, side, p, quad, mat, fronds) {
             tip(u + 0.058, width(u)),
             tip(t + 0.058, width(t)),
             [t, 0, u, d],
-            [0x588338, 0x2c6935, 0x8eaa38, 0x387442][j % 4],
+            [0x548236, 0x1d5738, 0x769a41, 0x2a623e][j % 4],
           );
         }
       }

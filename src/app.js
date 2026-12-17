@@ -11,6 +11,7 @@ import {
 } from "./drivers.js";
 import { asset } from "./assets.js";
 import horizons from "./horizons.webp";
+import woodlandPreview from "./echo.jpg";
 import tempest from "./tempest.webp";
 import {
   Controls,
@@ -375,7 +376,9 @@ function menu(next) {
                 ? tempest
                 : i < 3
                   ? asset(["vista", "refinery", "storm"][i] + ".webp")
-                  : horizons;
+                  : i === 4
+                    ? woodlandPreview
+                    : horizons;
             const surface = [
               "비포장",
               "비포장",
@@ -409,7 +412,7 @@ function menu(next) {
       "RACE SCHOOL",
       "조작법",
       `<div class="tabs"><button data-go="pcGuide" aria-pressed="${!touchGuide}">PC 키 설정</button><button data-go="touchGuide" aria-pressed="${touchGuide}">터치 설정</button></div>
-      ${hints}<p>주황색 보급품으로 다른 차의 무기를 얻으세요. ${touchGuide ? "무기 이름을 눌러" : keyName("weapon") + " 키로"} 고유 무기와 전환합니다. 파괴되면 획득 무기를 잃습니다.</p>`,
+      ${hints}<p>앞차 뒤에서 ‘추월 준비’가 뜨면 2.5초 안에 부딪히지 않고 앞질러 보세요. 니트로가 25 충전되고 3초 동안 니트로 가속이 강해집니다.</p><p>주황색 보급품으로 다른 차의 무기를 얻으세요. ${touchGuide ? "무기 이름을 눌러" : keyName("weapon") + " 키로"} 고유 무기와 전환합니다. 파괴되면 획득 무기를 잃습니다.</p>`,
     );
   } else if (mode === "options")
     main.innerHTML = page(
@@ -457,7 +460,7 @@ function menu(next) {
         ? "CHAMPIONSHIP　 /　 ROUND 0" + (round + 1)
         : "FINISH　 /　 " + tracks[round][1],
       title,
-      `<p>클린 코너 ${game.player.clean}　·　격파 ${game.player.destroyed}<br>${place}위　·　${time(game.player.finish)}　·　BEST LAP　${time(Math.min(...game.player.splits))} ${personBest || lapBest ? " ★" : ""}</p>
+      `<p>클린 코너 ${game.player.clean}　·　추월 ${game.player.passes}　·　격파 ${game.player.destroyed}<br>${place}위　·　${time(game.player.finish)}　·　BEST LAP　${time(Math.min(...game.player.splits))} ${personBest || lapBest ? " ★" : ""}</p>
  <div class="standings">${leaderboard.map((c, i) => '<div class="' + (c.id ? "" : "mine") + '"><strong>' + (i + 1) + "</strong><span>" + c.name + "</span>" + time(c.finish) + (cupMode ? "　 " + c.points + " PTS" : "") + "</div>").join("")}</div>` +
         (cupMode && round < tracks.length - 1
           ? button("cup", "flag", "다음 경기", true)
@@ -476,6 +479,10 @@ function resize() {
 function event(name, e) {
   if (name === "count") {
     audio.ping(e ? 440 : 990, 0.4, 0, e ? 0.14 : 0.54);
+    return;
+  }
+  if (name === "overtake") {
+    audio.event(name, e);
     return;
   }
   if (name === "lap") {
@@ -1002,7 +1009,7 @@ function updateHud() {
   );
   set(
     "#status",
-    `<div>${icon("shield")} HP <b>${c.hp} / ${c.maxHP}</b></div>${bar(c.hp / c.maxHP, c.hp > c.maxHP * 0.28 ? "#fff1dc" : "#ff4122")}<div>${icon("bolt")} ${c.turbo && c.boost < 1 ? "지속 분사" : "NITRO"} <kbd>${keyName("boost")}</kbd></div>${bar(c.boost / 100, "#75e4ff")}`,
+    `<div>${icon("shield")} HP <b>${c.hp} / ${c.maxHP}</b></div>${bar(c.hp / c.maxHP, c.hp > c.maxHP * 0.28 ? "#fff1dc" : "#ff4122")}<div>${icon("bolt")} ${c.surge > 0 ? "SURGE " + c.surge.toFixed(1) : g.tow?.ready ? "추월 " + g.tow.remaining.toFixed(1) : c.turbo && c.boost < 1 ? "지속 분사" : "NITRO"} <kbd>${keyName("boost")}</kbd></div>${bar(c.boost / 100, c.surge > 0 ? "#a9ff56" : g.tow?.ready ? "#ffb343" : "#75e4ff")}`,
   );
   set(
     "#speed",
@@ -1016,13 +1023,19 @@ function updateHud() {
         ? "주무기 과열"
         : c.drift
           ? "DRIFT " + Math.round(c.charge * 100) + "%"
-          : c.turbo
-            ? "NITRO"
-            : c.draft
-              ? "SLIPSTREAM"
-              : g.track.at(c.s).dirt
-                ? ["GRAVEL", "GRAVEL", "GRAVEL", "ICE", "FOREST", "SAND"][round]
-                : "";
+          : c.surge > 0
+            ? (c.turbo ? "SURGE " : "니트로 강화 ") + c.surge.toFixed(1) + " s"
+            : g.tow?.ready
+              ? "추월 준비　" + g.tow.remaining.toFixed(1)
+              : c.turbo
+                ? "NITRO"
+                : c.draft
+                  ? "SLIPSTREAM"
+                  : g.track.at(c.s).dirt
+                    ? ["GRAVEL", "GRAVEL", "GRAVEL", "ICE", "FOREST", "SAND"][
+                        round
+                      ]
+                    : "";
 
   const ahead = g.corner(c);
   const item = c.item ? supplies[c.item] : ["빈 슬롯", 0xa0aab4];

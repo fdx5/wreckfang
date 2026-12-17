@@ -121,8 +121,7 @@ try {
     }
     assert.ok(
       ![...loaded].some(
-        (url) =>
-          url.includes("lago_disola") || url.includes("rainforest_trail"),
+        (url) => url.includes("lago_disola") || url.includes("fir-spray"),
       ),
       "Inactive course textures should stay unloaded",
     );

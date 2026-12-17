@@ -5,12 +5,12 @@ import { textures } from "./scenery.js";
 // picker doubles as a fallback if the full-size panorama cannot load.
 const zones = [
   ["lago_disola", "snow_02"],
-  ["rainforest_trail", "leaves_forest_ground"],
+  [null, "leaves_forest_ground"],
   ["kloofendal_48d_partly_cloudy_puresky", "coast_sand_01"],
 ];
 const path = (key) => new URL(`./terrain/${key}.webp`, import.meta.url).href;
 let active;
-export let horizon;
+export let horizon, grove;
 export async function loadDetail(id, renderer) {
   if (active === id) return;
   const region = zones[id - 3];
@@ -32,6 +32,7 @@ export async function loadDetail(id, renderer) {
     owned.push(t);
     t.wrapS = T.RepeatWrapping;
     if (!sky) t.wrapT = T.RepeatWrapping;
+    if (name === "fern") t.flipY = false;
     if (!name.endsWith("-nor_gl")) t.colorSpace = T.SRGBColorSpace;
     t.anisotropy = sky ? 2 : anisotropy;
     return t;
@@ -43,14 +44,38 @@ export async function loadDetail(id, renderer) {
     ]);
     return { map, normalMap };
   };
+  async function loadFern(uri) {
+    const response = await fetch(uri);
+    if (!response.ok) throw Error("Fern download failed");
+    const buffer = await response.arrayBuffer();
+    if (buffer.byteLength !== 22976) throw Error("Incomplete fern geometry");
+    return buffer;
+  }
+  const forest = async () => {
+    const uri = new URL("./fern.bin", import.meta.url).href;
+    const [bark, sprays, fern, data] = await Promise.all([
+      read("fir-bark"),
+      read("fir-spray"),
+      read("fern"),
+      loadFern(uri).catch(() =>
+        loadFern(
+          uri.replace(
+            "https://cdn.jsdelivr.net/gh/",
+            "https://fastly.jsdelivr.net/gh/",
+          ),
+        ),
+      ),
+    ]);
+    return { bark, sprays, fern, data };
+  };
   let next = [];
   try {
-    if (region)
-      next = await Promise.all([
-        read(region[0], true),
-        pair(region[1]),
-        id === 4 ? pair("rock_face_03") : null,
-      ]);
+    next = await Promise.all([
+      region?.[0] ? read(region[0], true) : null,
+      region ? pair(region[1]) : null,
+      id === 4 ? pair("rock_face_03") : null,
+      id === 2 || id === 4 ? forest() : null,
+    ]);
     active = id;
   } catch (error) {
     active = undefined;
@@ -62,11 +87,14 @@ export async function loadDetail(id, renderer) {
   }
   for (const t of [
     horizon,
+    grove?.bark,
+    grove?.sprays,
+    grove?.fern,
     ...Object.values(textures.local || {}),
     ...Object.values(textures.vault || {}),
   ])
     t?.dispose();
-  [horizon, textures.local, textures.vault] = next;
+  [horizon, textures.local, textures.vault, grove] = next;
 }
 
 // The tunnel uses a continuous chart in metres, with warm pools of light

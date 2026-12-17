@@ -57,7 +57,16 @@ export function vegetation(map, clock) {
   };
   return mat;
 }
-export function verge(track, group, first, end, leaves, quad, slab) {
+export function verge(
+  track,
+  group,
+  first,
+  end,
+  leaves,
+  quad,
+  slab,
+  modeled = false,
+) {
   const pine = track.id === 2 || track.id === 4;
   const seed = track.id * 9871;
   // Cross curved sections through the trunk so branches fill out the
@@ -132,21 +141,7 @@ export function verge(track, group, first, end, leaves, quad, slab) {
           pine ? 0xbccaa2 : 0xe6d9b3,
         );
       }
-      if (coast) {
-        if (n % 29 === 0 && hash(n + 76) > 0.28) {
-          const h = 5.8 + hash(n + 122) * 6;
-          plant(
-            i,
-            side * (13.6 + hash(n + 2) * 2.1),
-            -1.84,
-            h * 0.77,
-            h,
-            6,
-            0xfff1ca,
-          );
-        }
-        continue;
-      }
+      if (coast) continue;
       if (!pine) {
         if (n % 11 === 0 && hash(n + 29) > 0.3)
           plant(
@@ -160,6 +155,7 @@ export function verge(track, group, first, end, leaves, quad, slab) {
           );
         continue;
       }
+      if (forest && modeled) continue;
       if (n % 4 === 0 && hash(n + 49) > 0.12) {
         const h = 12 + hash(n + 78) * 13;
         const tile =
@@ -175,7 +171,8 @@ export function verge(track, group, first, end, leaves, quad, slab) {
           1,
         );
       }
-      if (n % 5 !== 0 || hash(n + 212) < (forest ? 0.13 : 0.27)) continue;
+      if (modeled || n % 5 !== 0 || hash(n + 212) < (forest ? 0.13 : 0.27))
+        continue;
       const x = side * (14.2 + hash(n + 132) * 4.9);
       const h = 7 + hash(n + 176) * 12;
       const tile =

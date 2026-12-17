@@ -482,6 +482,8 @@ function driver(i, kit, random) {
     smolder: 0,
     destroyed: 0,
     clean: 0,
+    passes: 0,
+    surge: 0,
     off: false,
     invalid: false,
     wallHits: 0,
@@ -543,6 +545,8 @@ export class Race {
     this.notice = "";
     this.toast = 0;
     this.contacts = new Map();
+    this.passedLap = new Uint8Array(this.cars.length);
+    this.tow = null;
     this.pads = Array.from({ length: 8 }, (_, i) =>
       [-1, 1].map((side, j) => ({
         s: Math.round(course.length * (0.067 + i * 0.12)),
@@ -1254,7 +1258,15 @@ export class Race {
         c.wounds = {};
         c.incendiary = null;
         c.ignite = c.smolder = 0;
-        c.burn = c.jam = c.kick = c.slide = c.charge = c.shield = c.guard = 0;
+        c.surge =
+          c.burn =
+          c.jam =
+          c.kick =
+          c.slide =
+          c.charge =
+          c.shield =
+          c.guard =
+            0;
         c.item = "shield";
         c.pickupWeapon = null;
         c.weapon = builds[c.kit].weapon;
@@ -1277,7 +1289,7 @@ export class Race {
       }
       if (!c.ignite) c.smolder = 0;
     }
-    for (const key of ["guard", "deflect", "jam", "kick", "shift"])
+    for (const key of ["guard", "deflect", "jam", "kick", "shift", "surge"])
       c[key] = max(0, c[key] - dt);
     if (!c.guard) c.shield = 0;
     c.ghost = max(0, c.ghost - dt);
@@ -1363,16 +1375,17 @@ export class Race {
     const output = boost ? (c.kick ? 1 : 0.66 + 0.34 * clamp(c.boost / 15)) : 0;
     c.thrust += (output - c.thrust) * min(1, dt * (boost ? 14 : 9));
     const pace = 1 + Math.max(0, control.chase || 0) * 0.065;
+    const surge = c.surge > 0 && control.boost;
     const top =
       pace * c.top * (dirt ? builds[c.kit].pace : 1) +
       (draft ? 4.5 : 0) +
-      (boost ? 19 * c.thrust : 0);
+      (boost ? (surge ? 23 : 19) * c.thrust : 0);
     const accel = c.braking
       ? -34 * grip
       : boost
         ? c.kick > 0
           ? 31
-          : 22 * output
+          : (surge ? 27 : 22) * output
         : control.gas
           ? c.accel * pace * pace * (1 - 0.62 * (c.v / top) ** 2)
           : -5.5;
@@ -1507,12 +1520,71 @@ export class Race {
       }
     }
   }
+  // Follow a single car, break out of its wake, then clear its nose.
+  // Use standings distance here so lapped traffic cannot grant a pass.
+  pursuit(dt) {
+    const p = this.player;
+    const valid = (c) => !c.dead && !c.finish && !c.ghost && !c.off && c.v > 20;
+    if (!valid(p) || p.jam || this.touched) {
+      this.tow = null;
+      return;
+    }
+    if (!this.tow) {
+      let closest = 25;
+      for (const car of this.cars) {
+        const gap = car.s - p.s;
+        if (
+          car.id &&
+          valid(car) &&
+          this.passedLap[car.id] !== p.lap &&
+          gap > 5 &&
+          gap < closest &&
+          abs(car.x - p.x) < 1.9
+        ) {
+          this.tow = { car, time: 0, ready: false, remaining: 2.5 };
+          closest = gap;
+        }
+      }
+    }
+    if (!this.tow) return;
+    const tow = this.tow,
+      rival = tow.car;
+    const dz = rival.s - p.s,
+      dx = rival.x - p.x;
+    if (!valid(rival) || dz > 27 || abs(dx) > 6.4) {
+      this.tow = null;
+      return;
+    }
+    if (!tow.ready) {
+      if (dz < 4 || dz >= 25 || abs(dx) >= 1.9) {
+        this.tow = null;
+        return;
+      }
+      tow.time += dt;
+      tow.ready = tow.time >= 0.4;
+      return;
+    }
+    tow.remaining -= dt;
+    if (tow.remaining <= 0) {
+      this.tow = null;
+      return;
+    }
+    if (dz > -5) return;
+    this.tow = null;
+    this.passedLap[rival.id] = p.lap;
+    p.passes++;
+    p.boost = min(100, p.boost + 25);
+    p.surge = 3;
+    this.message("클린 추월　+25 NITRO", 1.19);
+    this.emit("overtake", { c: p, rival, side: sign(dx) });
+  }
   bump(a, b) {
     if (a.finish || b.finish || a.ghost || b.ghost || a.dead || b.dead) return;
     const dz = this.gap(a, b),
       dx = b.x - a.x;
     const plane = contactPlane(a, b, dx, dz);
     if (!plane) return;
+    if (!a.id || !b.id) this.touched = true;
     const {
       lateral: side,
       dir,
@@ -1561,10 +1633,12 @@ export class Race {
       this.emit("count", max(0, Math.ceil(-this.t)));
     if (this.t < 0) return;
     this.toast = max(0, this.toast - dt);
+    this.touched = false;
     for (const c of this.cars) this.advance(c, dt, input);
     for (let i = 0; i < 8; i++)
       for (let j = i + 1; j < 8; j++) this.bump(this.cars[i], this.cars[j]);
     this.projectiles(dt);
+    this.pursuit(dt);
     this.results.sort((a, b) => a.finish - b.finish);
   }
 }

@@ -1,7 +1,8 @@
+import { reflections, mixTraffic } from "./acoustics.js";
 import { asset, binaryAsset, backup } from "./assets.js";
 import { builds } from "./race.js";
 const tau = Math.PI * 2;
-// Synthesise short, reusable samples once. Only the engine and wind run continuously.
+// Reuse decoded samples across every race.
 export class Audio {
   constructor(settings) {
     this.s = settings;
@@ -291,7 +292,8 @@ export class Audio {
     this.tyreFilter.Q.value = 0.24;
     this.tyreFilter.connect(this.fx);
     this.skid = this.play("skid", 0, 1, true, 0, this.tyreFilter);
-    this.rivals = this.play("motor", 0, 1, true);
+    this.room = reflections(ac, this.fx, this.master);
+    this.traffic = [];
     // Stream the full track instead of decoding two minutes of stereo into RAM.
     const song = (this.song = new window.Audio());
     song.crossOrigin = "anonymous";
@@ -390,6 +392,11 @@ export class Audio {
       note.src.stop(start + len + 0.01);
     };
     switch (k) {
+      case "overtake":
+        tap("vent", 0.19, 1.28, 0, e.side * 0.48, 0.34);
+        this.ping(660, 0.046, 0, 0.116);
+        this.ping(990, 0.049, 0.087, 0.22);
+        break;
       case "shift":
         this.blip = now + (e.up ? 0.072 : 0.179);
         if (!e.up) {
@@ -688,44 +695,45 @@ export class Audio {
     const p = g?.player;
     const rolling = active && !p.dead;
     const dirt = rolling && g.track.at(p.s).dirt;
-    const rival =
-      rolling &&
-      g.cars
-        .slice(1)
-        .filter((c) => (!c.finish || c.runout < 8) && !c.dead)
-        .sort((a, b) => Math.abs(g.gap(p, a)) - Math.abs(g.gap(p, b)))[0];
-    this.rivals.gain.setTargetAtTime(
-      rival ? Math.max(0, 0.22 - Math.abs(g.gap(p, rival)) * 0.004) : 0,
-      now,
-      0.08,
-    );
-    if (rival)
-      this.rivals.src.playbackRate.setTargetAtTime(
-        0.95 +
-          rival.v / 39 +
-          Math.max(-0.4, Math.min(0.4, (rival.v - p.v) * 0.02)),
-        now,
-        0.14,
-      );
+    mixTraffic(this, g, rolling, now);
+    const zone = g?.track.id;
+    const snow = zone === 3,
+      forest = zone === 4,
+      beach = zone === 5;
     const scrub = rolling ? p.scrub : 0;
     const sandSpeed = dirt ? Math.min(1, p.v / 64) : 0;
     if (sandSpeed && now >= this.nextSand) {
       this.nextSand = now + 0.42 + Math.random() * 1.09;
       this.grain = 0.82 + Math.random() * 0.36;
     }
-    this.gravel.gain.setTargetAtTime(0.15 * Math.sqrt(sandSpeed), now, 0.14);
+    this.gravel.gain.setTargetAtTime(
+      (snow ? 0.017 : beach ? 0.051 : forest ? 0.113 : 0.15) *
+        Math.sqrt(sandSpeed),
+      now,
+      0.14,
+    );
     this.gravel.src.playbackRate.setTargetAtTime(
-      0.59 + 0.39 * sandSpeed + 0.1 * this.grain,
+      (snow ? 0.29 : forest ? 0.46 : 0.59) +
+        0.39 * sandSpeed +
+        0.1 * this.grain,
       now,
       0.24,
     );
     this.sandFilter.frequency.setTargetAtTime(
-      (820 + 1280 * sandSpeed + 620 * scrub) * this.grain,
+      (snow
+        ? 1710 + 1630 * scrub
+        : beach
+          ? 510 + 850 * sandSpeed
+          : forest
+            ? 750 + 1160 * scrub
+            : 820 + 1280 * sandSpeed + 620 * scrub) * this.grain,
       now,
       0.22,
     );
     this.sand.gain.setTargetAtTime(
-      sandSpeed * (0.068 + 0.086 * scrub) * this.grain,
+      sandSpeed *
+        ((snow ? 0.142 : beach ? 0.126 : 0.068) + 0.086 * scrub) *
+        this.grain,
       now,
       0.15,
     );
@@ -808,7 +816,12 @@ export class Audio {
       0.713 + 0.028 * Math.sin(now * 15),
       0.051,
     );
-    loop(this.wind, 0.656 * speed ** 2, 0.72 + speed * 0.72, 0.108);
+    loop(
+      this.wind,
+      (p?.draft ? 0.38 : 0.656) * speed ** 2,
+      0.72 + speed * 0.72,
+      0.108,
+    );
     if (rolling && p.v > 27 && this.drive > 0.73 && drive <= 0.73) {
       this.play("crackle", 0.177, 0.742, false, now + 0.051);
       const release = this.play("jet", 0.189, 0.83, false, now);
@@ -823,26 +836,6 @@ export class Audio {
       this.play("bark", 0.081, 0.73, false, now + 0.145);
     }
     this.drive = drive;
-    if (rolling && !dirt && p.v > 37) {
-      const post = Math.floor(p.s / 24);
-      if (this.post !== post) {
-        const whoosh = this.play(
-          "wind",
-          0,
-          2.23,
-          false,
-          0,
-          this.fx,
-          Math.sign(p.x) * 0.63,
-        );
-        if (whoosh) {
-          whoosh.gain.linearRampToValueAtTime(speed ** 2 * 0.47, now + 0.037);
-          whoosh.gain.exponentialRampToValueAtTime(0.0001, now + 0.235);
-          whoosh.src.stop(now + 0.25);
-        }
-        this.post = post;
-      }
-    }
     if (this.song && !this.song.error) {
       this.song.volume = active ? 0.84 : 0.54;
       return;

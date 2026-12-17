@@ -1,4 +1,5 @@
-import { horizon, caveStone } from "./detail.js";
+import { woodland } from "./woodland.js";
+import { horizon, caveStone, grove } from "./detail.js";
 import { textureAsset } from "./assets.js";
 import {
   region,
@@ -93,11 +94,23 @@ function skyBox(map, haze, id) {
     vertexShader: `varying vec3 v;void main(){v=position;gl_Position=projectionMatrix*vec4(mat3(viewMatrix)*position,1.0);gl_Position.z=gl_Position.w;}`,
     fragmentShader: `varying vec3 v;uniform sampler2D sky;uniform vec3 haze;uniform float band,photo;
  void main(){vec3 d=normalize(v);float u=atan(d.x,-d.z)*.15915494+.538;
+ if(band==4.){
+   vec3 sun=normalize(vec3(.46,.41,-.813));
+   float glare=clamp(dot(d,sun),0.,1.);
+   vec3 zenith=mix(vec3(.93,.84,.58),vec3(.10,.36,.62),smoothstep(-.06,.66,d.y));
+   vec3 air=mix(haze,zenith,smoothstep(-.13,.19,d.y));
+   vec2 cloudUV=d.xz/(.36+max(0.,d.y));
+   float vapor=texture2D(sky,cloudUV*.21).r+.56*texture2D(sky,cloudUV*.51).r;
+   air=mix(air,vec3(1.26,1.11,.84),.48*smoothstep(.145,.38,vapor));
+   gl_FragColor=vec4(air+vec3(1.,.76,.39)*(.78*pow(glare,21.)+6.*pow(glare,1640.)),1.);
+   #include <colorspace_fragment>
+   return;
+ }
  float t=.195+asin(d.y)*.78;
  float x=.04+fract(u)*.96;
  float y=clamp(t,.005,.995);
  if(band==2.)y=clamp(.213+asin(d.y)*1.21,.009,.989);
- if(band>2.5)y=(5.-band+clamp((band==4.?.34:.161)+asin(d.y)*1.16,.019,.98))/3.;
+ if(band>2.5)y=(5.-band+clamp(.161+asin(d.y)*1.16,.019,.98))/3.;
  if(photo>.5){
    float az=atan(d.x,-d.z)*.15915494+.52;
    float el=asin(clamp(d.y,-1.,1.));
@@ -108,9 +121,8 @@ function skyBox(map, haze, id) {
      vec3 alpine=mix(vec3(.64,.83,.97),vec3(.052,.253,.55),smoothstep(-.03,.54,d.y));
      skyCol=mix(alpine,skyCol,smoothstep(.09,.34,skyCol.b)*.88);
    }
-   if(band==4.)skyCol*=vec3(.61,.68,.55);
    if(band==5.)skyCol=pow(skyCol,vec3(.94,.74,.82))*vec3(.82,1.18,1.37);
-   float mist=(band==4.?.27:.67)*(1.-smoothstep(-.06,.095,d.y));
+   float mist=.67*(1.-smoothstep(-.06,.095,d.y));
    gl_FragColor=vec4(mix(skyCol,haze,mist),1.);
    #include <colorspace_fragment>
    return;
@@ -134,7 +146,9 @@ export function buildCircuit(scene, track) {
     map =
       id < 3
         ? assets[["panorama", "refinery", "storm"][id]]
-        : horizon || assets.horizons;
+        : id === 4
+          ? assets.tar
+          : horizon || assets.horizons;
   map.wrapS = T.RepeatWrapping;
   map.needsUpdate = true;
   scene.fog = new T.FogExp2(
@@ -143,10 +157,11 @@ export function buildCircuit(scene, track) {
   );
   const sky = skyBox(map, scene.fog.color, id);
   scene.add(sky);
-  if (id !== 4) ridges(scene, id);
+  ridges(scene, id);
   const clock = region(scene, track);
+  const stand = woodland(track, grove, clock);
   const batch = terrainBatch(track);
-  const road = roadSurface(track, assets.tar);
+  const road = roadSurface(track, assets.tar, clock);
   const earth = stoneMaterial(
     "rocks_ground_05",
     [0xbb865f, 0xbb865f, 0x675742, 0xe1f8ff, 0x688b41, 0xffdc92][id],
@@ -158,7 +173,7 @@ export function buildCircuit(scene, track) {
     earth.color.set([0xc9eaff, 0x938362, 0xffefdc][id - 3]);
     earth.normalScale.setScalar(id === 5 ? 0.84 : 1.12);
   }
-  const fronds = id === 5 ? palmLeaves() : null;
+  const fronds = id === 5 ? palmLeaves(clock) : null;
   const vault = id === 4 ? caveStone() : null;
   const plain = new T.MeshStandardMaterial({
     vertexColors: true,
@@ -734,7 +749,7 @@ export function buildCircuit(scene, track) {
             1.34 * sin(z * 0.048) +
             0.86 * sin(z * 0.149) +
             0.59 +
-            (id === 2 ? 1.55 : 0);
+            (id === 2 ? 1.55 : id === 4 ? 2.65 + 1.65 * sin(z * 0.037) : 0);
           const bank = (s, j) => {
             const v = j / 8;
             return p(
@@ -1048,6 +1063,19 @@ export function buildCircuit(scene, track) {
               [0, 0, 1, 3],
             );
           }
+          if (id === 4 && j % 19 === 0 && side * k < 0.006) {
+            const size = 1.9 + noise(j + 5) * 1.48;
+            rocks.add(
+              noise(j) > 0.5 ? "bluff" : "crag",
+              i,
+              side * (21 + size * 1.32),
+              -3.2,
+              -side * 1.53 + noise(j + 3) * 0.4,
+              size,
+              size * (0.97 + noise(j + 8) * 0.66),
+              size,
+            );
+          }
           if (j % 8 === 0) {
             const size = 0.52 + noise(j - 2) * 1.24;
             rocks.add(
@@ -1253,7 +1281,8 @@ export function buildCircuit(scene, track) {
           slab(i - 0.42, j * 2.5, 5.38, 1.7, 0.19, 0.25, 0xffeb9d);
       }
     }
-    if (id !== 3) verge(track, group, first, end, leaves, quad, slab);
+    if (id !== 3) verge(track, group, first, end, leaves, quad, slab, !!stand);
+    stand?.(group, first, end);
     rocks.finish();
     for (const [material, data] of meshes) {
       const geo = new T.BufferGeometry();

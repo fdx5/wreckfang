@@ -1,0 +1,303 @@
+import * as T from "three";
+import { spans } from "./regions.js";
+const { sin, cos, PI } = Math;
+const rand = (n) => Math.abs(Math.sin(n * 41.51 + 1.787) * 65342.212) % 1;
+
+// One mesh shared by all trees in a stand. Trunks taper around a bent
+// centreline. Each whorl supports drooping primary and secondary boughs.
+export function firGeometry() {
+  const wood = [],
+    barkUV = [],
+    woodColors = [],
+    woodIndex = [],
+    needles = [],
+    uv = [],
+    color = [],
+    index = [];
+  const axis = (y) =>
+    new T.Vector3(0.19 * sin(y * 0.29), y, 0.27 * sin(y * 0.18));
+  function pole(start, end, r0, r1, sides, luma) {
+    const forward = end.clone().sub(start).normalize();
+    const left = new T.Vector3(0, 0, 1).cross(forward).normalize();
+    const out = forward.clone().cross(left);
+    for (let j = 0; j <= sides; j++) {
+      const angle = (2 * PI * j) / sides;
+      for (const f of [0, 1]) {
+        const p = f ? end : start,
+          r = f ? r1 : r0;
+        wood.push(
+          ...p
+            .clone()
+            .addScaledVector(left, r * cos(angle))
+            .addScaledVector(out, r * sin(angle))
+            .toArray(),
+        );
+        barkUV.push(j / sides, p.y * 0.35);
+        woodColors.push(luma * 0.95, luma, luma * 0.78);
+      }
+      const k = wood.length / 3 - 4;
+      if (j) woodIndex.push(k, k + 2, k + 1, k + 1, k + 2, k + 3);
+    }
+  }
+  for (let k = 0; k < 10; k++) {
+    const radius = (j) => 0.042 + 0.41 * (1 - j / 10) + 0.39 * Math.exp(-j * 3);
+    pole(
+      axis(k * 2),
+      axis(k * 2 + 2),
+      radius(k),
+      radius(k + 1),
+      9,
+      1.18 + 0.43 * rand(k),
+    );
+  }
+  for (let j = 0; j < 6; j++) {
+    const a = j * 2.4;
+    pole(
+      axis(1.94),
+      new T.Vector3(cos(a) * 1.7, 0, sin(a) * 1.7),
+      0.24,
+      0.1,
+      5,
+      1.06,
+    );
+  }
+  // UV windows isolate single needle sprays, not whole tree silhouettes.
+  const sprays = [
+    [0.64, 0.014, 0.99, 0.37],
+    [0.3, 0.414, 0.646, 0.782],
+    [0.64, 0.41, 0.98, 0.837],
+  ];
+  function branch(base, angle, length, width, rise, pitch, n, lit) {
+    const [x0, y0, x1, y1] = sprays[n % 3];
+    const k = needles.length / 3;
+    for (let j = 0; j < 3; j++) {
+      const t = j * 0.5;
+      for (const sign of [-1, 1]) {
+        const b = sign * width;
+        needles.push(
+          base.x + cos(angle) * t * length - sin(angle) * b * cos(pitch),
+          base.y + t * rise - 0.13 * length * sin(t * PI) + b * sin(pitch),
+          base.z + sin(angle) * t * length + cos(angle) * b * cos(pitch),
+        );
+        uv.push(sign < 0 ? x0 : x1, 1 - y1 + t * (y1 - y0));
+        const shade = lit * (0.48 + 0.68 * t);
+        color.push(1.14 * shade, shade, 0.82 * shade);
+      }
+      const o = k + 2 * j;
+      if (j) index.push(o - 2, o - 1, o, o, o - 1, o + 1);
+    }
+  }
+  for (let tier = 0; tier < 15; tier++) {
+    const ratio = tier / 15;
+    const y = 4.6 + 15.2 * ratio;
+    const arms = tier < 11 ? 7 : 5;
+    for (let i = 0; i < arms; i++) {
+      const n = 17 * tier + i,
+        a = tier * 2.39996 + (i * 2 * PI) / arms + rand(n) * 0.45;
+      const length =
+        (0.68 + 4.19 * (1 - ratio) ** 0.76) * (0.75 + 0.42 * rand(n + 102));
+      const base = axis(y + rand(n + 71) * 0.78);
+      const rise = length * (0.49 * ratio - 0.29 + 0.31 * rand(n + 22));
+      const lit =
+        (0.62 + 1.07 * ratio) *
+        (0.62 + 0.88 * rand(n + 88)) *
+        (1.05 + 0.32 * cos(a));
+      const stem = base
+        .clone()
+        .add(
+          new T.Vector3(
+            cos(a) * length * 0.56,
+            rise * 0.48 - 0.24,
+            sin(a) * length * 0.56,
+          ),
+        );
+      if (i % 2 === 0 && tier < 10) pole(base, stem, 0.094, 0.024, 4, 0.74);
+      branch(
+        base,
+        a,
+        length,
+        length * 0.43,
+        rise,
+        rand(n) * 0.64 - 0.32,
+        n,
+        lit,
+      );
+      for (const side of [-1, 1]) {
+        const r = base.clone().lerp(stem, 0.7);
+        branch(
+          r,
+          a + side * (0.39 + 0.28 * rand(n + 12)),
+          length * 0.71,
+          length * 0.3,
+          rise * 0.57 + 0.21,
+          side * (0.52 + 0.63 * rand(n + 5)),
+          n + 1,
+          lit,
+        );
+      }
+    }
+  }
+  const make = (xyz, pairs, colors, indices) => {
+    const g = new T.BufferGeometry();
+    g.setAttribute("position", new T.Float32BufferAttribute(xyz, 3));
+    g.setAttribute("uv", new T.Float32BufferAttribute(pairs, 2));
+    g.setAttribute("color", new T.Float32BufferAttribute(colors, 3));
+    g.setIndex(indices);
+    g.computeVertexNormals();
+    return g;
+  };
+  return [
+    make(wood, barkUV, woodColors, woodIndex),
+    make(needles, uv, color, index),
+  ];
+}
+
+// Poly Haven fern_02_d. Positions, normals, UVs and indices from glTF.
+export function fernGeometry(buffer) {
+  if (buffer.byteLength !== 22976) throw Error("Unexpected fern geometry size");
+  const g = new T.BufferGeometry();
+  for (const [key, offset, length, size] of [
+    ["position", 0, 1695, 3],
+    ["normal", 6780, 1695, 3],
+    ["uv", 13560, 1130, 2],
+  ])
+    g.setAttribute(
+      key,
+      new T.BufferAttribute(new Float32Array(buffer, offset, length), size),
+    );
+  g.setIndex(new T.BufferAttribute(new Uint16Array(buffer, 18080, 2448), 1));
+  return g;
+}
+export function woodland(track, pack, clock) {
+  if (!pack) return null;
+  const [wood, needles] = firGeometry();
+  // Beyond the near chunks, retain the full silhouette but drop the small side sprays.
+  const distant = needles.clone();
+  distant.setIndex(
+    Array.from(needles.index.array).filter((_, i) => i % 36 < 12),
+  );
+  const fern = fernGeometry(pack.data);
+  const bark = new T.MeshLambertMaterial({
+    map: pack.bark,
+    vertexColors: true,
+  });
+  function foliage(map, small) {
+    const m = new T.MeshLambertMaterial({
+      map,
+      side: T.DoubleSide,
+      alphaTest: small ? 0.38 : 0.21,
+      vertexColors: !small,
+      alphaToCoverage: true,
+    });
+    m.customProgramCacheKey = () => (small ? "fern" : "fir");
+    m.onBeforeCompile = (s) => {
+      s.uniforms.windTime = clock;
+      s.vertexShader =
+        "uniform float windTime;\n" +
+        s.vertexShader.replace(
+          "#include <begin_vertex>",
+          `
+       #include <begin_vertex>
+       float wave=windTime*1.45+instanceMatrix[3].x*.29+instanceMatrix[3].z*.099;
+       transformed.x+=sin(wave+position.z*.38)*position.y*${small ? ".097" : ".0039"};
+       transformed.y+=sin(wave*1.57+position.x*.63)*length(position.xz)*.024;
+     `,
+        );
+      s.fragmentShader = s.fragmentShader
+        .replace(
+          "#include <normal_fragment_begin>",
+          `
+       #include <normal_fragment_begin>
+       normal=normalize(normal*.46+mat3(viewMatrix)*vec3(0.,.8,0.));
+     `,
+        )
+        .replace(
+          "#include <opaque_fragment>",
+          `
+       outgoingLight+=diffuseColor.rgb*vec3(.28,.23,.17);
+       float rim=pow(1.-max(dot(normal,normalize(vViewPosition)),0.),3.);
+       outgoingLight+=diffuseColor.rgb*rim*vec3(.54,.47,.23);
+       #include <opaque_fragment>
+     `,
+        );
+    };
+    return m;
+  }
+  const branches = foliage(pack.sprays, false),
+    bracken = foliage(pack.fern, true);
+  const dummy = new T.Object3D();
+  return (group, first, end) => {
+    const trees = [],
+      plants = [];
+    const dense = track.id === 4;
+    for (let i = first; i < end; i++) {
+      if (track.at(i).cave || spans[track.id].some(([a, b]) => i >= a && i < b))
+        continue;
+      const pits = i < 88 || i > track.length - 87;
+      for (const side of [-1, 1]) {
+        const n = side * 373 + i + track.id * 997;
+        function place(batch, x, base, width, height) {
+          dummy.position.copy(
+            track.roadside(i + rand(n + 12) * 0.77, side * x, base),
+          );
+          dummy.rotation.set(
+            (rand(n + 7) - 0.5) * 0.085,
+            rand(n + 34) * 6.28,
+            (rand(n + 8) - 0.5) * 0.144,
+          );
+          dummy.scale.set(width, height, width * (0.86 + 0.28 * rand(n + 6)));
+          dummy.updateMatrix();
+          batch.push([
+            dummy.matrix.clone(),
+            new T.Color().setHSL(
+              0.125 + 0.264 * rand(n + 10),
+              0.26 + rand(n + 19) * 0.29,
+              0.43 + 0.41 * rand(n + 33),
+            ),
+          ]);
+        }
+        if (!pits && n % (dense ? 6 : 10) === 0) {
+          const h = 0.76 + 0.79 * rand(n + 31);
+          place(
+            trees,
+            12.81 + rand(n) * 5,
+            -1.16,
+            0.63 + rand(n + 4) * 0.49,
+            h,
+          );
+        }
+        if (dense && n % 7 === 0) {
+          place(
+            trees,
+            21 + rand(n + 2) * 3,
+            -2,
+            0.97 + 0.86 * rand(n + 6),
+            1.18 + rand(n + 3) * 0.72,
+          );
+        }
+        if (!pits && n % (dense ? 3 : 6) === 0) {
+          const size = 2.87 + rand(n + 9) * 4.6;
+          place(plants, 10.76 + rand(n + 5) * 2.47, -0.23, size, size);
+        }
+      }
+    }
+    function batch(list, geo, material, name, shadow) {
+      if (!list.length) return;
+      const mesh = new T.InstancedMesh(geo, material, list.length);
+      mesh.name = name;
+      mesh.userData.skipProbe = name === "fern" || name === "evergreen";
+      if (name === "evergreen")
+        mesh.userData.lod = { near: needles, far: distant };
+      list.forEach(([matrix, tint], i) => {
+        mesh.setMatrixAt(i, matrix);
+        mesh.setColorAt(i, tint);
+      });
+      mesh.castShadow = shadow;
+      mesh.receiveShadow = true;
+      group.add(mesh);
+    }
+    batch(trees, wood, bark, "timber", true);
+    batch(trees, needles, branches, "evergreen", true);
+    batch(plants, fern, bracken, "fern", false);
+  };
+}
