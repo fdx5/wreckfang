@@ -1,3 +1,4 @@
+import { roadworks } from "./sites.js";
 import { groundCover } from "./grass.js";
 import { woodland } from "./woodland.js";
 import { horizon, caveStone, grove } from "./detail.js";
@@ -163,6 +164,7 @@ export function buildCircuit(scene, track) {
   const grass = groundCover(track, clock);
   const stand = woodland(track, grove, clock);
   const batch = terrainBatch(track);
+  const sites = roadworks(track);
   const road = roadSurface(track, assets.tar, clock);
   const earth = stoneMaterial(
     "rocks_ground_05",
@@ -1023,6 +1025,16 @@ export function buildCircuit(scene, track) {
               face(-5.83 * side, 5.02),
               [u + 0.249, v - 0.124, u + 0.001, v - 0.001],
             );
+            if (sites?.concrete) {
+              quad(
+                sites.concrete,
+                face(-6, 5.1),
+                face(6, 5.1),
+                face(6, 8.82),
+                face(-6, 8.82),
+                [0, 0, 3, 1],
+              );
+            }
             slab(i, side * 13.6, 5.14, 0.64, 0.41, 12, 0xe7430e);
             for (let k = 0; k < 5; k++) {
               slab(
@@ -1326,6 +1338,7 @@ export function buildCircuit(scene, track) {
     if (id !== 3) verge(track, group, first, end, leaves, quad, slab, !!stand);
     stand?.(group, first, end);
     grass?.(group, first, end);
+    sites?.chunk(group, first, end, quad);
     rocks.finish();
     for (const [material, data] of meshes) {
       const geo = new T.BufferGeometry();

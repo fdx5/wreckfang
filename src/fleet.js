@@ -69,17 +69,16 @@ export function special(
   }
   const cabin = (front, back, base, top, w, rake) => {
     const h = top - base;
-    if (kit !== 7)
-      face(
-        [
-          [-w, base, back],
-          [w, base, back],
-          [w - 0.04, top, back],
-          [-w + 0.04, top, back],
-        ],
-        glass,
-        "glass",
-      );
+    face(
+      [
+        [-w, base, back],
+        [w, base, back],
+        [w - 0.04, top, back],
+        [-w + 0.04, top, back],
+      ],
+      glass,
+      "glass",
+    );
     face(
       [
         [-w, base, front],
@@ -285,21 +284,6 @@ export function special(
   } else if (heavy) {
     // Reinforced cab perimeter, front fairings and rear recovery rack.
     for (let s of sides) {
-      for (let k = 0; k < 10; k++) {
-        const a = ((k + 0.5) * Math.PI) / 10;
-        box(
-          black,
-          1.036 * s,
-          0.529 + Math.sin(a) * 0.694,
-          -1.59 + Math.cos(a) * 0.694,
-          0.443,
-          0.094,
-          0.241,
-          0.018,
-          "trim",
-          Math.PI * 0.5 - a,
-        );
-      }
       for (let i = 0; i < 3; i++) {
         frame(1.069 * s, 0.45 + 0.18 * i, -0.626, 0.276, 0.098, 0.552);
         box(silver, 1.21 * s, 0.467 + 0.18 * i, -0.626, 0.021, 0.022, 0.48);
@@ -446,93 +430,6 @@ export function special(
       box(black, 0, 1.936, 0.904 + i * 0.227, 1.082, 0.038, 0.146, 0.012);
     for (const x of [-0.492, 0.492])
       beam([x, 1.971, 0.759], [x, 1.971, 2.032], 0.026, silver);
-  } else {
-    for (let s of sides) {
-      for (const z of [-axle, axle])
-        for (let j = 0; j < 16; j++) {
-          const at = (k, r, x) => [
-            s * x,
-            0.41 + Math.sin((k * Math.PI) / 16) * r,
-            z + Math.cos((k * Math.PI) / 16) * r,
-          ];
-          face(
-            [
-              at(j, 0.445, 1.111),
-              at(j + 1, 0.445, 1.111),
-              at(j + 1, 0.563, 1.073),
-              at(j, 0.563, 1.073),
-            ],
-            body,
-          );
-          face(
-            [
-              at(j, 0.445, 1.111),
-              at(j + 1, 0.445, 1.111),
-              at(j + 1, 0.446, 0.873),
-              at(j, 0.446, 0.873),
-            ],
-            black,
-            "trim",
-          );
-        }
-      box(black, s * 0.982, 0.272, 0, 0.168, 0.132, 1.67, 0.026);
-      box(stripe, s * 1.072, 0.299, 0, 0.017, 0.053, 1.588);
-      paint(s * 0.855, 1.288, 0.063, 0.057, 0.586, 0.106);
-      frame(s * 0.739, 0.901, 2.178, 0.412, 0.304, 0.115);
-      for (let j = 0; j < 3; j++)
-        box(
-          j === 1 ? 0xff8a0e : 0xe82611,
-          s * 0.737,
-          0.811 + 0.091 * j,
-          2.24,
-          0.367,
-          0.053,
-          0.023,
-          0.011,
-          "light",
-        );
-      for (let j = 0; j < 4; j++)
-        box(
-          black,
-          s * 0.458,
-          1.134,
-          -1.599 - j * 0.108,
-          0.296,
-          0.038,
-          0.063,
-          0.013,
-        );
-      frame(s * 0.73, 1.602, 1.78, 0.1, 0.177, 0.369);
-    }
-    frame(0, 0.666, -2.198, 1.386, 0.409, 0.108);
-    vent(0, 0.534, -2.263, 1.231, 6, 0.048);
-    frame(0, 0.843, 2.185, 0.79, 0.265, 0.073);
-    beam([-0.6, 1.137, 2.087], [0.182, 1.162, 2.09], 0.018, black);
-    // Short-wheelbase rally hatch, boxed arches and roof scoop.
-    paint(0, 0.693, 0, 1.929, 0.713, 4.358, 0.174);
-    cabin(-1.181, 1.804, 1.017, 1.593, 0.834, 0.615);
-    face(
-      [
-        [-0.824, 1.032, 2.075],
-        [0.824, 1.032, 2.075],
-        [0.79, 1.586, 1.811],
-        [-0.79, 1.586, 1.811],
-      ],
-      glass,
-      "glass",
-    );
-    for (const s of sides)
-      beam([s * 0.822, 1.032, 2.075], [s * 0.79, 1.586, 1.811], 0.062, body);
-    frame(0, 1.661, -0.114, 0.778, 0.17, 0.571);
-    for (const s of sides) {
-      for (const z of [-axle, axle]) {
-        paint(s * 0.961, 0.866, z, 0.221, 0.171, 0.989, 0.073);
-        frame(s * 0.934, 0.241, z + 0.546, 0.301, 0.336, 0.066);
-      }
-      for (const x of [0.165, 0.484])
-        lamp(s * x, 0.804, -2.232, 0.137, 0xffefb4);
-      beam([s * 0.809, 1.03, 1.048], [s * 0.79, 1.602, 1.025], 0.063, body);
-    }
   }
   for (const s of sides) {
     lamp(front[0] * s, front[1], -2.254, open ? 0.087 : 0.129, 0xfff4cc);
@@ -541,7 +438,6 @@ export function special(
     cyl(black, s * exhaust[0], exhaust[1], 2.394, 0.093, 0.022, "z");
   }
   finish(shell);
-  if (kit === 7) decal(shell, "WF " + number, 0.644, 0.21, 0, 0.849, 2.225);
   const y = [0, 0, 0, 0.427, 0.651, 0.734, 1.293, 0.695][kit];
   const w = [0, 0, 0, 0.736, 0.737, 0.765, 1.084, 1.003][kit];
   for (const s of sides) {
@@ -562,20 +458,6 @@ export function special(
         0.025,
         black,
       );
-    if (kit === 7)
-      for (let i = 0; i < 3; i++)
-        box(
-          i === 2 ? stripe : accent,
-          s * (w + 0.012),
-          y,
-          0.123 + i * 0.193,
-          0.021,
-          0.554,
-          0.116,
-          0.004,
-          "trim",
-          -0.48,
-        );
     if (kit === 3) frame(s * 0.566, 0.444, -0.76, 0.323, 0.237, 0.071);
     const panel = part(s > 0 ? "right" : "left", s * w, y, z);
     decal(panel, number, 0.443, 0.202, 0.038 * s, 0, -0.212, s * Math.PI * 0.5);
@@ -587,7 +469,7 @@ export function special(
   } else if (kit === 3)
     box(stripe, 0, 0.553, -1.528, 0.237, 0.045, 1.341, 0.019, "trim", -0.174);
   else if (heavy) frame(0, 1.567, -2.211, 1.533, 0.131, 0.084);
-  else paint(0, kit === 7 ? 1.071 : 0.774, -1.624, 1.23, 0.114, 1.011);
+  else paint(0, 0.774, -1.624, 1.23, 0.114, 1.011);
   part("hood", 0, heavy ? 1.55 : y + 0.3, -1.635);
   for (const sign of sides) {
     const level = heavy ? 0.669 : open ? 0.303 : 0.425;
@@ -599,8 +481,7 @@ export function special(
       heavy ? 0.319 : 0.183,
       0.213,
     );
-    if (kit === 3 || kit === 7)
-      paint(0, level - 0.094, sign * 2.224, 2.077, 0.073, 0.438);
+    if (kit === 3) paint(0, level - 0.094, sign * 2.224, 2.077, 0.073, 0.438);
     if (heavy)
       for (let j = -4; j <= 4; j++)
         box(
@@ -625,10 +506,10 @@ export function special(
         accent,
       );
     const bumper = part(sign === 1 ? "rear" : "front", 0, level, sign * 2.242);
-    if (sign === 1 && kit!==7) decal(bumper, "WF " + number, 0.356, 0.139, 0, 0, 0.122);
+    if (sign === 1) decal(bumper, "WF " + number, 0.356, 0.139, 0, 0, 0.122);
   }
-  if (kit === 3 || kit === 7) {
-    const height = kit === 3 ? 1.082 : 1.694;
+  if (kit === 3) {
+    const height = 1.082;
     for (const s of sides) paint(s * 0.943, height, 2.051, 0.055, 0.307, 0.515);
     for (const k of [0, 1])
       box(

@@ -1,3 +1,4 @@
+import { streamSite } from "./sites.js";
 import * as T from "three";
 import { textures } from "./scenery.js";
 
@@ -13,6 +14,7 @@ let active;
 export let horizon, grove;
 export async function loadDetail(id, renderer) {
   if (active === id) return;
+  const stream = streamSite(id);
   const region = zones[id - 3];
   const loader = new T.TextureLoader();
   const owned = [];
@@ -95,6 +97,7 @@ export async function loadDetail(id, renderer) {
   ])
     t?.dispose();
   [horizon, textures.local, textures.vault, grove] = next;
+  await stream;
 }
 
 // The tunnel uses a continuous chart in metres, with warm pools of light

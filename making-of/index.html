@@ -37,7 +37,7 @@
     </header>
     <div class="hero">
       <div class="title">
-        <div class="tag">DEVELOPMENT NOTES &nbsp; / &nbsp; 0.11.0</div>
+        <div class="tag">DEVELOPMENT NOTES &nbsp; / &nbsp; 0.12.0</div>
         <h1>레크팽<br />제작 노트</h1>
         <p>
           한 코너 먼저 브레이크를 밟을까, 마지막 한 발을 더 쏠까. 여덟 대가
@@ -389,6 +389,44 @@ distance = max(0, (v² - vTurn²) / (61 * grip * brakeGrip))
               <figcaption>모래 해변에서 바라본 다음 다리</figcaption>
             </figure>
           </div>
+          <h3>절벽과 공장 외벽을 주행용으로 줄이는 과정</h3>
+          <p>
+            해안 절벽 원본은 삼각형이 943,284개입니다. 주행 화면에서 외곽선이
+            무너지지 않도록 윤곽과 UV 경계를 남기고 7,299개로 줄였습니다. 암벽의
+            작은 균열은 색상과 노멀 맵으로 복원합니다. 빙하 코스에서는 같은
+            절벽이라도 면이 위를 향할수록 눈이 더 많이 쌓입니다.
+          </p>
+          <div class="grid">
+            <figure>
+              <a href="./works12.jpg"
+                ><img
+                  src="./works12.jpg"
+                  width="1280"
+                  height="720"
+                  loading="lazy"
+                  alt="아이언 밸리의 벽돌 외벽과 셔터"
+              /></a>
+              <figcaption>아이언 밸리의 벽돌 외벽과 셔터</figcaption>
+            </figure>
+            <figure>
+              <a href="./coast12.jpg"
+                ><img
+                  src="./coast12.jpg"
+                  width="1280"
+                  height="720"
+                  loading="lazy"
+                  alt="애저 코스트의 바위 해안과 모래 구간"
+              /></a>
+              <figcaption>애저 코스트의 바위 해안과 모래 구간</figcaption>
+            </figure>
+          </div>
+          <p>
+            아이언 밸리의 공장은 6m 폭 셔터 위에 3m 폭의 창문 두 개를 올립니다.
+            벽돌과 창틀, 유리의 빛 반사가 달라서 같은 위치에 재질별 메시를 따로
+            배치했습니다. 모서리가 어긋나지 않도록 한 건물의 모든 모듈은 도로 위
+            기준점 하나의 방향을 공유합니다. <code>src/sites.js</code>에서 84m
+            구간별로 같은 부품의 변환 행렬을 모아 한 번에 그립니다.
+          </p>
           <h3>어두운 동굴에서 삼각형이 보인 이유</h3>
           <p>
             이전에는 천장에 돌출된 삼각형을 덧붙이고 면마다 따로 빛을 계산해
@@ -474,6 +512,93 @@ distance = max(0, (v² - vTurn²) / (61 * grip * brakeGrip))
         <section id="part3">
           <div class="tag">03 / 차체와 반사</div>
           <h2>차고와 서킷에서 달라지는 빛</h2>
+          <h3>바이퍼 GT의 차체를 다시 깎다</h3>
+          <div class="grid">
+            <figure>
+              <a href="./gt11.jpg"
+                ><img
+                  src="./gt11.jpg"
+                  width="1280"
+                  height="720"
+                  loading="lazy"
+                  alt="변경 전 · 평평한 보닛과 직선형 지붕"
+              /></a>
+              <figcaption>변경 전 · 평평한 보닛과 직선형 지붕</figcaption>
+            </figure>
+            <figure>
+              <a href="./gt12.jpg"
+                ><img
+                  src="./gt12.jpg"
+                  width="1280"
+                  height="720"
+                  loading="lazy"
+                  alt="변경 후 · 앞바퀴를 감싸는 펜더와 휘어진 앞유리"
+              /></a>
+              <figcaption>
+                변경 후 · 앞바퀴를 감싸는 펜더와 휘어진 앞유리
+              </figcaption>
+            </figure>
+          </div>
+          <p>
+            두 화면은 차고에서 같은 시점과 도색으로 촬영했습니다.
+            <code>src/coachwork.js</code>의 <code>deck</code>과
+            <code>flank</code>가 차체 폭과 어깨선을 공유합니다. 각각의 곡면을
+            별도 부품으로 잘라 두어 충격에 문이 떨어져도 휠 아치와 지붕은 그대로
+            남습니다. 전후면 모서리를 구부릴 때는 법선도 역전치 행렬로 변환해
+            광택이 표면을 따라 움직이게 했습니다.
+          </p>
+          <figure>
+            <a href="./tail12.jpg"
+              ><img
+                src="./tail12.jpg"
+                width="1280"
+                height="720"
+                loading="lazy"
+                alt="후미등의 발광 띠와 제동등을 분리하고 후면 곡률에 맞춘 바이퍼 GT"
+            /></a>
+            <figcaption>
+              후미등의 발광 띠와 제동등을 분리하고 후면 곡률에 맞춘 바이퍼 GT
+            </figcaption>
+          </figure>
+          <h3>차량마다 다른 실루엣과 그늘</h3>
+          <div class="grid">
+            <figure>
+              <a href="./truck12.jpg"
+                ><img
+                  src="./truck12.jpg"
+                  width="1280"
+                  height="720"
+                  loading="lazy"
+                  alt="픽업의 적재함과 롤 케이지, 스페어타이어"
+              /></a>
+              <figcaption>픽업의 적재함과 롤 케이지, 스페어타이어</figcaption>
+            </figure>
+            <figure>
+              <a href="./rally12.jpg"
+                ><img
+                  src="./rally12.jpg"
+                  width="1280"
+                  height="720"
+                  loading="lazy"
+                  alt="해치백의 지붕 흡기구와 랠리 보조등"
+              /></a>
+              <figcaption>해치백의 지붕 흡기구와 랠리 보조등</figcaption>
+            </figure>
+          </div>
+          <p>
+            정비소의 확산광이 휠 안쪽에도 똑같이 닿으면 덮개와 타이어가 한
+            덩어리로 보입니다. <code>node scripts/bake-body.mjs</code>를
+            실행하면 64개 방향에서 차를 바라본 깊이 지도를 만들고, 각 정점에서
+            하늘과 주변이 얼마나 열려 있는지 계산합니다. 결과를 4비트씩 묶어
+            선수 차량과 상대 차량에 각각 저장합니다. 차량을 조립할 때 이 값을
+            정점 색상에 한 번 곱합니다.
+          </p>
+          <p>
+            부품을 수정한 뒤에는 음영을 다시 계산하고 <code>npm test</code>로
+            차체의 정점 순서와 저장된 데이터가 일치하는지 확인합니다. 이 음영은
+            정지된 차체 기준이라 파손 후 사라진 패널 아래의 그늘까지 실시간으로
+            갱신하지는 않습니다.
+          </p>
           <div class="grid">
             <figure>
               <a href="./gt.jpg"

@@ -877,7 +877,16 @@ export class World {
             child.name === "grass"
           )
             child.visible = look ? d > -178 && d < 32 : d > -143 && d < 83;
-          else if (child.name === "evergreen" || child.name === "timber") {
+          else if (child.name.startsWith("site-")) {
+            const lod = child.userData.lod;
+            const range = Math.abs(d + 42);
+            if (lod) {
+              const near = range < (this.gl.shadowMap.enabled ? 134 : 98);
+              child.geometry = near ? lod.near : lod.far;
+              child.castShadow = near;
+              child.visible = child.name === "site-headland0" || range < 313;
+            } else child.castShadow = range < 137;
+          } else if (child.name === "evergreen" || child.name === "timber") {
             child.visible = look ? d > -348 && d < 89 : d > -156 && d < 280;
             const lod = child.userData.lod;
             if (lod) {
