@@ -1,4 +1,9 @@
 import { Vector3 as V, CatmullRomCurve3, Quaternion, Matrix4 } from "three";
+export const caves = [
+  [360, 556],
+  [988, 1194],
+  [1680, 1898],
+];
 export const clamp = (x, a = 0, b = 1) => Math.max(a, Math.min(x, b));
 export const wrap = (s, n) => ((s % n) + n) % n;
 const { sin, cos, abs, sign, min, max } = Math;
@@ -79,6 +84,86 @@ export const tracks = [
     [
       [0.16, 0.45],
       [0.59, 0.78],
+    ],
+  ],
+  [
+    "프리즘 빙하",
+    "PRISM ICE",
+    [
+      [0, 0, 0],
+      [0, 2, -163],
+      [-57, 11, -315],
+      [28, 19, -405],
+      [162, 31, -341],
+      [255, 55, -424],
+      [436, 64, -397],
+      [520, 43, -267],
+      [437, 27, -131],
+      [566, 9, -39],
+      [604, 0, 107],
+      [468, 8, 179],
+      [341, 21, 87],
+      [228, 10, 141],
+      [101, 4, 222],
+      [4, 1, 138],
+    ],
+    [
+      [0.112, 0.257],
+      [0.35, 0.54],
+      [0.66, 0.86],
+    ],
+  ],
+  [
+    "에코 동굴림",
+    "ECHO WOODS",
+    [
+      [0, 0, 0],
+      [0, 3, -157],
+      [88, 12, -257],
+      [137, 21, -409],
+      [281, 35, -466],
+      [381, 26, -323],
+      [307, 10, -214],
+      [394, 3, -139],
+      [557, 7, -216],
+      [664, 18, -104],
+      [611, 33, 41],
+      [462, 45, 64],
+      [402, 34, 203],
+      [227, 18, 203],
+      [135, 12, 103],
+      [38, 3, 128],
+    ],
+    [
+      [0.08, 0.265],
+      [0.357, 0.59],
+      [0.72, 0.895],
+    ],
+  ],
+  [
+    "아주르 코스트",
+    "AZURE COAST",
+    [
+      [0, 0, 0],
+      [0, 1, -172],
+      [24, 8, -339],
+      [163, 14, -452],
+      [334, 4, -412],
+      [499, 0, -471],
+      [618, 2, -388],
+      [642, 8, -235],
+      [560, 17, -133],
+      [620, 24, 15],
+      [564, 12, 183],
+      [390, 2, 204],
+      [260, 0, 113],
+      [127, 1, 166],
+      [13, 0, 111],
+    ],
+    [
+      [0.185, 0.26],
+      [0.382, 0.457],
+      [0.735, 0.827],
     ],
   ],
 ];
@@ -271,7 +356,7 @@ export class Circuit {
       const dirt = tracks[id][3].some(([a, b]) => i / n > a && i / n < b);
       // Temporary barriers taper across the shoulder. Signed metres taken
       // from the right (+) or left (-) side of the course.
-      const workStart = [1092, 624, 852][id],
+      const workStart = [1092, 624, 852, 534, 1410, 1770][id],
         meters = i - workStart;
       const taper = clamp(Math.min(meters, 187 - meters) / 49);
       const works =
@@ -299,6 +384,8 @@ export class Circuit {
         f,
         k,
         dirt,
+        traction: id === 3 ? (dirt ? 0.81 : 0.93) : 1,
+        cave: id === 4 && caves.some(([a, b]) => i >= a && i < b),
         works,
         widthDelta,
         q: new Quaternion().setFromRotationMatrix(
@@ -515,14 +602,21 @@ export class Race {
     const speed = min(
       c.top,
       Math.sqrt(
-        (42 * c.grip * (turn.dirt ? builds[c.kit].dirt : 1)) / turn.curve,
+        (42 *
+          c.grip *
+          this.track.at(turn.s).traction *
+          (turn.dirt ? builds[c.kit].dirt : 1)) /
+          turn.curve,
       ),
     );
     const brakeDist =
       max(
         0,
         (c.v ** 2 - speed ** 2) /
-          (61 * c.grip * (this.track.at(c.s).dirt ? 0.8 : 1)),
+          (61 *
+            c.grip *
+            this.track.at(c.s).traction *
+            (this.track.at(c.s).dirt ? 0.8 : 1)),
       ) +
       c.v * 0.21;
     return {
@@ -1067,8 +1161,12 @@ export class Race {
     const goal =
       min(
         limit,
-        min(c.top, Math.sqrt((frame.dirt ? 32 : 45) / max(curve, 0.0001))) *
-          (frame.dirt ? 0.91 : 1),
+        min(
+          c.top,
+          Math.sqrt(
+            ((frame.dirt ? 32 : 45) * frame.traction) / max(curve, 0.0001),
+          ),
+        ) * (frame.dirt ? 0.91 : 1),
       ) * pace;
     const laneAhead = this.track.at(c.s + 28);
     const steer = clamp(
@@ -1184,7 +1282,11 @@ export class Race {
     const control = c.id ? this.brain(c, dt) : input;
     const steer = control.steer ?? +!!control.right - +!!control.left;
     const dirt = frame.dirt;
-    const grip = c.grip * (dirt ? builds[c.kit].dirt : 1) * (c.off ? 0.76 : 1);
+    const grip =
+      c.grip *
+      frame.traction *
+      (dirt ? builds[c.kit].dirt : 1) *
+      (c.off ? 0.76 : 1);
     const steering = clamp(steer, -1, 1);
     c.steer +=
       (steering - c.steer) * min(1, dt * (steering ? builds[c.kit].steer : 18));

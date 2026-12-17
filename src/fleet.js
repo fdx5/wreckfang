@@ -625,7 +625,7 @@ export function special(
         accent,
       );
     const bumper = part(sign === 1 ? "rear" : "front", 0, level, sign * 2.242);
-    if (sign === 1) decal(bumper, "WF " + number, 0.356, 0.139, 0, 0, 0.122);
+    if (sign === 1 && kit!==7) decal(bumper, "WF " + number, 0.356, 0.139, 0, 0, 0.122);
   }
   if (kit === 3 || kit === 7) {
     const height = kit === 3 ? 1.082 : 1.694;

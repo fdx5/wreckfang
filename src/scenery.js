@@ -92,7 +92,7 @@ export function terrainBatch(track) {
   for (const k of Object.keys(scans)) {
     const m = (mats[k] = stoneMaterial(
       k,
-      [0xffb89e, 0xbaa78d, 0x9c9394][track.id],
+      [0xffb89e, 0xbaa78d, 0x9c9394, 0x8dc8ff, 0x727e68, 0xd0b697][track.id],
       1,
       1.25,
     ));
@@ -100,6 +100,7 @@ export function terrainBatch(track) {
     m.onBeforeCompile = (shader) => {
       shader.uniforms.cliffMap = { value: textures.rocks_ground_05.map };
       shader.uniforms.strata = { value: track.id === 0 ? 1 : 0.36 };
+      shader.uniforms.polarRock = { value: track.id === 3 ? 1 : 0 };
       shader.vertexShader =
         "varying vec3 rockCoord;varying float bankHeight;\n" +
         shader.vertexShader.replace(
@@ -111,7 +112,7 @@ export function terrainBatch(track) {
        `,
         );
       shader.fragmentShader =
-        "uniform sampler2D cliffMap;uniform float strata;varying vec3 rockCoord;varying float bankHeight;\n" +
+        "uniform sampler2D cliffMap;uniform float strata,polarRock;varying vec3 rockCoord;varying float bankHeight;\n" +
         shader.fragmentShader.replace(
           "#include <map_fragment>",
           `
@@ -125,6 +126,13 @@ export function terrainBatch(track) {
          diffuseColor.rgb*=mix(vec3(1.),vec3(layer,layer*.89,layer*.84),strata);
          diffuseColor.rgb*=.62+.33*smoothstep(.06,1.58,bankHeight);
          diffuseColor.rgb*=clamp(.54+1.39*noise.r+.49*grain-.16*ridge,.42,1.92);
+         if(polarRock>0.){
+           float ledge=inverseTransformDirection(normalize(vNormal),viewMatrix).y;
+           float cap=smoothstep(.26,.69,ledge+grain*.58+ridge*.08);
+           float depth=clamp(.19+diffuseColor.g*2.+.52*noise.b-.16*ridge,.0,1.);
+           vec3 ice=mix(vec3(.013,.073,.148),vec3(.22,.6,.76),depth);
+           diffuseColor.rgb=mix(ice,vec3(.54,.79,.96),cap)*(.64+.68*grain);
+         }
        `,
         );
     };

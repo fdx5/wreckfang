@@ -64,7 +64,7 @@ test("Two thumbs can steer and shoot. Braking overrides boost and auto throttle 
   assert.ok(steerAt(122, box, 70) < steerAt(122, box, 130));
 });
 test("Only a crossed crate unlocks one alternate weapon and respawn restores the original", () => {
-  for (let i = 0; i < 3; i++) {
+  for (let i = 0; i < 6; i++) {
     const track = new Circuit(i);
     for (let kit = 0; kit < 8; kit++) {
       const r = new Race(track, kit);
@@ -113,7 +113,7 @@ test("Only a crossed crate unlocks one alternate weapon and respawn restores the
   }
 });
 test("Roadside mesh follows the drivable width and cars keep their own collision widths", () => {
-  for (let id = 0; id < 3; id++) {
+  for (let id = 0; id < 6; id++) {
     const t = new Circuit(id);
     const widths = t.frames.map((f, s) => {
       const half = t.roadside(s, 9.3).distanceTo(f.p);

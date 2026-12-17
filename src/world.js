@@ -198,6 +198,9 @@ export class World {
         [0.44, 0.268, -0.857],
         [0.842, 0.48, 0.246],
         [0.792, 0.15, 0.592],
+        [-0.62, 0.51, -0.59],
+        [0.46, 0.41, -0.813],
+        [-0.64, 0.46, -0.44],
       ][track.id],
     ).normalize();
     this.scene.environmentIntensity = 0.59;
@@ -206,8 +209,17 @@ export class World {
     this.skids = tyreMarks(this.scene, track);
     if (track.id > 0) {
       this.scene.environmentIntensity = 0.86;
-      this.sun.color.set(track.id === 2 ? 0xff9a74 : 0xffc278);
-      this.sun.intensity = track.id === 2 ? 1.48 : 2.15;
+      this.sun.color.set(track.id === 2 ? 0xffdeb1 : 0xffc278);
+      this.sun.intensity = track.id === 2 ? 2.12 : 2.15;
+    }
+    if (track.id >= 3) {
+      this.sun.color.set([0xd3eaff, 0xffdfa1, 0xfff4da][track.id - 3]);
+      this.sun.intensity = [2.65, 3.64, 3.78][track.id - 3];
+      this.scene.environmentIntensity = [0.85, 0.67, 0.88][track.id - 3];
+      this.scene.children
+        .find((o) => o.isHemisphereLight)
+        .groundColor.set([0xa6d7f9, 0x68805c, 0xfbdd99][track.id - 3]);
+      this.darkness = 0;
     }
     this.wake = wake(this.scene, track);
     this.ordnance = new Ordnance(this.scene, race, this.wake);
@@ -646,7 +658,7 @@ export class World {
         (dirt ? 0.031 : 0.004) *
         sin(c.s * 1.23) *
         min(1, c.v / 30);
-      obj.userData.finish.tick(c, dt, dirt);
+      obj.userData.finish.tick(c, dt, dirt && track.id !== 3);
       obj.userData.wear.value = 1 - c.hp / c.maxHP;
       if (!c.damage)
         obj.userData.lost = max(0, (obj.userData.lost || 0) - dt * 97);
@@ -695,6 +707,14 @@ export class World {
     }
     this.items.update(dt);
     this.land.line(g);
+    if (track.id === 4) {
+      this.darkness += (Number(f.cave) - this.darkness) * clamp(dt * 5);
+      this.sun.intensity = 3.64 - 3.57 * this.darkness;
+      this.scene.environmentIntensity = 0.67 - 0.47 * this.darkness;
+      this.scene.fog.color
+        .set(0x879e93)
+        .multiplyScalar(1 - 0.92 * this.darkness);
+    }
     const intro = clamp((-g.t - 0.2) / 3.4);
     const speed = clamp(p.v / 84),
       shakeSize = shake ? this.shake + speed * (f.dirt ? 0.032 : 0.006) : 0;

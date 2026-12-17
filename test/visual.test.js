@@ -70,7 +70,7 @@ test("Every mesh stays inside its chassis envelope, including after swapping all
   }
 });
 test("Road segments meet at the same height and with the same normal on every course", () => {
-  for (let i = 0; i < 3; i++) {
+  for (let i = 0; i < 6; i++) {
     const course = new Circuit(i);
     const segment = (s, t) => roadMesh(course, null, s, t).geometry;
     for (let j = 84; j < course.length; j += 84) {

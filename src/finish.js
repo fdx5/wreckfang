@@ -153,7 +153,7 @@ export function finishPass(gl) {
             14 * (1 - light.x),
             14 * (1 - light.y),
           ),
-        ) * [1, 0.68, 0.3][course]
+        ) * [1, 0.68, 0.3, 0.46, 0.78, 0.54][course]
       : 0;
     mat.uniforms.rush.value = rush;
     mat.uniforms.damage.value = damage;

@@ -95,7 +95,11 @@ export function wake(scene, track) {
           v,
           (dirt ? 2.16 : 1.47) + Math.random() * 0.81,
           load * (dirt ? 0.53 : 0.49),
-          dirt ? 0xc28f64 : 0xd2d7e1,
+          dirt
+            ? [0xc28f64, 0xc28f64, 0xc28f64, 0xe1f5ff, 0x957a53, 0xffe4ac][
+                track.id
+              ]
+            : 0xd2d7e1,
           c.id ? 0.94 : 0.63,
         );
       }

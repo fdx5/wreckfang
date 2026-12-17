@@ -698,7 +698,63 @@ body.play {
   cursor: grabbing;
 }
 .select section {
-  width: min(80%, 79rem);
+  width: min(89%, 138rem);
+  max-height: 96dvh;
+  left: 5.5%;
+  overflow: auto;
+  padding: 1rem 2rem;
+}
+.select section,
+.select section * {
+  touch-action: pan-y;
+}
+.routes {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 1.3rem 2rem;
+}
+.select .circuit {
+  margin: 0;
+  height: 16rem;
+  padding: 1.1rem 2rem;
+  border-color: var(--tint);
+  background-position:
+    center,
+    center var(--strip);
+}
+.select .circuit:nth-child(n + 4) {
+  background-size:
+    auto,
+    100% 300%;
+}
+.select .circuit small {
+  color: var(--tint);
+}
+.select .circuit .mini {
+  width: 29%;
+  max-height: 100%;
+}
+@media (max-aspect-ratio: 1/1) {
+  .routes {
+    grid-template-columns: 1fr;
+    gap: 9px;
+  }
+  .select section {
+    width: 95%;
+    left: 2.5%;
+    padding: 10px;
+  }
+  .select .circuit {
+    height: clamp(94px, 13dvh, 129px);
+    padding: 8px 14px;
+  }
+  .select .circuit strong {
+    font-size: clamp(16px, 2.6vh, 26px);
+  }
+  .select .circuit small,
+  .select .circuit span {
+    font-size: clamp(11px, 1.5vh, 15px);
+  }
 }
 .circuit {
   display: flex;

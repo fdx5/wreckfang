@@ -82,8 +82,9 @@ try {
     assert.match(await page.locator(".chosen").innerText(), /팬텀/);
     await click("back");
     await click("select");
+    assert.equal(await page.locator(".circuit").count(), 6);
     await snap("tracks");
-    await click("track0");
+    await click(mobile ? "track5" : "track0");
     if (!mobile) await page.keyboard.down("w");
     await page.waitForSelector(".play #hud", { timeout: 30000 });
     await page.waitForSelector("#sight:not([hidden])", { timeout: 30000 });

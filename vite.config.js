@@ -10,6 +10,7 @@ async function localApi(server, preview = false) {
   server.httpServer?.once("close", () => db.close());
 }
 export default defineConfig(({ mode }) => ({
+  base: "./",
   plugins: [
     {
       name: "making-of",

@@ -1,8 +1,42 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { createServer } from "node:http";
-import { api, openStore } from "../server/api.js";
+import { api, openStore, initializeSchema } from "../server/api.js";
 import { Race, Circuit } from "../src/race.js";
+import { createClient } from "@libsql/client";
+import { readFileSync } from "node:fs";
+test("Upgrade a three-course database without changing race IDs, ordering or sessions", async (t) => {
+  const db = createClient({ url: "file::memory:" });
+  t.after(() => db.close());
+  await db.executeMultiple(
+    readFileSync("server/schema.sql", "utf8").replace(
+      "course BETWEEN 0 AND 5",
+      "course BETWEEN 0 AND 2",
+    ),
+  );
+  await db.execute("INSERT INTO wf_drivers(handle,guest) VALUES('Tester',0)");
+  await db.execute("INSERT INTO wf_sessions VALUES('old',1,2000000000)");
+  await db.execute(
+    "INSERT INTO wf_races(rowid,driver_id,race_id,course,kit,paint,cup,place,finish_ms,lap1_ms,lap2_ms,lap3_ms,clean,wrecks,standings) VALUES(42,1,'first',1,0,1,0,1,150000,50000,50000,50000,1,0,'[]')",
+  );
+  for (let n = 0; n < 2; n++) {
+    await initializeSchema(db);
+    assert.equal(
+      (await db.execute("SELECT rowid FROM wf_races WHERE race_id='first'"))
+        .rows[0].rowid,
+      42,
+    );
+    assert.equal(
+      (
+        await db.execute(
+          "SELECT driver_id FROM wf_sessions WHERE token_hash='old'",
+        )
+      ).rows[0].driver_id,
+      1,
+    );
+    assert.equal((await db.execute("PRAGMA integrity_check")).rows[0][0], "ok");
+  }
+});
 
 test("Guest allocation, ID sign-in, sessions, replay-safe saves, podium and history", async (t) => {
   const db = await openStore({ url: "file::memory:" });
@@ -119,9 +153,27 @@ test("Guest allocation, ID sign-in, sessions, replay-safe saves, podium and hist
   assert.equal(again.state.records[1].race, 180);
   assert.equal(again.state.wins, 4);
   assert.deepEqual(again.state.cup, state.cup);
+  for (let course = 3; course <= 5; course++) {
+    await call(
+      "save",
+      {
+        handle: again.handle,
+        state: {
+          ...state,
+          course,
+          cup: { round: 5, points: Array(8).fill(75) },
+        },
+        race: { ...race(20 + course, 51000), course },
+      },
+      again.cookie,
+    );
+    const saved = await call("records", { ...query, course }, again.cookie);
+    assert.equal(saved.runs.length, 1);
+    assert.equal(saved.runs[0].course, course);
+  }
 });
 test("Finishers keep rolling with fixed times and the rest of the pack can finish", () => {
-  for (let track = 0; track < 3; track++) {
+  for (let track = 0; track < 6; track++) {
     const r = new Race(new Circuit(track));
     r.t = 171;
     for (const c of r.cars) {

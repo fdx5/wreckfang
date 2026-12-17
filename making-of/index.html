@@ -37,7 +37,7 @@
     </header>
     <div class="hero">
       <div class="title">
-        <div class="tag">DEVELOPMENT NOTES &nbsp; / &nbsp; 0.8</div>
+        <div class="tag">DEVELOPMENT NOTES &nbsp; / &nbsp; 0.9</div>
         <h1>레크팽<br />제작 노트</h1>
         <p>
           한 코너 먼저 브레이크를 밟을까, 마지막 한 발을 더 쏠까. 여덟 대가
@@ -64,7 +64,7 @@
             레크팽은 한 명의 플레이어와 AI 일곱 명이 달리는 3D 전투 레이싱
             게임입니다. 차량을 파괴해도 상대는 2.25초 뒤 같은 구간에서
             복귀합니다. 싱글 레이스의 승자는 결승선을 가장 먼저 통과한 차입니다.
-            챔피언십에서는 세 경기의 순위에 따라 15·12·10·8·6·4·2·1점을
+            챔피언십에서는 여섯 경기의 순위에 따라 15·12·10·8·6·4·2·1점을
             더합니다.
           </p>
           <figure>
@@ -281,6 +281,87 @@ distance = max(0, (v² - vTurn²) / (61 * grip * brakeGrip))
               경사와 반사를 적용했습니다.
             </figcaption>
           </figure>
+          <h3>같은 코너도 노면에 따라 다르게 달리기</h3>
+          <p>
+            프리즘 빙하에서는 흰 노면에 진입하기 전, 아직 아스팔트 위에 있을 때
+            속도를 줄이는 편이 유리합니다. 빙판에서 횡방향 접지력이 떨어지는
+            만큼 코너 권장 속도도 낮아집니다. 얼음 절벽과 길이 같은 색으로
+            뭉개지지 않도록 절벽은 파란 그늘로, 노면은 밝은 반사로 구분했습니다.
+          </p>
+          <figure>
+            <a href="./glacier.jpg"
+              ><img
+                src="./glacier.jpg"
+                width="1280"
+                height="720"
+                loading="lazy"
+                alt="프리즘 빙하에서 빙판에 진입할 때의 제동 안내와 얼음 절벽"
+            /></a>
+            <figcaption>
+              프리즘 빙하에서 빙판에 진입할 때의 제동 안내와 얼음 절벽
+            </figcaption>
+          </figure>
+          <h3>숲 사이로 동굴 입구가 보일 때</h3>
+          <p>
+            에코 동굴림에는 세 개의 동굴이 있습니다. 입구에서는 주행 거리에 따라
+            빛을 줄이고, 안에서는 주황색 램프와 도로 가장자리의 푸른 유도등으로
+            다음 코너를 드러냅니다. 동굴 구간에는 나무가 자라지 않도록 지형
+            생성과 식생 배치가 같은 구간 정보를 씁니다.
+          </p>
+          <div class="grid">
+            <figure>
+              <a href="./woodland.jpg"
+                ><img
+                  src="./woodland.jpg"
+                  width="1280"
+                  height="720"
+                  loading="lazy"
+                  alt="나무 사이로 보이는 첫 번째 동굴 입구"
+              /></a>
+              <figcaption>나무 사이로 보이는 첫 번째 동굴 입구</figcaption>
+            </figure>
+            <figure>
+              <a href="./cavern.jpg"
+                ><img
+                  src="./cavern.jpg"
+                  width="1280"
+                  height="720"
+                  loading="lazy"
+                  alt="암반 안쪽에 배치한 조명과 유도등"
+              /></a>
+              <figcaption>암반 안쪽에 배치한 조명과 유도등</figcaption>
+            </figure>
+          </div>
+          <h3>해안과 섬을 잇는 현수교</h3>
+          <p>
+            아주르 코스트는 네 개의 다리를 건너며 바다와 모래 해변을 번갈아 보여
+            줍니다. 다리의 시작점과 끝점은 거리로 기록합니다. 이 구간에서는 길가
+            식생을 비워 두고 난간 사이로 수평선이 보이게 했습니다.
+          </p>
+          <div class="grid">
+            <figure>
+              <a href="./bridge.jpg"
+                ><img
+                  src="./bridge.jpg"
+                  width="1280"
+                  height="720"
+                  loading="lazy"
+                  alt="아주르 코스트 첫 현수교의 주탑과 케이블"
+              /></a>
+              <figcaption>아주르 코스트 첫 현수교의 주탑과 케이블</figcaption>
+            </figure>
+            <figure>
+              <a href="./coast.jpg"
+                ><img
+                  src="./coast.jpg"
+                  width="1280"
+                  height="720"
+                  loading="lazy"
+                  alt="모래 해변에서 바라본 다음 다리"
+              /></a>
+              <figcaption>모래 해변에서 바라본 다음 다리</figcaption>
+            </figure>
+          </div>
           <h3>속도가 올라가도 표면이 읽히게 만들기</h3>
           <p>
             도로 한 단면을 34칸으로 나눴습니다. 전후 6m의 비포장 비율로 재질을
@@ -314,6 +395,14 @@ distance = max(0, (v² - vTurn²) / (61 * grip * brakeGrip))
             </figure>
           </div>
           <p>
+            길가 식물 아홉 종류를 한 장의 투명 텍스처로 묶고, 가까운 나무는
+            줄기를 중심으로 여러 면을 교차시켜 옆에서 봐도 부피가 느껴지게
+            했습니다. 먼 나무는 한 면만 사용합니다. 줄기 밑동은 고정하고
+            위쪽일수록 크게 흔들리도록 버텍스 셰이더에서 위치를 조절합니다.
+            높이와 색, 간격에는 위치에 따른 편차를 주어 매 랩 같은 나무가 같은
+            자리에 남습니다.
+          </p>
+          <p>
             84m마다 도로와 주변 지형을 한 그룹으로 묶습니다. 전방을 볼 때와
             후방을 볼 때 보여 줄 구간을 바꾸고, 같은 바위 형상은 인스턴싱으로
             그립니다. 가드레일과 철교는 같은 구간의 정적 메시로 합쳐 부품마다
@@ -330,6 +419,11 @@ distance = max(0, (v² - vTurn²) / (61 * grip * brakeGrip))
             ><a
               href="https://github.com/fdx5/wreckfang/blob/main/src/scenery.js"
               >src/scenery.js ↗</a
+            ><a href="https://github.com/fdx5/wreckfang/blob/main/src/verge.js"
+              >src/verge.js ↗</a
+            ><a
+              href="https://github.com/fdx5/wreckfang/blob/main/src/regions.js"
+              >src/regions.js ↗</a
             >
           </aside>
         </section>
@@ -693,9 +787,13 @@ npm run dev</code></pre>
             <p>
               Render Web Service에서
               <code>npm ci &amp;&amp; npm run build</code> 후
-              <code>npm start</code>로 정적 파일과 API를 함께 제공합니다. Turso
-              접속 정보는 서버 환경 변수에만 둡니다. 큰 게임 리소스는 assets
-              브랜치의 특정 커밋을 가리키는 CDN에서 받습니다.
+              <code>npm start</code>로 HTML과 API를 제공합니다. Turso 접속
+              정보는 서버 환경 변수에만 둡니다. 큰 게임 리소스는 assets 브랜치의
+              특정 커밋을 가리키는 CDN에서 받습니다. 게임 코드와 폰트, 배경
+              텍스처, 이 문서의 사진은 <code>npm run static:publish</code>로
+              static 브랜치에 올립니다. 새 커밋을 지정한
+              <code>static-version.json</code>과 소스 코드를 함께 배포하면 같은
+              버전의 파일을 읽습니다.
             </p>
           </details>
           <p>

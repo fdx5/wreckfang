@@ -9,6 +9,8 @@ import {
   showRecords,
 } from "./drivers.js";
 import { asset } from "./assets.js";
+import horizons from "./horizons.webp";
+import tempest from "./tempest.webp";
 import {
   Controls,
   bindings,
@@ -362,13 +364,29 @@ function menu(next) {
     main.innerHTML = page(
       "QUICK RACE　/　8 DRIVERS",
       "서킷 선택",
-      tracks
-        .map(([name, eng], i) => {
-          const track = courses[i],
-            pb = opts.records[i];
-          return `<button data-go="track${i}" class="circuit" style="--image:url(${asset(["vista", "refinery", "storm"][i] + ".webp")})"><span><small>0${i + 1}　 /　 ${eng}</small><strong>${name}</strong>${(track.length / 1000).toFixed(2)} km　·　3 LAPS　·　비포장 ${Math.round((track.frames.filter((f) => f.dirt).length / track.length) * 100)}%<br>베스트 랩　${time(pb?.lap)}</span>${mini(track)}</button>`;
-        })
-        .join(""),
+      '<div class="routes">' +
+        tracks
+          .map(([name, eng], i) => {
+            const track = courses[i],
+              pb = opts.records[i];
+            const image =
+              i === 2
+                ? tempest
+                : i < 3
+                  ? asset(["vista", "refinery", "storm"][i] + ".webp")
+                  : horizons;
+            const surface = [
+              "비포장",
+              "비포장",
+              "비포장",
+              "빙판",
+              "숲길",
+              "모래",
+            ][i];
+            return `<button data-go="track${i}" class="circuit" style="--image:url(${image});--strip:${[72, 72, 72, 0, 50, 100][i]}%;--tint:${["#ff7434", "#ffc04b", "#e9aaba", "#7ae4ff", "#a6eb80", "#5ceade"][i]}"><span><small>0${i + 1}　 /　 ${eng}</small><strong>${name}</strong>${(track.length / 1000).toFixed(2)} km　·　3 LAPS　·　${surface} ${Math.round((track.frames.filter((f) => f.dirt).length / track.length) * 100)}%<br>베스트 랩　${time(pb?.lap)}</span>${mini(track)}</button>`;
+          })
+          .join("") +
+        "</div>",
     );
   } else if (mode === "guide") {
     const hints = touchGuide
@@ -425,7 +443,7 @@ function menu(next) {
     );
   else if (mode === "result") {
     const title = cupMode
-      ? round === 2
+      ? round === tracks.length - 1
         ? champion
           ? "챔피언 등극"
           : "최종 순위"
@@ -440,7 +458,7 @@ function menu(next) {
       title,
       `<p>클린 코너 ${game.player.clean}　·　격파 ${game.player.destroyed}<br>${place}위　·　${time(game.player.finish)}　·　BEST LAP　${time(Math.min(...game.player.splits))} ${personBest || lapBest ? " ★" : ""}</p>
  <div class="standings">${leaderboard.map((c, i) => '<div class="' + (c.id ? "" : "mine") + '"><strong>' + (i + 1) + "</strong><span>" + c.name + "</span>" + time(c.finish) + (cupMode ? "　 " + c.points + " PTS" : "") + "</div>").join("")}</div>` +
-        (cupMode && round < 2
+        (cupMode && round < tracks.length - 1
           ? button("cup", "flag", "다음 경기", true)
           : button("start", "retry", "다시 달리기", true)) +
         button("home", "home", "메인 메뉴"),
@@ -593,7 +611,7 @@ function resolveRace() {
       (c, i) => (c.points = points[c.id] += [15, 12, 10, 8, 6, 4, 2, 1][i]),
     );
     opts.cup.round++;
-    if (round === 2) {
+    if (round === tracks.length - 1) {
       leaderboard.sort((a, b) => b.points - a.points);
       champion = !leaderboard[0].id;
       opts.cup = null;
@@ -1000,7 +1018,7 @@ function updateHud() {
             : c.draft
               ? "SLIPSTREAM"
               : g.track.at(c.s).dirt
-                ? "GRAVEL"
+                ? ["GRAVEL", "GRAVEL", "GRAVEL", "ICE", "FOREST", "SAND"][round]
                 : "";
 
   const ahead = g.corner(c);

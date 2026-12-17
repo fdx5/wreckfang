@@ -87,7 +87,7 @@ test("Contact, part loss, destruction and respawn preserve driver and distance",
 });
 test("Race clock rounds through a minute", () =>
   assert.equal(time(59.999), "1:00.00"));
-for (let i = 0; i < 3; i++)
+for (let i = 0; i < 6; i++)
   test("Eight original cars finish three laps on circuit " + i, () => {
     const c = new Circuit(i);
     assert(c.frames.some((f) => f.dirt) && c.frames.some((f) => !f.dirt));
@@ -199,7 +199,7 @@ test("Unsteered acceleration runs wide while overspeed exhausts grip", () => {
   assert(p.hp < p.maxHP);
 });
 // Compare identical steering over the same 3 laps without traffic, pickups or weapons.
-for (let id = 0; id < 3; id++)
+for (let id = 0; id < 6; id++)
   test("Braking before bends beats holding throttle on course " + id, () => {
     const track = new Circuit(id);
     function trial(steering, braking) {

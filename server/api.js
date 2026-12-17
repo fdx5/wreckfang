@@ -19,7 +19,7 @@ function settings(s) {
     sfx: 100,
     kit: 7,
     color: 7,
-    course: 2,
+    course: 5,
     quality: 3,
     aimSpeed: 160,
     steering: 145,
@@ -38,10 +38,10 @@ function settings(s) {
 function championship(cup) {
   if (!cup) return null;
   requireValid(
-    integer(cup.round, 0, 2) &&
+    integer(cup.round, 0, 5) &&
       Array.isArray(cup.points) &&
       cup.points.length === 8 &&
-      cup.points.every((v) => integer(v, 0, 45)),
+      cup.points.every((v) => integer(v, 0, 90)),
   );
   return JSON.stringify({ round: cup.round, points: cup.points });
 }
@@ -51,7 +51,7 @@ function raceRow(id, r) {
       /^[a-f0-9-]{32,36}$/.test(r.id) &&
       integer(r.kit, 0, 7) &&
       integer(r.color, 0, 7) &&
-      integer(r.course, 0, 2) &&
+      integer(r.course, 0, 5) &&
       integer(r.place, 1, 8) &&
       typeof r.cup === "boolean" &&
       integer(r.clean, 0, 10000) &&
@@ -98,14 +98,34 @@ export async function openStore({ url, authToken } = {}) {
     url = "file:.tmp/drivers.db";
   }
   const db = createClient({ url, authToken });
-  await db.batch(
-    schema
-      .split(";")
-      .map((v) => v.trim())
-      .filter(Boolean),
-    "write",
-  );
+  await initializeSchema(db);
   return db;
+}
+export async function initializeSchema(db) {
+  const statements = schema
+    .split(";")
+    .map((v) => v.trim())
+    .filter(Boolean);
+  // SQLite cannot widen a CHECK in place. Copy inside one transaction,
+  // including rowids used to break ties in the history. An error rolls back.
+  const existing = await db.execute(
+    "SELECT sql FROM sqlite_master WHERE type='table' AND name='wf_races'",
+  );
+  if (/course BETWEEN 0 AND 2/i.test(existing.rows[0]?.sql || "")) {
+    const create = statements.find((s) =>
+      s.startsWith("CREATE TABLE IF NOT EXISTS wf_races"),
+    );
+    await db.batch(
+      [
+        "ALTER TABLE wf_races RENAME TO wf_races_pre6",
+        create,
+        "INSERT INTO wf_races(rowid,driver_id,race_id,course,kit,paint,cup,place,finish_ms,lap1_ms,lap2_ms,lap3_ms,clean,wrecks,standings,finished_at) SELECT rowid,* FROM wf_races_pre6",
+        "DROP TABLE wf_races_pre6",
+        ...statements,
+      ],
+      "write",
+    );
+  } else await db.batch(statements, "write");
 }
 
 const sessionQuery = `SELECT d.* FROM wf_sessions s JOIN wf_drivers d ON s.driver_id=d.id
@@ -114,7 +134,7 @@ async function records(db, driver, data) {
   requireValid(driver, 401);
   requireValid(
     typeof data.mine === "boolean" &&
-      integer(data.course, -1, 2) &&
+      integer(data.course, -1, 5) &&
       integer(data.page, 0, 1000000) &&
       ["fast", "latest"].includes(data.order),
   );

@@ -25,7 +25,10 @@ export function roadSurface(track, macro) {
         return "uniform sampler2D " + name + ";";
       })
       .join("\n");
-    shader.uniforms.climate = { value: [0, 0.19, 0.66][track.id] };
+    shader.uniforms.climate = {
+      value: [0, 0.19, 0.66, 0.28, 0.37, 0.08][track.id],
+    };
+    shader.uniforms.zone = { value: track.id };
     shader.vertexShader =
       "attribute vec3 surface; varying vec3 vSurface;\n" +
       shader.vertexShader.replace(
@@ -35,7 +38,7 @@ export function roadSurface(track, macro) {
     shader.fragmentShader =
       declarations +
       `
- uniform float climate;
+ uniform float climate,zone;
  varying vec3 vSurface;
  float pairTrack(float x){return abs(abs(x)-1.01);}
  float stripWear(float x,float w){return 1.-smoothstep(.054,w,pairTrack(x));}
@@ -115,6 +118,17 @@ export function roadSurface(track, macro) {
  float ridge=smoothstep(.15,.32,groove)*(1.-smoothstep(.33,.55,groove));
  soil*=1.+ridge*(.17+.22*field)-.24*trackWeight;
  float puddle=clamp(wet*(1.26+.85*dirt),0.,1.);
+ if(zone==3.){
+    float frost=clamp(.31+.7*field+.5*shoulder-.38*trackWeight,0.,1.);
+    float fracture=1.-smoothstep(.002,.032,abs(sin(x*1.39+s*.863+1.77*cloud+stones)));
+    vec3 glaze=mix(vec3(.019,.079,.145),vec3(.26,.46,.61),frost);
+    soil=glaze*(.73+.39*grit+.23*grain.g)+.11*fracture*closeUp;
+    tar=mix(tar*vec3(.89,1.16,1.46),glaze,.18+.52*shoulder);
+    puddle=mix(.21,.95-.34*frost,dirt);
+ }else if(zone==5.){
+    soil=vec3(.52,.33,.147)*(.55+.53*field+.42*grit-.32*rut)+.39*soil;
+    tar=mix(tar,soil,.59*shoulder);
+ }
  diffuseColor.rgb=mix(tar,soil,dirt)*(1.-.46*puddle);
  float section=mod(s,610.);
  float roof=step(.52,climate)*smoothstep(604.,615.,s)*(1.-smoothstep(2410.,2440.,s));
@@ -127,6 +141,7 @@ export function roadSurface(track, macro) {
           `
  float asphaltRough=clamp(.52+.31*pavement.g+.11*dust-.29*tarWear-.18*seal,.32,.92);
  float roughnessFactor=mix(asphaltRough,.94-.28*erosion,dirt);
+ if(zone==3.)roughnessFactor=mix(.55,.32,dirt);
  roughnessFactor=mix(roughnessFactor,.125,puddle);
  `,
         )

@@ -60,7 +60,7 @@ export function ridges(scene, id) {
     side: T.DoubleSide,
     uniforms: {
       rock: { value: textures.rocks_ground_05.map },
-      hue: { value: new T.Color([0xa05939, 0x854936, 0x4d4549][id]) },
+      hue: { value: new T.Color([0xa05939, 0x854936, 0x334653][id]) },
       haze: { value: scene.fog.color },
     },
     vertexShader: `
