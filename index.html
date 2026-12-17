@@ -9,7 +9,7 @@
     <meta name="theme-color" content="#101316" />
     <title>WRECKFANG • 레크팽</title>
     <link rel="icon" href="/fang.svg" />
-    <link rel="preload" href="/cover.webp" as="image" />
+    <link rel="preload" href="/grid.webp" as="image" />
   </head>
   <body>
     <div id="art"></div>
@@ -19,6 +19,9 @@
     </div>
     <div id="shade"></div>
     <div id="hud" hidden>
+      <div id="start"></div>
+      <div id="map"></div>
+      <div id="sight"></div>
       <div id="score"></div>
       <div id="route"></div>
       <button id="pause" data-go="pause" aria-label="일시정지"></button>
@@ -27,14 +30,15 @@
       <div id="note"></div>
       <div id="pad">
         <button data-key="left">◀</button><button data-key="right">▶</button
-        ><i></i><button data-key="brake">감속</button
-        ><button data-key="rocket">미사일</button
-        ><button data-key="boost">부스트</button>
+        ><i></i><button data-key="rocket">로켓</button
+        ><button data-key="boost">니트로</button
+        ><button data-key="brake">제동</button
+        ><button data-key="gas">가속</button>
       </div>
     </div>
     <main>
       <div class="loading">WRECK<span>FANG</span></div>
     </main>
-    <script type="module" src="/src/main.js"></script>
+    <script type="module" src="/src/app.js"></script>
   </body>
 </html>

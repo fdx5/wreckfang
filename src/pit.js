@@ -1,0 +1,156 @@
+import * as T from "three";
+import { Reflector } from "three/addons/objects/Reflector.js";
+import { texture } from "./car.js";
+import { assets } from "./land.js";
+
+// The pit is lit as a cold service bay with warm light spilling through the shutters.
+export function pit(scene, sun) {
+  const room = new T.Group();
+  room.rotation.y = -0.65;
+  scene.add(room);
+  scene.background = new T.Color(0x080d11);
+  scene.fog = new T.FogExp2(0x0c1821, 0.045);
+  sun.position.set(4, 9, -5);
+  sun.intensity = 1.38;
+  sun.color.set(0xd7efff);
+  scene.environmentIntensity = 1.07;
+  const strip = (x, y, z, w, h, d, color, lit = false) => {
+    const mat = lit
+      ? new T.MeshBasicMaterial({ color })
+      : new T.MeshStandardMaterial({ color, roughness: 0.56, metalness: 0.46 });
+    const bar = new T.Mesh(new T.BoxGeometry(w, h, d), mat);
+    bar.position.set(x, y, z);
+    room.add(bar);
+    return bar;
+  };
+  for (const j of [-1, 0, 1]) {
+    const x = j * 8;
+    const door = texture(1024, 640, (c, w, h) => {
+      c.fillStyle = "#212932";
+      c.fillRect(0, 0, w, h);
+      c.fillStyle = "#c23a0c";
+      c.fillRect(0, 312, w, 164);
+      c.fillStyle = "#e15913";
+      c.fillRect(0, 292, w, 8);
+      c.fillStyle = "#928e7f";
+      c.font = "italic 480px Anton";
+      c.fillText(27 + j, 142, 501);
+      c.fillStyle = "#11181c";
+      c.font = 'bold 56px "Barlow Condensed"';
+      c.fillText("PIT", 64, 395);
+      c.font = "italic 115px Anton";
+      c.fillText("»»»", 632, 434);
+      for (let y = 0; y < h; y += 16) {
+        c.fillStyle = "#0007";
+        c.fillRect(0, y, w, 4);
+        c.fillStyle = "#fffcdb26";
+        c.fillRect(0, y + 4, w, 2);
+      }
+      for (let i = 0; i < 38000; i++) {
+        c.fillStyle = "#060d1280";
+        c.fillRect(
+          Math.random() * w,
+          Math.random() * h,
+          Math.random() * 5,
+          Math.random() * 2,
+        );
+      }
+    });
+    const wall = new T.Mesh(
+      new T.PlaneGeometry(8, 5),
+      new T.MeshBasicMaterial({ map: door }),
+    );
+    wall.position.set(x, 2.51, 5.8);
+    wall.rotation.y = Math.PI;
+    room.add(wall);
+    strip(x, 5.1, 5.65, 8, 0.65, 0.4, 0x12191e);
+    for (const s of [-1, 1]) {
+      strip(x + s * 3.83, 2.65, 5.47, 0.38, 5.3, 0.64, 0x161c26);
+      strip(x + s * 3.83, 1.03, 5.43, 0.4, 1.93, 0.72, 0xbd330b);
+      strip(x + s * 3.83, 3.46, 5.12, 0.09, 2.41, 0.05, 0xff561b, true);
+      strip(x + s * 2.52, 2.42, 5.72, 0.038, 4.91, 0.06, 0x16181c);
+      strip(x + s * 1.94, 0.012, 0, 0.066, 0.007, 9.25, 0xe17b23);
+      for (let i = 0; i < 16; i++)
+        strip(
+          x + s * 2.32,
+          0.014,
+          -4 + i * 0.56,
+          0.56,
+          0.009,
+          0.124,
+          0xa45a20,
+        ).rotation.y = -s * 0.56;
+    }
+    for (let i = 0; i < 3; i++) {
+      strip(x, 4.55, 4.56 - i * 3, 7.4, 0.25, 0.55, 0x151f28);
+      for (const z of [-1, 1])
+        strip(
+          x,
+          4.42,
+          4.56 - i * 3 + z * 0.19,
+          6.9,
+          0.08,
+          0.084,
+          0xd9f6ff,
+          true,
+        );
+    }
+    strip(x, 0.09, 5.7, 7.5, 0.17, 0.07, 0xff8f27, true);
+    // Stack of spare rubber and a rolling tool chest.
+    for (let i = 0; i < 4; i++) {
+      const tyre = new T.Mesh(
+        new T.CylinderGeometry(0.483, 0.483, 0.284, 32),
+        new T.MeshStandardMaterial({ color: 0x090909 }),
+      );
+      tyre.position.set(x + 3, 0.142 + i * 0.3, 4.31);
+      room.add(tyre);
+      strip(x - 2.8, 0.33 + i * 0.23, 4.6, 1.52, 0.21, 0.81, 0x951d0c);
+      strip(x - 2.8, 0.386 + i * 0.23, 4.18, 1.3, 0.018, 0.026, 0x949384);
+    }
+    strip(x - 2.8, 1.18, 4.6, 1.62, 0.13, 0.84, 0x181c20);
+  }
+  const fill = new T.DirectionalLight(0xff5618, 3.95);
+  fill.position.set(-5, 1.8, 1);
+  scene.add(fill);
+  const rim = new T.DirectionalLight(0x83c5ff, 2.6);
+  rim.position.set(1, 2, 4);
+  scene.add(rim);
+  const flare = new T.PointLight(0xff4714, 26, 7);
+  flare.position.set(0, 1, 3.7);
+  room.add(flare);
+  const shader = Reflector.ReflectorShader;
+  const floor = new Reflector(new T.PlaneGeometry(60, 60), {
+    textureWidth: 640,
+    textureHeight: 384,
+    multisample: 0,
+    shader: {
+      ...shader,
+      uniforms: { ...shader.uniforms, tar: { value: null } },
+      vertexShader:
+        "varying vec2 floorUV;\n" +
+        shader.vertexShader.replace(
+          "vUv =",
+          "floorUV = position.xy*.145;vUv =",
+        ),
+      fragmentShader: `varying vec2 floorUV;
+ uniform sampler2D tar;
+ uniform sampler2D tDiffuse;
+ varying vec4 vUv;
+ void main(){
+ float grit=texture2D(tar,floorUV).r;
+ vec2 p=vUv.xy/vUv.w+vec2(grit*.012,grit*.08);
+ vec3 gloss=texture2D(tDiffuse,p).rgb*.5;
+ for(int i=1;i<5;i++){
+ vec2 d=vec2(.0004,.003)*float(i);
+ gloss+=(texture2D(tDiffuse,p+d).rgb+texture2D(tDiffuse,p-d).rgb)*.0625;
+ }
+ gl_FragColor=vec4(gloss*clamp(.09+grit*.9,.09,.36)+grit*vec3(.25,.31,.4),1.);
+ #include <colorspace_fragment>
+ }`,
+    },
+  });
+  floor.material.uniforms.tar.value = assets.tar;
+  floor.rotation.x = -Math.PI / 2;
+  scene.add(floor);
+  return floor;
+}

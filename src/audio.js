@@ -70,6 +70,22 @@ export class Audio {
           ) * Math.min(1, p * 300)
         );
       }),
+      gravel: sample(
+        2.5,
+        (t, r, l, m, p) =>
+          (0.6 * m + 1.24 * l + 0.09 * r) *
+          (1 + 0.44 * sin(t * 52) + 0.19 * sin(t * 153)) *
+          Math.min(1, p * 24, (1 - p) * 24),
+      ),
+      skid: sample(
+        2,
+        (t, r, l, m, p) =>
+          (sin(tau * 671 * t + sin(54 * t) * 2) +
+            0.52 * sin(tau * 1174 * t + sin(57 * t)) +
+            m * 2) *
+          0.26 *
+          Math.min(1, p * 24, (1 - p) * 24),
+      ),
       wind: sample(
         3,
         (t, r, l, m, p) =>
@@ -151,6 +167,9 @@ export class Audio {
     };
     this.motor = this.play("motor", 0, 1, true);
     this.wind = this.play("wind", 0, 1, true);
+    this.gravel = this.play("gravel", 0, 1, true);
+    this.skid = this.play("skid", 0, 1, true);
+    this.rivals = this.play("motor", 0, 1, true);
     this.beat = 0;
     this.next = 0;
     for (const load of this.samples)
@@ -177,7 +196,7 @@ export class Audio {
     );
     this.fx.gain.setTargetAtTime(this.s.sfx / 100, this.ac.currentTime, 0.02);
   }
-  play(key, level, pitch = 1, loop = false, when = 0, bus = this.fx) {
+  play(key, level, pitch = 1, loop = false, when = 0, bus = this.fx, pan = 0) {
     if (!this.ac) return;
     const src = this.ac.createBufferSource(),
       gain = this.ac.createGain();
@@ -186,7 +205,12 @@ export class Audio {
     src.playbackRate.value = pitch;
     gain.gain.value = level;
     src.connect(gain);
-    gain.connect(bus);
+    if (pan && this.ac.createStereoPanner) {
+      const stereo = this.ac.createStereoPanner();
+      stereo.pan.value = pan;
+      gain.connect(stereo);
+      stereo.connect(bus);
+    } else gain.connect(bus);
     src.start(when);
     return { src, gain: gain.gain };
   }
@@ -208,16 +232,26 @@ export class Audio {
     const p = 0.89 + Math.random() * 0.21;
     switch (k) {
       case "gun":
-        this.play("gun", 0.215, p);
-        if (this.buffers.cannon) this.play("cannon", 0.48, p * 1.22);
+        this.play("gun", 0.36, p * 0.91, false, 0, this.fx, e.side * 0.28);
+        if (this.buffers.cannon)
+          this.play("cannon", 0.29, p * 1.16, false, 0, this.fx, e.side * 0.19);
+        this.play(
+          "metal",
+          0.046,
+          p * 1.61,
+          false,
+          this.ac.currentTime + 0.046,
+          this.fx,
+          e.side * 0.58,
+        );
         break;
       case "metal":
         this.play("metal", 0.15, p);
         break;
       case "damage":
         this.play("metal", 0.48, 0.5);
-        this.play("blast", 0.48, 1.36);
-        if (this.buffers.wreck) this.play("wreck", 0.9, 0.78);
+        this.play("blast", 0.24, 1.36);
+        if (this.buffers.wreck) this.play("wreck", 0.42, 0.98);
         break;
       case "blast":
         this.play("blast", 0.69, e.type === 3 ? 0.69 : p);
@@ -240,13 +274,6 @@ export class Audio {
       case "pit":
         [440, 660, 880].forEach((v, i) => this.ping(v, 0.23, 0.09 * i, 0.38));
         break;
-      case "rage":
-        this.play("blast", 0.48, 0.8);
-        this.ping(180, 0.26, 0.12, 0.61);
-        break;
-      case "boss":
-        this.play("bass", 0.65, 0.72);
-        break;
       case "select":
         this.play("metal", 0.18, 0.79);
         this.ping(350, 0.18);
@@ -257,9 +284,51 @@ export class Audio {
   update(g, active) {
     if (!this.ac) return;
     const now = this.ac.currentTime;
-    const rpm = active ? g.speed : 0;
+    const p = g?.player;
+    const rpm = active ? (g.t < 0 ? 36 + 20 * Math.sin(now * 10) : g.speed) : 0;
+    const rolling = active && !p.dead;
+    const dirt = rolling && g.track.at(p.s).dirt;
+    const rival =
+      rolling &&
+      g.cars
+        .slice(1)
+        .filter((c) => !c.finish && !c.dead)
+        .sort((a, b) => Math.abs(g.gap(p, a)) - Math.abs(g.gap(p, b)))[0];
+    this.rivals.gain.setTargetAtTime(
+      rival ? Math.max(0, 0.132 - Math.abs(g.gap(p, rival)) * 0.004) : 0,
+      now,
+      0.08,
+    );
+    if (rival)
+      this.rivals.src.playbackRate.setTargetAtTime(
+        0.95 +
+          rival.v / 39 +
+          Math.max(-0.4, Math.min(0.4, (rival.v - p.v) * 0.02)),
+        now,
+        0.14,
+      );
+    this.gravel.gain.setTargetAtTime(
+      dirt ? Math.min(0.38, p.v * 0.006) : 0,
+      now,
+      0.07,
+    );
+    this.gravel.src.playbackRate.setTargetAtTime(0.68 + rpm / 385, now, 0.11);
+    this.skid.gain.setTargetAtTime(
+      rolling && (p.drift || (p.braking && p.v > 32))
+        ? dirt
+          ? 0.057
+          : 0.154
+        : 0,
+      now,
+      0.045,
+    );
+    this.skid.src.playbackRate.setTargetAtTime(
+      0.74 + rpm / 590 + 0.022 * Math.sin(now * 17),
+      now,
+      0.05,
+    );
     if (this.engine) {
-      this.engine.gain.setTargetAtTime(active ? 0.153 : 0, now, 0.09);
+      this.engine.gain.setTargetAtTime(rolling ? 0.166 : 0, now, 0.09);
       this.engine.src.playbackRate.setTargetAtTime(
         0.7 + rpm / 204 + (rpm % 62) / 156 + 0.05 * Math.sin(now * 3.6),
         now,
@@ -267,7 +336,7 @@ export class Audio {
       );
     }
     this.motor.gain.setTargetAtTime(
-      active ? (this.engine ? 0.087 : 0.165) : 0,
+      rolling ? (this.engine ? 0.079 : 0.165) : 0,
       now,
       0.06,
     );

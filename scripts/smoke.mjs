@@ -21,7 +21,7 @@ try {
       isMobile: mobile,
     });
     page.setDefaultTimeout(8000);
-    page.on("pageerror", (e) => errors.push(e.message));
+    page.on("pageerror", (e) => errors.push(e.stack || e.message));
     page.on("response", (r) => {
       if (!r.ok() && r.status() !== 304) errors.push(r.url());
     });
@@ -33,7 +33,10 @@ try {
         quality: 93,
       });
     };
-    await page.goto(server.resolvedUrls.local[0]);
+    await page.goto(server.resolvedUrls.local[0], {
+      waitUntil: "domcontentloaded",
+    });
+    await page.evaluate(() => window.dispatchEvent(new Event("resize")));
     await page.waitForSelector("nav");
     await page.evaluate(() => document.fonts.ready);
     await snap("menu");
@@ -49,19 +52,25 @@ try {
     await click("back");
     await page.reload();
     await click("garage");
-    assert.match(await page.locator(".chosen").innerText(), /스팅어/);
+    assert.match(await page.locator(".chosen").innerText(), /팬텀/);
     await click("back");
-    await click("start");
+    await click("select");
+    await snap("tracks");
+    await click("track0");
+    await page.keyboard.down("w");
+    await page.waitForTimeout(4250);
     if (mobile) {
       await page.tap("[data-key=rocket]");
       await snap("combat");
     } else {
-      await page.keyboard.down("ArrowRight");
+      await page.mouse.move(890, 465);
+      await page.mouse.down();
       await page.waitForTimeout(445);
-      await page.keyboard.up("ArrowRight");
+      await page.keyboard.press("e");
       await page.keyboard.down("Shift");
-      await page.keyboard.down("Space");
+
       await snap("combat");
+      await page.mouse.up();
       const metrics = await page.evaluate(async () => {
         let intervals = [],
           prev = performance.now(),
@@ -80,7 +89,8 @@ try {
       });
       console.log(metrics);
       await page.keyboard.up("Shift");
-      await page.keyboard.up("Space");
+      await page.mouse.up();
+      await page.keyboard.up("w");
     }
     await click("pause");
     await snap("pause");

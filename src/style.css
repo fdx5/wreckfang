@@ -49,7 +49,7 @@ canvas {
 #art {
   background:
     linear-gradient(90deg, #050c10ac 0%, #090e1238 32%, transparent 59%),
-    url(/cover.webp) center center/cover;
+    url(/grid.webp) center center/cover;
   animation: drift 18s ease-in-out alternate infinite;
 }
 #embers i {
@@ -102,12 +102,12 @@ body:not(.road) #scene {
   position: absolute;
   display: block;
 }
-body:not(.play, .home, .ending) #shade {
+body:not(.play, .home, .garage, .ending) #shade {
   background: linear-gradient(90deg, #060b10f2 10%, #060b10b3 65%, #060b1059);
   backdrop-filter: blur(6px);
 }
 .garage #art {
-  background: url(/shop.webp) center center/cover;
+  background: url(/grid.webp) center center/cover;
 }
 body.garage #shade {
   background: linear-gradient(90deg, #010507c9, transparent 65%);
@@ -133,64 +133,9 @@ small,
 .resultScore {
   color: var(--accent);
 }
-#title,
-nav,
-section,
-footer {
+section {
   position: absolute;
   left: 6.7vw;
-}
-#title {
-  top: 20%;
-  width: max-content;
-  transform: skew(-10deg) rotate(-3deg);
-  transform-origin: 0 100%;
-  filter: drop-shadow(0.6rem 0.75rem 0 #090f13);
-}
-h1 {
-  margin: 0;
-  font: 400 min(12.3rem, 7.5vw)/1 Anton;
-  letter-spacing: -0.045em;
-  color: #fff2d9;
-  mask-image: url(/wear.png);
-  mask-size: 38rem;
-}
-h1 span {
-  margin-left: 0.02em;
-}
-.sub {
-  margin-top: 1.5rem;
-  display: flex;
-  align-items: center;
-  gap: 1.6rem;
-  letter-spacing: 0.43em;
-  font: 700 2.15rem var(--digit);
-  letter-spacing: 0.45em;
-}
-.sub i {
-  display: block;
-  height: 0.36rem;
-  flex: 1;
-  background: var(--accent);
-}
-.sub i:last-child {
-  flex: 1.9;
-  background: linear-gradient(
-    90deg,
-    var(--accent) 0 78%,
-    transparent 78% 81%,
-    var(--accent) 81% 86%,
-    transparent 86% 89%,
-    var(--accent) 89% 94%,
-    transparent 94% 97%,
-    var(--accent) 97% 100%
-  );
-}
-nav {
-  top: 44%;
-  display: grid;
-  gap: 0.95rem;
-  width: 34rem;
 }
 button {
   appearance: none;
@@ -298,29 +243,7 @@ aside {
   color: var(--accent);
   background: #0d151a;
 }
-footer {
-  display: flex;
-  align-items: center;
-  bottom: 5.3%;
-  gap: 1.35rem;
-  font: 700 1.9rem KR;
-  color: #ddd8ca;
-}
-footer b {
-  font: 700 3.1rem var(--digit);
-  color: #fff;
-}
-footer svg {
-  color: #ff8c3b;
-}
-#version {
-  position: absolute;
-  right: 3.6%;
-  bottom: 5.5%;
-  letter-spacing: 0.15em;
-  font: 700 1.65rem var(--digit);
-  color: #d1cabd;
-}
+
 section {
   top: 50%;
   width: 52rem;
@@ -576,12 +499,7 @@ kbd {
   #art {
     background-position: 60% center;
   }
-  #title {
-    top: 21%;
-  }
-  h1 {
-    font-size: 10.8vw;
-  }
+
   #shade {
     background: linear-gradient(90deg, #050a0d66, transparent);
   }
@@ -594,9 +512,7 @@ kbd {
       #0007
     );
   }
-  nav {
-    width: 37rem;
-  }
+
   #route {
     min-width: 24rem;
   }
@@ -611,7 +527,7 @@ kbd {
   #art {
     background-image:
       linear-gradient(0deg, #081015 35%, transparent 51%, #0b1015a8),
-      url(/cover.webp);
+      url(/grid.webp);
     background-size:
       cover,
       auto 65%;
@@ -620,17 +536,7 @@ kbd {
       center,
       75% top;
   }
-  #title {
-    top: 16%;
-  }
-  h1 {
-    font-size: 13.1vw;
-  }
-  nav {
-    top: auto;
-    bottom: 12%;
-    width: 84vw;
-  }
+
   .menu,
   .menu.hot {
     height: 8.3rem;
@@ -672,4 +578,514 @@ kbd {
   section {
     animation: none;
   }
+}
+body.garage #shade {
+  background: linear-gradient(90deg, #060a0fe8, transparent 56%);
+}
+body.play {
+  cursor: none;
+}
+#hud button {
+  cursor: pointer;
+}
+#hud {
+  background: linear-gradient(
+    180deg,
+    #05081181,
+    transparent 22%,
+    transparent 82%,
+    #020308b3
+  );
+}
+#hud #map .mini {
+  width: 100%;
+  height: 100%;
+}
+#map {
+  width: 20rem;
+  height: 20rem;
+  bottom: 22%;
+  left: 3%;
+  filter: drop-shadow(0px 2px 6px black);
+}
+.mini {
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+}
+#score b {
+  font-size: 7.7rem;
+}
+#score strong {
+  font-size: 3.3rem;
+  color: var(--white);
+}
+.lap,
+.split {
+  margin-top: 0.75rem;
+  letter-spacing: 0.16em;
+  font-size: 2.1rem;
+}
+#route {
+  font: 700 2.8rem "Barlow Condensed";
+  width: 33rem;
+}
+.split {
+  font-size: 1.75rem;
+}
+#start {
+  left: 50%;
+  top: 17%;
+  text-align: center;
+  transform: translateX(-50%);
+  font: italic 5.5rem Anton;
+  color: #ffefca;
+  white-space: nowrap;
+}
+#start span {
+  font: 900 2.2rem KR;
+  background: #0d1119b3;
+  padding: 0.9rem 2.5rem;
+}
+.lights {
+  background: #0d1014ef;
+  padding: 1.3rem 2.5rem;
+  display: flex;
+  align-items: center;
+  gap: 1.6rem;
+  transform: skew(-10deg);
+  border-bottom: 0.32rem solid #bbb;
+}
+.lights i {
+  display: block;
+  width: 4.65rem;
+  height: 4.65rem;
+  border-radius: 50%;
+  background: #342021;
+  box-shadow: inset 0 0 7px #000;
+  transform: skew(10deg);
+}
+.lights .red {
+  background: #ff2817;
+  box-shadow:
+    0 0 32px #ff2c00,
+    inset 0 0 8px #ffcd7b;
+}
+.gear {
+  font: italic 3.4rem Anton;
+  color: #ff8d32;
+  border: 1px solid #ff8632;
+  padding: 0.12rem 1rem;
+  margin-right: 1rem;
+}
+#sight {
+  pointer-events: none;
+  transform: translate(-50%, -50%);
+  width: calc(3rem + var(--spread));
+  height: calc(3rem + var(--spread));
+  border: 2px solid;
+  outline: 1px solid #1118;
+  border-radius: 50%;
+  filter: drop-shadow(0 1px 2px #000);
+  display: grid;
+  place-items: center;
+}
+#sight:before {
+  content: "";
+  background: currentColor;
+  width: 4px;
+  height: 4px;
+  border-radius: 50%;
+}
+#sight.confirmed {
+  color: #ff491d !important;
+  box-shadow: 0 0 0 1px #ffffd5;
+}
+#sight.confirmed:after {
+  content: "×";
+  position: absolute;
+  font: 900 3.1rem Arial;
+}
+.paints {
+  display: flex;
+  gap: 1rem;
+  margin: 2.7rem 0;
+}
+.paints button {
+  height: 4.4rem;
+  flex: 1;
+  transform: skew(-9deg);
+  border: 1px solid #fff4;
+}
+.picked {
+  box-shadow: 0 0 0 0.34rem #fff;
+}
+.drag {
+  position: absolute;
+  left: 66%;
+  bottom: 9%;
+  transform: translateX(-50%);
+  font-size: 1.9rem;
+  letter-spacing: 0.1em;
+  text-shadow: 0 2px 3px #000;
+}
+.garage main {
+  cursor: grab;
+}
+.garage main:active {
+  cursor: grabbing;
+}
+.select section {
+  width: min(80%, 79rem);
+}
+.circuit {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  width: 100%;
+  height: 16.5rem;
+  text-align: left;
+  padding: 1.2rem 3rem;
+  transform: skew(-6deg);
+  margin-bottom: 1.4rem;
+  background:
+    linear-gradient(90deg, #03090ff7, #111b2655),
+    var(--image) center 72% / cover;
+  border-left: 0.5rem solid #ff641d;
+}
+.circuit strong {
+  display: block;
+  font: 900 3rem KR;
+  letter-spacing: -0.05em;
+  margin: 0.3rem 0;
+}
+.circuit small {
+  font-size: 1.82rem;
+  color: #ffa552;
+}
+.circuit span {
+  font-size: 1.68rem;
+  line-height: 1.48;
+  transform: skew(6deg);
+}
+.circuit .mini {
+  width: 16rem;
+  transform: skew(6deg);
+}
+.circuit:hover,
+.circuit:focus-visible {
+  transform: skew(-6deg) translateX(1rem);
+  outline: 2px solid var(--accent);
+}
+.result section {
+  width: 62rem;
+}
+.result h2 {
+  margin-bottom: 1rem;
+}
+.standings {
+  margin-bottom: 2.3rem;
+}
+.standings div {
+  display: flex;
+  align-items: center;
+  gap: 2rem;
+  font: 2.5rem var(--digit);
+  background: #12191dbc;
+  margin-bottom: 0.3rem;
+  padding: 0.45rem 1.8rem;
+}
+.standings span {
+  flex: 1;
+}
+.standings div.mine {
+  background: #fa5b14;
+  color: #131619;
+}
+.ending #shade:after {
+  content: "FINISH";
+  position: absolute;
+  top: 16%;
+  left: 50%;
+  transform: translateX(-50%) skew(-11deg);
+  font: 10rem Anton;
+  letter-spacing: -0.025em;
+  text-shadow: 0 0.8rem 0 black;
+}
+@media (pointer: coarse) {
+  #pad {
+    gap: 0.7rem;
+  }
+  #pad button {
+    width: 9.5rem;
+  }
+  #map {
+    bottom: 33%;
+    width: 16rem;
+    height: 16rem;
+  }
+}
+@media (max-aspect-ratio: 3/4) {
+  nav {
+    bottom: 10%;
+  }
+  .menu,
+  .menu.hot {
+    height: 7.3rem;
+  }
+  .garage section {
+    top: auto;
+    bottom: 3%;
+    transform: none;
+  }
+  .garage section h2,
+  .garage section small,
+  .drag {
+    display: none;
+  }
+  .garage .choice {
+    height: 8.2rem;
+  }
+  body.garage #shade {
+    background: linear-gradient(transparent 39%, #06090eee 70%);
+  }
+  .result section {
+    width: 54rem;
+  }
+  #route {
+    top: 6%;
+    width: 22rem;
+    font-size: 2.2rem;
+  }
+  #route small {
+    display: block;
+  }
+  #score b {
+    font-size: 4.5rem;
+  }
+  #score strong {
+    font-size: 2rem;
+  }
+  #map {
+    width: 13rem;
+    height: 13rem;
+    bottom: 31%;
+  }
+  #pad button {
+    width: 8.6rem;
+    height: 10rem;
+    font-size: 1.9rem;
+  }
+  .gear {
+    font-size: 2.3rem;
+  }
+}
+.home #shade {
+  background:
+    linear-gradient(90deg, #06080bfa, #06080bdf 18%, transparent 56%),
+    linear-gradient(
+      0deg,
+      #02070aea,
+      transparent 28%,
+      transparent 73%,
+      #08090b99
+    );
+}
+.home aside .tool {
+  background: none;
+  border: none;
+  transform: none;
+}
+.home aside .tool:hover {
+  color: var(--accent);
+}
+.home aside .tool svg {
+  transform: none;
+}
+#mark {
+  position: absolute;
+  top: 10%;
+  left: 7vw;
+  transform: skew(-13deg) rotate(-5deg);
+  animation: stamp 0.44s ease-out;
+}
+@keyframes stamp {
+  from {
+    opacity: 0;
+    translate: -5vw 0;
+  }
+}
+#mark h1 {
+  margin: 0;
+  font: 400 min(16.6rem, 8.6vw)/0.86 Anton;
+  letter-spacing: -0.046em;
+  color: #fff2db;
+  mask: url(/wear.png) 0 0 /40rem;
+}
+#mark span {
+  display: flex;
+  position: relative;
+  left: 0.016em;
+  color: #ff5416;
+}
+#mark i {
+  display: block;
+  margin: 0.028em 0 0 0.09em;
+  width: 0.61em;
+  height: 0.83em;
+  background: currentColor;
+  transform: skew(-10deg);
+  background: repeating-linear-gradient(
+    90deg,
+    currentColor 0 23%,
+    transparent 23% 32%
+  );
+  clip-path: polygon(0 0, 100% 0, 0 100%);
+}
+.home nav {
+  position: absolute;
+  top: 46%;
+  left: 6.9vw;
+  display: flex;
+  flex-direction: column;
+  align-items: start;
+  gap: 0.55rem;
+}
+.home nav button {
+  position: relative;
+  padding: 0 3rem 0 0;
+  height: 7rem;
+  display: flex;
+  align-items: center;
+  gap: 2rem;
+  letter-spacing: -0.04em;
+  color: #d4d3cd;
+  font-size: 3.65rem;
+  transform: skew(-8deg);
+  transition:
+    color 0.14s,
+    translate 0.15s;
+  isolation: isolate;
+}
+.home nav i {
+  font: 700 2.6rem var(--digit);
+  color: #868a8b;
+}
+.home nav svg {
+  opacity: 0;
+  margin-left: 3rem;
+  stroke-width: 3.8;
+  width: 3.45rem;
+  height: 3.45rem;
+}
+.home nav button:before {
+  content: "";
+  position: absolute;
+  inset: -0.1rem -4rem 0 -10vw;
+  background: #ff5416;
+  z-index: -1;
+  opacity: 0;
+  clip-path: polygon(
+    0 12%,
+    97% 0,
+    88% 14%,
+    100% 9%,
+    95% 32%,
+    97% 30%,
+    93% 38%,
+    96% 33%,
+    91% 64%,
+    95% 60%,
+    88% 77%,
+    91% 79%,
+    74% 90%,
+    90% 87%,
+    86% 96%,
+    0 100%
+  );
+  mask: url(/wear.png) center/38rem;
+}
+.home nav button:is(:hover, :focus-visible),
+.home nav:not(:has(:hover, :focus-visible)) button:first-child {
+  color: #0d0f10;
+  translate: 1.85rem 0;
+}
+.home nav button:is(:hover, :focus-visible) :is(i, svg),
+.home nav:not(:has(:hover, :focus-visible)) button:first-child :is(i, svg) {
+  color: inherit;
+  opacity: 1;
+}
+.home nav button:is(:hover, :focus-visible):before,
+.home nav:not(:has(:hover, :focus-visible)) button:first-child:before {
+  opacity: 1;
+}
+.pitplate {
+  position: absolute;
+  bottom: 6%;
+  right: 5%;
+  display: flex;
+  align-items: center;
+  gap: 1.7rem;
+  font: 900 2.65rem KR;
+  transform: skew(-8deg);
+}
+.pitplate b {
+  font: 5.6rem/0.87 Anton;
+  color: var(--accent);
+  padding-right: 1.5rem;
+  border-right: 0.32rem solid;
+}
+.pitplate small {
+  display: block;
+  color: #cccecc;
+  font: 700 1.65rem KR;
+  margin-top: 0.45rem;
+}
+@media (max-aspect-ratio: 1/1) {
+  .home #shade {
+    background: linear-gradient(
+      #06080bb5,
+      transparent 29%,
+      transparent 43%,
+      #05080ceb 65%
+    );
+  }
+  #mark {
+    top: 5%;
+    left: 7%;
+  }
+  #mark h1 {
+    font-size: min(11vh, 16vw);
+  }
+  .home nav {
+    top: 57%;
+    gap: 0;
+  }
+  .home nav button {
+    height: 7.4vh;
+    font-size: min(5rem, 4vh);
+  }
+  .pitplate {
+    bottom: 4%;
+    right: 6%;
+    font-size: 2.35rem;
+  }
+  .pitplate b {
+    font-size: 4.6rem;
+  }
+}
+#sight:before {
+  box-shadow: 0 0 0.5rem #111;
+}
+#sight:not(.confirmed):after {
+  content: "";
+  position: absolute;
+  top: calc(100% + 0.7rem);
+  width: 3.8rem;
+  height: 0.36rem;
+  background: linear-gradient(
+    to right,
+    #ff6b22 var(--heat),
+    transparent var(--heat)
+  );
 }
