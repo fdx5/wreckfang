@@ -123,10 +123,17 @@ export function lamps(root, kit, player) {
     mats.light.color.setScalar(c.dead ? 0.015 : 1);
     const hits = root.userData.finish.glow;
     lampHits.value = hits;
-    for (let i = 0; i < heads.length; i++)
+    for (let i = 0; i < heads.length; i++) {
+      const side = i ? 1 : -1;
+      // Adaptive projector follows the steering rack at low speed and
+      // straightens as the rear steps out. Damage dims each side independently.
+      const bend = T.MathUtils.clamp(c.steer * 1.75 - c.tail * 4, -1.8, 1.8);
+      heads[i].target.position.x = side * 1.38 + bend;
       heads[i].intensity = c.dead
         ? 0
-        : 186 * (1 - T.MathUtils.smoothstep(hits[i], 9, 29));
+        : (210 + Math.max(0, side * bend) * 32) *
+          (1 - T.MathUtils.smoothstep(hits[i], 9, 29));
+    }
     if (spill)
       spill.intensity = c.dead
         ? 0

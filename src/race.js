@@ -1,4 +1,4 @@
-import { resolveContact } from "./motion.js";
+import { contactPlane, resolveContact, updateHeading } from "./motion.js";
 import { Vector3 as V, CatmullRomCurve3, Quaternion, Matrix4 } from "three";
 export const caves = [
   [360, 556],
@@ -389,9 +389,11 @@ export class Circuit {
         cave: id === 4 && caves.some(([a, b]) => i >= a && i < b),
         works,
         widthDelta,
-        q: new Quaternion().setFromRotationMatrix(
-          new Matrix4().makeBasis(r, u, f.clone().negate()),
-        ),
+        q: new Quaternion()
+          .setFromRotationMatrix(
+            new Matrix4().makeBasis(r, u, f.clone().negate()),
+          )
+          .normalize(),
       };
     });
     // Choose separated curvature maxima, shared by signs, racing line and AI braking.
@@ -429,11 +431,16 @@ export class Circuit {
   point(s, x = 0, h = 0) {
     const a = this.at(s),
       b = this.at(s + 1);
+    const fraction = s - Math.floor(s);
+    // Interpolate the offset as well as the centreline. Sampling a single
+    // bank frame made the camera and wheels step sideways every metre.
     return a.p
       .clone()
-      .lerp(b.p, s - Math.floor(s))
-      .addScaledVector(a.r, x)
-      .addScaledVector(a.u, h);
+      .lerp(b.p, fraction)
+      .addScaledVector(a.r, x * (1 - fraction))
+      .addScaledVector(b.r, x * fraction)
+      .addScaledVector(a.u, h * (1 - fraction))
+      .addScaledVector(b.u, h * fraction);
   }
 }
 function driver(i, kit, random) {
@@ -1418,9 +1425,7 @@ export class Race {
     c.tailRate +=
       (spring * spring * (desired - c.tail) - 1.65 * spring * c.tailRate) * dt;
     c.tail += dt * c.tailRate;
-    const heading = Math.atan2(c.side, max(16, c.v));
-    const yaw = clamp(heading * 0.87 + c.steer * 0.033 + c.tail, -0.59, 0.59);
-    c.yaw += (yaw - c.yaw) * min(1, dt * 13);
+    updateHeading(c, builds[c.kit], gripLimit, dt);
     const speedFactor = clamp((c.v - 12) / 24);
     const slidingRubber = clamp((abs(c.tail) - 0.048) * 2.93);
     const limitScrub = clamp((c.slide - 0.23) * 0.82) * clamp(abs(c.side) / 9);
@@ -1448,7 +1453,10 @@ export class Race {
     }
     if (c.dead) return;
     const before = c.s;
-    c.s += (dt * c.v * cos(c.yaw * 0.8)) / clamp(1 - frame.k * c.x, 0.8, 1.2);
+    // Only the travel direction affects distance. Turning the nose ahead
+    // of the velocity vector must not charge a second steering penalty.
+    const pathAngle = Math.atan2(c.side, max(16, c.v));
+    c.s += (dt * c.v * cos(pathAngle)) / clamp(1 - frame.k * c.x, 0.8, 1.2);
     this.collect(c, before);
     if (!c.id) {
       const turn = this.corner(c);
@@ -1503,13 +1511,13 @@ export class Race {
     if (a.finish || b.finish || a.ghost || b.ghost || a.dead || b.dead) return;
     const dz = this.gap(a, b),
       dx = b.x - a.x;
-    const width = a.halfWidth + b.halfWidth;
-    if (abs(dz) >= 4.65 || abs(dx) >= width) return;
+    const plane = contactPlane(a, b, dx, dz);
+    if (!plane) return;
     const {
       lateral: side,
       dir,
       closing: rel,
-    } = resolveContact(a, b, dx, dz, width);
+    } = resolveContact(a, b, dx, dz, plane);
     const key = a.id * 8 + b.id;
     if (rel < 1.9 || this.t < (this.contacts.get(key) || 0)) return;
     this.contacts.set(key, this.t + 0.55);

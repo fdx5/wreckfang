@@ -1,47 +1,105 @@
-// Normal impulse in the road frame (metres, seconds, relative mass).
-// Never add energy to separating contacts. Send tangential scrub to
-// both cars, and use the lever arm to kick the slip-angle spring.
-export function resolveContact(a, b, dx, dz, width) {
-  const lateral = width - Math.abs(dx) < 4.65 - Math.abs(dz);
-  const dir = Math.sign(lateral ? dx : dz) || 1;
-  const n = lateral ? "side" : "v",
-    tangent = lateral ? "v" : "side";
+// Project the oriented chassis boxes onto both pairs of axle axes.
+// Choose the shallowest overlap, including glancing nose-to-door contacts.
+const halfLength = 2.325;
+export function contactPlane(a, b, dx, dz) {
+  if (Math.abs(dx) > 5.3 || Math.abs(dz) > 5.3) return null;
+  const ca = Math.cos(a.yaw),
+    sa = Math.sin(a.yaw),
+    cb = Math.cos(b.yaw),
+    sb = Math.sin(b.yaw);
+  const co = Math.abs(ca * cb + sa * sb),
+    si = Math.abs(sa * cb - ca * sb);
+  let depth = Infinity,
+    nx,
+    nz;
+  function project(x, z, radius) {
+    const d = x * dx + z * dz;
+    const penetration = radius - Math.abs(d);
+    if (penetration <= 0) return false;
+    if (penetration < depth) {
+      depth = penetration;
+      nx = d < 0 ? -x : x;
+      nz = d < 0 ? -z : z;
+    }
+    return true;
+  }
+  if (
+    !project(ca, -sa, a.halfWidth + b.halfWidth * co + halfLength * si) ||
+    !project(sa, ca, halfLength * (1 + co) + b.halfWidth * si) ||
+    !project(cb, -sb, b.halfWidth + a.halfWidth * co + halfLength * si) ||
+    !project(sb, cb, halfLength * (1 + co) + a.halfWidth * si)
+  )
+    return null;
+  return { nx, nz, depth };
+}
+
+export function resolveContact(a, b, dx, dz, plane) {
+  const { nx, nz, depth } = plane;
+  const lateral = Math.abs(nx) > Math.abs(nz);
+  const dir = Math.sign(lateral ? nx : nz);
   const invA = 1 / a.mass,
     invB = 1 / b.mass,
     reduced = 1 / (invA + invB);
-  const closing = dir * (a[n] - b[n]);
-  const difference = a[tangent] - b[tangent];
-  if (lateral) {
-    const push = dir * (width + 0.002 - Math.abs(dx)) * reduced;
-    a.x -= push * invA;
-    b.x += push * invB;
-  } else {
-    // Avoid awarding a lap or a pickup through positional correction.
-    const rear = dir > 0 ? a : b;
-    rear.s -= 4.652 - Math.abs(dz);
+  const vx = a.side - b.side,
+    vz = a.v - b.v;
+  const closing = vx * nx + vz * nz;
+  const difference = vx * nz - vz * nx;
+  const push = (depth + 0.002) * reduced * (lateral ? 1 / (nx * nx) : 1);
+  a.x -= push * invA * nx;
+  b.x += push * invB * nx;
+  // Correct the longitudinal overlap at the trailing car only. Never
+  // advance a driver across a checkpoint with a penetration correction.
+  if (!lateral) {
+    const rear = nz > 0 ? a : b;
+    rear.s -= (depth + 0.002) * Math.abs(nz);
   }
   if (closing <= 0) return { lateral, dir, closing };
   const restitution = 0.075 + 0.18 * Math.exp(-closing / 9);
   const impulse = (1 + restitution) * closing * reduced;
-  const drag =
+  const friction =
     Math.sign(difference) *
     Math.min(0.18 * impulse, Math.abs(difference) * reduced);
-  a[n] -= dir * impulse * invA;
-  b[n] += dir * impulse * invB;
-  a[tangent] -= drag * invA;
-  b[tangent] += drag * invB;
-  a.v = Math.max(0, a.v);
-  b.v = Math.max(0, b.v);
-  const torque = Math.max(
-    -1.65,
-    Math.min(1.65, dir * impulse * (lateral ? -dz : dx) * 0.086),
-  );
+  const jx = impulse * nx + friction * nz,
+    jz = impulse * nz - friction * nx;
+  a.side -= jx * invA;
+  b.side += jx * invB;
+  a.v = Math.max(0, a.v - jz * invA);
+  b.v = Math.max(0, b.v + jz * invB);
+  const torque = bound(impulse * (nz * dx - nx * dz) * 0.086, 1.65);
   a.tailRate += torque * invA;
   b.tailRate += torque * invB;
   return { lateral, dir, closing };
 }
-
 const bound = (x, k) => Math.max(-k, Math.min(k, x));
+// The chassis points into the bend before its centre of mass changes lanes.
+// Estimate turn-in over the front tyre response time. Saturate the angle
+// at low speed, and let a sliding front axle run wide.
+export function updateHeading(c, spec, gripLimit, dt) {
+  const speed = Math.max(0, c.v);
+  const rolling = Math.min(1, speed / 7);
+  const heading = Math.atan2(c.side, Math.max(16, speed));
+  const response = 0.135 + 0.031 * (spec.axle / 1.47);
+  const lead = bound(
+    Math.atan2(gripLimit * c.steer * response, Math.max(26, speed)),
+    0.175,
+  );
+  const bite = rolling * (1 - 0.59 * c.slide);
+  const turn = bound(heading * 0.95 + (lead + 0.024 * c.steer) * bite, 0.385);
+  const desired = bound(turn + c.tail, 0.61);
+  const rate = 10 + spec.steer * 0.85;
+  c.yaw += (desired - c.yaw) * -Math.expm1(-rate * dt);
+}
+
+// The inner knuckle rotates farther than the outer one. Respect the real
+// track width, the tandem rear axle centre and the steering lock at speed.
+export function wheelAngle(c, spec, x) {
+  const wheelbase =
+    c.kit === 6 ? 1.593 + (0.56 + spec.axle) * 0.5 : spec.axle * 2;
+  const lock = 0.145 + 0.315 / (1 + (c.v / 24) ** 2);
+  const rack = bound(c.steer * lock - c.tail * 0.98, 0.455);
+  const tangent = Math.tan(rack);
+  return Math.atan2(wheelbase * tangent, wheelbase - x * tangent);
+}
 export function suspension(car) {
   return {
     lastV: car.v,
@@ -82,7 +140,7 @@ export function settleBody(b, c, frame, travel, dt, ice) {
   const front = wheel(c.s + 1.36, c.x * 0.52),
     rear = wheel(c.s - 1.31, c.x * 0.52);
   const roll = bound(
-    (-lateral * 0.00142 * travel * c.height) / 1.52 +
+    (lateral * 0.00172 * travel * c.height) / 1.52 +
       (wheel(c.s, c.x + 0.93) - wheel(c.s, c.x - 0.93)) * 0.39,
     0.098,
   );

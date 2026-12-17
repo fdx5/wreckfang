@@ -83,8 +83,8 @@ canvas {
 #shade {
   background: linear-gradient(
     0deg,
-    #04070be0,
-    transparent 18%,
+    #04070bad,
+    transparent 13%,
     transparent 86%,
     #050a0d60
   );
@@ -473,8 +473,8 @@ kbd {
   .play #shade {
     background: linear-gradient(
       0deg,
-      #0009,
-      transparent 32%,
+      #0008,
+      transparent 24%,
       transparent 80%,
       #0007
     );

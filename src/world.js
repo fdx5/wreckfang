@@ -1,4 +1,4 @@
-import { suspension, strike, settleBody } from "./motion.js";
+import { suspension, strike, settleBody, wheelAngle } from "./motion.js";
 import { trackProbe } from "./reflections.js";
 import { builds } from "./race.js";
 import { wake } from "./wake.js";
@@ -146,6 +146,33 @@ export class World {
         depthWrite: false,
       }),
     );
+    // Combine the contact patch of each wheel and the underbody shadow
+    // in one draw. The shadow follows the axle positions of each chassis.
+    const wheels = obj.userData.wheels;
+    const positions = Array.from({ length: 3 }, (_, i) => {
+      const wheel = wheels[i % (wheels.length / 2)];
+      return new T.Vector2(abs(wheel.position.x), wheel.position.z);
+    });
+    shadow.material.onBeforeCompile = (shader) => {
+      shader.uniforms.axles = { value: positions };
+      shader.fragmentShader =
+        "uniform vec2 axles[3];\n" +
+        shader.fragmentShader.replace(
+          "#include <map_fragment>",
+          `
+        #include <map_fragment>
+        vec2 local=(vMapUv-.5)*vec2(3.34,-6.2);
+        local.x=abs(local.x);
+        float contactShade=0.;
+        for(int j=0;j<3;j++){
+          vec2 gap=(local-axles[j])*vec2(4.6,2.59);
+          contactShade=max(contactShade,exp(-dot(gap,gap)));
+        }
+        diffuseColor.rgb=vec3(.002,.0026,.004);
+        diffuseColor.a=max(.84*diffuseColor.a,contactShade*.97);
+      `,
+        );
+    };
     shadow.rotation.x = -Math.PI / 2;
     shadow.position.y = 0.057;
     obj.add(shadow);
@@ -230,6 +257,7 @@ export class World {
     this.recoilYaw = 0;
     this.muzzleLight = null;
     this.lean = 0;
+    this.corner = 0;
     this.cam.clearViewOffset();
     this.cam.fov = 52 + max(0, 1 - this.cam.aspect) * 18;
     this.bodies = race.cars.map(suspension);
@@ -573,7 +601,9 @@ export class World {
         { wheels, shell, mats, parts } = obj.userData;
       const a = track.at(c.s);
       obj.position.copy(g.pos(c, 0));
-      obj.quaternion.copy(a.q);
+      obj.quaternion
+        .copy(a.q)
+        .slerp(track.at(c.s + 1).q, c.s - Math.floor(c.s));
       obj.rotateY(-c.yaw);
       const gap = g.gap(p, c);
       obj.visible = (!c.finish || c.runout < 9) && (!c.id || abs(gap) < 200);
@@ -676,9 +706,7 @@ export class World {
       for (const w of wheels) {
         w.rotation.order = "YXZ";
         w.rotation.y =
-          w.position.z < 0
-            ? clamp(-c.steer * 0.24 + c.tail * 1.16, -0.37, 0.37)
-            : 0;
+          w.position.z < 0 ? -wheelAngle(c, builds[c.kit], w.position.x) : 0;
         const radius = (w.userData.radius ??= w.position.y);
         const travel = builds[c.kit].travel;
         const station = c.s - w.position.z;
@@ -730,10 +758,19 @@ export class World {
     this.kickback = (this.kickback + dt * force) * damp;
     this.kickRate = (this.kickRate - 34 * dt * force) * damp;
     this.lean += (p.tail - this.lean) * min(1, dt * 5);
-    this.camX += (p.x - this.camX) * min(1, dt * 7);
+    this.camX += (p.x - this.camX) * -Math.expm1(-dt * 9);
+    const turn =
+      p.dead || p.finish || look
+        ? 0
+        : clamp(p.yaw * 2.45 + p.steer * 0.37 * clamp(p.v / 15), -1, 1);
+    this.corner += (turn - this.corner) * -Math.expm1(-dt * 10);
+    // Keep the nose visible when changing lanes. The camera used to lag
+    // behind the outside rear tyre, cancelling the projected turn-in.
+    const arc = look ? 0 : this.corner * min(1, camera.aspect * 1.2);
     const back = look ? -1 : 1;
     this.follow =
-      7.64 +
+      8.04 +
+      0.29 * abs(arc) +
       abs(this.lean) * 0.91 +
       (shake ? this.kickback : 0) +
       (p.dead ? 2.5 : 0) +
@@ -744,22 +781,30 @@ export class World {
       intro * 7 +
       clamp(1.32 - camera.aspect) * 4;
     const head =
-      3.24 +
+      3.53 +
+      0.37 * abs(arc) +
       max(0, p.height - 1.48) * 1.37 -
-      0.87 * this.rush -
+      0.55 * this.rush -
       0.14 * this.pull +
       intro * 5.21 +
       0.26 * speed +
       (p.dead ? 1.35 : 0);
     const origin = track.point(
       p.s - this.follow * back,
-      clamp(this.camX * 0.6 + p.x * 0.4 + this.lean * 1.97, -7.22, 7.22),
+      clamp(
+        p.x +
+          clamp((this.camX - p.x) * 0.22, -0.32, 0.32) +
+          arc * 0.42 +
+          this.lean * 1.05,
+        -7.68,
+        7.68,
+      ),
       head,
     );
     const target = track.point(
       p.s + back * (11 + 5 * speed),
-      p.x * 0.874 + p.side * 0.082,
-      0.72 - 0.21 * speed,
+      p.x * 0.965 + p.side * 0.044 - arc * 0.33,
+      0.39 - 0.21 * speed,
     );
     origin.addScaledVector(f.r, -intro * 4.38);
     const slide = p.finish ? this.runoutCamera(origin, target, f) : 0;
@@ -782,7 +827,8 @@ export class World {
       camera.rotateY(this.recoilYaw);
     }
     camera.rotateZ(
-      -p.side * 0.0025 -
+      -p.side * 0.0015 -
+        arc * 0.018 -
         this.lean * 0.064 +
         (shake
           ? this.bodies[p.id].roll * 0.19 +
