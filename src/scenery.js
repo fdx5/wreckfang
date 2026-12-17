@@ -1,6 +1,6 @@
 import * as T from "three";
 import { HDRLoader } from "three/addons/loaders/HDRLoader.js";
-const textures = {},
+export const textures = {},
   scans = {};
 export const environment = {};
 const base = "/surface/";
@@ -10,6 +10,18 @@ export async function scenery() {
     new HDRLoader().loadAsync(base + "speedway.hdr").then((hdr) => {
       hdr.mapping = T.EquirectangularReflectionMapping;
       environment.hdr = hdr;
+    }),
+    ...["muddy_tracks", "rocks_ground_05", "gravel"].map(async (key) => {
+      const [map, normalMap] = await Promise.all(
+        ["Diffuse", "nor_gl"].map(async (part) => {
+          const t = await loader.loadAsync(base + key + "_" + part + ".webp");
+          if (part === "Diffuse") t.colorSpace = T.SRGBColorSpace;
+          t.wrapS = t.wrapT = T.RepeatWrapping;
+          t.anisotropy = 4;
+          return t;
+        }),
+      );
+      textures[key] = { map, normalMap };
     }),
     ...["crag", "bluff", "granite", "race", "rally"].map(async (key, index) => {
       const scan = index < 3;
@@ -77,7 +89,38 @@ export function terrainBatch(track) {
       1,
       1.25,
     ));
-    m.color.multiplyScalar(1.42);
+    m.color.multiplyScalar(track.id === 2 ? 0.83 : 1.12);
+    m.onBeforeCompile = (shader) => {
+      shader.uniforms.cliffMap = { value: textures.rocks_ground_05.map };
+      shader.uniforms.strata = { value: track.id === 0 ? 1 : 0.36 };
+      shader.vertexShader =
+        "varying vec3 rockCoord;varying float bankHeight;\n" +
+        shader.vertexShader.replace(
+          "#include <begin_vertex>",
+          `
+         #include <begin_vertex>
+         rockCoord=(instanceMatrix*vec4(position,1.)).xyz;
+         bankHeight=position.y;
+       `,
+        );
+      shader.fragmentShader =
+        "uniform sampler2D cliffMap;uniform float strata;varying vec3 rockCoord;varying float bankHeight;\n" +
+        shader.fragmentShader.replace(
+          "#include <map_fragment>",
+          `
+         #include <map_fragment>
+         float h=rockCoord.y+.127*sin(rockCoord.z*.8)+.2*sin(rockCoord.x*.39);
+         vec2 p=vec2(rockCoord.x*.25+rockCoord.z*.19,h*.33);
+         vec3 noise=texture2D(cliffMap,p).rgb;
+         float ridge=smoothstep(.65,1.,sin(h*4.+sin(h*1.6)+noise.g*2.));
+         float grain=texture2D(cliffMap,p*3.17).r;
+         float layer=.73+.41*smoothstep(-1.,.72,sin(h*1.44+noise.r));
+         diffuseColor.rgb*=mix(vec3(1.),vec3(layer,layer*.89,layer*.84),strata);
+         diffuseColor.rgb*=.62+.33*smoothstep(.06,1.58,bankHeight);
+         diffuseColor.rgb*=clamp(.54+1.39*noise.r+.49*grain-.16*ridge,.42,1.92);
+       `,
+        );
+    };
   }
   return (group) => {
     const placements = {};

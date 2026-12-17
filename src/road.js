@@ -1,0 +1,196 @@
+import * as T from "three";
+import { stoneMaterial, textures } from "./scenery.js";
+
+// Coordinates are metres from the centreline and metres around the lap.
+// Use one continuous mesh so normals and masks interpolate across surface changes.
+export function roadSurface(track, macro) {
+  const mat = stoneMaterial("race", 0xffffff, 0.82, 1);
+  mat.aoMap = null;
+  mat.roughnessMap = null;
+  mat.side = T.FrontSide;
+  mat.onBeforeCompile = (shader) => {
+    const maps = {
+      macro,
+      loose: textures.gravel.map,
+      looseN: textures.gravel.normalMap,
+      mud: textures.muddy_tracks.map,
+      mudN: textures.muddy_tracks.normalMap,
+      earth: textures.rally.map,
+      earthN: textures.rally.normalMap,
+    };
+    const declarations = Object.keys(maps)
+      .map((name) => {
+        shader.uniforms[name] = { value: maps[name] };
+        return "uniform sampler2D " + name + ";";
+      })
+      .join("\n");
+    shader.uniforms.climate = { value: [0, 0.19, 0.66][track.id] };
+    shader.vertexShader =
+      "attribute vec3 surface; varying vec3 vSurface;\n" +
+      shader.vertexShader.replace(
+        "#include <begin_vertex>",
+        "#include <begin_vertex>\nvSurface=surface;",
+      );
+    shader.fragmentShader =
+      declarations +
+      `
+ uniform float climate;
+ varying vec3 vSurface;
+ float pairTrack(float x){return abs(abs(x)-1.01);}
+ float stripWear(float x,float w){return 1.-smoothstep(.054,w,pairTrack(x));}
+ ` +
+      shader.fragmentShader
+        .replace(
+          "#include <map_fragment>",
+          `
+ vec2 road=vMapUv;
+ float s=road.y,x=road.x;
+ float closeUp=1.-smoothstep(19.,64.,length(vViewPosition));
+ float cloud=texture2D(macro,road*vec2(.067,.029)).r;
+ float stones=texture2D(macro,road*.297).r;
+ float grit=texture2D(macro,road*.813).r;
+ float field=clamp(cloud*3.8+stones*1.6,.0,1.);
+ float shoulder=smoothstep(6.77,9.7,abs(x)+field*.99);
+ float dirt=smoothstep(.26,.83,vSurface.x+.58*(field-.48));
+ // Rolling wheel paths diverge at different rates and cut toward the apex.
+ float path=x-vSurface.y;
+ float lane1=path+.67*sin(.038*s)+.19*sin(.109*s);
+ float lane2=x-3.73+.69*sin(.074*s-.8)+.19*sin(.156*s);
+ float lane3=x+3.82+.48*sin(.116*s+1.7)+.29*cos(.063*s);
+ float trackWeight=max(stripWear(lane1,.63),max(stripWear(lane2,.52)*.76,stripWear(lane3,.51)*.81));
+ float groove=min(pairTrack(lane1),min(pairTrack(lane2),pairTrack(lane3)));
+ float rut=1.-smoothstep(.081,.32,groove+stones*.27);
+ float drainage=texture2D(macro,road*.052+vec2(.415,.17)).r;
+ float water=smoothstep(.46,.69,drainage*2.14+field*.25+vSurface.z*.15+rut*.095);
+ float wet=water*climate;
+ // Compress fine grit beneath the racing line. The shaded shoulder retains loose aggregate.
+ vec2 pebbleUV=road*vec2(.61,.42);
+ vec3 pebble=texture2D(loose,pebbleUV).rgb;
+ vec2 patchUV=road*vec2(.154,.107);
+ vec3 paving=texture2D(map,patchUV).rgb;
+ vec3 grain=texture2D(map,road*.614).rgb;
+ float polish=trackWeight*(.36+.53*vSurface.z);
+ vec3 tar=paving*1.38+grain*1.02;
+ tar*=.63+clamp(stones*3.+grit*1.68,.06,.83);
+ tar*=1.-.52*polish;
+ float edge=abs(abs(x+.034*field)-4.19);
+ tar*=.99-.33*(1.-smoothstep(.007,.027,edge));
+ // Repaired cuts, sealed cracks and fragmented edges.
+ vec3 seed=fract(sin(floor(s/18.)*vec3(2.73,8.62,1.34))*3271.1);
+ vec2 q=vec2(x-12.*(seed.x-.5),mod(s,18.)-5.-8.*seed.y);
+ q.x+=q.y*(seed.y-.5)*.22;
+ vec2 box=abs(q)-vec2(.53+seed.z*1.23,.95+2.64*seed.x);
+ float sd=max(box.x,box.y)+.31*(stones+grit-.21);
+ float repair=step(.28,seed.z)*(1.-smoothstep(-.034,.034,sd));
+ float seal=(1.-smoothstep(.025,.069,abs(sd)))*step(.28,seed.z);
+ float branch=abs(mod(x+.22*sin(s*2.)+.29*sin(s*.83)+.28*field+stones,7.1)-3.55);
+ seal+=.76*(1.-smoothstep(.004,.035,branch))*smoothstep(.36,.63,field)*closeUp;
+ tar=mix(tar,grain*1.16,repair*.74);
+ tar*=1.-.53*seal;
+ tar=mix(tar,pebble*vec3(2.3,1.67,1.17),shoulder*smoothstep(.12,.85,field));
+ // Packed clay, eroded gravel, tyre cuts and standing water have independent specular response.
+ vec2 rutUV=vec2((x+.39*sin(.066*s))*.37,s*.227);
+ vec3 bed=texture2D(earth,road*.18).rgb;
+ vec3 clay=texture2D(mud,rutUV).rgb;
+ float erosion=clamp(field*.83+trackWeight*.62+rut*.26,.0,1.);
+ vec3 soil=mix(bed*vec3(1.29,.86,.63),clay*vec3(1.86,2.41,2.8),erosion);
+ float debris=clamp(.75-erosion+.67*shoulder,.07,1.);
+ soil=mix(soil,pebble*vec3(2.93,1.91,1.59),debris);
+ float tread=1.-smoothstep(.19,.28,abs(fract(road.y*6.55+groove*2.35)-.5));
+ soil*=.64+field*.64+.14*trackWeight-rut*(.375+.23*tread*closeUp)+grit*.76;
+ float puddle=clamp(wet*(1.26+.85*dirt),0.,1.);
+ diffuseColor.rgb=mix(tar,soil,dirt)*(1.-.46*puddle);
+ float section=mod(s,610.);
+ float roof=step(.52,climate)*smoothstep(604.,615.,s)*(1.-smoothstep(2410.,2440.,s));
+ float shade=roof*smoothstep(0.,9.,section)*(1.-smoothstep(63.,72.,section));
+ diffuseColor.rgb*=1.-.74*shade;
+ `,
+        )
+        .replace(
+          "#include <roughnessmap_fragment>",
+          `
+ float roughnessFactor=mix(.81-.23*polish-.19*seal-.08*repair,.94-.28*erosion,dirt);
+ roughnessFactor=mix(roughnessFactor,.125,puddle);
+ `,
+        )
+        .replace(
+          "#include <normal_fragment_maps>",
+          `
+ vec3 asphaltN=texture2D(normalMap,patchUV).xyz*2.-1.;
+ vec3 rockN=texture2D(looseN,pebbleUV).xyz*2.-1.;
+ vec3 soilN=mix(texture2D(earthN,road*.18).xyz,texture2D(mudN,rutUV).xyz,erosion)*2.-1.;
+ vec3 mixedN=mix(asphaltN*vec3(2.28,2.28,1.),soilN,dirt);
+ mixedN=mix(mixedN,rockN,mix(.14+.61*shoulder,debris,dirt));
+ mixedN.xy*=mix(.82,1.55,closeUp)*(1.-.965*puddle);
+ normal=normalize(tbn*mixedN);
+ `,
+        )
+        .replace(
+          "#include <opaque_fragment>",
+          `
+ float reflection=exp(-abs(abs(x)-5.65)*1.92)*(.52+.39*cos(s*1.047));
+ outgoingLight=mix(outgoingLight,outgoingLight*.51+vec3(.17,.124,.071)*reflection*(.32+field*1.41),shade);
+ #include <opaque_fragment>
+ `,
+        );
+  };
+  return mat;
+}
+export function roadMesh(track, mat, first, end) {
+  const g = new T.BufferGeometry(),
+    pos = [],
+    normal = [],
+    surface = [],
+    uv = [],
+    idx = [];
+  const columns = 34;
+  const weight = (s) => {
+    let value = 0;
+    for (let j = -6; j <= 6; j++) if (track.at(s + j).dirt) value += 1 / 13;
+    return value;
+  };
+  for (let i = first; i <= end; i++) {
+    const a = track.at(i),
+      dirt = weight(i),
+      bend = track.at(i + 9).k;
+    const apex = T.MathUtils.clamp(bend * 156, -3.4, 3.4);
+    const load = Math.min(1, Math.abs(bend) * 65);
+    for (let j = 0; j <= columns; j++) {
+      const x = (j / columns - 0.5) * 18.94;
+      const groove = Math.abs(
+        Math.abs(
+          x - apex + 0.67 * Math.sin(i * 0.038) + 0.19 * Math.sin(i * 0.109),
+        ) - 1.01,
+      );
+      const mound = T.MathUtils.smoothstep(Math.abs(x), 6.5, 9.47);
+      const height =
+        dirt *
+        (0.012 * Math.sin(x * 9 + i * 0.83) +
+          0.008 * Math.sin(x * 2 - i * 0.5) -
+          0.04 * Math.exp(-groove * groove * 6) +
+          mound * (0.126 + 0.083 * Math.sin(i * 0.42 + x)));
+      const k = pos.length / 3;
+      pos.push(...track.point(i, x, height).toArray());
+      normal.push(...a.u.toArray());
+      surface.push(dirt, apex, load);
+      uv.push(x, i);
+      if (i > first && j > 0)
+        idx.push(
+          k - columns - 2,
+          k - columns - 1,
+          k,
+          k - columns - 2,
+          k,
+          k - 1,
+        );
+    }
+  }
+  g.setAttribute("position", new T.Float32BufferAttribute(pos, 3));
+  g.setAttribute("uv", new T.Float32BufferAttribute(uv, 2));
+  g.setAttribute("normal", new T.Float32BufferAttribute(normal, 3));
+  g.setAttribute("surface", new T.Float32BufferAttribute(surface, 3));
+  g.setIndex(idx);
+  const mesh = new T.Mesh(g, mat);
+  mesh.receiveShadow = true;
+  return mesh;
+}

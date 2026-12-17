@@ -1,0 +1,95 @@
+import * as T from "three";
+import { textures } from "./scenery.js";
+
+// A stationary middle distance between the nearby scans and the distant sky.
+// Two concentric ridges share a draw call. Vary the rock strata in world space
+// and fade detail before hitting the far plane.
+export function ridges(scene, id) {
+  const positions = [],
+    indices = [],
+    uv = [];
+  const alpine = id === 2;
+  const count = 512;
+  const profile = [
+    [-134, -103],
+    [-83, -43],
+    [-56, -17],
+    [-34, 0.14],
+    [-20, 0.38],
+    [-17, 0.51],
+    [-12, 0.56],
+    [-7, 0.86],
+    [0, 1],
+    [36, 1],
+  ];
+  for (let tier = 0; tier < 2; tier++) {
+    for (let i = 0; i <= count; i++) {
+      const a = (i * 2 * Math.PI) / count;
+      const wave = (n) => Math.sin(n * a + n * 3.1 * tier + id);
+      const r =
+        648 +
+        tier * 104 +
+        wave(5) * 23 +
+        wave(8) * 21 +
+        wave(47) * 4 +
+        wave(131) * 2;
+      const m = wave(8) + wave(13) * 0.55 + wave(19) * 0.37;
+      const high = alpine
+        ? 87 + 34 * m + wave(72) * 6
+        : 43 + 37 * Math.tanh(m * 2.6) + wave(29) * 4;
+      const height =
+        (high + tier * 32 + wave(187) * 1.75) * (id === 1 ? 0.41 : 1);
+      for (let j = 0; j < profile.length; j++) {
+        const [o, h] = profile[j];
+        const d = r + o + wave(11 + j * 3) * (j < 5 ? 5 : 1.2);
+        const y = j < 3 ? h : h * height + wave(43 + j * 3) * 1.08;
+        const k = positions.length / 3,
+          n = profile.length;
+        positions.push(298 + d * Math.cos(a), y, -123 + d * Math.sin(a));
+        uv.push(i * 0.158, y * 0.019 + o * 0.015);
+        if (i && j) indices.push(k - 1 - n, k - n, k, k - 1 - n, k, k - 1);
+      }
+    }
+  }
+  const geometry = new T.BufferGeometry();
+  geometry.setAttribute("position", new T.Float32BufferAttribute(positions, 3));
+  geometry.setAttribute("uv", new T.Float32BufferAttribute(uv, 2));
+  geometry.setIndex(indices);
+  geometry.computeVertexNormals();
+  const mat = new T.ShaderMaterial({
+    side: T.DoubleSide,
+    uniforms: {
+      rock: { value: textures.rocks_ground_05.map },
+      hue: { value: new T.Color([0xa05939, 0x854936, 0x4d4549][id]) },
+      haze: { value: scene.fog.color },
+    },
+    vertexShader: `
+ varying vec2 coord;
+ varying vec3 world,n;
+ void main(){
+ coord=uv;world=position;n=normal;
+ gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);
+ }`,
+    fragmentShader: `
+ varying vec2 coord;
+ varying vec3 world,n;
+ uniform sampler2D rock;
+ uniform vec3 hue,haze;
+ void main(){
+  float d=distance(cameraPosition,world);
+  float grain=texture2D(rock,coord).r;
+  float bands=sin(world.y*.89+sin(coord.x*2.3)+grain);
+  float sun=dot(normalize(n),normalize(vec3(.44,.27,-.85)));
+  vec3 face=hue*(.34+.46*sun+grain*1.57+.23*bands);
+  float distanceFog=smoothstep(113.,749.,d);
+  float dust=1.-smoothstep(-44.,62.,world.y);
+  float weight=clamp(.18+.17*dust+.41*distanceFog,.14,.79);
+  vec3 lit=mix(face,haze*(.56+.24*distanceFog),weight);
+  gl_FragColor=vec4(lit,1.);
+  #include <colorspace_fragment>
+ }`,
+  });
+  const ridge = new T.Mesh(geometry, mat);
+  ridge.matrixAutoUpdate = false;
+  scene.add(ridge);
+}

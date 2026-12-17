@@ -1,3 +1,5 @@
+import { muzzleKit } from "./barrels.js";
+import { bodyFinish } from "./impact.js";
 import { lamps, optics } from "./lamps.js";
 import { cockpit, coatGlass, glazingPatch } from "./glazing.js";
 import { special } from "./fleet.js";
@@ -36,11 +38,11 @@ export function vehicle(kit, id = 0, colorIndex = id, wear = null) {
     stripe = [1, 2, 4, 5].includes(colorIndex) ? carbon : 0xffecd2;
   const mats = {
     paint: new T.MeshPhysicalMaterial({
-      clearcoat: 0.85,
-      clearcoatRoughness: 0.081,
+      clearcoat: 0.96,
+      clearcoatRoughness: 0.114,
       map: wear,
       metalness: kit === 6 ? 0.37 : 0.62,
-      roughness: kit === 6 ? 0.375 : 0.242,
+      roughness: kit === 6 ? 0.375 : 0.217,
       vertexColors: true,
       side: T.DoubleSide,
     }),
@@ -117,7 +119,7 @@ export function vehicle(kit, id = 0, colorIndex = id, wear = null) {
   }
   function cyl(col, x, y, z, r, d, axis = "x", type = "trim", sides = 24) {
     add(
-      new T.CylinderGeometry(r, r, d, sides),
+      new T.CylinderGeometry(r, r, d, id ? Math.min(14, sides) : sides),
       col,
       x,
       y,
@@ -146,9 +148,11 @@ export function vehicle(kit, id = 0, colorIndex = id, wear = null) {
   function finish(group, x = 0, y = 0, z = 0) {
     for (const [type, geos] of Object.entries(arrays)) {
       const g = mergeGeometries(geos);
+      if (type !== "tire")
+        g.setAttribute("skin", g.attributes.position.clone());
       g.translate(-x, -y, -z);
       const m = new T.Mesh(g, mats[type]);
-      m.castShadow = type !== "light";
+      m.castShadow = type !== "light" && (!id || type !== "trim");
       m.receiveShadow = true;
       group.add(m);
     }
@@ -433,6 +437,20 @@ export function vehicle(kit, id = 0, colorIndex = id, wear = null) {
     box(carbon, 0, 0.75, -1.51, 1.76, 0.17, 1.26, 0.045);
     // roof crown, rear glass, windshield and painted A/C pillars
     box(body, 0, h, 0.15, 1.51, 0.106, 2 * back - 0.12, 0.052, "paint");
+    for (const side of [-1, 1]) {
+      beam(
+        [side * 0.426 - 0.264, 1.054, -1.064],
+        [side * 0.426 + 0.224, 1.118, -1.003],
+        0.011,
+        carbon,
+      );
+      beam(
+        [side * 0.426 - 0.028, 1.085, -1.035],
+        [side * 0.426 + 0.19, 1.021, -1.104],
+        0.012,
+        steel,
+      );
+    }
     const front = 0.21 - back,
       end = 0.09 + back;
     face(
@@ -657,17 +675,17 @@ export function vehicle(kit, id = 0, colorIndex = id, wear = null) {
         0,
         0.3,
       );
-    // louvers follow slope of rear window
-    for (let i = 0; i < 8; i++) {
+    // Short lower louvers leave the heated glass visible.
+    for (let i = 5; i < 8; i++) {
       const t = i / 8;
       box(
         0x12161b,
         0,
-        h + 0.018 + (belt - h) * t,
+        h + 0.048 + (belt - h) * t,
         end + (1.65 - end) * t,
-        1.45 + t * 0.28,
-        0.028,
-        0.11,
+        1.35 + t * 0.28,
+        0.022,
+        0.075,
         0.009,
         "trim",
         0.16,
@@ -933,14 +951,6 @@ export function vehicle(kit, id = 0, colorIndex = id, wear = null) {
     for (let j = 0; j < 5; j++)
       box(dark, x, 1.315, -1.43 + 0.06 * j, 0.15, 0.026, 0.03);
     box(accent, x + s * 0.114, 1.24, -1.361, 0.009, 0.044, 0.359);
-    cyl(steel, x, 1.21, -1.961, 0.059, 0.67, "z");
-    for (let j = 0; j < 6; j++)
-      cyl(carbon, x, 1.21, -1.988 + 0.052 * j, 0.074, 0.032, "z");
-    cyl(0x31383c, x, 1.21, -2.221, 0.086, 0.234, "z");
-    for (let j = 0; j < 3; j++)
-      cyl(dark, x, 1.21, -2.163 - j * 0.061, 0.088, 0.025, "z");
-    cyl(steel, x, 1.21, -2.339, 0.084, 0.014, "z");
-    cyl(dark, x, 1.21, -2.349, 0.067, 0.009, "z");
     for (let j = 0; j < 4; j++) {
       cyl(
         steel,
@@ -981,12 +991,51 @@ export function vehicle(kit, id = 0, colorIndex = id, wear = null) {
       ? [-1.593, 0.56, spec.axle]
       : [-spec.axle, spec.axle]) {
       const s = Math.sign(x);
-      cyl(rubber, 0, 0, 0, 0.438, 0.354, "x", "tire", 36);
-      for (let i = 0; i < 4; i++)
-        cyl(0x08090b, -0.124 + i * 0.081, 0, 0, 0.44, 0.01, "x", "tire", 36);
-      cyl(steel, 0.181 * s, 0, 0, 0.334, 0.019);
+      const profile = [
+        [0.276, -0.164],
+        [0.366, -0.181],
+        [0.4, -0.174],
+        [0.428, -0.15],
+        [0.439, -0.114],
+        [0.442, 0],
+        [0.439, 0.114],
+        [0.428, 0.15],
+        [0.4, 0.174],
+        [0.366, 0.181],
+        [0.276, 0.164],
+      ];
+      add(
+        new T.LatheGeometry(
+          profile.map((p) => new T.Vector2(...p)),
+          id ? 22 : 44,
+        ),
+        0x202023,
+        0,
+        0,
+        0,
+        0,
+        0,
+        half,
+        "tire",
+      );
+      if (!id)
+        for (let i = 0; i < 4; i++)
+          cyl(0x08090b, -0.124 + i * 0.081, 0, 0, 0.44, 0.01, "x", "tire", 36);
+      cyl(0x434346, 0.181 * s, 0, 0, 0.334, 0.019);
       cyl(dark, 0.196 * s, 0, 0, 0.308, 0.018);
-      cyl(0x33333a, 0.188 * s, 0, 0, 0.245, 0.021);
+      cyl(0x686363, 0.199 * s, 0, 0, 0.245, 0.013);
+      if (!id)
+        for (const r of [0.127, 0.169, 0.202, 0.235, 0.245])
+          add(
+            new T.TorusGeometry(r, 0.002, 4, 36),
+            0x303034,
+            s * 0.207,
+            0,
+            0,
+            0,
+            half,
+          );
+      cyl(dark, s * 0.209, 0, 0, 0.124, 0.012);
       add(
         new T.TorusGeometry(0.299, 0.013, 6, 40),
         dark,
@@ -1005,20 +1054,21 @@ export function vehicle(kit, id = 0, colorIndex = id, wear = null) {
         0,
         half,
       );
-      for (let j = 0; j < 32; j++) {
-        let a = (j * Math.PI) / 16;
-        cyl(
-          dark,
-          0.203 * s,
-          0.222 * Math.sin(a),
-          0.222 * Math.cos(a),
-          0.009,
-          0.012,
-          "x",
-          "trim",
-          5,
-        );
-      }
+      if (!id)
+        for (let j = 0; j < 32; j++) {
+          let a = (j * Math.PI) / 16;
+          cyl(
+            dark,
+            0.206 * s,
+            0.222 * Math.sin(a),
+            0.222 * Math.cos(a),
+            0.009,
+            0.012,
+            "x",
+            "trim",
+            5,
+          );
+        }
       add(
         new T.TorusGeometry(0.317, 0.014, 6, 40),
         0x858889,
@@ -1039,7 +1089,7 @@ export function vehicle(kit, id = 0, colorIndex = id, wear = null) {
       );
       const spokes = [5, 7, 6, 15, 6, 5, 8, 12][kit];
       const rimColor = [
-        0x7e7c79, 0x433e38, 0xa48662, 0x20242c, 0xe1a431, 0xb0aba5, 0x6b675b,
+        0x60646a, 0x433e38, 0xa48662, 0x20242c, 0xe1a431, 0xb0aba5, 0x6b675b,
         0xe7e5d3,
       ][kit];
       const offroad = [1, 4, 6].includes(kit);
@@ -1063,7 +1113,7 @@ export function vehicle(kit, id = 0, colorIndex = id, wear = null) {
             0.041,
             0.254,
             thickness,
-            0.008,
+            id ? 0 : 0.008,
             "trim",
             angle + d * 0.174,
           );
@@ -1095,18 +1145,19 @@ export function vehicle(kit, id = 0, colorIndex = id, wear = null) {
           "trim",
           6,
         );
-      for (let j = 0; j < 24; j++)
-        cyl(
-          offroad ? chrome : carbon,
-          (offroad ? 0.251 : 0.225) * s,
-          0.28 * Math.cos(j * 0.262),
-          0.28 * Math.sin(j * 0.262),
-          0.011,
-          0.012,
-          "x",
-          "trim",
-          6,
-        );
+      if (!id)
+        for (let j = 0; j < 24; j++)
+          cyl(
+            offroad ? chrome : carbon,
+            (offroad ? 0.251 : 0.225) * s,
+            0.28 * Math.cos(j * 0.262),
+            0.28 * Math.sin(j * 0.262),
+            0.011,
+            0.012,
+            "x",
+            "trim",
+            6,
+          );
       if (offroad)
         for (let i = 0; i < 24; i++) {
           const a = (i * Math.PI) / 12;
@@ -1124,8 +1175,9 @@ export function vehicle(kit, id = 0, colorIndex = id, wear = null) {
           );
         }
       const w = finish(new T.Group());
+      for (const m of w.children) m.castShadow = m.material === mats.tire;
       // Calipers follow the steering knuckle; the disc rotates inside the pads.
-      if (!offroad) {
+      if (!offroad && !id) {
         const caliper = new T.Mesh(
           new RoundedBoxGeometry(0.048, 0.169, 0.079, 1, 0.014),
           new T.MeshStandardMaterial({
@@ -1173,13 +1225,34 @@ export function vehicle(kit, id = 0, colorIndex = id, wear = null) {
           new T.PlaneGeometry(0.879, 0.879),
           new T.MeshBasicMaterial({ map: sidewall, alphaTest: 0.4 }),
         );
-        branding.position.x = 0.181 * s;
+        branding.position.x = 0.185 * s;
         branding.rotation.y = s * half;
         w.add(branding);
       }
       root.add(w);
       wheels.push(w);
     }
+  mats.tire.onBeforeCompile = (s) => {
+    s.vertexShader =
+      "varying vec3 tyre;\n" +
+      s.vertexShader.replace(
+        "#include <begin_vertex>",
+        "#include <begin_vertex>\n tyre=position;",
+      );
+    s.fragmentShader =
+      "varying vec3 tyre;\n" +
+      s.fragmentShader.replace(
+        "#include <color_fragment>",
+        `
+     #include <color_fragment>
+     float tread=smoothstep(.391,.423,length(tyre.yz));
+     float tile=atan(tyre.y,tyre.z)*10.186+abs(tyre.x)*3.8;
+     float groove=1.-smoothstep(.021,.115,abs(fract(tile)-.5));
+     float line=1.-smoothstep(.023,.094,abs(fract(tyre.x*14.)-.5));
+     diffuseColor.rgb*=1.4-.89*max(line,groove)*tread;
+    `,
+      );
+  };
   if (kit < 2 || kit === 7 || kit === 6) sculpt(shell, kit);
   const damage = { value: 0 };
   coatGlass(mats.glass, kit, damage);
@@ -1200,8 +1273,8 @@ export function vehicle(kit, id = 0, colorIndex = id, wear = null) {
  float stain=texture2D(map,vMapUv*.68+.22).g;
  float chips=1.-smoothstep(.07,.38,patina-.59*damage);
  float exposed=chips*smoothstep(.11,.51,damage);
- diffuseColor.rgb*=.875+(.183*flake-.083)*detailFade;
- diffuseColor.rgb+=vec3(.081,.062,.034)*smoothstep(.85,1.,flake)*detailFade;
+ diffuseColor.rgb*=.875+(.11*flake-.053)*detailFade;
+ diffuseColor.rgb+=vec3(.036,.023,.016)*smoothstep(.85,1.,flake)*detailFade;
  float ash=damage*smoothstep(.31,.91,1.-patina)*.8;
  diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.023,.014,.011),ash);
  diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.092,.073,.063)*stain,exposed*.92);
@@ -1227,8 +1300,41 @@ export function vehicle(kit, id = 0, colorIndex = id, wear = null) {
       `,
         );
     };
-  root.userData = { guns, parts, wheels, shell, mats, wear: damage };
+  let current = -1;
+  function equip(weapon) {
+    if (current === weapon) return;
+    for (const side of [-1, 1]) {
+      const gun = guns[side];
+      const last = gun.getObjectByName("muzzle");
+      if (last) {
+        last.removeFromParent();
+        last.traverse((node) => node.geometry?.dispose());
+      }
+      const tip = muzzleKit(weapon, side, {
+        box,
+        cyl,
+        finish,
+        group: new T.Group(),
+      });
+      tip.name = "muzzle";
+      for (const mesh of tip.children) {
+        const skin = mesh.geometry.attributes.skin;
+        for (let i = 0; i < skin.count; i++)
+          skin.setXYZ(
+            i,
+            skin.getX(i) + gun.position.x,
+            skin.getY(i) + gun.position.y,
+            skin.getZ(i) * gun.scale.z + gun.position.z,
+          );
+      }
+      gun.add(tip);
+    }
+    current = weapon;
+  }
+  root.userData = { guns, parts, wheels, shell, mats, wear: damage, equip };
   lamps(root, kit, id === 0);
+  root.userData.finish = bodyFinish(mats, wear);
+  equip(spec.weapon);
   return root;
 }
 // Roll the roof edges and tuck the nose and tail inward. Apply in common

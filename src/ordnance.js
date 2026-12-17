@@ -1,3 +1,4 @@
+import { blastMarks } from "./scorch.js";
 import { combustion } from "./combustion.js";
 import * as T from "three";
 import { clamp } from "./race.js";
@@ -44,6 +45,7 @@ const flameFragment = `
  }`;
 export class Ordnance {
   constructor(scene, race, wake) {
+    this.mark = blastMarks(scene, race.track);
     this.jet = combustion(scene, race, wake);
     this.wake = wake;
     this.pulses = [];
@@ -127,6 +129,7 @@ export class Ordnance {
       (e.kind === "rocket" || e.kind === "shell" || e.kind === "blast")
     )
       return;
+    if (name === "hit" && (e.kind === "burn" || e.kind === "flame")) return;
     if (name === "shot" && e.kind === "flame") return;
     if (name === "shot") {
       this.pulses.push({ e, t: 0 });
@@ -171,6 +174,39 @@ export class Ordnance {
       if (fire) {
         const size = big ? 3.13 : 2.01;
         this.blasts.push({ p: pos.clone(), t: 0, size, u: frame.u });
+        this.mark(pos, s, big ? 3.86 : 2.1);
+        // Outward pressure displaces road dust. Large, hot fragments leave
+        // separate trails instead of inflating the central fireball.
+        for (let j = 0; j < (big ? 23 : 13); j++) {
+          const a = j * 2.4;
+          const dir = frame.r
+            .clone()
+            .multiplyScalar(Math.cos(a))
+            .addScaledVector(frame.f, Math.sin(a));
+          const center = this.track.point(
+            s,
+            pos.clone().sub(frame.p).dot(frame.r),
+            0.092,
+          );
+          this.wake.puff(
+            center.addScaledVector(dir, 0.62),
+            dir
+              .multiplyScalar(8 + rand() * 9)
+              .addScaledVector(frame.u, 0.39 + rand()),
+            1.16 + rand() * 1.29,
+            0.37,
+            frame.dirt ? 0xae7952 : 0x6a6259,
+            0.49 + rand() * 0.35,
+          );
+        }
+        for (let j = 0; j < (big ? 12 : 6); j++) {
+          const v = frame.u
+            .clone()
+            .multiplyScalar(5 + 11 * rand())
+            .addScaledVector(frame.r, rand() * 21 - 10.5)
+            .addScaledVector(frame.f, rand() * 22 - 11 + (e.c?.v || 0) * 0.64);
+          this.chip(pos, v, s, "ember", 0.75 + rand() * 0.73);
+        }
         for (let j = 0; j < 13; j++) {
           const v = frame.r
             .clone()
@@ -190,14 +226,32 @@ export class Ordnance {
           const obj = this.fires[this.count++ % this.fires.length];
           obj.userData = {
             p: pos.clone(),
-            dir: new V(rand() * 2 - 1, rand() * 1.66, rand() * 2 - 1),
+            dir: new V(rand() * 2 - 1, rand() * 1.36, rand() * 2 - 1),
+            drift: frame.f.clone().multiplyScalar((e.c?.v || 0) * 0.48),
             size: size * (0.49 + rand() * 0.51),
-            age: -rand() * 0.093,
-            duration: 0.62 + rand() * 0.51,
+            age: -rand() * 0.168,
+            duration: 0.51 + rand() * 0.67,
           };
         }
       }
       if (!fire && e.impact) {
+        const high =
+          e.impact.clone().sub(frame.p).dot(frame.u) > e.c.height * 0.62;
+        if (high || e.amount >= 19)
+          for (let i = 0; i < 14; i++) {
+            const v = frame.f
+              .clone()
+              .multiplyScalar(e.c.v * 0.65 - rand() * 8)
+              .addScaledVector(frame.r, rand() * 13 - 6.5)
+              .addScaledVector(frame.u, rand() * 6);
+            this.chip(
+              pos,
+              v,
+              s,
+              high ? "glass" : "steel",
+              0.41 + 0.53 * rand(),
+            );
+          }
         const dir = frame.f
           .clone()
           .multiplyScalar((e.c.v || 0) * 0.72)
@@ -265,7 +319,7 @@ export class Ordnance {
         r,
         r,
         1,
-        new T.Color(1, 0.43, 0.086).multiplyScalar((1 - t) ** 3),
+        new T.Color(0.36, 0.17, 0.051).multiplyScalar((1 - t) ** 4),
       );
       if (t < 0.32)
         stamp(
@@ -421,7 +475,48 @@ export class Ordnance {
         b.p.addScaledVector(f.u, 0.04 - height);
       }
       const t = clamp(b.t / b.life);
-      if (b.type === "hit") {
+      if (b.type === "ember") {
+        if (t < 0.68 && rand() < dt * 28) {
+          this.wake.puff(
+            b.p.clone(),
+            new V(0, 1.5, 0),
+            0.27 + 0.54 * t,
+            0.55,
+            0x272323,
+            0.84,
+          );
+        }
+        const w = 0.073 * (1 - t * 0.73);
+        stamp(
+          shard,
+          b.p,
+          new T.Euler(b.t * 14, b.k * 7, b.t * 5),
+          0.096,
+          0.058,
+          0.196,
+          0x272324,
+        );
+        if (t < 0.68)
+          stamp(
+            bright,
+            b.p,
+            b.v,
+            w,
+            w,
+            0.29 * (1 - t),
+            new T.Color(4, 1.13, 0.098).multiplyScalar(1 - t),
+          );
+      } else if (b.type === "glass") {
+        stamp(
+          shard,
+          b.p,
+          new T.Euler(b.t * 29, b.t * 18, b.k * 8),
+          0.024 + b.k * 0.056,
+          0.004,
+          0.08,
+          b.k > 0.5 ? 0xa7bdc2 : 0x477079,
+        );
+      } else if (b.type === "hit") {
         const r = 0.55 * (1 - t);
         stamp(bright, b.p, b.v, r, r, r * 1.7, new T.Color(3, 1.4, 0.39));
       } else if (b.type === "flash") {
@@ -475,9 +570,17 @@ export class Ordnance {
       m.position
         .copy(fx.p)
         .addScaledVector(fx.dir, fx.size * Math.sqrt(t) * 1.37);
+      if (fx.drift) m.position.addScaledVector(fx.drift, t * (1 - t * 0.43));
       if (fx.flow) m.position.addScaledVector(fx.flow, fx.age);
       m.position.y += t * t * (fx.flow ? 0.04 : 1.63);
-      m.scale.setScalar(fx.size * (0.23 + Math.sqrt(t)));
+      const size = fx.size * (0.23 + Math.sqrt(t));
+      if (fx.flow) m.scale.setScalar(size);
+      else
+        m.scale.set(
+          size * (1.24 - 0.31 * t),
+          size * (0.64 + 0.79 * t),
+          size * (1.1 - 0.15 * t),
+        );
     }
   }
 }

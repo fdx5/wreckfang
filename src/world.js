@@ -103,7 +103,7 @@ export class World {
     );
     this.ctx.clearRect(0, 0, this.w, this.h);
   }
-  garage(kit, col) {
+  garage(kit, col, weapon) {
     if (!this.inGarage) {
       this.clear();
       this.inGarage = true;
@@ -132,6 +132,7 @@ export class World {
     }
     this.showKit = kit;
     this.model = vehicle(kit, 0, col, assets.wearplate);
+    this.model.userData.equip(weapon ?? builds[kit].weapon);
     this.scene.add(this.model);
     this.shadow(this.model);
   }
@@ -337,12 +338,7 @@ export class World {
     }
     if (name === "respawn") {
       obj.userData.lost = 0;
-      for (const scar of obj.userData.scars || []) {
-        scar.removeFromParent();
-        scar.geometry.dispose();
-        scar.material.dispose();
-      }
-      obj.userData.scars = [];
+      obj.userData.finish.reset();
       straighten(obj);
       return;
     }
@@ -401,7 +397,33 @@ export class World {
           c.maxHP - c.hp,
           (obj.userData.lost || 0) + e.amount,
         );
-        crumple(obj, e.impact || pos, e.amount, e.part);
+        if (e.kind !== "burn") {
+          const target = e.impact || pos;
+          const center = g.pos(c, c.height * 0.49);
+          const inward = center.sub(target).normalize();
+          const ray = new T.Raycaster(
+            target.clone().addScaledVector(inward, -0.86),
+            inward,
+            0,
+            3.6,
+          );
+          const point =
+            ray
+              .intersectObject(obj.userData.shell, true)
+              .find(
+                (h) =>
+                  h.object.parent.visible &&
+                  h.object.visible &&
+                  h.object.geometry.attributes.skin,
+              )?.point || target;
+          obj.userData.finish.hit(
+            obj.userData.shell.worldToLocal(point.clone()),
+            e.kind,
+            e.amount,
+          );
+          if (e.kind !== "flame" && e.kind !== "pulse")
+            crumple(obj, point, e.amount, e.part);
+        }
         if (e.amount > 15 || e.impact) {
           this.light.position.copy(e.impact || pos);
           this.light.color.set(0xff9947);
@@ -415,53 +437,15 @@ export class World {
             life: 0.423,
             strength: 1.54,
           };
-        for (const w of [obj.userData.wheels[1], obj.userData.wheels[2]])
+        for (const w of [
+          obj.userData.wheels[1],
+          obj.userData.wheels[2],
+          ...Object.values(obj.userData.guns),
+        ])
           this.event("shed", { c, wheel: w });
         this.light.color.set(0xff6015);
         this.light.position.copy(pos).addScaledVector(frame.u, 2);
         this.light.intensity = 160;
-      }
-      if (e.impact) {
-        // The collision box is larger than the tapered body. Project the scar onto the rendered metal.
-        const center = g.pos(c, c.height * 0.49);
-        const dir = center.clone().sub(e.impact).normalize();
-        const ray = new T.Raycaster(
-          e.impact.clone().addScaledVector(dir, -0.53),
-          dir,
-          0,
-          2.3,
-        );
-        const surface = ray
-          .intersectObject(obj.userData.shell, true)
-          .find((h) => h.object.parent.visible && h.object.visible && h.face);
-        if (surface) {
-          const parent = surface.object;
-          const mark = new T.Mesh(
-            new T.CircleGeometry(0.069 + rand() * 0.032, 8),
-            new T.MeshBasicMaterial({
-              color: 0x110d0a,
-              side: T.DoubleSide,
-              polygonOffset: true,
-              polygonOffsetFactor: -2,
-              polygonOffsetUnits: -1,
-            }),
-          );
-          mark.position.copy(parent.worldToLocal(surface.point.clone()));
-          mark.quaternion.setFromUnitVectors(
-            new V(0, 0, 1),
-            surface.face.normal,
-          );
-          mark.scale.x = 0.73;
-          parent.add(mark);
-          const scars = (obj.userData.scars ??= []);
-          scars.push(mark);
-          if (scars.length > 14) {
-            const old = scars.shift();
-            old.removeFromParent();
-            old.geometry.dispose();
-            old.material.dispose();
-          }
-        }
       }
     }
   }
@@ -522,6 +506,10 @@ export class World {
       obj.rotateY(-c.yaw);
       const gap = g.gap(p, c);
       obj.visible = (!c.finish || c === p) && (!c.id || abs(gap) < 200);
+      if (c.id)
+        for (const wheel of wheels)
+          for (const m of wheel.children)
+            if (m.material === mats.trim) m.visible = abs(gap) < 42;
       if (c.id) {
         const behind = look ? gap : -gap;
         const fade =
@@ -530,6 +518,7 @@ export class World {
         for (const material of obj.userData.occluders)
           material.opacity = 1 - 0.88 * fade;
       }
+      if (!c.id) obj.userData.equip(c.weapon);
       for (const gun of Object.values(obj.userData.guns)) {
         gun.position.z += (gun.userData.home - gun.position.z) * clamp(dt * 16);
         gun.quaternion.slerp(identity, clamp(dt * 6));
@@ -600,6 +589,7 @@ export class World {
         (dirt ? 0.031 : 0.004) *
         sin(c.s * 1.23) *
         min(1, c.v / 30);
+      obj.userData.finish.tick(c, dt, dirt);
       obj.userData.wear.value = 1 - c.hp / c.maxHP;
       if (!c.damage)
         obj.userData.lost = max(0, (obj.userData.lost || 0) - dt * 97);
@@ -622,7 +612,7 @@ export class World {
       );
       obj.userData.setLamps(c, obj.userData.fade || 0);
       mats.paint.emissive.set(
-        c.ghost ? 0x117799 : c.damage > 0.2 ? 0x641904 : 0x000000,
+        c.ghost ? 0x117799 : c.damage > 0.2 ? 0x220900 : 0x000000,
       );
       for (const w of wheels) {
         w.rotation.order = "YXZ";
@@ -727,6 +717,9 @@ export class World {
       const d =
         wrap(first - p.s + track.length / 2, track.length) - track.length / 2;
       group.visible = look ? d > -520 && d < 90 : d > -156 && d < 490;
+      if (group.visible)
+        for (const child of group.children)
+          if (child.name === "loose-gravel") child.visible = d > -143 && d < 83;
     }
     for (const bit of this.bits) {
       bit.age += dt;

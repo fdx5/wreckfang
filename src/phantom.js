@@ -83,11 +83,12 @@ export function phantom({
   };
   const canopy = (x, z) => {
     const peak = 0.528 * ease(z, -1.149, 0.04) * (1 - ease(z, 0.22, 1.763));
-    const track = 0.835 - (0.208 * peak) / 0.528;
-    const bend = (abs(x) / track) ** 2;
+    // Rolled roof edge and separate side-window slope, bounded by the belt.
+    // Extrapolating the roof spline across the window used to cross the floor.
+    const bend = (abs(x) / 0.845) ** 2;
     return [
       x,
-      spine(z) + peak * (1 - 0.131 * bend - 0.45 * bend ** 5) - 0.012 * bend,
+      spine(z) + peak * (1 - 0.18 * bend - 0.82 * bend ** 3.32) - 0.014 * bend,
       z,
     ];
   };

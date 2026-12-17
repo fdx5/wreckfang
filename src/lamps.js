@@ -8,7 +8,8 @@ export function lamps(root, kit, player) {
   const warm = [0, 1, 4, 5, 7].includes(kit);
   const beam = warm ? 0xffdb9e : 0xc5eaff;
   const { front, rear } = builds[kit];
-  const braking = { value: 0 },
+  const lampHits = { value: new Float32Array(4) },
+    braking = { value: 0 },
     on = { value: 1 };
   const geometry = new T.BufferGeometry();
   const anchors = [],
@@ -50,9 +51,9 @@ export function lamps(root, kit, player) {
       transparent: true,
       depthWrite: false,
       blending: T.AdditiveBlending,
-      uniforms: { braking, on, beam: { value: new T.Color(beam) } },
+      uniforms: { braking, on, lampHits, beam: { value: new T.Color(beam) } },
       vertexShader: `
- attribute vec2 corner;
+ attribute vec2 corner;uniform float lampHits[4];
  uniform float braking;
  varying float back,angle;
  varying vec2 coords;
@@ -61,6 +62,7 @@ export function lamps(root, kit, player) {
    vec4 center=modelViewMatrix*vec4(position,1.);
    vec3 direction=normalize(modelViewMatrix[2].xyz)*sign(position.z);
    angle=smoothstep(.09,.87,dot(direction,normalize(-center.xyz)));
+   angle*=1.-smoothstep(9.,29.,lampHits[(position.z>0.?2:0)+(position.x>0.?1:0)]);
    center.xy+=corner*vec2(1.21,.72)*mix(1.,.48+.39*braking,back);
    center.z+=.095;
    gl_Position=projectionMatrix*center;
@@ -119,8 +121,17 @@ export function lamps(root, kit, player) {
     on.value = c.dead ? 0 : 1 - fade;
     flare.visible = on.value > 0.05;
     mats.light.color.setScalar(c.dead ? 0.015 : 1);
-    for (const lamp of heads) lamp.intensity = c.dead ? 0 : 186;
-    if (spill) spill.intensity = c.dead ? 0 : c.braking ? 10.8 : 1.26;
+    const hits = root.userData.finish.glow;
+    lampHits.value = hits;
+    for (let i = 0; i < heads.length; i++)
+      heads[i].intensity = c.dead
+        ? 0
+        : 186 * (1 - T.MathUtils.smoothstep(hits[i], 9, 29));
+    if (spill)
+      spill.intensity = c.dead
+        ? 0
+        : (c.braking ? 10.8 : 1.26) *
+          (1 - 0.4 * (Number(hits[2] > 29) + Number(hits[3] > 29)));
   };
 }
 

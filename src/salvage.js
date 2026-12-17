@@ -114,6 +114,7 @@ export function suppliesFX(scene, g, models) {
         const { bubble, wave } = fx,
           c = g.cars[i];
         bubble.visible =
+          !c.dead &&
           !(models[i].userData.fade > 0.28) &&
           !!(c.shield || c.deflect || c.jam);
         if (bubble.visible) {
@@ -135,7 +136,7 @@ export function suppliesFX(scene, g, models) {
 
 // Keep original vertex buffers until the next pit reset. Local metal deforms where the impact occurred.
 export function crumple(obj, point, amount, part) {
-  const hit = obj.worldToLocal(point.clone());
+  const hit = obj.userData.shell.worldToLocal(point.clone());
   const dir = new T.Vector3(
     part === "right" ? -1 : part === "left" ? 1 : 0,
     part === "hood" ? -1 : 0.085,
@@ -144,19 +145,26 @@ export function crumple(obj, point, amount, part) {
   const radius = amount > 19 ? 1.46 : 0.72;
   for (const mesh of obj.userData.shell.children) {
     if (!mesh.isMesh || !mesh.geometry.attributes.color) continue;
-    const { position: p, color } = mesh.geometry.attributes;
+    const { position: p, color, normal } = mesh.geometry.attributes;
     const saved = mesh.userData;
     if (!saved.initial) {
       saved.initial = p.array.slice();
       saved.rgb = color.array.slice();
+      saved.normals = normal.array.slice();
     }
-    const v = new T.Vector3();
+    const v = new T.Vector3(),
+      n = new T.Vector3(),
+      gradient = new T.Vector3();
     for (let j = 0; j < p.count; j++) {
       v.fromBufferAttribute(p, j);
       const k = 1 - v.distanceTo(hit) / radius;
       if (k <= 0) continue;
       const rust = Math.sin(v.x * 21 + v.z * 19 + v.y * 24);
       const strength = k * (0.011 + Math.min(36, amount) * 0.0059);
+      n.fromBufferAttribute(normal, j);
+      gradient.subVectors(v, hit).normalize();
+      n.addScaledVector(gradient, strength * n.dot(dir) * 2.68).normalize();
+      normal.setXYZ(j, n.x, n.y, n.z);
       v.addScaledVector(dir, strength * (1 + rust * 0.42));
       v.y += rust * strength * 0.46;
       // Bound repeated deformation relative to the factory skin, even under a shotgun burst.
@@ -176,7 +184,7 @@ export function crumple(obj, point, amount, part) {
         color.getZ(j) * mult,
       );
     }
-    p.needsUpdate = true;
+    p.needsUpdate = normal.needsUpdate = true;
     color.needsUpdate = true;
   }
   const loose = obj.userData.parts[part];
@@ -189,7 +197,9 @@ export function straighten(obj) {
   for (const mesh of obj.userData.shell.children) {
     const { initial, rgb } = mesh.userData;
     if (!initial) continue;
-    const { position, color } = mesh.geometry.attributes;
+    const { position, color, normal } = mesh.geometry.attributes;
+    normal.array.set(mesh.userData.normals);
+    normal.needsUpdate = true;
     position.array.set(initial);
     color.array.set(rgb);
     position.needsUpdate = color.needsUpdate = true;

@@ -198,7 +198,7 @@ function menu(next) {
     return;
   }
   if (mode === "home") {
-    view.garage(opts.kit, opts.color);
+    view.garage(opts.kit, opts.color, opts.weapon);
     main.innerHTML = `${toggles()}
  <div id="mark"><h1>WRECK<span>FANG<i></i></span></h1></div>
  <nav>${[
@@ -223,7 +223,7 @@ function menu(next) {
    .join("")}</nav>
  <div class="pitplate"><b>27</b><div>${kits[opts.kit][0]}<small>통산 우승　${opts.wins}</small></div></div>`;
   } else if (mode === "garage") {
-    view.garage(opts.kit, opts.color);
+    view.garage(opts.kit, opts.color, opts.weapon);
     main.innerHTML =
       page(
         "GARAGE",
@@ -450,6 +450,19 @@ function event(name, e) {
   if (name === "respawn" && !car.id) audio.event("repair");
 }
 function start(id, cup) {
+  // Give the browser a paint before uploading terrain, cars and shader programs.
+  // A held throttle survives the move from the staging screen to the grid.
+  mode = "staging";
+  held = {};
+  document.body.className = "staging";
+  hud.hidden = true;
+  main.hidden = false;
+  main.innerHTML = `<section class="gridLoad"><small>0${id + 1}　/　${tracks[id][1]}</small><strong>${tracks[id][0]}</strong><i></i><span>출발 그리드 준비 중</span></section>`;
+  requestAnimationFrame(() =>
+    requestAnimationFrame(() => prepareGrid(id, cup)),
+  );
+}
+function prepareGrid(id, cup) {
   cupMode = cup;
   round = id;
   opts.course = id;
@@ -464,9 +477,11 @@ function start(id, cup) {
   delay = 0;
   aim.x = 0.5;
   aim.y = 0.41;
+  const gas = held.gas;
   menu("play");
+  held.gas = gas;
   view.start(game, opts.color);
-  resize();
+  view.resize([budget, 884736, 1536000, 3686400][opts.quality]);
   updateHud();
 }
 function resolveRace() {
@@ -577,7 +592,7 @@ addEventListener("keydown", (e) => {
       act("back");
     return;
   }
-  if (mode === "play" && map[e.code]) {
+  if ((mode === "play" || mode === "staging") && map[e.code]) {
     held[map[e.code]] = true;
     e.preventDefault();
     return;

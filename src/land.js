@@ -1,3 +1,7 @@
+import { ridges } from "./ridges.js";
+import { gallery } from "./gallery.js";
+import { vegetation, verge } from "./verge.js";
+import { roadSurface, roadMesh } from "./road.js";
 import { viaduct } from "./bridge.js";
 import { stoneMaterial, terrainBatch } from "./scenery.js";
 import * as T from "three";
@@ -9,17 +13,15 @@ export const assets = {};
 export async function preload() {
   const loader = new T.TextureLoader();
   await Promise.all(
-    ["panorama", "tar", "vista", "refinery", "storm", "wearplate", "prop4"].map(
-      async (key) => {
-        const map = await loader.loadAsync("/" + key + ".webp");
-        map.colorSpace = T.SRGBColorSpace;
-        if (key === "tar") {
-          map.wrapS = map.wrapT = T.RepeatWrapping;
-          map.anisotropy = 8;
-        }
-        assets[key] = map;
-      },
-    ),
+    ["panorama", "tar", "refinery", "storm", "wearplate"].map(async (key) => {
+      const map = await loader.loadAsync("/" + key + ".webp");
+      map.colorSpace = T.SRGBColorSpace;
+      if (key === "tar") {
+        map.wrapS = map.wrapT = T.RepeatWrapping;
+        map.anisotropy = 8;
+      }
+      assets[key] = map;
+    }),
   );
   assets.wearplate.wrapS = assets.wearplate.wrapT = T.RepeatWrapping;
   assets.soft = texture(128, 128, (c) => {
@@ -65,7 +67,8 @@ function skyBox(map, haze) {
  float y=clamp(t,.005,.995);
  vec3 c=texture2D(sky,vec2(x,y)).rgb;
  if(x>.96)c=mix(c,texture2D(sky,vec2(x-.96,y)).rgb,smoothstep(.96,1.,x));
- c=mix(haze,c,smoothstep(-.025,.128,t));
+ c=mix(haze*.77,c,smoothstep(.094,.33,t));
+ c=mix(c,vec3(dot(c,vec3(.2126,.7152,.0722))),.17);
  gl_FragColor=vec4(c,1.);
  #include <colorspace_fragment>
  }`,
@@ -79,71 +82,18 @@ export function buildCircuit(scene, track) {
     map = assets[["panorama", "refinery", "storm"][id]];
   map.wrapS = T.RepeatWrapping;
   map.needsUpdate = true;
-  scene.fog = new T.FogExp2([0xf4b97f, 0xd99252, 0xb05136][id], 0.0036);
+  scene.fog = new T.FogExp2([0xd0a88a, 0xb28a69, 0xa28a89][id], 0.0042);
   const sky = skyBox(map, scene.fog.color);
   scene.add(sky);
+  ridges(scene, id);
   const batch = terrainBatch(track);
-  const asphalt = stoneMaterial("race", 0xfaf6f4, id === 2 ? 0.63 : 0.94, 1.67);
-  asphalt.color.multiplyScalar(2.36);
+  const road = roadSurface(track, assets.tar);
   const earth = stoneMaterial(
-    "rally",
-    id === 2 ? 0xaaa5a1 : 0xffd3b9,
-    0.92,
-    1.18,
+    "rocks_ground_05",
+    id === 2 ? 0x675742 : 0xbb865f,
+    0.87,
+    1.42,
   );
-
-  for (const mat of [asphalt, earth]) {
-    mat.onBeforeCompile = (s) => {
-      s.uniforms.macro = { value: assets.tar };
-      s.uniforms.paved = { value: mat === asphalt ? 1 : 0 };
-      s.fragmentShader =
-        "uniform sampler2D macro;uniform float paved;\n" + s.fragmentShader;
-      s.fragmentShader = s.fragmentShader.replace(
-        "#include <roughnessmap_fragment>",
-        `
-        #include <roughnessmap_fragment>
-        roughnessFactor=clamp(roughnessFactor + .14*(1.-rubber)+wear*.64-tar*.25-fill*.13,.39,1.);
-      `,
-      );
-      s.fragmentShader = s.fragmentShader.replace(
-        "#include <map_fragment>",
-        `
- #include <map_fragment>
- vec2 road=vMapUv*4.;
- float drift=.49*sin(road.y*.054)+.26*sin(road.y*.17);
- float tx=abs(road.x+drift);
- float groove=abs(mod(tx,4.4)-2.2);
- float rubber=1.-smoothstep(.11,.57,abs(groove-1.02));
- float wear=texture2D(map,vMapUv*vec2(.31,.08)).r;
- float grain=texture2D(map,vMapUv*vec2(2.1,1.7)).r;
- diffuseColor.rgb*=.66+clamp(grain*13.,0.,.74);
- diffuseColor.rgb*=1.-.31*smoothstep(.15,.75,abs(sin(road.x*2.91+sin(road.y*.06)*.39)))*rubber;
- float seam=1.-smoothstep(.0,.035,abs(mod(road.x,4.1)-2.05));
- diffuseColor.rgb*=1.17+1.45*wear-rubber*.43-.18*seam;
- float aggregate=texture2D(macro,road*vec2(.14,.16)).r;
- float cuts=texture2D(macro,road*vec2(.63,.42)).r;
- float grooveFine=smoothstep(.07,.36,abs(sin((tx+.063*wear)*29.14)));
- float tire=1.-smoothstep(.075,.208,abs(groove-1.02));
- float shoulder=smoothstep(6.89,9.25,abs(road.x)+aggregate*2.);
- diffuseColor.rgb*=clamp(.47+aggregate*3.4+cuts*1.14,.46,1.66);
- diffuseColor.rgb*=1.-(.28+.2*grooveFine)*tire;
- diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.224,.12,.074)*(.38+aggregate*2.),shoulder*.56);
- diffuseColor.rgb*=.67+.33*(1.-smoothstep(7.75,9.6,tx));
- // Resurfacing cuts and sealed edges in road coordinates, including banked bends.
- float cell=floor(road.y/19.);
- vec3 h=fract(sin(cell*vec3(2.73,8.62,1.34))*3271.1);
- vec2 q=vec2(road.x-13.*(h.x-.5),mod(road.y,19.)-5.-8.*h.y);
- q.x+=q.y*(h.y-.5)*.19;
- vec2 rect=abs(q)-vec2(.57+h.z*1.17,1.04+2.85*h.x);
- float sd=max(rect.x,rect.y)+.27*(aggregate+cuts-.32);
- float patchWeight=paved*step(.33,h.z)*(1.-smoothstep(26.,60.,length(vViewPosition)));
- float fill=(1.-smoothstep(-.018,.018,sd))*patchWeight;
- float tar=(1.-smoothstep(.017,.066,abs(sd)))*patchWeight;
- diffuseColor.rgb*=1.-.49*tar+fill*(.21*h.x-.41);
- `,
-      );
-    };
-  }
   const plain = new T.MeshStandardMaterial({
     vertexColors: true,
     side: T.DoubleSide,
@@ -164,15 +114,18 @@ export function buildCircuit(scene, track) {
         `
  #include <color_fragment>
  float grit=texture2D(grunge,(surfacePos.xz+surfacePos.y*vec2(.86,.32))*.21).r;
+ float grime=texture2D(grunge,(surfacePos.xz*.294+surfacePos.y*.016)).r;
+ diffuseColor.rgb*=.64+clamp(grime*3.8,.015,.52);
  diffuseColor.rgb*=clamp(.41+grit*4.5,.41,1.01);
  `,
       );
   };
-  const soft = new T.MeshBasicMaterial({
-    map: assets.prop4,
-    alphaTest: 0.39,
+  const leaves = vegetation();
+  const tunnelLight = new T.MeshBasicMaterial({
+    vertexColors: true,
     side: T.DoubleSide,
   });
+  tunnelLight.color.setScalar(2.74);
   const panels = [
     "WRECKFANG",
     "OVERDRIVE",
@@ -294,6 +247,7 @@ export function buildCircuit(scene, track) {
       group = new T.Group();
     chunks.push({ first, group });
     scene.add(group);
+    group.add(roadMesh(track, road, first, end));
     const rocks = batch(group);
     const span = id === 0 ? [222, 326] : id === 1 ? [1000, 1152] : [110, 246];
     if (first <= span[0] && end > span[0])
@@ -309,7 +263,8 @@ export function buildCircuit(scene, track) {
         if (mat.vertexColors) data.colors.push(color.r, color.g, color.b);
       }
       const [l, t, r, f] = uv;
-      data.uv.push(l, t, r, t, r, f, l, f);
+      if (uv.length === 8) data.uv.push(...uv);
+      else data.uv.push(l, t, r, t, r, f, l, f);
       data.index.push(k, k + 1, k + 2, k, k + 2, k + 3);
     }
     const p = (z, x, y) => track.point(z, x, y);
@@ -409,8 +364,7 @@ export function buildCircuit(scene, track) {
     }
     for (let i = first; i < end; i++) {
       const onSpan = i >= span[0] && i < span[1];
-      const { dirt, k, works } = track.at(i),
-        surface = dirt ? earth : asphalt;
+      const { dirt, k, works } = track.at(i);
       const strip = (mat, l, r, y = 0, color = 0xffffff, scale = 8) =>
         quad(
           mat,
@@ -421,7 +375,7 @@ export function buildCircuit(scene, track) {
           [l / scale, i / scale, r / scale, (i + 1) / scale],
           color,
         );
-      strip(surface, -9.45, 9.45, 0, 0xffffff, 4);
+
       if (works) {
         const side = Math.sign(works),
           wall = 9.3 * side - works,
@@ -474,27 +428,6 @@ export function buildCircuit(scene, track) {
           );
         }
       }
-      // Break the hard asphalt/gravel seam with a feathered tongue of aggregate.
-      if (!dirt) {
-        for (const direction of [-1, 1])
-          if (track.at(i + direction * 10).dirt) {
-            let offset = 1;
-            while (offset < 10 && !track.at(i + direction * offset).dirt)
-              offset++;
-            for (let lane = -9; lane < 9; lane++) {
-              const width = 0.1 + noise(lane * 436 + 1) * 0.78;
-              if (offset > 2 + noise(lane * 196 + 3) * 7) continue;
-              quad(
-                earth,
-                p(i, lane, 0.018),
-                p(i, lane + width, 0.018),
-                p(i + 1, lane + width * 0.93, 0.018),
-                p(i + 1, lane, 0.018),
-                [lane / 4, i / 4, (lane + width) / 4, (i + 1) / 4],
-              );
-            }
-          }
-      }
       if (i >= track.length - 40 && i % 4 === 0) {
         for (let side of [-1, 1]) {
           const x = 2.35 * side;
@@ -511,18 +444,8 @@ export function buildCircuit(scene, track) {
           );
         }
       }
-      if (id === 2 && i > 110 && i % 610 < 72 && track.length - i > 90) {
-        if (i % 4 === 0) {
-          for (const side of [-1, 1]) {
-            slab(i, side * 9.72, 0, 1.15, 9.6, 4.05, 0x393235);
-            slab(i, side * 9.09, 2, 0.24, 1, 1, 0xfe5612);
-            slab(i, side * 9.09, 0.2, 0.24, 0.16, 3.98, 0xe7b782);
-          }
-          slab(i, 0, 9.1, 21.1, 1.5, 4.02, 0x2f2621);
-          slab(i, 0, 8.95, 18.9, 0.25, 0.37, 0x534640);
-          slab(i, 0, 8.86, 4.5, 0.12, 0.31, 0xffdf87);
-        }
-      }
+      if (id === 2 && i > 110 && i % 610 < 72 && track.length - i > 90)
+        gallery(i, p, slab, quad, plain, tunnelLight, earth);
       if (i < 2)
         for (let a = -9; a < 9; a++)
           strip(plain, a, a + 1, 0.019, (a + i) % 2 ? 0xe8e0c9 : 0x15191e);
@@ -535,15 +458,32 @@ export function buildCircuit(scene, track) {
           strip(plain, side * 8.35, x, 0.036, i % 6 < 3 ? 0xe83113 : 0xeee2d8);
         }
         if (!onSpan) {
-          const h = (z) => 0.88 * sin(z * 0.048) + 0.44 * sin(z * 0.149) - 0.64;
-          quad(
-            earth,
-            p(i, x, -0.07),
-            p(i, side * 24, h(i)),
-            p(i + 1, side * 24, h(i + 1)),
-            p(i + 1, x, -0.07),
-            [0, i / 8, 1.9, (i + 1) / 8],
-          );
+          const h = (z) =>
+            1.34 * sin(z * 0.048) +
+            0.86 * sin(z * 0.149) +
+            0.59 +
+            (id === 2 ? 1.55 : 0);
+          const bank = (s, j) => {
+            const v = j / 8;
+            return p(
+              s,
+              side * (9.29 + 14.71 * v),
+              -0.046 +
+                v * h(s) +
+                sin(v * Math.PI) *
+                  (0.88 * sin(s * 0.083 + v * 8) + 0.49 * noise(141 * s + j)),
+            );
+          };
+          for (let j = 0; j < 8; j++)
+            quad(
+              earth,
+              bank(i, j),
+              bank(i, j + 1),
+              bank(i + 1, j + 1),
+              bank(i + 1, j),
+              [j * 0.53, i / 4.6, (j + 1) * 0.53, (i + 1) / 4.6],
+            );
+
           const slope = (s, t) =>
             p(
               s,
@@ -585,13 +525,55 @@ export function buildCircuit(scene, track) {
             undefined,
             col,
           );
-        wall(-0.21, 0.81, 0, wallColor);
-        wall(0.025, 0.22, -0.02, 0x272526);
-        wall(0.78, 0.9, -0.012, 0x8c8579);
-        strip(plain, x, x + 0.42 * side, 0.88, 0x685d59);
-        if (i % 5 === 0) {
-          slab(i, x, 0.78, 0.17, 0.44, 0.17, 0x24272a);
-          slab(i, x, 1.09, 0.19, 0.12, 0.19, 0xffba34);
+        const rail =
+          !onSpan &&
+          (dirt ||
+            (i > 145 && i < track.length - 150 && Math.sin(i * 0.019) > 0.075));
+        if (rail) {
+          // Folded steel beam, rolled lips, dark undersides and intermittent retroreflectors.
+          const lip = (z, y, o) => p(i + z, x + side * o, y);
+          const ribs = [
+            [0.3, 0.09],
+            [0.34, -0.015],
+            [0.43, 0.086],
+            [0.5, 0.011],
+            [0.575, 0.095],
+            [0.686, -0.02],
+            [0.716, 0.095],
+          ];
+          for (let d = 1; d < ribs.length; d++) {
+            const [h1, o1] = ribs[d - 1],
+              [h2, o2] = ribs[d];
+            quad(
+              plain,
+              lip(0, h1, o1),
+              lip(1, h1, o1),
+              lip(1, h2, o2),
+              lip(0, h2, o2),
+              undefined,
+              [0, 0x49474a, 0x807e74, 0x4a4340, 0xb6ac96, 0x646567, 0xd4cfc0][
+                d
+              ],
+            );
+          }
+          if (i % 3 === 0) {
+            slab(i, x + side * 0.19, -0.13, 0.134, 0.93, 0.128, 0x564d43);
+            slab(i, x, 0.39, 0.047, 0.106, 0.058, 0xbcae9b);
+          }
+          if (i % 9 === 0) {
+            slab(i, x + side * 0.17, 0.73, 0.121, 0.59, 0.139, 0xdad6c6);
+            slab(i, x + side * 0.17, 1.01, 0.132, 0.245, 0.151, 0x22221e);
+            slab(i, x + side * 0.17, 1.06, 0.14, 0.131, 0.156, 0xffad26);
+          }
+        } else {
+          wall(-0.21, 0.81, 0, wallColor);
+          wall(0.025, 0.22, -0.02, 0x272526);
+          wall(0.78, 0.9, -0.012, 0x8c8579);
+          strip(plain, x, x + 0.42 * side, 0.88, 0x685d59);
+          if (i % 5 === 0) {
+            slab(i, x, 0.78, 0.17, 0.44, 0.17, 0x24272a);
+            slab(i, x, 1.09, 0.19, 0.12, 0.19, 0xffba34);
+          }
         }
         if (i % 12 === 0 && Math.abs(k) > 0.006 && k * side < 0) {
           const dir = Math.sign(k);
@@ -604,7 +586,7 @@ export function buildCircuit(scene, track) {
           );
           slab(i, x, 0.76, 0.13, 2, 0.13, 0x242224);
         }
-        if (i % 48 === 0) {
+        if (!rail && i % 48 === 0) {
           const z = i + 1;
           const a = x - 0.05 * side;
           quad(
@@ -624,7 +606,7 @@ export function buildCircuit(scene, track) {
         }
         if (!dirt && i % 12 < 4)
           strip(plain, side * 4.05, side * 4.125, 0.022, 0xcecdc1);
-        if (i % 24 === 0) {
+        if (!rail && i % 24 === 0) {
           const stand = side * 9.72;
           slab(i, stand, 0.14, 0.19, 3.4, 0.195, 0x37383a);
           slab(
@@ -740,43 +722,6 @@ export function buildCircuit(scene, track) {
                 }
             }
           }
-        } else if (id === 2 && i % 6 === 0) {
-          const x = side * (13 + noise(j) * 9);
-          const h = 6 + noise(j + 1) * 12;
-          slab(i, x, -2, 0.49, h * 0.82, 0.49, 0x39271e);
-          for (let row = 0; row < 4; row++) {
-            const y = h * (0.14 + row * 0.172),
-              size = h * (0.224 - row * 0.03);
-            const tip = p(i, x, y + h * 0.412);
-            for (let edge = 0; edge < 8; edge++) {
-              const v = (n) =>
-                p(
-                  i + size * cos(n * 0.7854),
-                  x + size * sin(n * 0.7854),
-                  y + noise(i + n) * 0.83,
-                );
-              quad(
-                plain,
-                v(edge),
-                v(edge + 1),
-                tip,
-                tip,
-                undefined,
-                [0x112d29, 0x1f392c, 0x234432, 0x36533d][row],
-              );
-            }
-          }
-        }
-        if (i > 92 && i < track.length - 92 && i % 4 === 0) {
-          const a = side * (10.8 + noise(j) * 9),
-            w = 0.64 + noise(j + 3) * 1.5;
-          quad(
-            soft,
-            p(i, a - w, -0.39),
-            p(i, a + w, -0.39),
-            p(i, a + w, w * 1.55),
-            p(i, a - w, w * 1.55),
-          );
         }
         if (i > 92 && i < track.length - 92) {
           if (i % 9 === 0 && id !== 1) {
@@ -889,7 +834,7 @@ export function buildCircuit(scene, track) {
           }
         }
         if (
-          j % 32 === 0 ||
+          (!rail && j % 32 === 0) ||
           (i % 9 === 0 && (i < 65 || track.length - i < 76))
         ) {
           const a = side * 10.4;
@@ -927,6 +872,7 @@ export function buildCircuit(scene, track) {
           slab(i - 0.42, j * 2.5, 5.38, 1.7, 0.19, 0.25, 0xffeb9d);
       }
     }
+    verge(track, group, first, end, span, leaves, plain, quad, slab);
     rocks.finish();
     for (const [material, data] of meshes) {
       const geo = new T.BufferGeometry();
@@ -938,9 +884,13 @@ export function buildCircuit(scene, track) {
       geo.computeVertexNormals();
       const mesh = new T.Mesh(geo, material);
       mesh.receiveShadow = true;
-      mesh.castShadow = material === plain;
+      mesh.castShadow = material === plain || material === leaves;
       group.add(mesh);
     }
+    group.updateMatrixWorld(true);
+    group.traverse((o) => {
+      o.matrixAutoUpdate = o.matrixWorldAutoUpdate = false;
+    });
   }
   return { sky, chunks, panels, line };
 }

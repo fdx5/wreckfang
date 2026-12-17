@@ -8,12 +8,14 @@ export function trackProbe(gl, scene, land, models) {
     generateMipmaps: true,
     minFilter: T.LinearMipmapLinearFilter,
   });
-  const probe = new T.CubeCamera(0.28, 830, target);
+  const probe = new T.CubeCamera(0.28, 165, target);
   probe.layers.set(2);
   probe.coordinateSystem = T.WebGLCoordinateSystem;
   probe.updateCoordinateSystem();
   for (const object of [land.sky, ...land.chunks.map((c) => c.group)])
-    object.traverse((o) => o.layers.enable(2));
+    object.traverse((o) => {
+      if (!o.userData.skipProbe) o.layers.enable(2);
+    });
   scene.traverse((o) => {
     if (o.isLight) o.layers.enable(2);
   });

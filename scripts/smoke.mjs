@@ -21,6 +21,9 @@ try {
       isMobile: mobile,
     });
     page.setDefaultTimeout(8000);
+    page.on("console", (m) => {
+      if (m.type() === "error") errors.push(m.text());
+    });
     page.on("pageerror", (e) => errors.push(e.stack || e.message));
     page.on("response", (r) => {
       if (!r.ok() && r.status() !== 304) errors.push(r.url());
@@ -58,6 +61,7 @@ try {
     await snap("tracks");
     await click("track0");
     await page.keyboard.down("w");
+    await page.waitForSelector(".play #hud", { timeout: 30000 });
     await page.waitForTimeout(4250);
     if (mobile) await page.tap("[data-key=item]");
     else await page.keyboard.press("q");
