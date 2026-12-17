@@ -8,7 +8,7 @@ export function ridges(scene, id) {
   const positions = [],
     indices = [],
     uv = [];
-  const alpine = id === 2;
+  const alpine = id === 2 || id === 3;
   const count = 512;
   const profile = [
     [-134, -103],
@@ -34,11 +34,15 @@ export function ridges(scene, id) {
         wave(47) * 4 +
         wave(131) * 2;
       const m = wave(8) + wave(13) * 0.55 + wave(19) * 0.37;
-      const high = alpine
-        ? 87 + 34 * m + wave(72) * 6
-        : 43 + 37 * Math.tanh(m * 2.6) + wave(29) * 4;
+      const high =
+        id === 5
+          ? Math.max(-37, 53 * Math.tanh(m * 1.68) - 25 + wave(47) * 2.37)
+          : alpine
+            ? 87 + 34 * m + wave(72) * 6
+            : 43 + 37 * Math.tanh(m * 2.6) + wave(29) * 4;
       const height =
-        (high + tier * 32 + wave(187) * 1.75) * (id === 1 ? 0.41 : 1);
+        (high + tier * (id === 5 ? 4 : 32) + wave(187) * 1.75) *
+        (id === 1 ? 0.41 : 1);
       for (let j = 0; j < profile.length; j++) {
         const [o, h] = profile[j];
         const d = r + o + wave(11 + j * 3) * (j < 5 ? 5 : 1.2);
@@ -60,8 +64,13 @@ export function ridges(scene, id) {
     side: T.DoubleSide,
     uniforms: {
       rock: { value: textures.rocks_ground_05.map },
-      hue: { value: new T.Color([0xa05939, 0x854936, 0x334653][id]) },
+      hue: {
+        value: new T.Color(
+          [0xa05939, 0x854936, 0x334653, 0x9fc7e2, 0x456452, 0x267457][id],
+        ),
+      },
       haze: { value: scene.fog.color },
+      zone: { value: id },
     },
     vertexShader: `
  varying vec2 coord;
@@ -74,17 +83,28 @@ export function ridges(scene, id) {
  varying vec2 coord;
  varying vec3 world,n;
  uniform sampler2D rock;
- uniform vec3 hue,haze;
+ uniform vec3 hue,haze;uniform float zone;
  void main(){
   float d=distance(cameraPosition,world);
   float grain=texture2D(rock,coord).r;
   float bands=sin(world.y*.89+sin(coord.x*2.3)+grain);
   float sun=dot(normalize(n),normalize(vec3(.44,.27,-.85)));
   vec3 face=hue*(.34+.46*sun+grain*1.57+.23*bands);
+  if(zone==3.){
+     vec2 rockUV=vec2(coord.x*1.86+world.y*.007,world.y*.0142);
+     float valley=texture2D(rock,rockUV*vec2(1.,.52)).r;
+     float fractures=texture2D(rock,rockUV*vec2(3.4,1.41)+valley*.16).g;
+     float apron=1.-smoothstep(13.,96.,world.y);
+     float deposit=smoothstep(.34,.69,.21*abs(n.y)+valley*.89+fractures*.49+.61*apron);
+     face=mix(vec3(.07,.105,.16)*(.59+1.66*grain),vec3(.69,.82,.93),deposit)*(.59+fractures*.54+sun*.18);
+  }else if(zone==5.){
+     face=mix(vec3(.24,.21,.16),vec3(.035,.146,.075),smoothstep(-1.,6.,world.y+grain*3.))*(grain*1.4+.65+sun*.32);
+  }
   float distanceFog=smoothstep(113.,749.,d);
   float dust=1.-smoothstep(-44.,62.,world.y);
   float weight=clamp(.18+.17*dust+.41*distanceFog,.14,.79);
-  vec3 lit=mix(face,haze*(.56+.24*distanceFog),weight);
+  vec3 lit=mix(face,haze*(.56+.24*distanceFog),weight*(zone==3.?.84:1.));
+  if(zone>=3.)lit=mix(lit,haze,smoothstep(550.,835.,d));
   gl_FragColor=vec4(lit,1.);
   #include <colorspace_fragment>
  }`,

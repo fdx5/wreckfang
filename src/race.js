@@ -1,3 +1,4 @@
+import { resolveContact } from "./motion.js";
 import { Vector3 as V, CatmullRomCurve3, Quaternion, Matrix4 } from "three";
 export const caves = [
   [360, 556],
@@ -1504,25 +1505,11 @@ export class Race {
       dx = b.x - a.x;
     const width = a.halfWidth + b.halfWidth;
     if (abs(dz) >= 4.65 || abs(dx) >= width) return;
-    const side = width - abs(dx) < 4.65 - abs(dz);
-    const dir = sign(side ? dx : dz) || 1;
-    const rel = dir * (side ? a.side - b.side : a.v - b.v);
-    if (side) {
-      const split = (width + 0.01 - abs(dx)) * 0.5 * dir;
-      a.x -= split;
-      b.x += split;
-      const push = dir * clamp(rel * 0.65 + 1.4, 0, 13);
-      a.side -= push / a.mass;
-      b.side += push / b.mass;
-    } else {
-      const rear = dir > 0 ? a : b,
-        front = dir > 0 ? b : a;
-      rear.s -= 4.66 - abs(dz);
-      if (rel > 0) {
-        rear.v = max(0, rear.v - (rel * 0.78) / Math.sqrt(rear.mass));
-        front.v += rel * 0.26;
-      }
-    }
+    const {
+      lateral: side,
+      dir,
+      closing: rel,
+    } = resolveContact(a, b, dx, dz, width);
     const key = a.id * 8 + b.id;
     if (rel < 1.9 || this.t < (this.contacts.get(key) || 0)) return;
     this.contacts.set(key, this.t + 0.55);

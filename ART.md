@@ -85,3 +85,17 @@ Use case: professional photorealistic foliage texture atlas for an original 3D r
 Built-in ImageGen · final generation prompt
 
 Create a single extra-wide full bleed continuous seamless 360 degree equirectangular photographic sky panorama for an original racing game environment, 3:1 landscape aspect ratio as wide as possible. The viewer is on a high alpine ridge at dusk in the Cascades during a passing summer storm. The bottom 20% of the image shows layers of majestic misty blue mountains with dark distant evergreen silhouettes and brighter atmospheric haze in the valleys. The top 80% is entirely dramatic sky, detailed flowing dark blue-gray towering storm cumulonimbus clouds, multiple layers, openings with soft bright golden afternoon light spilling in angled rays from behind a bank of clouds toward the right, subtle pale peach and silver linings, dynamic range like a real DSLR photo, dark blue rainy cloud bases but with plenty of light. Desaturated fresh colors, no red sky. No foreground, no buildings, no people, no roads, no race car, no text, no logos or watermarks. Horizon perfectly level at 80% of height.
+
+## Regional detail maps in src/terrain
+
+Poly Haven CC0 photographs, converted from the original tonemapped panoramas and 2K JPEG diffuse and OpenGL normal pairs to WebP. The panoramic textures cover the visible horizon band. The renderer loads one course pack at a time.
+
+| Asset | Credit | Export |
+| --- | --- | --- |
+| [Lago d'Isola](https://polyhaven.com/a/lago_disola) | Andreas Mischok | lago_disola.webp · 6144×1536 |
+| [Rainforest Trail](https://polyhaven.com/a/rainforest_trail) | Dimitrios Savva, Jarod Guest | rainforest_trail.webp · 4096×1024 |
+| [Kloofendal 48d Partly Cloudy](https://polyhaven.com/a/kloofendal_48d_partly_cloudy_puresky) | Greg Zaal, Jarod Guest | kloofendal_48d_partly_cloudy_puresky.webp · 6144×1536 |
+| [Snow 02](https://polyhaven.com/a/snow_02) | Rob Tuytel | snow_02-*.webp |
+| [Coast Sand 01](https://polyhaven.com/a/coast_sand_01) | Rob Tuytel | coast_sand_01-*.webp |
+| [Leaves Forest Ground](https://polyhaven.com/a/leaves_forest_ground) | Dimitrios Savva, Dario Barresi | leaves_forest_ground-*.webp |
+| [Rock Face 03](https://polyhaven.com/a/rock_face_03) | Dario Barresi, Rico Cilliers | rock_face_03-*.webp |

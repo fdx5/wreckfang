@@ -16,8 +16,8 @@ export function roadSurface(track, macro) {
       looseN: textures.gravel.normalMap,
       mud: textures.muddy_tracks.map,
       mudN: textures.muddy_tracks.normalMap,
-      earth: textures.rally.map,
-      earthN: textures.rally.normalMap,
+      earth: (textures.local ?? textures.rally).map,
+      earthN: (textures.local ?? textures.rally).normalMap,
     };
     const declarations = Object.keys(maps)
       .map((name) => {
@@ -118,15 +118,32 @@ export function roadSurface(track, macro) {
  float ridge=smoothstep(.15,.32,groove)*(1.-smoothstep(.33,.55,groove));
  soil*=1.+ridge*(.17+.22*field)-.24*trackWeight;
  float puddle=clamp(wet*(1.26+.85*dirt),0.,1.);
+ vec2 regionUV=road*vec2(.217,.195)+vec2(.035*cloud,.013*stones);
+ vec3 localSoil=texture2D(earth,regionUV).rgb;
+ float ridgeMask=smoothstep(.16,.49,groove+.11*stones);
+ float shoulderMix=clamp(shoulder*.65+debris*.38+.39*ridgeMask+.34*field,0.,1.);
+ float frost=0.;
  if(zone==3.){
-    float frost=clamp(.31+.7*field+.5*shoulder-.38*trackWeight,0.,1.);
-    float fracture=1.-smoothstep(.002,.032,abs(sin(x*1.39+s*.863+1.77*cloud+stones)));
-    vec3 glaze=mix(vec3(.019,.079,.145),vec3(.26,.46,.61),frost);
-    soil=glaze*(.73+.39*grit+.23*grain.g)+.11*fracture*closeUp;
+    frost=clamp(.31+.7*field+.5*shoulder-.38*trackWeight,0.,1.);
+    float chips=texture2D(earth,road*.076+vec2(.27,.11)).r;
+    float pack=smoothstep(.22,.68,frost*.47+.53*chips+.26*localSoil.r-.49*trackWeight-.16*rut);
+    vec3 glaze=mix(vec3(.018,.065,.122),vec3(.128,.29,.41),clamp(.36*field+.53*chips+.36*grain.g,0.,1.));
+    vec3 snow=localSoil*vec3(.84,.93,1.06)*(.46+.44*grit+.39*chips);
+    soil=mix(glaze,snow,pack)*(.78+.27*field-.31*rut)+.027*ridge;
+    frost=pack;
+    soil=mix(soil,vec3(.43,.61,.76)*(.42+localSoil.b),.19);
     tar=mix(tar*vec3(.89,1.16,1.46),glaze,.18+.52*shoulder);
-    puddle=mix(.21,.95-.34*frost,dirt);
+    puddle=mix(.16,.89-.72*pack,dirt);
+ }else if(zone==4.){
+    soil=mix(clay*vec3(1.54,1.46,1.22),localSoil*.76,clamp(.085+.73*shoulderMix-.33*trackWeight,.04,.9))*(.62+field*.58-rut*.41);
+    soil*=1.-.18*tread*closeUp*rut;
+    puddle*=.53;
  }else if(zone==5.){
-    soil=vec3(.52,.33,.147)*(.55+.53*field+.42*grit-.32*rut)+.39*soil;
+    vec3 sand=localSoil*vec3(1.62,1.52,1.21);
+    float wetLine=smoothstep(.39,.69,field+.22*drainage+.18*rut);
+    soil=sand*(.81+grit*.5-.35*rut+.14*ridge-.17*rut*tread*closeUp);
+    soil*=vec3(1.)-vec3(.23,.24,.19)*wetLine;
+    puddle=wetLine*.26;
     tar=mix(tar,soil,.59*shoulder);
  }
  diffuseColor.rgb=mix(tar,soil,dirt)*(1.-.46*puddle);
@@ -141,7 +158,7 @@ export function roadSurface(track, macro) {
           `
  float asphaltRough=clamp(.52+.31*pavement.g+.11*dust-.29*tarWear-.18*seal,.32,.92);
  float roughnessFactor=mix(asphaltRough,.94-.28*erosion,dirt);
- if(zone==3.)roughnessFactor=mix(.55,.32,dirt);
+ if(zone==3.)roughnessFactor=mix(.55,.23+.65*frost,dirt);
  roughnessFactor=mix(roughnessFactor,.125,puddle);
  `,
         )
@@ -154,6 +171,12 @@ export function roadSurface(track, macro) {
  vec3 soilN=mix(texture2D(earthN,road*.18).xyz,texture2D(mudN,rutUV).xyz,erosion)*2.-1.;
  vec3 mixedN=mix(asphaltN*vec3(2.28,2.28,1.),soilN,dirt);
  mixedN=mix(mixedN,rockN,mix(.14+.61*shoulder,debris,dirt));
+ if(zone>=3.){
+   vec3 detailN=texture2D(earthN,regionUV).xyz*2.-1.;
+   detailN.xy*=zone==3.?.86:zone==4.?.91:.73;
+   detailN.x+=.17*sign(x)*ridge;
+   mixedN=mix(mixedN,detailN,dirt*(zone==4.?.34+.53*shoulderMix:.91));
+ }
  mixedN.xy*=mix(.82,1.55,closeUp)*(1.-.965*puddle);
  mixedN.x+=.053*x/8.-.037*shoulder*sign(x);
  normal=normalize(tbn*mixedN);
@@ -163,6 +186,13 @@ export function roadSurface(track, macro) {
           "#include <opaque_fragment>",
           `
  float reflection=exp(-abs(abs(x)-5.65)*1.92)*(.52+.39*cos(s*1.047));
+ if(zone==3.){
+   // Cool the warm pit environment reflected in the ice, retaining the
+   // high frequency relief and the highlights seen at grazing angles.
+   float skyLight=dot(outgoingLight,vec3(.2126,.7152,.0722));
+   vec3 cold=vec3(.63,.92,1.19)*skyLight+vec3(.048,.091,.134)*frost;
+   outgoingLight=mix(outgoingLight,cold,dirt*.72);
+ }
  outgoingLight=mix(outgoingLight,outgoingLight*.51+vec3(.17,.124,.071)*reflection*(.32+field*1.41),shade);
  #include <opaque_fragment>
  `,

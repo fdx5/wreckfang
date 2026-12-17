@@ -1,3 +1,4 @@
+import { loadDetail } from "./detail.js";
 import {
   session,
   login,
@@ -160,7 +161,7 @@ let mode = "loading",
   slow = 0,
   frame = 0,
   total = 0,
-  budget = 2073600,
+  budget = 2880000,
   cupMode = false;
 const audio = new Audio(opts);
 
@@ -468,7 +469,7 @@ function menu(next) {
 }
 function resize() {
   if (mode === "loading") return;
-  view?.resize([budget, 884736, 1536000, 3686400][opts.quality]);
+  view?.resize([budget, 884736, 1536000, 8294400][opts.quality]);
   if (view?.race && document.body.classList.contains("road") && !view.inGarage)
     view.draw(0, false);
 }
@@ -573,7 +574,9 @@ function start(id, cup) {
     requestAnimationFrame(() => prepareGrid(id, cup)),
   );
 }
-function prepareGrid(id, cup) {
+async function prepareGrid(id, cup) {
+  await loadDetail(id, view.gl);
+  if (mode !== "staging") return;
   cupMode = cup;
   round = id;
   opts.course = id;
@@ -591,7 +594,7 @@ function prepareGrid(id, cup) {
   aim.y = 0.41;
   menu("play");
   view.start(game, opts.color);
-  view.resize([budget, 884736, 1536000, 3686400][opts.quality]);
+  view.resize([budget, 884736, 1536000, 8294400][opts.quality]);
   updateHud();
 }
 function resolveRace() {
@@ -1163,12 +1166,15 @@ function loop(now) {
       frame++;
       total += elapsed;
       if (total > 2) {
-        if (frame / total < 49 && budget > 900000) {
-          budget = Math.max(880000, budget * 0.73);
+        if (frame / total < 49 && budget > 1040000) {
+          budget = Math.max(
+            1036800,
+            budget * (frame / total < 35 ? 0.73 : 0.88),
+          );
           resize();
           slow = 0;
-        } else if (frame / total > 58 && budget < 2000000 && ++slow >= 5) {
-          budget = Math.min(2073600, budget * 1.14);
+        } else if (frame / total > 58 && budget < 2860000 && ++slow >= 3) {
+          budget = Math.min(2880000, budget * 1.12);
           resize();
           slow = 0;
         }

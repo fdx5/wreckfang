@@ -45,14 +45,20 @@ export function finishPass(gl) {
  float power=sides*(1.-smoothstep(.61,.94,v.y))+.23*smoothstep(.38,.72,radius);
  power=clamp(power,0.,1.);
  vec3 col=texture2D(screen,v).rgb;
+ // Limit local sharpening to neighbouring luminance, avoiding bright halos.
+ vec3 dx=vec3(stepUV.x,0.,0.),dy=vec3(0.,stepUV.y,0.);
+ vec3 a=texture2D(screen,v+dx.xy).rgb,b=texture2D(screen,v-dx.xy).rgb;
+ vec3 c=texture2D(screen,v+dy.xy).rgb,e=texture2D(screen,v-dy.xy).rgb;
+ vec3 range=max(max(a,b),max(c,e))-min(min(a,b),min(c,e));
+ col+=clamp((col-.25*(a+b+c+e))*.43,-.17*range,.17*range);
  float z=distanceAt(v);
  float nearFactor=clamp(11./max(4.,z),.1,1.4);
  vec3 sum=vec3(0.);
  for(int i=1;i<=6;i++){
- vec3 tap=texture2D(screen,v-d*(power*rush*.017*nearFactor*float(i))).rgb;
+ vec3 tap=texture2D(screen,v-d*(power*rush*.0068*nearFactor*float(i))).rgb;
  sum+=tap;
  }
- col=mix(col,sum/6.,min(.81,power*rush*2.2));
+ col=mix(col,sum/6.,min(.62,power*rush*1.16));
  vec3 glare=vec3(0.);
  for(int i=0;i<6;i++){
  float a=float(i)*1.0472;
@@ -60,7 +66,7 @@ export function finishPass(gl) {
  glare+=max(vec3(0.),texture2D(screen,v+u*6.).rgb-.68);
  glare+=max(vec3(0.),texture2D(screen,v+u*14.).rgb-.7)*.5;
  }
- col+=min(vec3(.21),glare*.031);
+ col+=min(vec3(.21),glare*.018);
  // March toward the projected light, with the resolved depth as sky visibility.
  // Ridges, overhead steel and the player's own roof cut off the amber shafts.
  if(sunUv.z>0.){

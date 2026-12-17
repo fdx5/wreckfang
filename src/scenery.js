@@ -21,7 +21,7 @@ export async function scenery() {
           );
           if (part === "Diffuse") t.colorSpace = T.SRGBColorSpace;
           t.wrapS = t.wrapT = T.RepeatWrapping;
-          t.anisotropy = 4;
+          t.anisotropy = 8;
           return t;
         }),
       );
@@ -37,7 +37,7 @@ export async function scenery() {
           );
           if (suffix === "albedo") t.colorSpace = T.SRGBColorSpace;
           t.flipY = !scan;
-          t.anisotropy = scan ? 2 : 6;
+          t.anisotropy = scan ? 6 : 8;
           t.wrapS = t.wrapT = T.RepeatWrapping;
           return t;
         }),
@@ -73,7 +73,7 @@ export async function scenery() {
   ]);
 }
 export const isSurface = (t) =>
-  Object.values(textures).some((s) => s.map === t);
+  Object.values(textures).some((s) => s?.map === t);
 export function stoneMaterial(key, color, roughness, normal) {
   const props = textures[key];
   const mat = new T.MeshStandardMaterial({
@@ -98,7 +98,12 @@ export function terrainBatch(track) {
     ));
     m.color.multiplyScalar(track.id === 2 ? 0.83 : 1.12);
     m.onBeforeCompile = (shader) => {
-      shader.uniforms.cliffMap = { value: textures.rocks_ground_05.map };
+      shader.uniforms.cliffMap = {
+        value:
+          track.id === 3 && textures.local
+            ? textures.local.map
+            : textures.rocks_ground_05.map,
+      };
       shader.uniforms.strata = { value: track.id === 0 ? 1 : 0.36 };
       shader.uniforms.polarRock = { value: track.id === 3 ? 1 : 0 };
       shader.vertexShader =
@@ -119,9 +124,14 @@ export function terrainBatch(track) {
          #include <map_fragment>
          float h=rockCoord.y+.127*sin(rockCoord.z*.8)+.2*sin(rockCoord.x*.39);
          vec2 p=vec2(rockCoord.x*.25+rockCoord.z*.19,h*.33);
-         vec3 noise=texture2D(cliffMap,p).rgb;
+         vec3 weights=pow(abs(inverseTransformDirection(normalize(vNormal),viewMatrix)),vec3(4.));
+         weights/=max(.001,weights.x+weights.y+weights.z);
+         vec3 noise=texture2D(cliffMap,vec2(rockCoord.z*.26,h*.31)).rgb*weights.x+
+         texture2D(cliffMap,rockCoord.xz*.24).rgb*weights.y+
+         texture2D(cliffMap,vec2(rockCoord.x*.26,h*.31)).rgb*weights.z;
+         if(polarRock>.5)noise*=.52;
          float ridge=smoothstep(.65,1.,sin(h*4.+sin(h*1.6)+noise.g*2.));
-         float grain=texture2D(cliffMap,p*3.17).r;
+         float grain=texture2D(cliffMap,p*2.31).r*(polarRock>.5?.52:1.);
          float layer=.73+.41*smoothstep(-1.,.72,sin(h*1.44+noise.r));
          diffuseColor.rgb*=mix(vec3(1.),vec3(layer,layer*.89,layer*.84),strata);
          diffuseColor.rgb*=.62+.33*smoothstep(.06,1.58,bankHeight);
@@ -131,7 +141,7 @@ export function terrainBatch(track) {
            float cap=smoothstep(.26,.69,ledge+grain*.58+ridge*.08);
            float depth=clamp(.19+diffuseColor.g*2.+.52*noise.b-.16*ridge,.0,1.);
            vec3 ice=mix(vec3(.013,.073,.148),vec3(.22,.6,.76),depth);
-           diffuseColor.rgb=mix(ice,vec3(.54,.79,.96),cap)*(.64+.68*grain);
+           diffuseColor.rgb=mix(ice,vec3(.52,.74,.91),cap)*(.47+.66*grain+.29*noise.g-.16*ridge);
          }
        `,
         );

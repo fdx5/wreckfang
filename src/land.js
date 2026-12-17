@@ -1,5 +1,13 @@
+import { horizon, caveStone } from "./detail.js";
 import { textureAsset } from "./assets.js";
-import { region, glacier, coast, cavern, spans } from "./regions.js";
+import {
+  region,
+  glacier,
+  coast,
+  cavern,
+  spans,
+  palmLeaves,
+} from "./regions.js";
 import horizons from "./horizons.webp";
 import flora from "./flora.webp";
 import tempest from "./tempest.webp";
@@ -8,7 +16,7 @@ import { gallery } from "./gallery.js";
 import { vegetation, verge } from "./verge.js";
 import { roadSurface, roadMesh } from "./road.js";
 import { viaduct } from "./bridge.js";
-import { stoneMaterial, terrainBatch } from "./scenery.js";
+import { stoneMaterial, terrainBatch, textures } from "./scenery.js";
 import * as T from "three";
 import { texture } from "./car.js";
 import { tracks } from "./race.js";
@@ -78,17 +86,35 @@ function skyBox(map, haze, id) {
       sky: { value: map },
       haze: { value: haze },
       band: { value: id },
+      photo: { value: map === horizon ? 1 : 0 },
     },
     // A sky ray has no finite distance. Keep the dome inside the short
     // reflection camera frustum as well as the main camera frustum.
     vertexShader: `varying vec3 v;void main(){v=position;gl_Position=projectionMatrix*vec4(mat3(viewMatrix)*position,1.0);gl_Position.z=gl_Position.w;}`,
-    fragmentShader: `varying vec3 v;uniform sampler2D sky;uniform vec3 haze;uniform float band;
+    fragmentShader: `varying vec3 v;uniform sampler2D sky;uniform vec3 haze;uniform float band,photo;
  void main(){vec3 d=normalize(v);float u=atan(d.x,-d.z)*.15915494+.538;
  float t=.195+asin(d.y)*.78;
  float x=.04+fract(u)*.96;
  float y=clamp(t,.005,.995);
  if(band==2.)y=clamp(.213+asin(d.y)*1.21,.009,.989);
  if(band>2.5)y=(5.-band+clamp((band==4.?.34:.161)+asin(d.y)*1.16,.019,.98))/3.;
+ if(photo>.5){
+   float az=atan(d.x,-d.z)*.15915494+.52;
+   float el=asin(clamp(d.y,-1.,1.));
+   vec2 viewUV=vec2(az,clamp(.2+el*.63662+(band==5.?.028:band==3.?.063:0.),.002,.998));
+   vec3 skyCol=textureLod(sky,viewUV,0.).rgb;
+   if(band==3.){
+     skyCol=mix(skyCol,vec3(.42,.62,.82)*dot(skyCol,vec3(.4,1.,.27)),.47);
+     vec3 alpine=mix(vec3(.64,.83,.97),vec3(.052,.253,.55),smoothstep(-.03,.54,d.y));
+     skyCol=mix(alpine,skyCol,smoothstep(.09,.34,skyCol.b)*.88);
+   }
+   if(band==4.)skyCol*=vec3(.61,.68,.55);
+   if(band==5.)skyCol=pow(skyCol,vec3(.94,.74,.82))*vec3(.82,1.18,1.37);
+   float mist=(band==4.?.27:.67)*(1.-smoothstep(-.06,.095,d.y));
+   gl_FragColor=vec4(mix(skyCol,haze,mist),1.);
+   #include <colorspace_fragment>
+   return;
+ }
  vec3 c=texture2D(sky,vec2(x,y)).rgb;
  if(x>.96)c=mix(c,texture2D(sky,vec2(x-.96,y)).rgb,smoothstep(.96,1.,x));
  if(band<2.5){
@@ -106,7 +132,9 @@ function skyBox(map, haze, id) {
 export function buildCircuit(scene, track) {
   const id = track.id,
     map =
-      id < 3 ? assets[["panorama", "refinery", "storm"][id]] : assets.horizons;
+      id < 3
+        ? assets[["panorama", "refinery", "storm"][id]]
+        : horizon || assets.horizons;
   map.wrapS = T.RepeatWrapping;
   map.needsUpdate = true;
   scene.fog = new T.FogExp2(
@@ -115,7 +143,7 @@ export function buildCircuit(scene, track) {
   );
   const sky = skyBox(map, scene.fog.color, id);
   scene.add(sky);
-  if (id < 3) ridges(scene, id);
+  if (id !== 4) ridges(scene, id);
   const clock = region(scene, track);
   const batch = terrainBatch(track);
   const road = roadSurface(track, assets.tar);
@@ -125,6 +153,13 @@ export function buildCircuit(scene, track) {
     0.87,
     1.42,
   );
+  if (textures.local && id >= 3) {
+    Object.assign(earth, textures.local);
+    earth.color.set([0xc9eaff, 0x938362, 0xffefdc][id - 3]);
+    earth.normalScale.setScalar(id === 5 ? 0.84 : 1.12);
+  }
+  const fronds = id === 5 ? palmLeaves() : null;
+  const vault = id === 4 ? caveStone() : null;
   const plain = new T.MeshStandardMaterial({
     vertexColors: true,
     side: T.DoubleSide,
@@ -359,8 +394,36 @@ export function buildCircuit(scene, track) {
     function quad(mat, a, b, c, d, uv = [0, 0, 1, 1], col = 0xffffff) {
       if (!meshes.has(mat))
         meshes.set(mat, { pos: [], uv: [], colors: [], index: [] });
-      const data = meshes.get(mat),
-        k = data.pos.length / 3;
+      const data = meshes.get(mat);
+      // Weld only continuous surfaces. UV charts and hard metal edges
+      // remain independent, while neighbouring terrain shares normals.
+      if (
+        (mat === vault || mat === earth || mat === rimrock) &&
+        uv.length === 4
+      ) {
+        const cache = (data.lookup ??= new Map());
+        const index = (p, u, v) => {
+          const key = [p.x, p.y, p.z, u, v]
+            .map((x) => Math.round(x * 4096))
+            .join(",");
+          let j = cache.get(key);
+          if (j === undefined) {
+            j = data.pos.length / 3;
+            data.pos.push(p.x, p.y, p.z);
+            data.uv.push(u, v);
+            cache.set(key, j);
+          }
+          return j;
+        };
+        const [l, t, r, f] = uv;
+        const A = index(a, l, t),
+          B = index(b, r, t),
+          C = index(c, r, f),
+          D = index(d, l, f);
+        data.index.push(A, B, C, A, C, D);
+        return;
+      }
+      const k = data.pos.length / 3;
       const color = new T.Color(col);
       for (const v of [a, b, c, d]) {
         data.pos.push(v.x, v.y, v.z);
@@ -584,7 +647,7 @@ export function buildCircuit(scene, track) {
       }
       if (id === 2 && i > 110 && i % 610 < 72 && track.length - i > 90)
         gallery(i, p, slab, quad, plain, tunnelLight, earth);
-      if (id === 4) cavern(i, p, quad, rimrock, tunnelLight, plain, slab);
+      if (id === 4) cavern(i, p, quad, vault, tunnelLight, slab);
       if (i < 2)
         for (let a = -9; a < 9; a++)
           strip(plain, a, a + 1, 0.019, (a + i) % 2 ? 0xe8e0c9 : 0x15191e);
@@ -636,7 +699,8 @@ export function buildCircuit(scene, track) {
             const y = pt.y;
             pt.y =
               T.MathUtils.lerp(y, seaLevel - 1.3, v * v) +
-              sin(v * Math.PI) * (0.65 * sin(s * 0.12) + 0.36 * noise(s + n));
+              sin(v * Math.PI) *
+                (0.65 * sin(s * 0.12) + 0.19 * sin(s * 0.82 + n * 1.3));
             return pt;
           };
           for (let n = 0; n < 6; n++)
@@ -651,7 +715,7 @@ export function buildCircuit(scene, track) {
           if (i > 80 && i < track.length - 85) {
             if (id === 3) glacier(i, side, rocks);
             else {
-              coast(i, side, p, quad, plain);
+              coast(i, side, p, quad, plain, fronds);
               if (i % 16 === 0 && noise(i + side * 112) > 0.52)
                 rocks.add(
                   "granite",
@@ -679,7 +743,8 @@ export function buildCircuit(scene, track) {
               -0.046 +
                 v * h(s) +
                 sin(v * Math.PI) *
-                  (0.88 * sin(s * 0.083 + v * 8) + 0.49 * noise(141 * s + j)),
+                  (0.88 * sin(s * 0.083 + v * 8) +
+                    0.25 * sin(s * 0.74 + j * 1.48)),
             );
           };
           for (let j = 0; j < 8; j++)
@@ -697,7 +762,7 @@ export function buildCircuit(scene, track) {
               s,
               side * (24 + t * 29),
               h(s) -
-                t * (36 + sin(s * 0.21) * 5) +
+                t * (36 + sin(s * 0.11) * 5) +
                 sin(t * 3.14) * sin(s * 0.18) * 4,
             );
           for (let k = 0; k < 4; k++)
@@ -1200,7 +1265,8 @@ export function buildCircuit(scene, track) {
       geo.computeVertexNormals();
       const mesh = new T.Mesh(geo, material);
       mesh.receiveShadow = true;
-      mesh.castShadow = material === plain || material === leaves;
+      mesh.castShadow =
+        material === plain || material === leaves || material === fronds;
       group.add(mesh);
     }
     group.updateMatrixWorld(true);

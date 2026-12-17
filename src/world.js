@@ -1,3 +1,4 @@
+import { suspension, strike, settleBody } from "./motion.js";
 import { trackProbe } from "./reflections.js";
 import { builds } from "./race.js";
 import { wake } from "./wake.js";
@@ -55,7 +56,7 @@ export class World {
   }
   resize(budget) {
     const scale = min(
-      devicePixelRatio,
+      Math.max(devicePixelRatio, budget >= 8294400 ? 1.35 : 1),
       Math.sqrt(budget / (innerWidth * innerHeight)),
     );
     this.w = Math.floor(innerWidth * scale);
@@ -214,8 +215,8 @@ export class World {
     }
     if (track.id >= 3) {
       this.sun.color.set([0xd3eaff, 0xffdfa1, 0xfff4da][track.id - 3]);
-      this.sun.intensity = [2.65, 3.64, 3.78][track.id - 3];
-      this.scene.environmentIntensity = [0.85, 0.67, 0.88][track.id - 3];
+      this.sun.intensity = [2.18, 3.22, 3.31][track.id - 3];
+      this.scene.environmentIntensity = [0.68, 0.67, 0.72][track.id - 3];
       this.scene.children
         .find((o) => o.isHemisphereLight)
         .groundColor.set([0xa6d7f9, 0x68805c, 0xfbdd99][track.id - 3]);
@@ -231,6 +232,7 @@ export class World {
     this.lean = 0;
     this.cam.clearViewOffset();
     this.cam.fov = 52 + max(0, 1 - this.cam.aspect) * 18;
+    this.bodies = race.cars.map(suspension);
     this.models = race.cars.map((c) => {
       const car = vehicle(
         c.kit,
@@ -310,6 +312,9 @@ export class World {
     }
     if (!c && name !== "shot") return;
     const obj = this.models[c?.id ?? e.owner.id];
+    if (name === "respawn") this.bodies[c.id] = suspension(c);
+    if (name === "hit" && e.kind !== "burn")
+      strike(this.bodies[c.id], c, e.part, e.amount);
     if (name === "activate") this.items.activate(c, e.type);
     if (name === "pickup") {
       const frame = g.track.at(c.s),
@@ -594,7 +599,8 @@ export class World {
         gun.visible = !c.dead;
       }
       const dirt = a.dirt;
-      const impulse = Math.sin(18 * c.damage) * c.damage * c.hitForce;
+      const body = this.bodies[c.id];
+      settleBody(body, c, a, builds[c.kit].travel, dt, track.id === 3);
       if (c.dead) {
         const t = 2.25 - c.dead,
           h = clamp(t / 1.18),
@@ -639,25 +645,9 @@ export class World {
           );
       }
       this.skids(c);
-      shell.rotation.z =
-        impulse * c.hitSide * 0.45 -
-        c.side * (0.0039 * builds[c.kit].travel) +
-        sin(g.t * 23 + c.id) * min(1, c.v / 28) * (dirt ? 0.009 : 0.002);
-      shell.rotation.x =
-        0.37 * impulse +
-        builds[c.kit].travel *
-          (c.dead
-            ? 0.06
-            : c.braking
-              ? -0.033
-              : c.turbo
-                ? 0.019
-                : 0.014 * c.throttle);
-      shell.position.y =
-        builds[c.kit].travel *
-        (dirt ? 0.031 : 0.004) *
-        sin(c.s * 1.23) *
-        min(1, c.v / 30);
+      shell.rotation.z = body.roll;
+      shell.rotation.x = body.pitch;
+      shell.position.y = body.lift;
       obj.userData.finish.tick(c, dt, dirt && track.id !== 3);
       obj.userData.wear.value = 1 - c.hp / c.maxHP;
       if (!c.damage)
@@ -689,7 +679,20 @@ export class World {
           w.position.z < 0
             ? clamp(-c.steer * 0.24 + c.tail * 1.16, -0.37, 0.37)
             : 0;
-        w.rotation.x = -c.s / w.position.y;
+        const radius = (w.userData.radius ??= w.position.y);
+        const travel = builds[c.kit].travel;
+        const station = c.s - w.position.z;
+        const uneven = dirt && track.id !== 3 ? 0.021 : 0.0035;
+        w.position.y =
+          radius +
+          uneven *
+            min(1, c.v / 17) *
+            sin(0.72 * station + 0.48 * (c.x + w.position.x)) *
+            min(1.2, travel);
+        const tyreV = c.v * (1 - a.k * w.position.x);
+        const slip = w.position.z > 0 ? c.scrub * 0.13 + c.thrust * 0.024 : 0;
+        w.rotation.x =
+          (w.rotation.x - (dt * tyreV * (1 + slip)) / radius) % (Math.PI * 2);
         const caliper = w.getObjectByName("caliper");
         if (caliper) {
           caliper.rotation.x = -w.rotation.x;
@@ -709,7 +712,7 @@ export class World {
     this.land.line(g);
     if (track.id === 4) {
       this.darkness += (Number(f.cave) - this.darkness) * clamp(dt * 5);
-      this.sun.intensity = 3.64 - 3.57 * this.darkness;
+      this.sun.intensity = 3.22 - 3.13 * this.darkness;
       this.scene.environmentIntensity = 0.67 - 0.47 * this.darkness;
       this.scene.fog.color
         .set(0x879e93)
@@ -762,18 +765,29 @@ export class World {
     const slide = p.finish ? this.runoutCamera(origin, target, f) : 0;
     camera.position
       .copy(origin)
-      .add(new V((rand() - 0.5) * shakeSize, (rand() - 0.5) * shakeSize, 0));
+      .addScaledVector(
+        f.r,
+        shakeSize * (0.4 * sin(g.t * 68) + 0.24 * sin(g.t * 95)) * p.hitSide,
+      )
+      .addScaledVector(
+        f.u,
+        shakeSize * (0.34 * sin(g.t * 79) + 0.21 * sin(g.t * 121)) +
+          (shake ? this.bodies[p.id].lift * 0.27 : 0),
+      );
     camera.up.lerp(f.u, clamp(dt * 7 + 0.01));
     camera.lookAt(target);
     this.recoilYaw *= Math.exp(-dt * 18);
     if (shake) {
-      camera.rotateX(0.051 * this.kickback);
+      camera.rotateX(0.051 * this.kickback + this.bodies[p.id].pitch * 0.136);
       camera.rotateY(this.recoilYaw);
     }
     camera.rotateZ(
       -p.side * 0.0025 -
         this.lean * 0.064 +
-        (shake ? p.hitSide * p.damage * p.hitForce * 0.093 : 0),
+        (shake
+          ? this.bodies[p.id].roll * 0.19 +
+            p.hitSide * p.damage * p.hitForce * 0.052
+          : 0),
     );
     const chaseFov =
       51 +

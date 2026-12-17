@@ -25,7 +25,9 @@ try {
       if (m.type() === "error") errors.push(m.text());
     });
     page.on("pageerror", (e) => errors.push(e.stack || e.message));
+    const loaded = new Set();
     page.on("response", (r) => {
+      if (r.ok()) loaded.add(r.url());
       if (!r.ok() && r.status() !== 304) errors.push(r.url());
     });
     const click = (a) => page.locator('[data-go="' + a + '"]').click();
@@ -105,6 +107,25 @@ try {
       await page.keyboard.up("j");
       await page.keyboard.press("h");
     }
+    if (mobile) {
+      for (const key of [
+        "coast_sand_01-Diffuse",
+        "coast_sand_01-nor_gl",
+        "kloofendal_48d_partly_cloudy_puresky",
+      ]) {
+        assert.ok(
+          [...loaded].some((url) => url.includes(key)),
+          "Missing active region texture " + key,
+        );
+      }
+    }
+    assert.ok(
+      ![...loaded].some(
+        (url) =>
+          url.includes("lago_disola") || url.includes("rainforest_trail"),
+      ),
+      "Inactive course textures should stay unloaded",
+    );
     if (mobile) await page.tap("[data-key=item]");
     else await page.keyboard.press("q");
     await page.waitForFunction(() =>

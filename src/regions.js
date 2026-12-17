@@ -36,15 +36,20 @@ export function region(scene, track) {
         vec2 q=pos.xz;
         vec3 eye=normalize(cameraPosition-pos);
         vec2 n=texture2D(ripple,q*vec2(.037,.12)+t*.013).rg+texture2D(ripple,q*vec2(.08,.023)-t*.008).gr-1.;
-        float wave=sin(.54*q.x+.27*q.y+t*1.3+2.*n.x);
-        vec3 normal=normalize(vec3(n.x*.51+.035*wave,1.,n.y*.47+.033*wave));
+        float swell=sin(.186*q.x+.072*q.y-t*1.29+1.2*sin(q.y*.12+t*.43));
+        float wave=sin(.59*q.x+.37*q.y+t*1.73+1.46*swell+4.*n.x);
+        float chop=cos(.39*q.x-1.25*q.y-t*2.04+3.7*n.y+wave);
+        vec3 normal=normalize(vec3(n.x*.41+.049*wave+.022*swell,1.,n.y*.44+.053*chop+.025*swell));
         float glint=pow(max(0.,dot(reflect(-eye,normal),normalize(vec3(-.64,.46,-.44)))),90.);
         float far=smoothstep(32.,296.,distance(pos,cameraPosition));
         vec3 color=mix(vec3(.009,.51,.56),vec3(.007,.22,.46),far);
         color=mix(color,vec3(.023,.16,.26),polar);
-        color*=.93+.42*n.y+.11*wave;
+        float caustic=texture2D(ripple,q*.008+n*.023+t*.002).r;
+        color*=.65+.63*caustic+.41*n.y+.089*wave+.086*chop;
+        float foam=smoothstep(1.97,2.41,wave+.73*chop+swell*.63+n.x*1.81);
+        color=mix(color,vec3(.8,.91,.98),foam*(1.-far)*.75);
         color+=vec3(1.,.93,.76)*glint*4.;
-        color=mix(color,vec3(.53,.79,.91),.36*pow(1.-max(0.,dot(normal,eye)),5.)+.37*far);
+        color=mix(color,vec3(.53,.79,.91),.33*pow(1.-clamp(dot(normal,eye),0.,1.),5.)+.37*far);
         gl_FragColor=vec4(color,1.);
         #include <colorspace_fragment>
       }`,
@@ -84,44 +89,66 @@ export function region(scene, track) {
   }
   return clock;
 }
-// A rough vault built between successive road frames, with a faceted outer portal.
-export function cavern(i, p, quad, rock, glow, plain, slab) {
+// Continuous cross sections share seam vertices. Keep relief frequencies
+// below the sampling rate and round the portal into a flared rock lip.
+export function cavern(i, p, quad, rock, glow, slab) {
   const pair = caves.find(([a, b]) => i >= a && i < b);
   if (!pair) return;
   const [start, end] = pair;
-  const section = (s, n, lift = 0) => {
-    const a = (n * Math.PI) / 18;
-    const r =
-      11.8 + noise(s * 73 + n) * 1.21 + 0.69 * cos(s * 0.43 + n * 2.1) + lift;
+  const count = 36;
+  function section(s, n, lift = 0, overhang = 0) {
+    const a = (n * Math.PI) / count;
+    const ridge =
+      sin(s * 0.21 + 2.3 * a) +
+      0.52 * cos(s * 0.43 - 5 * a) +
+      0.37 * sin(7 * a + s * 0.16);
+    const swell = 0.32 * sin(11 * a + s * 0.47) + 0.14 * sin(17 * a - s * 1.1);
+    const r = 12.75 + 0.79 * ridge + swell + lift;
     return p(
-      s,
+      s + overhang,
       r * cos(a),
-      -0.48 + r * sin(a) * (0.77 + 0.07 * sin(0.129 * s)),
+      -0.34 +
+        r * sin(a) * (0.787 + 0.052 * sin(0.113 * s)) +
+        0.29 * sin(3 * a + 0.36 * s),
     );
-  };
-  for (let n = 0; n < 18; n++) {
-    quad(
-      rock,
-      section(i, n),
-      section(i + 1, n),
-      section(i + 1, n + 1),
-      section(i, n + 1),
-      [i * 0.17, n * 0.34, (i + 1) * 0.17, (n + 1) * 0.34],
-    );
-    if (i === start || i === end - 1) {
-      const s = i === start ? i : i + 1;
-      quad(
-        rock,
-        section(s, n),
-        section(s, n + 1),
-        section(s, n + 1, 10),
-        section(s, n, 10),
-        [n * 0.21, 0, (n + 1) * 0.21, 1.3],
-      );
-    }
-    if (n > 2 && n < 16 && noise(i + n * 110) > 0.82) {
-      const point = section(i, n, -0.5 - 1.85 * noise(i * 31 + n));
-      quad(rock, section(i, n), section(i + 1, n), point, section(i, n + 1));
+  }
+  const rows = [i, i + 1].map((s) =>
+    Array.from({ length: count + 1 }, (_, n) => section(s, n)),
+  );
+  for (let n = 0; n < count; n++) {
+    quad(rock, rows[0][n], rows[1][n], rows[1][n + 1], rows[0][n + 1], [
+      i / 5,
+      n / 5,
+      (i + 1) / 5,
+      (n + 1) / 5,
+    ]);
+  }
+  if (i === start || i === end - 1) {
+    const s = i === start ? start : end,
+      sign = i === start ? -1 : 1;
+    let prev = rows[i === start ? 0 : 1];
+    for (let j = 1; j <= 9; j++) {
+      const offset = j / 9;
+      const row = Array.from({ length: count + 1 }, (_, n) => {
+        const profile = sin(n * 0.52 + s) + 0.47 * cos(n * 1.21);
+        const rise = (9.5 + profile * 1.27) * offset;
+        return section(
+          s,
+          n,
+          rise,
+          sign *
+            ((3.3 + 0.52 * profile) * sin(offset * Math.PI) -
+              2.1 * offset * offset),
+        );
+      });
+      for (let n = 0; n < count; n++)
+        quad(rock, prev[n], row[n], row[n + 1], prev[n + 1], [
+          (s + sign * (j - 1)) / 5,
+          n / 5,
+          (s + sign * j) / 5,
+          (n + 1) / 5,
+        ]);
+      prev = row;
     }
   }
   for (const side of [-1, 1]) {
@@ -179,7 +206,43 @@ export function glacier(i, side, rocks) {
       1.38,
     );
 }
-export function coast(i, side, p, quad, mat) {
+export function palmLeaves() {
+  const mat = new T.MeshStandardMaterial({
+    vertexColors: true,
+    side: T.DoubleSide,
+    roughness: 0.67,
+    alphaToCoverage: true,
+  });
+  mat.onBeforeCompile = (s) => {
+    s.vertexShader =
+      "varying vec2 leafUV;\n" +
+      s.vertexShader.replace(
+        "#include <begin_vertex>",
+        "#include <begin_vertex>\nleafUV=uv;",
+      );
+    s.fragmentShader =
+      "varying vec2 leafUV;\n" +
+      s.fragmentShader.replace(
+        "#include <color_fragment>",
+        `
+     #include <color_fragment>
+     float v=abs(leafUV.y);
+     float f=(leafUV.x-.042*v)*37.+.12*sin(leafUV.x*48.);
+     float seed=fract(sin(floor(f)*37.36)*8461.);
+     float slit=abs(fract(f)-.5);
+     float edge=smoothstep(.04,.98,v);
+     float aa=clamp(fwidth(f),.003,.6);
+     if(v>.78+.215*seed&&aa<.57)discard;
+     float mask=1.-smoothstep(.49-edge*.135-aa*.36,.49-edge*.135+aa*.36,slit);
+     if(mask<.48&&aa<.48&&v>.14)discard;
+     diffuseColor.rgb*=.78+.54*seed+.28*mask;
+     diffuseColor.rgb+=vec3(.16,.13,.022)*(1.-smoothstep(.01,.06,v));
+   `,
+      );
+  };
+  return mat;
+}
+export function coast(i, side, p, quad, mat, fronds) {
   // Curved palm trunks and folded fronds. Keep the seaward side open.
   const n = i + side * 361;
   if (n % 23 === 0 && (side > 0 || noise(n) > 0.58)) {
@@ -187,22 +250,28 @@ export function coast(i, side, p, quad, mat) {
       x = side * (12.2 + noise(n) * 3.7);
     const at = (v, j) =>
       p(i + v * v * 1.23, x + side * v * v * 1.04 + j, h * v - 1);
-    for (let k = 0; k < 8; k++) {
-      const t = k / 8,
-        u = t + 0.125;
-      const r = 0.28 - 0.14 * t;
-      quad(
-        mat,
-        at(t, -r),
-        at(t, r),
-        at(u, r - 0.018),
-        at(u, 0.018 - r),
-        undefined,
-        k % 2 ? 0x775130 : 0x90663b,
+    const trunk = (v, j) => {
+      const a = (j * Math.PI) / 4,
+        r = 0.21 - 0.09 * v + 0.074 * Math.exp(-v * 16);
+      return p(
+        i + v * v * 1.23 + r * cos(a),
+        x + side * v * v * 1.04 + r * sin(a),
+        h * v - 1,
       );
-      const shift = (trackSide) =>
-        at(trackSide, 0).addScaledVector(new T.Vector3(1, 0, 1), r);
-      quad(mat, at(t, -r), shift(t), shift(u), at(u, -r), undefined, 0x53391f);
+    };
+    for (let k = 0; k < 15; k++) {
+      const t = k / 15,
+        u = (k + 1) / 15;
+      for (let j = 0; j < 8; j++)
+        quad(
+          mat,
+          trunk(t, j),
+          trunk(t, j + 1),
+          trunk(u, j + 1),
+          trunk(u, j),
+          undefined,
+          k % 2 ? 0x785239 : 0x86674d,
+        );
     }
     const crown = at(1, 0);
     for (let j = 0; j < 14; j++) {
@@ -220,16 +289,16 @@ export function coast(i, side, p, quad, mat) {
           );
       for (let k = 0; k < 6; k++) {
         const t = k / 6,
-          u = t + 0.166;
+          u = (k + 1) / 6;
         for (const d of [-1, 1]) {
-          const w = 0.48 * sin(0.34 + 2.73 * t) * d;
+          const width = (v) => (0.031 + 0.59 * sin(0.12 + 2.99 * v)) * d;
           quad(
-            mat,
+            fronds,
             tip(t, 0),
             tip(u, 0),
-            tip(u + 0.052, w * 0.84),
-            tip(t + 0.08, w),
-            undefined,
+            tip(u + 0.058, width(u)),
+            tip(t + 0.058, width(t)),
+            [t, 0, u, d],
             [0x588338, 0x2c6935, 0x8eaa38, 0x387442][j % 4],
           );
         }
