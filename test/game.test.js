@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { Circuit, Race, time, clamp } from "../src/race.js";
+import { Circuit, Race, time, clamp, arsenal, builds } from "../src/race.js";
 
 const track = new Circuit(0);
 function grid() {
@@ -70,7 +70,7 @@ test("Contact, part loss, destruction and respawn preserve driver and distance",
   assert(target.parts.includes("rear"));
   r.hit(target, 45, "left", p);
   assert(target.parts.includes("left"));
-  r.hit(target, 99, "right", p);
+  r.hit(target, target.hp, "right", p);
   assert.equal(new Set(target.parts).size, 6);
   assert.equal(events.filter(([n]) => n === "wreck").length, 1);
   const s = target.s;
@@ -157,11 +157,11 @@ test("Repair restores armour, extinguishes fire and clears heat without resettin
   const { r, p } = grid();
   r.t = 1;
   p.item = "repair";
-  r.hit(p, 83, "rear", null);
+  r.hit(p, p.maxHP - 25, "rear", null);
   p.hot = true;
   assert(p.burn);
   assert(r.tryItem(p));
-  assert.equal(p.hp, p.maxHP - 41);
+  assert.equal(p.hp, 67);
   assert(!p.hot && !p.burn);
   assert.equal(p.s, 10);
 });
@@ -230,3 +230,101 @@ for (let id = 0; id < 3; id++)
     assert(braked.finish < flat.finish);
     assert(braked.clean > flat.clean);
   });
+test("Armour absorbs sustained fire, broken panels expose only their own hit area", () => {
+  const { p, target, r, events } = grid();
+  assert.deepEqual(
+    r.cars.slice(0, 3).map((c) => c.hp),
+    [270, 373, 220],
+  );
+  r.t = 2;
+  const hit = (part) => r.hit(target, 6, part, p, r.pos(target));
+  for (let i = 0; i < 4; i++) hit("rear");
+  assert.deepEqual(target.parts, []);
+  hit("rear");
+  assert.deepEqual(target.parts, ["rear"]);
+  assert.equal(target.hp, 343);
+  hit("rear");
+  assert.equal(target.hp, 335);
+  hit("front");
+  assert.equal(target.hp, 329);
+  assert.equal(events.filter(([k, e]) => k === "hit" && e.breach).length, 1);
+  assert.equal(events.filter(([k]) => k === "shed").length, 1);
+  target.shield = 12;
+  hit("rear");
+  assert.equal(target.hp, 329);
+  assert.equal(target.shield, 6);
+});
+test("Unique grids and independent default loadouts for every selection", () => {
+  for (let i = 0; i < 8; i++) {
+    const r = new Race(track, i);
+    for (const key of ["kit", "maxHP", "top", "weapon"])
+      assert.equal(new Set(r.cars.map((c) => c[key])).size, 8);
+    assert.equal(r.player.kit, i);
+    assert.equal(r.player.weapon, builds[i].weapon);
+  }
+});
+test("Weapon sight uses actual reach without causing damage, emitting events or selecting targets", () => {
+  const { p, r, target, events } = grid();
+  r.t = 1;
+  for (let i = 0; i < arsenal.length; i++) {
+    p.weapon = i;
+    const aim = () =>
+      r.pos(target, 0.85).sub(r.muzzle(p, p.barrel)).normalize();
+    target.s = 22;
+    assert.equal(r.sight(aim()), target, arsenal[i].kind);
+    const d = aim();
+    target.x = 5;
+    assert.equal(r.sight(d), null);
+    target.x = 0;
+    target.ghost = 1;
+    assert.equal(r.sight(aim()), null);
+    target.ghost = 0;
+    target.s = 35;
+    assert.equal(!!r.sight(aim()), i !== 1);
+  }
+  assert.equal(target.hp, target.maxHP);
+  assert.equal(events.length, 0);
+  assert.equal(r.bullets.length, 0);
+});
+test("Flamer has a short reach, high close damage and lingering fire", () => {
+  const { r, p, target } = grid();
+  r.t = 1;
+  p.weapon = 1;
+  const shoot = () => {
+    p.gun = 0;
+    r.fire(p, r.pos(target).sub(r.muzzle(p, p.barrel)));
+    for (let i = 0; i < 35; i++) r.projectiles(0.01);
+  };
+  shoot();
+  assert.equal(target.maxHP, target.hp);
+  target.s = 22;
+  shoot();
+  assert.equal(target.hp, target.maxHP - 11);
+  assert(target.ignite > 0);
+  assert(
+    arsenal[1].power / arsenal[1].interval >
+      (2 * arsenal[0].power) / arsenal[0].interval,
+  );
+  for (let i = 0; i < 36; i++) r.advance(target, 0.01, {});
+  assert(target.hp < target.maxHP - 11);
+});
+test("Brake-only turns do not drift, commanded slides unwind and boost stays on while held", () => {
+  const { r, p, events } = grid();
+  r.t = 1;
+  p.v = 44;
+  for (let i = 0; i < 24; i++) r.advance(p, 0.01, { steer: 0.61, brake: true });
+  assert(!p.drift);
+  assert.equal(p.scrub, 0);
+  for (let i = 0; i < 30; i++) r.advance(p, 0.01, { steer: 0.61, drift: true });
+  assert(p.drift && p.tail > 0.12 && p.scrub > 0.13);
+  p.boost = 3;
+  for (let i = 0; i < 200; i++) {
+    p.x = 0;
+    p.s = 10;
+    r.advance(p, 0.01, { boost: true });
+    assert(p.turbo);
+  }
+  assert.equal(p.boost, 0);
+  assert.equal(events.filter(([k]) => k === "boost").length, 1);
+  assert(Math.abs(p.tail) < 0.001);
+});

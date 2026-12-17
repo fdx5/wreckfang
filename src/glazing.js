@@ -1,0 +1,168 @@
+import * as T from "three";
+
+// Each cockpit has its own belt, roof, seat position and instrument panel.
+const cabins = [
+  [1, 1.4, 0.82, 0.35, -0.73],
+  [1.31, 1.97, 0.91, 0.16, -0.779],
+  [0.83, 1.34, 0.665, 0.253, -0.742],
+  null,
+  null,
+  [0.99, 1.537, 0.645, 0.657, -0.089],
+  [1.614, 2.514, 0.955, -0.911, -1.94],
+  [1.02, 1.56, 0.81, 0.498, -0.884],
+];
+export function cockpit(kit, { box, beam, add, finish, shell }) {
+  if (!cabins[kit]) return;
+  const [base, roof, half, seat, dash] = cabins[kit],
+    h = roof - base;
+  const trim = 0x090c11;
+  box(
+    trim,
+    0,
+    base + 0.014,
+    (seat + dash) * 0.5,
+    half * 1.87,
+    0.072,
+    seat - dash + 0.46,
+    0.035,
+  );
+  box(0x16191c, 0, base + 0.048, dash, half * 1.84, 0.11, 0.279, 0.035);
+  for (const s of [-1, 1]) {
+    const x = s * half * 0.475;
+    box(
+      0x191e25,
+      x,
+      base + h * 0.146,
+      seat,
+      half * 0.609,
+      h * 0.867,
+      0.149,
+      0.061,
+      "trim",
+      -0.112,
+    );
+    box(
+      0x262831,
+      x,
+      base + h * 0.663,
+      seat + 0.037,
+      half * 0.396,
+      h * 0.318,
+      0.139,
+      0.051,
+    );
+    for (const k of [-1, 1])
+      beam(
+        [x + k * 0.105, base, seat - 0.104],
+        [x + k * 0.056, base + h * 0.534, seat - 0.056],
+        0.013,
+        0xad4a16,
+      );
+    if (kit !== 2)
+      beam(
+        [s * half * 0.914, base, seat + 0.237],
+        [s * half * 0.889, roof - 0.04, seat + 0.237],
+        0.031,
+        trim,
+      );
+  }
+  add(
+    new T.TorusGeometry(0.142, 0.019, 7, 24),
+    trim,
+    -half * 0.47,
+    base + 0.06,
+    dash + 0.21,
+    -0.393,
+  );
+  box(0x161a1e, 0, roof - 0.127, dash + 0.37, 0.248, 0.067, 0.046, 0.012);
+  finish(shell);
+}
+
+// Tint, edge reflection, laminated glass damage, and rear demister lines are
+// evaluated in model space, so they stay attached to moving / deformed glass.
+export function coatGlass(material, kit, wear) {
+  const [belt, top] = cabins[kit] || [0.71, 1.47];
+  material.transparent = true;
+  material.forceSinglePass = true;
+  material.depthWrite = false;
+  material.metalness = 0.32;
+  material.roughness = 0.091;
+  material.onBeforeCompile = (shader) => {
+    shader.uniforms.wearGlass = wear;
+    shader.uniforms.glassLimits = { value: new T.Vector2(belt, top) };
+    shader.vertexShader =
+      "varying vec3 pane;\n" +
+      shader.vertexShader.replace(
+        "#include <begin_vertex>",
+        "#include <begin_vertex>\npane=position;",
+      );
+    shader.fragmentShader =
+      `varying vec3 pane;
+ uniform vec2 glassLimits;
+ uniform float wearGlass;
+ float shardHash(float x){return fract(sin(x*32.271)*1334.17);}
+ float fracture(vec2 p){
+ float r=length(p);
+ float ray=atan(p.y,p.x)*2.23+.5+sin(r*114.)*.076;
+ float jitter=shardHash(floor(ray));
+ float radial=abs(fract(ray)-.5)*r;
+ float web=abs(fract((r+.018*sin(ray*2.7))*15.)-.5);
+ float wire=1.-smoothstep(.001,.0036,radial);
+ return max(wire,(1.-smoothstep(.015,.069,web))*.65)*(1.-smoothstep(.068,.13+.241*jitter,r));
+ }
+ ` +
+      shader.fragmentShader.replace(
+        "#include <opaque_fragment>",
+        `
+ float height=clamp((pane.y-glassLimits.x)/(glassLimits.y-glassLimits.x),0.,1.);
+ float side=smoothstep(.555,.786,abs(pane.x));
+ float rear=smoothstep(.46,.95,pane.z);
+ float edge=1.-smoothstep(.013,.063,min(height,1.-height));
+ float band=smoothstep(.792,.892,height);
+ float fresnel=pow(1.-abs(dot(normalize(vViewPosition),normal)),3.);
+ vec3 tint=mix(vec3(.009,.014,.021),vec3(.038,.064,.085),height);
+ outgoingLight=outgoingLight*.62+tint*(.49+.54*side);
+ outgoingLight*=1.-.51*band-.18*edge;
+ float thread=abs(fract(pane.y*21.)-.5);
+ float lines=(1.-smoothstep(.014,.035+fwidth(pane.y)*5.,thread))*rear*(1.-side);
+ outgoingLight+=vec3(.072,.041,.023)*lines;
+ vec2 plane=mix(pane.xy,pane.zy,side);
+ float cracks=fracture(plane-vec2(.293,glassLimits.x+.224))*smoothstep(.19,.51,wearGlass);
+ cracks+=fracture(plane-vec2(-.357,glassLimits.y-.14))*smoothstep(.46,.74,wearGlass);
+ outgoingLight+=vec3(.43,.55,.67)*cracks;
+ diffuseColor.a*=clamp(.52+.11*side+.3*rear+.36*band+.21*edge+.71*fresnel+cracks,.52,1.);
+ #include <opaque_fragment>
+ `,
+      );
+  };
+}
+
+// Sixteen curved strips give a windscreen a continuous moving highlight.
+export function glazingPatch(pts) {
+  const [a, b, c, d] = pts.map((p) => new T.Vector3(...p));
+  const lateral = Math.abs(a.x + b.x + c.x + d.x) > 1.6;
+  const across = lateral ? Math.sign(a.x) : 0,
+    fore = lateral ? 0 : Math.sign(a.z);
+  const pos = [],
+    ids = [];
+  for (let j = 0; j <= 6; j++)
+    for (let i = 0; i <= 16; i++) {
+      const u = i / 16,
+        v = j / 6;
+      const p = a.clone().lerp(b, u).lerp(d.clone().lerp(c, u), v);
+      const bulge =
+        Math.sin(u * Math.PI) *
+        Math.sin(v * Math.PI) *
+        (lateral ? 0.029 : 0.064);
+      p.x += across * bulge;
+      p.z += fore * bulge;
+      pos.push(...p.toArray());
+      const k = j * 17 + i;
+      if (i && j) ids.push(k - 18, k - 17, k, k - 18, k, k - 1);
+    }
+  const g = new T.BufferGeometry();
+  g.setAttribute("position", new T.Float32BufferAttribute(pos, 3));
+  g.setIndex(ids);
+  g.computeVertexNormals();
+  return g;
+}

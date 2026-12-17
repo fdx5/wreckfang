@@ -3,7 +3,17 @@ import "@fontsource/anton/latin-400.css";
 import "@fontsource/barlow-condensed/latin-700.css";
 import "./style.css";
 import { Audio } from "./audio.js";
-import { Race, Circuit, tracks, kits, paint, time, clamp } from "./race.js";
+import {
+  builds,
+  arsenal,
+  Race,
+  Circuit,
+  tracks,
+  kits,
+  paint,
+  time,
+  clamp,
+} from "./race.js";
 import { World } from "./world.js";
 const $ = (s) => document.querySelector(s);
 const main = $("main"),
@@ -40,8 +50,9 @@ const opts = {
   mute: false,
   shake: true,
   quality: 0,
-  kit: 0,
-  color: 0,
+  weapon: null,
+  kit: 2,
+  color: 1,
   course: 0,
   records: {},
   wins: 0,
@@ -55,7 +66,42 @@ function save() {
     localStorage.wfSave = JSON.stringify(opts);
   } catch {}
 }
-let hitTimer;
+let hitTimer, confirmedTimer, burst;
+function switchWeapon(index) {
+  if (mode !== "play" || !arsenal[index]) return;
+  game.player.weapon = index;
+  audio.event("select");
+}
+function confirmHit(e) {
+  const now = game.t;
+  if (!burst || burst.c !== e.c || now - burst.time > 0.62)
+    burst = { sum: 0, count: 0, c: e.c };
+  burst.sum += e.amount;
+  burst.count++;
+  burst.time = now;
+  const el = $("#damageReadout");
+  const critical = e.breach || !e.c.hp;
+  el.style.color = critical ? "#ff6232" : "#fff3ca";
+  el.textContent =
+    (e.breach ? "관통  " : "") +
+    "−" +
+    burst.sum +
+    (burst.count > 1 ? "  ×" + burst.count : "");
+  el.getAnimations().forEach((a) => a.cancel());
+  el.animate(
+    [
+      { opacity: 1, transform: "scale(1.28)" },
+      { opacity: 1, transform: "scale(1)", offset: 0.16 },
+      { opacity: 1, offset: 0.66 },
+      { opacity: 0, transform: "translateY(-.8rem)" },
+    ],
+    { duration: 650 },
+  );
+  const sight = $("#sight");
+  sight.classList.add("confirmed");
+  clearTimeout(confirmedTimer);
+  confirmedTimer = setTimeout(() => sight.classList.remove("confirmed"), 110);
+}
 function feedback(text, color) {
   const el = $("#feedback");
   el.textContent = text;
@@ -182,8 +228,52 @@ function menu(next) {
       page(
         "GARAGE",
         "차고",
-        cards(kits, "kit") +
-          `<div class="paints">${paint.map((p, i) => '<button aria-label="도색 ' + (i + 1) + '" data-go="color' + i + '" style="background:#' + p.toString(16).padStart(6, "0") + '" class="' + (opts.color === i ? "picked" : "") + '"></button>').join("")}</div>`,
+        '<div class="roster">' +
+          kits
+            .map(
+              ([name], i) =>
+                '<button class="' +
+                (i === opts.kit ? "equipped" : "") +
+                '" data-go="kit' +
+                i +
+                '"><small>0' +
+                (i + 1) +
+                "</small> " +
+                name +
+                "</button>",
+            )
+            .join("") +
+          "</div>" +
+          '<div class="spec"><b class="chosen">' +
+          kits[opts.kit][0] +
+          "</b>　" +
+          kits[opts.kit][1] +
+          "<br>" +
+          Math.round(kits[opts.kit][2] * 3.6) +
+          " km/h　 HP " +
+          kits[opts.kit][5] +
+          "　조향 " +
+          builds[opts.kit].steer +
+          "　기본 " +
+          arsenal[builds[opts.kit].weapon].name +
+          "</div>" +
+          `<div class="paints">${paint.map((p, i) => '<button aria-label="도색 ' + (i + 1) + '" data-go="color' + i + '" style="background:#' + p.toString(16).padStart(6, "0") + '" class="' + (opts.color === i ? "picked" : "") + '"></button>').join("")}</div>` +
+          '<div class="armory">' +
+          arsenal
+            .map(
+              (w, i) =>
+                '<button data-go="weapon' +
+                i +
+                '" class="' +
+                ((opts.weapon ?? builds[opts.kit].weapon) === i
+                  ? "equipped"
+                  : "") +
+                '">' +
+                w.name +
+                "</button>",
+            )
+            .join("") +
+          "</div>",
       ) + '<div class="drag">↔　드래그해서 차량 회전</div>';
   } else if (mode === "select") {
     main.innerHTML = page(
@@ -206,7 +296,8 @@ function menu(next) {
    ["가속 / 제동", "W S  /  ↑ ↓"],
    ["조향", "A D  /  ← →"],
    ["드리프트 / 니트로", "SPACE  /  SHIFT"],
-   ["조준 / 머신건", "마우스 이동  /  좌클릭 또는 F"],
+   ["주무기 전환", "숫자 1~8 / 무기 이름 터치"],
+   ["조준 / 발사", "마우스 이동  /  좌클릭 또는 F"],
    ["실드 / 수리 / EMP 사용", "Q"],
    ["직사 로켓", "우클릭 또는 E"],
    ["후방 확인 / 일시정지", "C  /  ESC"],
@@ -288,6 +379,7 @@ function event(name, e) {
     if (!e.c.id) audio.event("pit");
     return;
   }
+  if (e.kind === "burn") return;
   view.event(name, e);
   const car = e.c || e.owner;
   if (car && Math.abs(game.gap(game.player, car)) > 75) return;
@@ -304,10 +396,8 @@ function event(name, e) {
       feedback("BLOCK  " + e.amount, "#69dbff");
   }
   if (name === "hit" && e.source === game.player && car.id) {
-    feedback(
-      (e.impact ? "HIT " : "RAM ") + e.amount + "    " + car.name,
-      "#fff4cb",
-    );
+    if (e.impact) confirmHit(e);
+    else feedback("RAM  " + e.amount + "   " + car.name, "#fff4cb");
   }
   if (
     name === "shed" &&
@@ -315,12 +405,23 @@ function event(name, e) {
     (!car.id || Math.abs(game.gap(game.player, car)) < 21)
   )
     audio.event("shed", e);
+  if (name === "shed" && e.source === game.player && car.hp)
+    feedback(car.name + "  /  외장 파손", "#ff9a43");
   if (name === "shot") {
-    if (!e.owner.id) audio.event(e.rocket ? "rocket" : "gun", e);
+    if (!e.owner.id) audio.event(e.kind, e);
     else
       audio.play(
-        "punch" in audio.buffers ? "punch" : "gun",
-        0.23 / (1 + Math.abs(game.gap(game.player, car)) * 0.052),
+        {
+          laser: "coil",
+          rail: "whip",
+          pulse: "pulse",
+          rocket: "slug",
+          scatter: "report",
+          flame: "jet",
+          shell: "blastwave",
+        }[e.kind] || "punch",
+        (e.kind === "flame" ? 0.021 : 0.19) /
+          (1 + Math.abs(game.gap(game.player, car)) * 0.052),
         0.85 + Math.random() * 0.36,
         false,
         0,
@@ -334,15 +435,18 @@ function event(name, e) {
       audio.event(e.impact ? "strike" : e.amount < 9 ? "metal" : "damage", e);
     else if (e.source === game.player && e.impact) {
       audio.event("strike", e);
-      $("#sight").classList.add("confirmed");
-      setTimeout(() => $("#sight").classList.remove("confirmed"), 135);
     }
   }
   if (name === "wreck") {
     audio.event("blast", { dist: Math.abs(game.gap(game.player, car)) });
     if (e.source === game.player) feedback(car.name + "    WRECKED", "#ff7929");
   }
-  if (name === "impact" && e.rocket) audio.event("detonate");
+  if (
+    name === "impact" &&
+    (e.rocket || e.kind === "shell") &&
+    e.p.distanceTo(game.pos(game.player)) < 95
+  )
+    audio.event("detonate", e);
   if (name === "respawn" && !car.id) audio.event("repair");
 }
 function start(id, cup) {
@@ -351,6 +455,11 @@ function start(id, cup) {
   opts.course = id;
   save();
   game = new Race(courses[id], opts.kit, event);
+  game.player.weapon = opts.weapon ?? builds[opts.kit].weapon;
+  burst = null;
+  $("#damageReadout")
+    .getAnimations()
+    .forEach((a) => a.cancel());
   $("#feedback").textContent = "";
   delay = 0;
   aim.x = 0.5;
@@ -409,7 +518,12 @@ function act(a) {
     audio.apply();
     save();
     if (mode !== "play") menu(mode);
-  } else if (a.startsWith("kit") || a.startsWith("color")) {
+  } else if (
+    a.startsWith("weapon") ||
+    a.startsWith("kit") ||
+    a.startsWith("color")
+  ) {
+    if (a.startsWith("kit")) opts.weapon = null;
     opts[a.slice(0, -1)] = Number(a.at(-1));
     save();
     menu(mode);
@@ -469,6 +583,8 @@ addEventListener("keydown", (e) => {
     return;
   }
   if (e.repeat || e.target.matches("input")) return;
+  if (mode === "play" && /^Digit[1-8]$/.test(e.code))
+    switchWeapon(Number(e.code.at(-1)) - 1);
   if (mode === "play" && e.code === "KeyQ") game.tryItem(game.player);
   if (mode === "play" && e.code === "KeyE") rocket();
   if (mode === "home" && e.code === "Enter" && !e.target.matches("button"))
@@ -493,6 +609,8 @@ for (const el of document.querySelectorAll("[data-key]")) {
   el.onpointerdown = (e) => {
     el.setPointerCapture(e.pointerId);
     held[el.dataset.key] = true;
+    if (el.dataset.key === "weapon")
+      switchWeapon((game.player.weapon + 1) % arsenal.length);
     if (el.dataset.key === "item") game.tryItem(game.player);
     if (el.dataset.key === "rocket") rocket();
   };
@@ -573,7 +691,7 @@ function updateHud() {
   );
   set(
     "#status",
-    `<div>${icon("shield")} BODY <b>${Math.round((c.hp / c.maxHP) * 100)}%</b></div>${bar(c.hp / c.maxHP, c.hp > 31 ? "#fff1dc" : "#ff4122")}<div>${icon("bolt")} NITRO <kbd>SHIFT</kbd></div>${bar(c.boost / 100, "#75e4ff")}`,
+    `<div>${icon("shield")} HP <b>${c.hp} / ${c.maxHP}</b></div>${bar(c.hp / c.maxHP, c.hp > c.maxHP * 0.28 ? "#fff1dc" : "#ff4122")}<div>${icon("bolt")} ${c.turbo && c.boost < 1 ? "지속 분사" : "NITRO"} <kbd>SHIFT</kbd></div>${bar(c.boost / 100, "#75e4ff")}`,
   );
   set(
     "#speed",
@@ -584,7 +702,7 @@ function updateHud() {
     : c.ghost
       ? "복귀 보호　" + c.ghost.toFixed(1)
       : c.hot
-        ? "머신건 과열"
+        ? "주무기 과열"
         : c.drift
           ? "DRIFT " + Math.round(c.charge * 100) + "%"
           : c.turbo
@@ -648,11 +766,36 @@ function updateHud() {
           ? "RESPAWN　" + c.dead.toFixed(1)
           : "",
   );
+  set(
+    "#weapon",
+    "<kbd>" + (c.weapon + 1) + "</kbd> " + arsenal[c.weapon].name + "　›",
+  );
+  const readout = $("#damageReadout");
+  readout.style.left = Math.min(aim.x * 100 + 3.4, 76) + "%";
+  readout.style.top = aim.y * 100 - 2.9 + "%";
   const sight = $("#sight");
   sight.hidden = !!(c.dead || c.ghost || c.jam || held.look || g.t < 0);
   sight.style.setProperty("--spread", c.heat * 1.9 + "rem");
   sight.style.setProperty("--heat", c.heat * 100 + "%");
-  sight.style.color = c.hot ? "#ff4922" : "white";
+  const inRange = sight.hidden ? null : g.sight(view.direction(aim.x, aim.y));
+  const rocketTarget =
+    sight.hidden || c.rocket
+      ? null
+      : g.sight(view.direction(aim.x, aim.y, true), true);
+  sight.dataset.rocket = rocketTarget
+    ? rocketTarget.shield
+      ? "shield"
+      : "hit"
+    : "";
+  sight.classList.toggle("onTarget", !!inRange);
+  sight.style.color = inRange
+    ? inRange.shield
+      ? "#33dcff"
+      : "#ff232b"
+    : c.hot
+      ? "#ffaa32"
+      : "white";
+  sight.dataset.target = inRange ? (inRange.shield ? "shield" : "hit") : "";
   sight.style.left = aim.x * 100 + "%";
   sight.style.top = aim.y * 100 + "%";
   if ($("#map").course !== g.track) {

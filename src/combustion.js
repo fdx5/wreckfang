@@ -1,0 +1,242 @@
+import * as T from "three";
+import { builds } from "./race.js";
+const V = T.Vector3;
+// Animate the noise in flame coordinates. The cores and ragged tongues
+// follow 3D segments of the actual fuel stream, not the camera.
+export function combustion(scene, race, wake) {
+  const capacity = 170;
+  const shape = new T.SphereGeometry(1, 16, 11);
+  const fx = new T.InstancedBufferAttribute(
+    new Float32Array(4 * capacity),
+    4,
+  ).setUsage(T.DynamicDrawUsage);
+  shape.setAttribute("fx", fx);
+  const material = new T.ShaderMaterial({
+    uniforms: { clock: { value: 0 } },
+    transparent: true,
+    depthWrite: false,
+    vertexShader: `
+ uniform float clock;
+ attribute vec4 fx;
+ varying vec3 local;
+ varying vec4 props;
+ void main(){
+ local=position; props=fx;
+ vec3 p=position;
+ float tip=.5+.5*p.z;
+ float wave=sin(fx.x*16.+p.z*4.-clock*27.);
+ p.xy*=1.+.13*wave+.14*sin(13.*p.y+clock*31.+fx.x);
+ p.xy+=vec2(wave,cos(clock*23.+p.z*5.))*.23*tip;
+ gl_Position=projectionMatrix*modelViewMatrix*instanceMatrix*vec4(p,1.);
+ }`,
+    fragmentShader: `
+ uniform float clock;
+ varying vec3 local;
+ varying vec4 props;
+ float hash(vec3 p){p=fract(p*.1031);p+=dot(p,p.zyx+33.33);return fract((p.x+p.y)*p.z);}
+ float noise(vec3 p){
+ vec3 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);
+ vec2 a=vec2(1.,0.);
+ return mix(mix(mix(hash(i),hash(i+a.xyy),f.x),mix(hash(i+a.yxy),hash(i+a.xxy),f.x),f.y),
+ mix(mix(hash(i+a.yyx),hash(i+a.xyx),f.x),mix(hash(i+a.yxx),hash(i+a.xxx),f.x),f.y),f.z);}
+ void main(){
+ vec3 p=local*vec3(2.9,2.9,2.2)+vec3(props.x*4.,0.,-clock*9.);
+ float n=.59*noise(p)+.28*noise(p*2.19)+.13*noise(p*4.72);
+ float t=clamp(.51+props.y+n*1.59-.72-local.z*.41-length(local.xy)*.41,0.,1.);
+ vec3 c=mix(vec3(.59,.022,.001),vec3(2.84,.25,.005),smoothstep(.12,.45,t));
+ c=mix(c,vec3(2.51,.68,.038),smoothstep(.43,.77,t));
+ if(props.z>.5)c=mix(vec3(.018,.038,1.),vec3(.03,1.46,3.72),t);
+ c=mix(c,vec3(3.,1.88,.63),smoothstep(.91,1.,t));
+ gl_FragColor=vec4(c,props.w*smoothstep(.035,.49,t));
+ #include <colorspace_fragment>
+ }`,
+  });
+  const mesh = new T.InstancedMesh(shape, material, capacity);
+  mesh.frustumCulled = false;
+  mesh.count = 0;
+  mesh.renderOrder = 3;
+  mesh.instanceMatrix.setUsage(T.DynamicDrawUsage);
+  scene.add(mesh);
+  const pilot = new T.PointLight(0x168bff, 0, 5, 1.6),
+    fire = new T.PointLight(0xff690d, 0, 8, 1.7);
+  scene.add(pilot, fire);
+  const dummy = new T.Object3D(),
+    axis = new V(0, 0, 1);
+  function jet(start, end, r, hue, heat, opacity, seed) {
+    const i = mesh.count;
+    if (i >= capacity) return;
+    const delta = end.clone().sub(start);
+    dummy.position.lerpVectors(start, end, 0.5);
+    dummy.scale.set(r, r, delta.length() * 0.61);
+    dummy.quaternion.setFromUnitVectors(axis, delta.normalize());
+    dummy.updateMatrix();
+    mesh.setMatrixAt(i, dummy.matrix);
+    fx.setXYZW(i, seed, heat, hue, opacity);
+    mesh.count++;
+  }
+  const streams = new Map();
+  function event(name, e) {
+    if (name === "shot" && e.kind === "flame") {
+      const last = streams.get(e.owner);
+      const ongoing = last && last.t < 0.15;
+      streams.set(e.owner, {
+        e,
+        t: 0,
+        range: ongoing ? Math.min(15, last.range + 1.6) : 15,
+        age: ongoing ? last.age : 0,
+      });
+    }
+    const source = e.owner || e.source;
+    const fuel = streams.get(source);
+    if (
+      (name === "hit" || name === "impact" || name === "block") &&
+      e.kind === "flame" &&
+      fuel
+    ) {
+      const hit = e.impact || e.p;
+      if (hit)
+        fuel.range = Math.min(
+          fuel.range,
+          race.pos(source, 1).distanceTo(hit) - 1.92,
+        );
+    }
+  }
+  function render(dt, models) {
+    mesh.count = 0;
+    const time = (material.uniforms.clock.value += dt);
+    pilot.intensity = fire.intensity = 0;
+    for (const [owner, fuel] of streams) {
+      if (owner.dead || !models[owner.id].visible) {
+        streams.delete(owner);
+        continue;
+      }
+      const { e } = fuel;
+      fuel.t += dt;
+      fuel.age += dt;
+      const length = Math.max(0.5, Math.min(fuel.range, fuel.age * 74));
+      const frame = race.track.at(e.owner.s);
+      const power = T.MathUtils.clamp(1 - (fuel.t - 0.09) * 6, 0, 1);
+      const pos = race.muzzle(e.owner, e.side);
+      for (const side of [-1, 1]) {
+        const start = race.muzzle(e.owner, side);
+        const at = (t) =>
+          start
+            .clone()
+            .lerp(pos, Math.min(1, t * 1.35))
+            .addScaledVector(e.d, length * t)
+            .addScaledVector(
+              frame.u,
+              t * (0.76 + 0.32 * Math.sin(10 * t - time * 13 + side)),
+            )
+            .addScaledVector(
+              frame.r,
+              0.29 * t * Math.sin(t * 14 - time * 11 + side),
+            );
+        for (let i = 0; i < 14; i++) {
+          const t = i / 14;
+          jet(
+            at(t),
+            at(t + 0.123),
+            (0.144 + t * 0.77) * power,
+            0,
+            0.395 - t * 0.385,
+            power * (1 - t * 0.42),
+            i + side * 0.71,
+          );
+        }
+      }
+      fire.position.copy(pos).addScaledVector(e.d, length * 0.46);
+      fire.intensity = 19 * power;
+      if (power <= 0) streams.delete(owner);
+    }
+    for (const c of race.cars) {
+      const obj = models[c.id];
+      if (!obj.visible || c.dead) continue;
+      const f = race.track.at(c.s),
+        spec = builds[c.kit];
+      if (c.turbo) {
+        for (const s of [-1, 1]) {
+          const [x, y] = spec.exhaust;
+          const start = new V(x * s, y, 2.405)
+            .applyQuaternion(obj.quaternion)
+            .add(obj.position);
+          const end = new V(
+            x * s,
+            y + 0.056,
+            2.405 + (0.81 + Math.random() * 0.58) * c.thrust,
+          )
+            .applyQuaternion(obj.quaternion)
+            .add(obj.position);
+          jet(start, end, 0.147, 1, 0.449, 0.97, time + s);
+          jet(start, start.clone().lerp(end, 0.59), 0.103, 1, 0.91, 1, s);
+          if (!c.id) {
+            pilot.position.lerpVectors(start, obj.position, 0.03);
+            pilot.position.y += 0.17;
+            pilot.intensity = 5 + 5 * c.thrust;
+          }
+        }
+      }
+      const damage = 1 - c.hp / c.maxHP;
+      if (damage > 0.39 && Math.random() < dt * (7 + damage * 16)) {
+        const p = race.pos(c, c.height * 0.87).addScaledVector(f.f, 1.29);
+        wake.puff(
+          p,
+          f.f
+            .clone()
+            .multiplyScalar(0.65 * c.v)
+            .addScaledVector(f.u, 2.64),
+          damage * 1.6,
+          0.14 + damage * 0.44,
+          damage > 0.57 ? 0x363031 : 0x9f9b92,
+          1.12,
+        );
+      }
+      if (c.burn || c.ignite || damage > 0.63) {
+        const intensity = c.ignite ? 1 : c.burn ? 0.61 + 0.44 * damage : 0.29;
+        for (let k = 0; k < 5; k++) {
+          const s = k % 2 ? 1 : -1;
+          const start = race
+            .pos(c, c.height * 0.713)
+            .addScaledVector(f.f, c.ignite ? -1.52 : 1.38)
+            .addScaledVector(f.r, s * (0.27 + 0.14 * (k % 3)));
+          const end = start
+            .clone()
+            .addScaledVector(
+              f.u,
+              (0.97 + 0.41 * Math.sin(18 * time + k)) * intensity,
+            )
+            .addScaledVector(f.f, -intensity * (0.47 + c.v * 0.019));
+          jet(
+            start,
+            end,
+            (0.24 + 0.058 * (k % 3)) * intensity,
+            0,
+            0.18,
+            0.89,
+            k,
+          );
+          if (k === 0 && (!c.id || fire.intensity === 0)) {
+            fire.position.copy(start).addScaledVector(f.u, 0.46);
+            fire.intensity = intensity * (15 + Math.random() * 17);
+          }
+        }
+      }
+    }
+    for (const b of race.bullets)
+      if (b.rocket || b.kind === "shell") {
+        const p = b.p.clone().addScaledVector(b.d, -0.55);
+        jet(p, p.clone().addScaledVector(b.d, -1.62), 0.158, 0, 0.66, 1, time);
+        for (let j = 0; j < 3; j++)
+          wake.puff(
+            p.clone().addScaledVector(b.d, (-b.speed * dt * j) / 3),
+            new V(0, 0.81, 0),
+            0.68,
+            0.61,
+            0xc8bca9,
+            0.64,
+          );
+      }
+    if (mesh.count) mesh.instanceMatrix.needsUpdate = fx.needsUpdate = true;
+  }
+  return { event, render };
+}

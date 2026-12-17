@@ -1192,3 +1192,157 @@ body.play {
     top: 28%;
   }
 }
+.armory {
+  display: flex;
+  gap: 0.51rem;
+  margin: -0.8rem 0 2.1rem;
+}
+.armory button,
+#weapon {
+  background: #0b121ace;
+  color: #dfebee;
+  border: 1px solid #ffffff38;
+  font: 800 1.85rem KR;
+  transform: skew(-9deg);
+  padding: 0.95rem 1.1rem;
+  white-space: nowrap;
+}
+.armory .equipped {
+  color: #151413;
+  background: #ff7023;
+  border-color: #ffaf70;
+}
+#weapon {
+  position: absolute;
+  bottom: 27%;
+  right: 3.6%;
+  padding: 0.76rem 1.36rem;
+}
+#weapon kbd {
+  color: #ff9844;
+}
+#damageReadout {
+  pointer-events: none;
+  opacity: 0;
+  font: italic 800 2.9rem var(--digit);
+  text-shadow: 0 2px 4px black;
+  white-space: nowrap;
+  transform-origin: left center;
+}
+#sight.confirmed:after {
+  content: "";
+  width: 185%;
+  height: 185%;
+  background:
+    linear-gradient(45deg, transparent 47%, #fff6bc 48% 52%, transparent 53%),
+    linear-gradient(-45deg, transparent 47%, #fff6bc 48% 52%, transparent 53%);
+  mask-image: radial-gradient(
+    circle,
+    transparent 34%,
+    black 35% 53%,
+    transparent 54%
+  );
+}
+@media (pointer: coarse) {
+  #weapon {
+    bottom: 38%;
+    min-height: 5.4rem;
+  }
+}
+@media (max-aspect-ratio: 3/4) {
+  #weapon {
+    bottom: 31%;
+    min-height: 5rem;
+  }
+  .armory button {
+    font-size: 1.68rem;
+    padding: 0.88rem 0.94rem;
+  }
+}
+.roster,
+.armory {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.6rem;
+}
+.roster button,
+.armory button {
+  background: #101821e0;
+  border: 1px solid #fff3;
+  font: bold 2rem KR;
+  padding: 0.92rem 0.8rem;
+  min-width: 0;
+  white-space: nowrap;
+  transform: skew(-8deg);
+}
+.roster small {
+  font: 1.9rem Anton;
+  color: #ff7327;
+  padding-right: 0.9rem;
+}
+.roster .equipped,
+.armory .equipped {
+  background: #fd6c25;
+  color: #100e0a;
+}
+.roster .equipped small {
+  color: #130f0a;
+}
+.spec {
+  margin-top: 1.1rem;
+  font: 1.65rem/1.7 KR;
+  white-space: nowrap;
+}
+.spec b {
+  color: #ff994d;
+}
+.armory {
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+}
+.armory button {
+  font-size: 1.68rem;
+  padding: 0.84rem 0.2rem;
+}
+.garage .paints {
+  margin: 1.45rem 0 2.4rem;
+}
+@media (max-aspect-ratio: 3/4) {
+  .garage .drag {
+    display: none;
+  }
+  .garage .roster button,
+  .armory button {
+    padding: 0.5rem 0.16rem;
+    font-size: 1.58rem;
+  }
+  .spec {
+    font-size: 1.43rem;
+  }
+}
+#sight.onTarget {
+  border: 3px solid currentColor;
+  box-shadow:
+    0 0 0.73rem currentColor,
+    inset 0 0 0.78rem currentColor;
+  background: #f3272026;
+}
+#sight.onTarget:before {
+  width: 0.89rem;
+  height: 0.89rem;
+}
+#sight[data-target="shield"] {
+  background: #45ccff29;
+  color: #45ccff !important;
+}
+.spec .chosen {
+  background: none;
+  box-shadow: none;
+}
+#sight[data-rocket="hit"],
+#sight[data-rocket="shield"] {
+  outline: 2px dashed #ff412a;
+  outline-offset: 0.44rem;
+}
+#sight[data-rocket="shield"] {
+  outline-color: #42dfff;
+}

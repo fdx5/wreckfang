@@ -109,6 +109,51 @@ export function pit(scene, sun) {
     }
     strip(x - 2.8, 1.18, 4.6, 1.62, 0.13, 0.84, 0x181c20);
   }
+  // Service wall opposite the shutters. Keep it visible from a full orbit.
+  strip(0, 3, -9.3, 24, 6, 0.25, 0x131b24);
+  strip(0, 5.8, -1.62, 24, 0.22, 15.5, 0x13181e);
+  for (const side of [-1, 1]) {
+    strip(side * 12, 3, -1.5, 0.33, 6, 16, 0x171c26);
+    for (let i = 0; i < 9; i++) {
+      strip(side * 11.77, 3.3, 4.7 - i * 1.52, 0.19, 2.1, 1.22, 0x37414e);
+      strip(
+        side * 11.65,
+        1.81,
+        4.7 - i * 1.52,
+        0.09,
+        0.032,
+        1.53,
+        0xeda248,
+        true,
+      );
+    }
+  }
+  for (let i = -3; i <= 3; i++) {
+    const x = i * 3.42;
+    strip(x, 3.69, -9.1, 3.19, 1.91, 0.13, 0x415263, true);
+    strip(x, 3.69, -8.99, 3.22, 0.09, 0.11, 0x13151b);
+    strip(x, 3.69, -8.9, 0.061, 1.91, 0.17, 0x13151b);
+    strip(x, 5, -8.84, 3.35, 0.61, 0.18, 0x091220);
+    strip(x, 2.39, -8.92, 3.31, 0.23, 0.46, 0x1b1d21);
+    strip(x, 2.24, -8.73, 3.16, 0.049, 0.09, 0xff8042, true);
+    strip(x, 0.57, -8.32, 3.33, 1.18, 1.05, 0x191c23);
+    strip(x, 1.19, -8.31, 3.35, 0.11, 1.15, 0x4d555a);
+    for (let j = 0; j < 8; j++)
+      strip(x, 0.24 + j * 0.12, -7.78, 2.89, 0.03, 0.08, 0x524d4a);
+    strip(x, 4.54, -5.21, 3.17, 0.14, 0.35, 0x16191a);
+    for (const delta of [-0.1, 0.1])
+      strip(x, 4.45, -5.21 + delta, 3, 0.075, 0.08, 0xb6e2ff, true);
+  }
+  // Bright area sources in the probe leave long highlights on gloss paint.
+  for (const mesh of room.children) {
+    if (
+      mesh.material.isMeshBasicMaterial &&
+      !mesh.material.map &&
+      mesh.position.y > 4.3
+    ) {
+      mesh.material.color.multiplyScalar(11);
+    }
+  }
   const fill = new T.DirectionalLight(0xff5618, 3.95);
   fill.position.set(-5, 1.8, 1);
   scene.add(fill);

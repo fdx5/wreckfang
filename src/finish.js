@@ -1,8 +1,20 @@
+import { builds } from "./race.js";
 import * as T from "three";
 
 // Radial velocity streaks stay near the edges so the sight picture remains crisp.
 export function finishPass(gl) {
+  const hdr =
+    gl.extensions.has("EXT_color_buffer_float") &&
+    gl
+      .getContext()
+      .getInternalformatParameter(
+        gl.getContext().RENDERBUFFER,
+        gl.getContext().RGBA16F,
+        gl.getContext().SAMPLES,
+      )
+      .some((n) => n >= 2);
   const target = new T.WebGLRenderTarget(1, 1, {
+    type: hdr ? T.HalfFloatType : T.UnsignedByteType,
     samples: 2,
     depthTexture: new T.DepthTexture(1, 1),
   });
@@ -12,6 +24,8 @@ export function finishPass(gl) {
     uniforms: {
       screen: { value: target.texture },
       depthTex: { value: target.depthTexture },
+      concussion: { value: new T.Vector4(0, 0, 0, 1) },
+      sunUv: { value: new T.Vector3() },
       rush: { value: 0 },
       damage: { value: 0 },
       stepUV: { value: new T.Vector2() },
@@ -23,7 +37,7 @@ export function finishPass(gl) {
  float z=texture2D(depthTex,uv).r;
  return 135./(900.-z*899.85);
  }
- uniform float rush,damage;uniform vec2 stepUV;
+ uniform vec4 concussion; uniform vec3 sunUv; uniform float rush,damage;uniform vec2 stepUV;
  void main(){
  vec2 d=v-vec2(.5,.57);
  float radius=length(d);
@@ -31,9 +45,11 @@ export function finishPass(gl) {
  float power=sides*(1.-smoothstep(.61,.94,v.y))+.23*smoothstep(.38,.72,radius);
  power=clamp(power,0.,1.);
  vec3 col=texture2D(screen,v).rgb;
+ float z=distanceAt(v);
+ float nearFactor=clamp(11./max(4.,z),.1,1.4);
  vec3 sum=vec3(0.);
  for(int i=1;i<=6;i++){
- vec3 tap=texture2D(screen,v-d*(power*rush*.016*float(i))).rgb;
+ vec3 tap=texture2D(screen,v-d*(power*rush*.014*nearFactor*float(i))).rgb;
  sum+=tap;
  }
  col=mix(col,sum/6.,min(.81,power*rush*2.2));
@@ -44,9 +60,23 @@ export function finishPass(gl) {
  glare+=max(vec3(0.),texture2D(screen,v+u*6.).rgb-.68);
  glare+=max(vec3(0.),texture2D(screen,v+u*14.).rgb-.7)*.5;
  }
- col+=glare*.075;
+ col+=min(vec3(.21),glare*.031);
+ // March toward the projected light, with the resolved depth as sky visibility.
+ // Ridges, overhead steel and the player's own roof cut off the amber shafts.
+ if(sunUv.z>0.){
+ vec2 delta=sunUv.xy-v;
+ float r=length(vec2(delta.x*stepUV.y/stepUV.x,delta.y));
+ float halo=0.;
+ float phase=fract(52.982*fract(dot(gl_FragCoord.xy,vec2(.06711,.00584))));
+ for(int i=0;i<10;i++){
+ vec2 sampleUV=v+delta*(float(i)+phase)*.094;
+ halo+=smoothstep(.99972,.99996,texture2D(depthTex,sampleUV).r);
+ }
+ float visibility=smoothstep(.99972,.99996,texture2D(depthTex,sunUv.xy).r);
+ float glow=halo*.015*exp(-r*3.5)+visibility*(.22*exp(-r*7.)+1.73*exp(-r*44.));
+ col+=vec3(1.,.565,.19)*sunUv.z*glow;
+ }
  // Occlusion at panel seams and where tyres, kerbs and debris touch the ground.
- float z=distanceAt(v);
  if(z<56.){
  float occlusion=0.;
  float projected=clamp(.29/(z*stepUV.y),3.,28.);
@@ -62,7 +92,23 @@ export function finishPass(gl) {
 
  col*=1.-.29*power;
  col+=vec3(.53,.023,.006)*damage*power;
- col=clamp(col*1.073-.005,0.,1.);
+ if(concussion.z>0.){
+ vec2 delta=v-concussion.xy;
+ float distance=length(delta*vec2(stepUV.y/stepUV.x,1.));
+ float t=concussion.w;
+ float wave=1.-smoothstep(.005,.078,abs(distance-(.029+.54*t)));
+ float intensity=concussion.z*(1.-t)*(1.-t);
+ vec2 offset=delta*wave*intensity*.069;
+ vec3 sampled=texture2D(screen,v-offset).rgb;
+ sampled.r=texture2D(screen,v-offset*1.31).r;
+ sampled.b=texture2D(screen,v-offset*.6).b;
+ col=mix(col,sampled,clamp(wave*intensity,0.,1.));
+ col+=intensity*vec3(.97,.44,.095)*(.16*wave+exp(-7.*distance-12.*t));
+ }
+
+ // Filmic shoulder keeps highlights on metal and clouds from clipping.
+ col=max(col*1.18-.006,vec3(0.));
+ col=mix(col,vec3(.54)+.46*(1.-exp(-max(col-.54,vec3(0.))*2.174)),step(vec3(.54),col));
  col=pow(col,vec3(1.05,1.056,1.044));
  col=mix(vec3(dot(col,vec3(.2126,.7152,.0722))),col,.944);
  col=mix(col,col*vec3(.93,1.06,1.21),1.-smoothstep(.0,.18,dot(col,vec3(.333))));
@@ -71,7 +117,7 @@ export function finishPass(gl) {
  }`,
   });
   scene.add(new T.Mesh(new T.PlaneGeometry(2, 2), mat));
-  return (world, cam, rush, damage, enabled) => {
+  return (world, cam, rush, damage, enabled, sun, course, shock) => {
     if (!enabled) {
       gl.render(world, cam);
       return;
@@ -81,6 +127,34 @@ export function finishPass(gl) {
       target.setSize(width, height);
       mat.uniforms.stepUV.value.set(1 / width, 1 / height);
     }
+    const pulse = mat.uniforms.concussion.value;
+    pulse.z = 0;
+    if (shock && shock.age < shock.life) {
+      const p = shock.pos.clone().project(cam);
+      if (p.z < 1 && p.z > 0)
+        pulse.set(
+          0.5 + p.x * 0.5,
+          0.5 + p.y * 0.5,
+          shock.strength,
+          shock.age / shock.life,
+        );
+    }
+    const light = mat.uniforms.sunUv.value;
+    light.copy(sun).transformDirection(cam.matrixWorldInverse);
+    const forward = light.z < -0.02;
+    light.applyMatrix4(cam.projectionMatrix).multiplyScalar(0.5).addScalar(0.5);
+    light.z = forward
+      ? Math.max(
+          0,
+          Math.min(
+            1,
+            14 * light.x,
+            14 * light.y,
+            14 * (1 - light.x),
+            14 * (1 - light.y),
+          ),
+        ) * [1, 0.68, 0.3][course]
+      : 0;
     mat.uniforms.rush.value = rush;
     mat.uniforms.damage.value = damage;
     gl.setRenderTarget(target);
@@ -90,6 +164,15 @@ export function finishPass(gl) {
   };
 }
 
+// Rear contact points rotated with the body. Smoke and rubber use the same anchors.
+export function footprint(c, side) {
+  const x = side * builds[c.kit].width,
+    axle = builds[c.kit].axle;
+  return [
+    c.s - axle * Math.cos(c.yaw) - x * Math.sin(c.yaw),
+    c.x + x * Math.cos(c.yaw) - axle * Math.sin(c.yaw),
+  ];
+}
 export function tyreMarks(scene, track) {
   const max = 1250,
     points = new Float32Array(max * 18);
@@ -115,17 +198,18 @@ export function tyreMarks(scene, track) {
   return (c) => {
     for (const side of [-1, 1]) {
       const index = c.id * 2 + (side === 1 ? 1 : 0);
-      if ((!c.drift && !(c.braking && c.v > 30)) || c.dead) {
+      if (c.scrub < 0.135 || c.dead || track.at(c.s).dirt) {
         prev[index] = null;
         continue;
       }
-      const x = c.x + side * 0.9 - c.yaw * 1.42;
+      const [s, x] = footprint(c, side);
+      const radius = 0.048 + c.scrub * 0.113;
       const ends = [
-        track.point(c.s - 1.47, x - 0.134, 0.035),
-        track.point(c.s - 1.47, x + 0.134, 0.035),
+        track.point(s, x - radius, 0.034),
+        track.point(s, x + radius, 0.034),
       ];
       const last = prev[index];
-      if (last && last[0].distanceToSquared(ends[0]) < 14) {
+      if (last && last[0].distanceToSquared(ends[0]) < 39) {
         let n = 18 * i;
         for (const p of [
           last[0],

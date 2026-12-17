@@ -1,0 +1,138 @@
+import * as T from "three";
+import { footprint } from "./finish.js";
+
+// Dust, burnt rubber and exhaust share one depth-tested draw. Project each puff
+// in view space, keeping the point of emission and the advected trail in 3D.
+export function wake(scene, track) {
+  const capacity = 340;
+  const pool = [],
+    free = [],
+    dummy = new T.Object3D(),
+    color = new T.Color();
+  const geo = new T.PlaneGeometry(1, 1);
+  const props = new T.InstancedBufferAttribute(
+    new Float32Array(capacity * 4),
+    4,
+  ).setUsage(T.DynamicDrawUsage);
+  geo.setAttribute("props", props);
+  const material = new T.ShaderMaterial({
+    transparent: true,
+    depthWrite: false,
+    vertexShader: `
+ attribute vec4 props;
+ varying vec2 local;
+ varying vec3 tint;
+ varying vec4 params;
+ varying float fade;
+ void main(){
+ vec4 p=modelViewMatrix*instanceMatrix*vec4(0.,0.,0.,1.);
+ fade=smoothstep(1.8,4.4,-p.z);
+ p.xy+=position.xy*vec2(props.x,props.x*.76);
+ local=uv*2.-1.;
+ params=props;tint=instanceColor;
+ gl_Position=projectionMatrix*p;
+ }`,
+    fragmentShader: `
+ varying vec2 local;
+ varying vec3 tint;
+ varying vec4 params;
+ varying float fade;
+ float hash(vec2 p){vec3 q=fract(p.xyx*vec3(.1031,.103,.0973));q+=dot(q,q.yzx+33.33);return fract((q.x+q.y)*q.z);}
+ float noise(vec2 p){vec2 i=floor(p),u=fract(p);u=u*u*(3.-2.*u);
+ return mix(mix(hash(i),hash(i+vec2(1,0)),u.x),mix(hash(i+vec2(0,1)),hash(i+1.),u.x),u.y);}
+ void main(){
+ vec2 q=local*2.7+vec2(params.z,-params.w*1.33);
+ float n=noise(q)*.55+noise(q*2.2)*.29+noise(q*4.7)*.16;
+ float opacity=fade*params.y*(1.-smoothstep(.05,1.,length(local)+.49-n));
+ gl_FragColor=vec4(tint*(.58+n*.87),opacity);
+ #include <colorspace_fragment>
+ }`,
+  });
+  const cloud = new T.InstancedMesh(geo, material, capacity);
+  cloud.instanceMatrix.setUsage(T.DynamicDrawUsage);
+  cloud.frustumCulled = false;
+  cloud.count = 0;
+  cloud.setColorAt(0, color);
+  cloud.renderOrder = 2;
+  scene.add(cloud);
+  const accum = new Float32Array(8);
+  function puff(p, v, r, opacity, hue, life) {
+    if (pool.length >= capacity) return;
+    const a = free.pop() || {};
+    Object.assign(a, {
+      p,
+      v,
+      r,
+      opacity,
+      hue,
+      life,
+      t: 0,
+      seed: Math.random() * 30,
+    });
+    pool.push(a);
+  }
+  function tyres(c, dt) {
+    const frame = track.at(c.s);
+    const dirt = frame.dirt || c.off;
+    const load = dirt ? Math.min(1, c.v / 41) : c.scrub;
+    if (c.dead || load < 0.089 || c.v < 7) return;
+    accum[c.id] += dt * (c.id ? 16 : 52) * Math.sqrt(load);
+    while (accum[c.id] >= 1) {
+      accum[c.id]--;
+      for (const side of [-1, 1]) {
+        const [s, x] = footprint(c, side);
+        const pos = track.point(s, x, 0.119);
+        const v = frame.f
+          .clone()
+          .multiplyScalar(c.v * (c.id ? 0.21 : 0.51))
+          .addScaledVector(
+            frame.r,
+            side * (1.42 + Math.random() * 2) + c.side * 0.34,
+          )
+          .addScaledVector(frame.u, 0.86 + Math.random() * 1.6);
+        puff(
+          pos,
+          v,
+          (dirt ? 2.16 : 1.47) + Math.random() * 0.81,
+          load * (dirt ? 0.53 : 0.49),
+          dirt ? 0xc28f64 : 0xd2d7e1,
+          c.id ? 0.94 : 0.63,
+        );
+      }
+    }
+  }
+  function draw(dt) {
+    let count = 0;
+    for (const a of pool) {
+      a.t += dt;
+      const t = a.t / a.life;
+      if (t >= 1) {
+        free.push(a);
+        continue;
+      }
+      pool[count] = a;
+      a.v.multiplyScalar(Math.exp(-dt * 1.62));
+      a.p.addScaledVector(a.v, dt);
+      a.p.y += dt * t * 1.6;
+      dummy.position.copy(a.p);
+      dummy.updateMatrix();
+      cloud.setMatrixAt(count, dummy.matrix);
+      cloud.setColorAt(count, color.set(a.hue));
+      props.setXYZW(
+        count,
+        a.r * (0.22 + Math.sqrt(t) * 1.67),
+        a.opacity * (1 - t) ** 1.59,
+        a.seed,
+        t,
+      );
+      count++;
+    }
+    pool.length = cloud.count = count;
+    if (count)
+      props.needsUpdate =
+        cloud.instanceMatrix.needsUpdate =
+        cloud.instanceColor.needsUpdate =
+          true;
+  }
+  return { tyres, puff, draw };
+}

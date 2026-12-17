@@ -1,3 +1,8 @@
+import { lamps, optics } from "./lamps.js";
+import { cockpit, coatGlass, glazingPatch } from "./glazing.js";
+import { special } from "./fleet.js";
+import { builds } from "./race.js";
+import { phantom } from "./phantom.js";
 import * as T from "three";
 import { RoundedBoxGeometry } from "three/addons/geometries/RoundedBoxGeometry.js";
 import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
@@ -32,10 +37,10 @@ export function vehicle(kit, id = 0, colorIndex = id, wear = null) {
   const mats = {
     paint: new T.MeshPhysicalMaterial({
       clearcoat: 0.85,
-      clearcoatRoughness: 0.128,
+      clearcoatRoughness: 0.081,
       map: wear,
-      metalness: 0.56,
-      roughness: 0.264,
+      metalness: kit === 6 ? 0.37 : 0.62,
+      roughness: kit === 6 ? 0.375 : 0.242,
       vertexColors: true,
       side: T.DoubleSide,
     }),
@@ -124,6 +129,12 @@ export function vehicle(kit, id = 0, colorIndex = id, wear = null) {
     );
   }
   function face(pts, col, type = "paint") {
+    if (type === "glass" && pts.length === 4) {
+      add(glazingPatch(pts), col, 0, 0, 0, 0, 0, 0, type);
+      for (let j = 0; j < 4; j++)
+        beam(pts[j], pts[(j + 1) % 4], 0.019, 0x10141c);
+      return;
+    }
     const geo = new T.BufferGeometry(),
       v = [];
     for (let i = 1; i < pts.length - 1; i++)
@@ -397,305 +408,19 @@ export function vehicle(kit, id = 0, colorIndex = id, wear = null) {
     part("wing", 0, 2.076, -0.44);
   }
   function prototype() {
-    // Loft the outer skin through transverse sections. Each section has flared wheel shoulders.
-    const sections = [
-      [-2.32, 0.82, 0.39],
-      [-2.04, 1.01, 0.714],
-      [-1.72, 1.112, 0.902],
-      [-1.39, 1.117, 0.961],
-      [-1.08, 1.061, 0.839],
-      [-0.834, 0.976, 0.727],
-      [0, 0.91, 0.647],
-      [0.777, 1.06, 0.811],
-      [1.264, 1.143, 0.965],
-      [1.63, 1.139, 0.993],
-      [2.06, 1.082, 0.911],
-      [2.255, 0.996, 0.827],
-    ];
-    box(dark, 0, 0.353, -2.228, 1.811, 0.283, 0.263, 0.087);
-    box(carbon, 0, 0.515, -1.77, 1.28, 0.174, 0.803, 0.072, "trim", -0.24);
-    for (const s of [-1, 1]) {
-      box(
-        carbon,
-        s * 0.622,
-        0.545,
-        -2.167,
-        0.601,
-        0.213,
-        0.146,
-        0.054,
-        "trim",
-        0,
-        -s * 0.13,
-        0.082 * s,
-      );
-      for (let j = 0; j < 4; j++)
-        box(
-          steel,
-          s * (0.45 + 0.09 * j),
-          0.332,
-          -2.369,
-          0.022,
-          0.132,
-          0.035,
-          0.004,
-          "trim",
-          0,
-          0,
-          -0.22 * s,
-        );
-    }
-
-    box(carbon, 0, 0.363, 0.02, 1.77, 0.431, 4.381, 0.167);
-    for (const s of [-1, 1]) {
-      const a = (x, y, z) => [s * x, y, z];
-      const row = ([z, w, y]) => [
-        a(0.29, y * 0.73, z),
-        a(w * 0.72, y - 0.061, z),
-        a(w * 0.91, y, z),
-        a(w, y - 0.087, z),
-        a(w, Math.abs(Math.abs(z) - 1.48) < 0.46 ? y - 0.114 : 0.305, z),
-        a(w * 0.82, Math.abs(Math.abs(z) - 1.48) < 0.46 ? y - 0.127 : 0.198, z),
-      ];
-      for (let i = 1; i < sections.length; i++) {
-        const l = row(sections[i - 1]),
-          r = row(sections[i]);
-        for (let j = 0; j < 5; j++) {
-          if (j === 3 && (i === 6 || i === 7)) continue;
-          face([l[j], r[j], r[j + 1], l[j + 1]], j === 4 ? carbon : body);
-        }
-      }
-      for (const center of [-1.48, 1.47]) {
-        for (let j = 0; j < 16; j++) {
-          const rim = (step, r, x) =>
-            a(
-              x,
-              0.417 + Math.sin((step * Math.PI) / 16) * r,
-              center + Math.cos((step * Math.PI) / 16) * r,
-            );
-          face(
-            [
-              rim(j, 0.45, 1.138),
-              rim(j + 1, 0.45, 1.138),
-              rim(j + 1, 0.516, 1.119),
-              rim(j, 0.516, 1.119),
-            ],
-            body,
-          );
-          face(
-            [
-              rim(j, 0.45, 1.138),
-              rim(j + 1, 0.45, 1.138),
-              rim(j + 1, 0.45, 0.893),
-              rim(j, 0.45, 0.893),
-            ],
-            carbon,
-            "trim",
-          );
-        }
-      }
-      box(carbon, ...a(0.997, 0.215, 0), 0.155, 0.115, 2.057, 0.032);
-      box(accent, ...a(1.08, 0.247, 0), 0.022, 0.031, 2.018);
-      for (let i = 0; i < 3; i++)
-        box(
-          0xd7faff,
-          ...a(0.683, 0.467 + i * 0.043, -2.27 + i * 0.035),
-          0.398,
-          0.031,
-          0.044,
-          0.012,
-          "light",
-          0,
-          -s * 0.17,
-          0.078 * s,
-        );
-      face(
-        [
-          a(0.855, 0.704, -1.077),
-          a(0.629, 1.165, -0.132),
-          a(0.611, 1.161, 0.506),
-          a(0.888, 0.815, 1.212),
-        ],
-        0x0b1825,
-        "glass",
-      );
-      beam(a(0.855, 0.702, -1.077), a(0.629, 1.166, -0.132), 0.036, body);
-      beam(a(0.611, 1.161, 0.506), a(0.882, 0.818, 1.2), 0.061, body);
-      box(body, ...a(1.047, 0.917, -0.602), 0.214, 0.09, 0.206, 0.045, "paint");
-      beam(a(0.835, 0.793, -0.54), a(1.019, 0.916, -0.6), 0.022, carbon);
-      for (let j = 0; j < 3; j++)
-        box(
-          carbon,
-          ...a(0.786, 0.93 - j * 0.014, 1.55 + 0.128 * j),
-          0.34,
-          0.061,
-          0.056,
-          0.01,
-        );
-      box(carbon, ...a(0.752, 0.707, 2.23), 0.546, 0.288, 0.107, 0.038);
-      for (let j = 0; j < 3; j++)
-        box(
-          0xff2411,
-          ...a(0.641 + 0.127 * j, 0.727, 2.289),
-          0.077,
-          0.184,
-          0.024,
-          0.013,
-          "light",
-          0,
-          0,
-          -0.43 * s,
-        );
-      cyl(steel, ...a(0.16, 0.504, 2.23), 0.115, 0.235, "z");
-      cyl(dark, ...a(0.16, 0.504, 2.355), 0.096, 0.024, "z");
-    }
-    box(body, 0, 1.162, 0.191, 1.26, 0.069, 0.684, 0.032, "paint");
-    face(
-      [
-        [-0.855, 0.704, -1.077],
-        [0.855, 0.704, -1.077],
-        [0.628, 1.172, -0.132],
-        [-0.628, 1.172, -0.132],
-      ],
-      0x162635,
-      "glass",
-    );
-    face(
-      [
-        [-0.611, 1.161, 0.506],
-        [0.611, 1.161, 0.506],
-        [0.887, 0.802, 1.399],
-        [-0.887, 0.802, 1.399],
-      ],
-      0x111923,
-      "glass",
-    );
-    box(carbon, 0, 0.683, 1.801, 1.487, 0.342, 0.882, 0.073);
-    for (let j = 0; j < 7; j++)
-      box(steel, 0, 0.872, 1.36 + 0.113 * j, 1.107, 0.027, 0.05, 0.009);
-    box(body, 0, 0.726, 2.241, 1.971, 0.206, 0.061, 0.02, "paint");
-    box(0xff240b, 0, 0.775, 2.289, 1.312, 0.027, 0.032, 0.008, "light");
-    for (let j = -4; j <= 4; j++)
-      box(
-        carbon,
-        j * 0.219,
-        0.261,
-        2.203,
-        0.029,
-        0.221,
-        0.306,
-        0,
-        "trim",
-        0.28,
-      );
-    finish(shell);
-    decal(shell, number, 0.334, 0.151, 0, 0.654, 2.288);
-    for (const s of [-1, 1]) {
-      const a = (x, y, z) => [x * s, y, z];
-      face(
-        [
-          a(0.989, 0.645, -0.923),
-          a(1.062, 0.751, 0.787),
-          a(0.971, 0.292, 0.857),
-          a(0.992, 0.269, -0.918),
-        ],
-        body,
-      );
-      face(
-        [
-          a(1.074, 0.69, 0.795),
-          a(1.077, 0.394, 0.738),
-          a(1.038, 0.307, -0.373),
-        ],
-        carbon,
-      );
-      const d = part(s > 0 ? "right" : "left", s, 0.52, 0);
-      decal(d, number, 0.441, 0.207, 0.044 * s, 0.021, -0.368, s * half);
-    }
-    // Tie the bonnet into both swept fenders, with a recessed central stripe.
-    const ribs = [
-      [-2.35, 0.487, 0.48],
-      [-2.04, 0.644, 0.723],
-      [-1.72, 0.752, 0.852],
-      [-1.39, 0.783, 0.89],
-      [-1.075, 0.76, 0.797],
-    ];
-    for (let i = 1; i < ribs.length; i++) {
-      const [z, h, k] = ribs[i - 1],
-        [end, r, t] = ribs[i];
-      for (const side of [-1, 1]) {
-        const a = (x, y, d) => [side * x, y, d];
-        face(
-          [
-            a(0, h, z),
-            a(0, r, end),
-            a(0.146, r + 0.012, end),
-            a(0.146, h + 0.012, z),
-          ],
-          carbon,
-          "trim",
-        );
-        face(
-          [
-            a(0.146, h + 0.012, z),
-            a(0.146, r + 0.012, end),
-            a(0.19, r + 0.021, end),
-            a(0.19, h + 0.021, z),
-          ],
-          accent,
-        );
-        face(
-          [
-            a(0.19, h + 0.021, z),
-            a(0.19, r + 0.021, end),
-            a(0.656, t, end),
-            a(0.656, k, z),
-          ],
-          body,
-        );
-        face(
-          [
-            a(0.656, k, z),
-            a(0.656, t, end),
-            a(0.71, t - 0.132, end),
-            a(0.71, k - 0.132, z),
-          ],
-          body,
-        );
-      }
-    }
-    for (const side of [-1, 1])
-      for (let i = 0; i < 5; i++)
-        box(
-          carbon,
-          side * 0.419,
-          0.812 + 0.008 * i,
-          -1.706 + i * 0.066,
-          0.312,
-          0.036,
-          0.049,
-          0.012,
-          "trim",
-          -0.084,
-          0,
-          side * 0.218,
-        );
-    part("hood", 0, 0.517, -1.67);
-    for (const s of [-1, 1]) {
-      box(carbon, s * 0.554, 0.437, 2.269, 0.612, 0.097, 0.142, 0.026);
-      box(accent, s * 0.554, 0.479, 2.325, 0.588, 0.031, 0.026);
-    }
-    part("rear", 0, 0.431, 2.272);
-    box(carbon, 0, 0.191, -2.22, 2.136, 0.101, 0.433, 0.041);
-    box(accent, 0, 0.191, -2.44, 1.897, 0.036, 0.02);
-    part("front", 0, 0.194, -2.222);
-    for (const s of [-1, 1]) {
-      beam([0.41 * s, 0.85, 1.863], [0.592 * s, 1.155, 2.08], 0.038, steel);
-      box(body, s * 1.139, 1.182, 2.02, 0.041, 0.224, 0.447, 0.018, "paint");
-    }
-    box(carbon, 0, 1.184, 2.03, 2.26, 0.058, 0.31, 0.025, "trim", -0.14);
-    box(accent, 0, 1.196, 2.183, 2.253, 0.042, 0.026);
-    part("wing", 0, 1.18, 2.05);
+    phantom({
+      body,
+      stripe,
+      add,
+      box,
+      cyl,
+      beam,
+      finish,
+      part,
+      shell,
+      number,
+      decal,
+    });
   }
   function muscle() {
     const h = 1.4,
@@ -779,7 +504,9 @@ export function vehicle(kit, id = 0, colorIndex = id, wear = null) {
         "paint",
       );
       // individual flared wheel arches with rivets and black liners
-      for (let z of [-1.48, 1.47]) {
+      for (let z of kit === 6
+        ? [-1.593, 0.56, spec.axle]
+        : [-spec.axle, spec.axle]) {
         for (let i = 0; i < 12; i++) {
           const a = -0.23 + (i * (Math.PI + 0.46)) / 12,
             b = a + (Math.PI + 0.46) / 12;
@@ -1175,10 +902,30 @@ export function vehicle(kit, id = 0, colorIndex = id, wear = null) {
     box(accent, 0, wh + 0.029, 2.26, 2.064, 0.035, 0.027);
     part("wing", 0, wh, 2.08);
   }
-  [muscle, pickup, prototype][kit]();
+  const spec = builds[kit];
+  if (kit < 3) [muscle, pickup, prototype][kit]();
+  else
+    special(kit, {
+      body,
+      stripe,
+      accent,
+      add,
+      box,
+      cyl,
+      beam,
+      finish,
+      part,
+      shell,
+      number,
+      decal,
+      face,
+    });
+
+  optics(kit, { box, cyl, add, finish, shell });
+  cockpit(kit, { box, beam, add, finish, shell });
   const guns = {};
   for (const s of [-1, 1]) {
-    const x = s * 1.016;
+    const x = s * spec.mount[0];
     // Recoiling receiver and a vented muzzle brake above each front fender.
     box(carbon, x, 1.085, -1.382, 0.188, 0.178, 0.47, 0.028);
     box(0x29313b, x, 1.207, -1.393, 0.226, 0.196, 0.68, 0.032);
@@ -1222,19 +969,56 @@ export function vehicle(kit, id = 0, colorIndex = id, wear = null) {
     box(0xff410b, x, 1.217, -1.024, 0.066, 0.018, 0.009, 0, "light");
     const gun = (guns[s] = finish(new T.Group(), x, 1.21, -1.34));
     gun.name = "barrel";
-    gun.position.y += [0, 0.263, -0.177][kit];
+    gun.position.y = spec.mount[1];
+    gun.scale.set(kit === 2 ? 0.71 : 1, kit === 2 ? 0.65 : 1, spec.mount[2]);
+    gun.position.z = -2.35 + spec.mount[2];
+    gun.userData.home = gun.position.z;
     shell.add(gun);
   }
   // Independent wheels, drilled rotors, recessed rims and spoke faces.
   for (let x of [-0.945, 0.945])
-    for (let z of [-1.48, 1.47]) {
+    for (let z of kit === 6
+      ? [-1.593, 0.56, spec.axle]
+      : [-spec.axle, spec.axle]) {
       const s = Math.sign(x);
       cyl(rubber, 0, 0, 0, 0.438, 0.354, "x", "tire", 36);
       for (let i = 0; i < 4; i++)
         cyl(0x08090b, -0.124 + i * 0.081, 0, 0, 0.44, 0.01, "x", "tire", 36);
       cyl(steel, 0.181 * s, 0, 0, 0.334, 0.019);
       cyl(dark, 0.196 * s, 0, 0, 0.308, 0.018);
-      cyl(0x52545a, 0.208 * s, 0, 0, 0.233, 0.022);
+      cyl(0x33333a, 0.188 * s, 0, 0, 0.245, 0.021);
+      add(
+        new T.TorusGeometry(0.299, 0.013, 6, 40),
+        dark,
+        0.216 * s,
+        0,
+        0,
+        0,
+        half,
+      );
+      add(
+        new T.TorusGeometry(0.351, 0.008, 6, 42),
+        0x343437,
+        0.178 * s,
+        0,
+        0,
+        0,
+        half,
+      );
+      for (let j = 0; j < 32; j++) {
+        let a = (j * Math.PI) / 16;
+        cyl(
+          dark,
+          0.203 * s,
+          0.222 * Math.sin(a),
+          0.222 * Math.cos(a),
+          0.009,
+          0.012,
+          "x",
+          "trim",
+          5,
+        );
+      }
       add(
         new T.TorusGeometry(0.317, 0.014, 6, 40),
         0x858889,
@@ -1253,27 +1037,56 @@ export function vehicle(kit, id = 0, colorIndex = id, wear = null) {
         0,
         half,
       );
-      for (let i = 0; i < 10; i++) {
-        const a = i * Math.PI * 0.2;
-        box(
-          kit === 1 ? 0x454c51 : 0x474f55,
-          0.227 * s,
-          0.18 * Math.cos(a),
-          0.18 * Math.sin(a),
-          0.047,
-          0.233,
-          0.042,
+      const spokes = [5, 7, 6, 15, 6, 5, 8, 12][kit];
+      const rimColor = [
+        0x7e7c79, 0x433e38, 0xa48662, 0x20242c, 0xe1a431, 0xb0aba5, 0x6b675b,
+        0xe7e5d3,
+      ][kit];
+      const offroad = [1, 4, 6].includes(kit);
+      for (let i = 0; i < spokes; i++) {
+        const a = (i * 2 * Math.PI) / spokes;
+        const reach = offroad ? 0.165 : 0.178;
+        const thickness = offroad
+          ? 0.088
+          : kit === 5
+            ? 0.069
+            : kit === 0
+              ? 0.054
+              : 0.026;
+        for (const d of kit === 2 || kit === 0 ? [1, -1] : [1]) {
+          const angle = a + d * (kit === 2 ? 0.133 : 0.058);
+          box(
+            rimColor,
+            0.21 * s,
+            reach * Math.cos(angle),
+            reach * Math.sin(angle),
+            0.041,
+            0.254,
+            thickness,
+            0.008,
+            "trim",
+            angle + d * 0.174,
+          );
+        }
+      }
+      if (offroad) {
+        cyl(0x343336, 0.216 * s, 0, 0, 0.163, 0.056);
+        add(
+          new T.TorusGeometry(0.29, 0.022, 6, 36),
+          rimColor,
+          0.223 * s,
           0,
-          "trim",
-          a + 0.113,
+          0,
+          0,
+          half,
         );
       }
-      cyl(steel, 0.249 * s, 0, 0, 0.081, 0.048);
-      cyl(accent, 0.274 * s, 0, 0, 0.052, 0.016);
+      cyl(steel, 0.226 * s, 0, 0, 0.081, 0.048);
+      cyl(accent, 0.25 * s, 0, 0, 0.052, 0.016);
       for (let j = 0; j < 5; j++)
         cyl(
           chrome,
-          0.277 * s,
+          0.251 * s,
           0.066 * Math.cos(j * 1.257),
           0.066 * Math.sin(j * 1.257),
           0.01,
@@ -1284,8 +1097,8 @@ export function vehicle(kit, id = 0, colorIndex = id, wear = null) {
         );
       for (let j = 0; j < 24; j++)
         cyl(
-          carbon,
-          0.225 * s,
+          offroad ? chrome : carbon,
+          (offroad ? 0.251 : 0.225) * s,
           0.28 * Math.cos(j * 0.262),
           0.28 * Math.sin(j * 0.262),
           0.011,
@@ -1294,7 +1107,7 @@ export function vehicle(kit, id = 0, colorIndex = id, wear = null) {
           "trim",
           6,
         );
-      if (kit === 1)
+      if (offroad)
         for (let i = 0; i < 24; i++) {
           const a = (i * Math.PI) / 12;
           box(
@@ -1311,37 +1124,65 @@ export function vehicle(kit, id = 0, colorIndex = id, wear = null) {
           );
         }
       const w = finish(new T.Group());
-      if (kit === 1) {
-        w.scale.set(1.23, 1.25, 1.25);
-        w.position.set(x, 0.551, z);
-      } else {
-        w.position.set(x * 1.03, kit === 2 ? 0.414 : 0.444, z);
-        if (kit === 2) w.scale.set(1.065, 0.933, 0.933);
+      // Calipers follow the steering knuckle; the disc rotates inside the pads.
+      if (!offroad) {
+        const caliper = new T.Mesh(
+          new RoundedBoxGeometry(0.048, 0.169, 0.079, 1, 0.014),
+          new T.MeshStandardMaterial({
+            color: kit === 3 ? 0xffb803 : 0xae2010,
+            metalness: 0.32,
+            roughness: 0.29,
+          }),
+        );
+        caliper.position.set(0.195 * s, 0, 0.196);
+        w.add(caliper);
+        caliper.name = "caliper";
+      }
+      const radius = kit === 5 && z < 0 ? 0.371 : spec.rim;
+      const thickness = [
+        z > 0 ? 1.23 : 1,
+        1.27,
+        1.065,
+        z > 0 ? 1.39 : 1.19,
+        1.146,
+        z > 0 ? 1.54 : 0.798,
+        1.39,
+        1.057,
+      ][kit];
+      w.scale.set(thickness, radius / 0.444, radius / 0.444);
+      w.position.set(spec.width * s, radius, z);
+      if (!id) {
+        const sidewall = texture(384, 384, (c) => {
+          c.translate(192, 192);
+          c.fillStyle = "#efe7c8";
+          c.font = "bold 22px Arial";
+          c.textAlign = "center";
+          for (const word of ["W R E C K F A N G", "R A C I N G   /   R S"]) {
+            c.save();
+            for (let i = 0; i < word.length; i++) {
+              c.save();
+              c.rotate((i - word.length / 2) * 0.082);
+              c.fillText(word[i], 0, -153);
+              c.restore();
+            }
+            c.restore();
+            c.rotate(Math.PI);
+          }
+        });
+        const branding = new T.Mesh(
+          new T.PlaneGeometry(0.879, 0.879),
+          new T.MeshBasicMaterial({ map: sidewall, alphaTest: 0.4 }),
+        );
+        branding.position.x = 0.181 * s;
+        branding.rotation.y = s * half;
+        w.add(branding);
       }
       root.add(w);
       wheels.push(w);
     }
-  mats.glass.onBeforeCompile = (shader) => {
-    shader.vertexShader =
-      "varying float pane;\n" +
-      shader.vertexShader.replace(
-        "#include <begin_vertex>",
-        "#include <begin_vertex>\npane=position.y;",
-      );
-    shader.fragmentShader =
-      "varying float pane;\n" +
-      shader.fragmentShader.replace(
-        "#include <opaque_fragment>",
-        `
- float top=smoothstep(.78,1.5,pane);
- outgoingLight*=.36+.56*top;
- outgoingLight+=pow(top,4.)*vec3(.07,.12,.17);
- #include <opaque_fragment>
- `,
-      );
-  };
-  sculpt(shell, kit);
+  if (kit < 2 || kit === 7 || kit === 6) sculpt(shell, kit);
   const damage = { value: 0 };
+  coatGlass(mats.glass, kit, damage);
   if (wear)
     mats.paint.onBeforeCompile = (shader) => {
       shader.uniforms.damage = damage;
@@ -1351,16 +1192,43 @@ export function vehicle(kit, id = 0, colorIndex = id, wear = null) {
           "#include <color_fragment>",
           `
  #include <color_fragment>
+ // Keep the automotive colour underneath a distinct, much smoother clear layer.
+ vec2 sampleCell=floor(vMapUv*1237.);
+ float flake=fract(52.982*fract(dot(sampleCell,vec2(.06711,.00584))));
+ float detailFade=1.-smoothstep(.003,.009,length(fwidth(vMapUv)));
  float patina=texture2D(map,vMapUv*1.65).r;
  float stain=texture2D(map,vMapUv*.68+.22).g;
  float chips=1.-smoothstep(.07,.38,patina-.59*damage);
- float exposed=chips*smoothstep(.17,.51,damage);
+ float exposed=chips*smoothstep(.11,.51,damage);
+ diffuseColor.rgb*=.875+(.183*flake-.083)*detailFade;
+ diffuseColor.rgb+=vec3(.081,.062,.034)*smoothstep(.85,1.,flake)*detailFade;
+ float ash=damage*smoothstep(.31,.91,1.-patina)*.8;
+ diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.023,.014,.011),ash);
  diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.092,.073,.063)*stain,exposed*.92);
  diffuseColor.rgb+=vec3(.27,.21,.16)*smoothstep(.785,.88,stain)*chips*damage;
  `,
         );
+      shader.fragmentShader = shader.fragmentShader
+        .replace(
+          "#include <roughnessmap_fragment>",
+          `
+        #include <roughnessmap_fragment>
+        roughnessFactor=clamp(roughnessFactor+.48*exposed+.09*(flake-.5)*detailFade,.1,.93);
+      `,
+        )
+        .replace(
+          "#include <clearcoat_normal_fragment_maps>",
+          `
+        #include <clearcoat_normal_fragment_maps>
+        #ifdef USE_CLEARCOAT
+        vec2 peel=texture2D(map,vMapUv*12.).rg-.5;
+        clearcoatNormal=normalize(clearcoatNormal+vec3(peel*.028,0.)*detailFade);
+        #endif
+      `,
+        );
     };
   root.userData = { guns, parts, wheels, shell, mats, wear: damage };
+  lamps(root, kit, id === 0);
   return root;
 }
 // Roll the roof edges and tuck the nose and tail inward. Apply in common
@@ -1384,9 +1252,14 @@ function sculpt(shell, kit) {
         w = Math.abs(z),
         edge = smooth(u, 0.29, 1.14);
       const arc = smooth(w, 1.55, 2.452);
-      const cap = smooth(y, kit === 1 ? 1.35 : 0.84, kit === 1 ? 2.02 : 1.413);
+      const cap = smooth(
+        y,
+        kit === 6 ? 1.98 : kit === 1 ? 1.35 : 0.84,
+        kit === 6 ? 2.74 : kit === 1 ? 2.02 : 1.413,
+      );
       const bulge = Math.exp(-((w - 1.45) ** 2) / 0.19);
-      const strength = kit === 1 ? 0.31 : kit === 2 ? 0.49 : 0.74;
+      const strength =
+        kit === 6 ? 0.32 : kit === 1 ? 0.39 : kit === 7 ? 0.73 : 0.74;
       v.x *= 1 + strength * (0.057 * bulge - 0.047 * arc - 0.072 * cap);
       v.z -= Math.sign(z) * strength * edge * arc * (z > 0 ? 0.122 : 0.194);
       v.y +=

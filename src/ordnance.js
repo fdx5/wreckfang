@@ -1,3 +1,4 @@
+import { combustion } from "./combustion.js";
 import * as T from "three";
 import { clamp } from "./race.js";
 const V = T.Vector3,
@@ -36,13 +37,18 @@ const flameFragment = `
  float edge=smoothstep(.35,1.14,abs(normalize(norm).z)+n*.88-.26);
  float heat=clamp(n*1.55+.35-life*1.65,0.,1.);
  vec3 col=mix(vec3(.039,.029,.025),vec3(.83,.075,.002),smoothstep(.24,.52,heat));
- col=mix(col,vec3(1.,.61,.044),smoothstep(.49,.78,heat));
- col=mix(col,vec3(1.,.99,.79),smoothstep(.78,.99,heat));
+ col=mix(col,vec3(2.02,.357,.013),smoothstep(.49,.78,heat));
+ col=mix(col,vec3(3.21,1.68,.406),smoothstep(.78,.99,heat));
  gl_FragColor=vec4(col,edge*smoothstep(.28,.55,n)*(1.-smoothstep(.54,1.,life)));
  #include <colorspace_fragment>
  }`;
 export class Ordnance {
-  constructor(scene, race) {
+  constructor(scene, race, wake) {
+    this.jet = combustion(scene, race, wake);
+    this.wake = wake;
+    this.pulses = [];
+    this.blasts = [];
+
     this.track = race.track;
     this.race = race;
     this.chips = [];
@@ -62,6 +68,20 @@ export class Ordnance {
         depthWrite: false,
       }),
       1200,
+    );
+    this.ring = this.pool(
+      new T.TorusGeometry(1, 0.025, 5, 48),
+      new T.MeshBasicMaterial({
+        transparent: true,
+        depthWrite: false,
+        blending: T.AdditiveBlending,
+      }),
+      12,
+    );
+    this.missiles = this.pool(
+      new T.CylinderGeometry(0.095, 0.158, 1, 14).rotateX(Math.PI / 2),
+      new T.MeshStandardMaterial({ metalness: 0.8, roughness: 0.31 }),
+      32,
     );
     this.shard = this.pool(
       new T.BoxGeometry(1, 1, 1),
@@ -101,12 +121,20 @@ export class Ordnance {
     };
   }
   event(name, e) {
+    this.jet.event(name, e);
+    if (
+      name === "hit" &&
+      (e.kind === "rocket" || e.kind === "shell" || e.kind === "blast")
+    )
+      return;
+    if (name === "shot" && e.kind === "flame") return;
     if (name === "shot") {
+      this.pulses.push({ e, t: 0 });
       const { p, d, owner: c, s } = e,
         frame = this.track.at(s);
       this.flare.intensity = c.id ? 12 : 31;
       this.flare.position.copy(p).addScaledVector(d, 0.3);
-      if (!e.rocket) {
+      if (["gun", "scatter", "twin"].includes(e.kind)) {
         const origin = p.clone().addScaledVector(frame.f, -0.51);
         this.chip(
           origin,
@@ -120,7 +148,7 @@ export class Ordnance {
           0.92,
         );
       }
-      for (let j = 0; j < 9; j++) {
+      for (let j = 0; j < (e.kind === "gun" ? 5 : 0); j++) {
         const v = d
           .clone()
           .multiplyScalar(c.v + 12 + rand() * 10)
@@ -129,7 +157,7 @@ export class Ordnance {
       }
     } else if (name === "wreck" || name === "impact" || name === "hit") {
       const big = name === "wreck",
-        fire = big || e.rocket;
+        fire = big || e.rocket || e.kind === "shell";
       const pos =
         e.impact ||
         e.p ||
@@ -141,17 +169,53 @@ export class Ordnance {
       const s = e.c?.s ?? e.s,
         frame = this.track.at(s);
       if (fire) {
-        const size = big ? 2.2 : 0.92;
+        const size = big ? 3.13 : 2.01;
+        this.blasts.push({ p: pos.clone(), t: 0, size, u: frame.u });
+        for (let j = 0; j < 13; j++) {
+          const v = frame.r
+            .clone()
+            .multiplyScalar(rand() * 21 - 10)
+            .addScaledVector(frame.f, rand() * 19 - 9)
+            .addScaledVector(frame.u, 1 + rand() * 6);
+          this.wake.puff(
+            pos.clone(),
+            v,
+            1.32 + rand() * 2.33,
+            0.48,
+            j % 3 ? 0x382c27 : 0x9d6948,
+            0.74 + rand() * 1.32,
+          );
+        }
         for (let j = 0; j < (big ? 11 : 5); j++) {
           const obj = this.fires[this.count++ % this.fires.length];
           obj.userData = {
             p: pos.clone(),
             dir: new V(rand() * 2 - 1, rand() * 1.66, rand() * 2 - 1),
-            size: size * (0.46 + rand() * 0.49),
+            size: size * (0.49 + rand() * 0.51),
             age: -rand() * 0.093,
-            duration: 0.55 + rand() * 0.5,
+            duration: 0.62 + rand() * 0.51,
           };
         }
+      }
+      if (!fire && e.impact) {
+        const dir = frame.f
+          .clone()
+          .multiplyScalar((e.c.v || 0) * 0.72)
+          .addScaledVector(frame.u, 2);
+        this.wake.puff(pos.clone(), dir, 0.89, 0.63, 0x82786c, 0.42);
+        this.chip(pos, dir.clone(), s, "hit", 0.1);
+        for (let i = 0; i < 6; i++)
+          this.chip(
+            pos,
+            dir
+              .clone()
+              .addScaledVector(frame.r, rand() * 31 - 15)
+              .addScaledVector(frame.u, rand() * 13)
+              .addScaledVector(frame.f, -rand() * 17),
+            s,
+            "spark",
+            0.18 + rand() * 0.18,
+          );
       }
       for (
         let j = 0;
@@ -174,11 +238,12 @@ export class Ordnance {
       }
     }
   }
-  render(dt) {
+  render(dt, models) {
+    this.jet.render(dt, models);
     this.flare.intensity *= Math.exp(-dt * 33);
     const bright = this.bright,
       shard = this.shard;
-    bright.count = shard.count = 0;
+    this.ring.count = this.missiles.count = bright.count = shard.count = 0;
     function stamp(m, p, v, x, y, z, color) {
       if (m.count >= m.instanceMatrix.count) return;
       temp.position.copy(p);
@@ -189,12 +254,121 @@ export class Ordnance {
       m.setMatrixAt(m.count, temp.matrix);
       m.setColorAt(m.count++, new T.Color(color));
     }
+    this.blasts = this.blasts.filter((b) => {
+      const t = (b.t += dt) / 0.42;
+      if (t >= 1) return false;
+      const r = b.size * (0.4 + Math.sqrt(t) * 2.23);
+      stamp(
+        this.ring,
+        b.p,
+        b.u,
+        r,
+        r,
+        1,
+        new T.Color(1, 0.43, 0.086).multiplyScalar((1 - t) ** 3),
+      );
+      if (t < 0.32)
+        stamp(
+          bright,
+          b.p,
+          b.u,
+          r * 0.78,
+          r * 0.78,
+          r * 0.93,
+          new T.Color(4, 1.42, 0.193).multiplyScalar(1 - t / 0.32),
+        );
+      return true;
+    });
+    this.pulses = this.pulses.filter((a) => {
+      const b = a.e,
+        heavy = b.rocket || b.kind === "shell" || b.kind === "scatter";
+      const t = (a.t += dt) / (heavy ? 0.113 : 0.069);
+      if (t >= 1) return false;
+      const start = this.race.muzzle(b.owner, b.side);
+      const frame = this.track.at(b.owner.s);
+      const blue = ["laser", "rail", "pulse"].includes(b.kind);
+      const tint = blue
+        ? new T.Color(0.21, 1.51, 4)
+        : new T.Color(4, 1.36, 0.149);
+      const w = (heavy ? 0.39 : 0.247) * (1 - t);
+      for (let i = 0; i < 6; i++) {
+        const dir = b.d
+          .clone()
+          .multiplyScalar(0.72)
+          .addScaledVector(frame.r, 0.74 * Math.cos(i * 1.047))
+          .addScaledVector(frame.u, 0.74 * Math.sin(i * 1.047));
+        stamp(
+          bright,
+          start.clone().addScaledVector(dir, w * 1.54),
+          dir,
+          w * 0.37,
+          w * 0.37,
+          w * 2.36,
+          tint,
+        );
+      }
+      stamp(
+        bright,
+        start.clone().addScaledVector(b.d, w * 2),
+        b.d,
+        w,
+        w,
+        w * 3.94,
+        tint,
+      );
+      this.flare.color.copy(tint);
+      this.flare.position.copy(start).addScaledVector(frame.u, 0.22);
+      this.flare.intensity = (heavy ? 19 : 7) * (1 - t);
+      return true;
+    });
     // Keep short, fading sections of the actual swept path, including the last step into the impact.
     for (const t of this.race.trails) {
       const delta = t.to.clone().sub(t.from),
         span = delta.length();
       if (span < 0.001) continue;
-      const radius = 0.035 * (1 - t.age / 0.035);
+      const beam = t.kind === "laser" || t.kind === "rail";
+      const glow = beam || t.kind === "pulse";
+      const radius =
+        (beam ? 0.132 : t.kind === "scatter" ? 0.032 : 0.055) *
+        (1 - t.age / t.life);
+      if (beam) {
+        const color =
+          t.kind === "rail"
+            ? new T.Color(1.07, 0.034, 2.08)
+            : new T.Color(0.009, 0.376, 1.37);
+        for (let i = 0; i < 10; i++) {
+          const p = t.from.clone().lerp(t.to, (i + 0.5) * 0.1);
+          stamp(
+            bright,
+            p,
+            delta,
+            radius * 1.28,
+            radius * 1.28,
+            span * 0.112,
+            color,
+          );
+          stamp(
+            bright,
+            p,
+            delta,
+            radius * 0.51,
+            radius * 0.51,
+            span * 0.109,
+            0xeeffff,
+          );
+        }
+        for (let j = 1; j <= 4; j++)
+          stamp(
+            this.ring,
+            t.from.clone().lerp(t.to, (t.age / t.life) * 0.61 + j * 0.073),
+            delta,
+            radius * (2 + j * 0.51),
+            radius * (2 + j * 0.51),
+            1.21,
+            color,
+          );
+        continue;
+      }
       stamp(
         bright,
         t.from.clone().lerp(t.to, 0.5),
@@ -202,22 +376,34 @@ export class Ordnance {
         radius,
         radius,
         span * 0.57,
-        t.age < 0.015 ? 0xffc448 : 0xff6c18,
+        glow
+          ? t.kind === "rail"
+            ? 0xa648ff
+            : 0x19baff
+          : t.age < 0.02
+            ? 0xffdb68
+            : 0xff7926,
       );
     }
     for (const b of this.race.bullets) {
-      if (b.rocket) {
-        stamp(shard, b.p, b.d, 0.18, 0.18, 0.81, 0x44505d);
+      if (b.kind === "flame") continue;
+      if (b.rocket || b.kind === "shell") {
+        stamp(this.missiles, b.p, b.d, 1, 1, 0.99, 0x485561);
         stamp(
-          bright,
-          b.p.clone().addScaledVector(b.d, -0.84),
+          this.missiles,
+          b.p.clone().addScaledVector(b.d, 0.509),
           b.d,
-          0.135,
-          0.135,
-          0.65,
-          0xff9620,
+          0.61,
+          0.61,
+          0.21,
+          0xff641c,
         );
-        this.chip(b.p, b.d.clone().multiplyScalar(-3), b.s, "spark", 0.17);
+        const tail = b.p.clone().addScaledVector(b.d, -0.368);
+        stamp(shard, tail, b.d, 0.059, 0.613, 0.338, 0x35363a);
+        stamp(shard, tail, b.d, 0.607, 0.059, 0.338, 0x35363a);
+      } else if (b.kind === "pulse") {
+        stamp(this.ring, b.p, b.d, 0.367, 0.367, 1.4, 0x76edff);
+        stamp(bright, b.p, b.d, 0.23, 0.23, 0.47, 0x775bff);
       } else {
         stamp(bright, b.p, b.d, 0.054, 0.054, 1.9, 0xffd65c);
         stamp(bright, b.p, b.d, 0.025, 0.025, 2.1, 0xfffeeb);
@@ -235,7 +421,10 @@ export class Ordnance {
         b.p.addScaledVector(f.u, 0.04 - height);
       }
       const t = clamp(b.t / b.life);
-      if (b.type === "flash") {
+      if (b.type === "hit") {
+        const r = 0.55 * (1 - t);
+        stamp(bright, b.p, b.v, r, r, r * 1.7, new T.Color(3, 1.4, 0.39));
+      } else if (b.type === "flash") {
         const size = (1 - t) * 0.137;
         stamp(
           bright,
@@ -253,8 +442,8 @@ export class Ordnance {
           b.v,
           0.028 * (1 - t),
           0.028 * (1 - t),
-          Math.min(0.38, b.v.length() * 0.015),
-          t < 0.35 ? 0xffed84 : 0xff6109,
+          Math.min(0.72, b.v.length() * 0.025),
+          t < 0.31 ? new T.Color(3.2, 1.43, 0.24) : 0xff6109,
         );
       } else {
         const size = b.type === "brass" ? 0.035 : 0.085;
@@ -270,7 +459,7 @@ export class Ordnance {
       }
     }
     this.chips = this.chips.filter((b) => b.t < b.life);
-    for (const m of [bright, shard]) {
+    for (const m of [bright, shard, this.ring, this.missiles]) {
       m.instanceMatrix.needsUpdate = true;
       if (m.instanceColor) m.instanceColor.needsUpdate = true;
     }
@@ -280,6 +469,7 @@ export class Ordnance {
       fx.age += dt;
       const t = fx.age / fx.duration;
       m.visible = t > 0 && t < 1;
+      m.renderOrder = 1;
       if (!m.visible) continue;
       m.material.uniforms.life.value = t;
       m.position

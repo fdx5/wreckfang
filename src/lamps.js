@@ -1,0 +1,203 @@
+import * as T from "three";
+import { builds } from "./race.js";
+
+// One depth-tested halo batch per car. Orient each quad in view space, but
+// retain the physical lamp's axis and cut the glare at grazing angles.
+export function lamps(root, kit, player) {
+  const { mats, shell } = root.userData;
+  const warm = [0, 1, 4, 5, 7].includes(kit);
+  const beam = warm ? 0xffdb9e : 0xc5eaff;
+  const { front, rear } = builds[kit];
+  const braking = { value: 0 },
+    on = { value: 1 };
+  const geometry = new T.BufferGeometry();
+  const anchors = [],
+    corners = [],
+    index = [];
+  for (const side of [-1, 1]) {
+    const [x, y] = front;
+    for (const [a, b, z] of [
+      [x, y, kit === 2 ? -2.15 : -2.32],
+      [...rear, kit === 2 ? 2.42 : 2.34],
+    ]) {
+      const start = anchors.length / 3;
+      for (const [u, v] of [
+        [-1, -1],
+        [1, -1],
+        [1, 1],
+        [-1, 1],
+      ]) {
+        anchors.push(a * side, b, z);
+        corners.push(u, v);
+      }
+      index.push(
+        start,
+        start + 1,
+        start + 2,
+        start,
+        start + 2,
+        start + 3,
+        start,
+      );
+    }
+  }
+  geometry.setAttribute("position", new T.Float32BufferAttribute(anchors, 3));
+  geometry.setAttribute("corner", new T.Float32BufferAttribute(corners, 2));
+  geometry.setIndex(index);
+  const flare = new T.Mesh(
+    geometry,
+    new T.ShaderMaterial({
+      transparent: true,
+      depthWrite: false,
+      blending: T.AdditiveBlending,
+      uniforms: { braking, on, beam: { value: new T.Color(beam) } },
+      vertexShader: `
+ attribute vec2 corner;
+ uniform float braking;
+ varying float back,angle;
+ varying vec2 coords;
+ void main(){
+   back=step(0.,position.z);coords=corner;
+   vec4 center=modelViewMatrix*vec4(position,1.);
+   vec3 direction=normalize(modelViewMatrix[2].xyz)*sign(position.z);
+   angle=smoothstep(.09,.87,dot(direction,normalize(-center.xyz)));
+   center.xy+=corner*vec2(1.21,.72)*mix(1.,.48+.39*braking,back);
+   center.z+=.095;
+   gl_Position=projectionMatrix*center;
+ }`,
+      fragmentShader: `
+ uniform float braking,on;
+ uniform vec3 beam;
+ varying float back,angle;
+ varying vec2 coords;
+ void main(){
+  float d=length(coords*vec2(1.62,1.));
+  float lens=exp(-7.*d)+.128*exp(-3.9*d);
+  float streak=exp(-abs(coords.y)*92.)*pow(max(0.,1.-abs(coords.x)),3.);
+  vec3 color=mix(beam*1.85,vec3(1.,.027,.003)*(.8+braking*2.4),back);
+  gl_FragColor=vec4(color,angle*on*(lens+.26*streak));
+  #include <colorspace_fragment>
+ }`,
+    }),
+  );
+  flare.renderOrder = 3;
+  shell.add(flare);
+  // Red running lights and separate high-intensity stop emitters. Headlights
+  // keep the same output when the driver brakes.
+  mats.light.onBeforeCompile = (shader) => {
+    shader.uniforms.braking = braking;
+    shader.fragmentShader =
+      "uniform float braking;\n" +
+      shader.fragmentShader.replace(
+        "#include <color_fragment>",
+        `
+    #include <color_fragment>
+    if(vColor.g<.09 && vColor.r>.2){
+       bool stopOnly=vColor.r<.36;
+       diffuseColor.rgb*=stopOnly?(.22+braking*20.):(1.65+braking*3.2);
+       diffuseColor.gb+=vec2(.052,.012)*braking;
+    }else diffuseColor.rgb*=2.04;
+    `,
+      );
+  };
+  const heads = [];
+  let spill;
+  if (player) {
+    for (const s of [-1, 1]) {
+      const lamp = new T.SpotLight(beam, 186, 32, 0.325, 0.78, 2);
+      lamp.position.set(s * front[0], front[1], -2.41);
+      lamp.target.position.set(s * 1.38, -0.5, -13.7);
+      root.add(lamp, lamp.target);
+      heads.push(lamp);
+    }
+    spill = new T.PointLight(0xff1b07, 1.26, 3.9);
+    spill.position.set(0, 0.64, 2.68);
+    root.add(spill);
+  }
+  root.userData.setLamps = (c, fade) => {
+    braking.value = c.braking ? 1 : 0;
+    on.value = c.dead ? 0 : 1 - fade;
+    flare.visible = on.value > 0.05;
+    mats.light.color.setScalar(c.dead ? 0.015 : 1);
+    for (const lamp of heads) lamp.intensity = c.dead ? 0 : 186;
+    if (spill) spill.intensity = c.dead ? 0 : c.braking ? 10.8 : 1.26;
+  };
+}
+
+export function optics(kit, { box, cyl, add, finish, shell }) {
+  const {
+    front: [x, y],
+    rear: [rx, ry],
+  } = builds[kit];
+  const ring = (x, y, z, r, col, m = "trim") =>
+    add(new T.TorusGeometry(r, 0.009, 6, 24), col, x, y, z, 0, 0, 0, m);
+  const projector = (x, y, z, r) => {
+    ring(x, y, z, r, 0xb7bfc4);
+    ring(x, y, z - 0.004, r * 0.75, 0x343342);
+    cyl(0xfff5e8, x, y, z - 0.005, r * 0.41, 0.019, "z", "light");
+    for (let j = -2; j <= 2; j++)
+      box(
+        0x938b71,
+        x + j * r * 0.316,
+        y,
+        z - 0.007,
+        0.003,
+        r * (1.52 - j * j * 0.15),
+        0.004,
+      );
+  };
+  for (const s of [-1, 1]) {
+    if (kit === 0)
+      for (const k of [0.58, 0.778]) projector(s * k, y, -2.298, 0.082);
+    else if (kit === 1) {
+      for (const k of [0.746, 0.895]) projector(s * k, y, -2.311, 0.073);
+      for (let j = 0; j < 3; j++)
+        box(
+          0x940307,
+          s * rx,
+          0.93 + j * 0.124,
+          2.341,
+          0.126,
+          0.032,
+          0.01,
+          0,
+          "light",
+        );
+    } else if (kit === 2) {
+      for (const k of [0.551, 0.851]) {
+        const h = 0.727 + 0.088 * (k - 0.551);
+        ring(s * k, h, 2.39, 0.064, 0xada29b);
+        cyl(0x940307, s * k, h, 2.396, 0.054, 0.012, "z", "light");
+        for (let j = 0; j < 9; j++)
+          box(0x5e0d12, s * k, h + (j - 4) * 0.012, 2.404, 0.093, 0.003, 0.003);
+      }
+    } else {
+      projector(s * x, y, -2.321, kit === 3 ? 0.086 : 0.129);
+      ring(s * rx, ry, 2.295, kit === 6 ? 0.119 : 0.085, 0x857a6d);
+      cyl(
+        0x940307,
+        s * rx,
+        ry,
+        2.3,
+        kit === 6 ? 0.083 : 0.052,
+        0.012,
+        "z",
+        "light",
+      );
+    }
+  }
+  const [h, z, w] = [
+    [0.95, 2.25, 0.54],
+    [1.271, 2.33, 0.56],
+    [0.846, 2.369, 0.73],
+    [0.596, 2.297, 0.29],
+    [0.765, 2.275, 0.28],
+    [0.762, 2.265, 0.3],
+    [1.16, 2.39, 0.72],
+    [0.996, 2.235, 0.48],
+  ][kit];
+  box(0x241015, 0, h, z, w + 0.025, 0.049, 0.038, 0.012);
+  for (let j = -6; j <= 6; j++)
+    box(0x940307, (j * w) / 13, h, z + 0.021, w / 15, 0.027, 0.01, 0, "light");
+  finish(shell);
+}

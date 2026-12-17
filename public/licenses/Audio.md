@@ -25,3 +25,17 @@ All additional recordings use the same CC0 1.0 license. Clips were selected, nor
 | rupture.wav | explosion_crunch_004_48kHz_16bit_1.98s_b6838d5c_s04.wav | Kenney, [Sci-fi Sounds](https://kenney.nl/assets/sci-fi-sounds) |
 
 The last three rows are from the same 150 Combat Sound Effects archive listed above.
+
+## New in 0.4
+
+The music and combat sounds below are [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/). The combat samples come from the same 150 Combat Sound Effects collection. They were trimmed, faded, peak normalized and resampled to mono 24 kHz PCM.
+
+| Output files | Source files in the same order | Credit |
+| --- | --- | --- |
+| roadway.mp3 | super_wreck_roadway_loop.wav, loudness adjusted and encoded as stereo MP3 | Umplix, [Super Wreck Roadway](https://opengameart.org/content/super-wreck-roadway) |
+| coil.wav, vent.wav, breach.wav, hammer.wav, flash.wav, whip.wav | HeavyZap_s01.wav, GravityBomb_02_s01.wav, Break_02_s01.wav, Impact_01_s01.wav, HeavyShot_01_s01.wav, ZapLauncher_02_s01.wav | Cosmo Myzrail Gorynych, [CoMiGo’s Bleeps and Bloops](https://comigo.itch.io/bleeps-n-bloops) |
+| blastwave.wav, boom.wav | explosion_crunch_002_48kHz_16bit_1.26s_e0852ce0_s04.wav, low_frequency_explosion_001_48kHz_16bit_1s_a63b8c61_s04.wav | Kenney, [Sci-fi Sounds](https://kenney.nl/assets/sci-fi-sounds) |
+
+### V8 recordings under CC BY-SA 4.0
+
+power.wav and coast.wav are adapted from Acc_05570.wav and Dec_05581.wav respectively in [Generic V8 Engine Sound](https://opengameart.org/content/generic-v8-engine-sound) by DerMeehdrescher / Meehdrescher Studios. The original files and both adaptations are licensed under [Creative Commons Attribution-ShareAlike 4.0 International](https://creativecommons.org/licenses/by-sa/4.0/). Changes include downmixing to mono, resampling to 24 kHz PCM, DC offset removal and peak normalization.

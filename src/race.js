@@ -83,10 +83,158 @@ export const tracks = [
   ],
 ];
 export const kits = [
-  ["바이퍼 GT", "머슬카  •  드리프트 특화", 76, 12.8, 1, 108],
-  ["바하 V8", "픽업  •  비포장과 충각에 강함", 70, 12.3, 0.9, 149],
-  ["팬텀 RS", "스포츠카  •  가속과 최고속", 81, 14.1, 1.08, 88],
+  ["바이퍼 GT", "머슬카  •  드리프트 특화", 76, 12.8, 1, 270],
+  ["바하 V8", "픽업  •  비포장과 충각에 강함", 70, 12.3, 0.9, 373],
+  ["팬텀 RS", "스포츠카  •  가속과 최고속", 81, 14.1, 1.08, 220],
+  ["에어로 X1", "포뮬러  •  포장도로와 고속 선회", 86, 15.2, 1.18, 186],
+  ["더스트 잭", "버기  •  험로와 빠른 방향 전환", 73, 14.9, 1.12, 239],
+  ["헬벤트 32", "핫로드  •  직선 가속과 긴 슬라이드", 83, 16.1, 0.91, 251],
+  ["골리앗 6×6", "헤비 트럭  •  중장갑과 충각", 65, 10.9, 0.85, 486],
+  ["스위치 RX", "랠리 해치  •  복합 노면과 급선회", 78, 13.7, 1.15, 294],
 ];
+// Suspension, tyres, weapon mounts and lamps are shared between the simulation and renderer.
+export const builds = [
+  // mass, height, dirt grip, dirt pace, response, drift, engine, default weapon, suspension travel
+  [1, 1.46, 0.76, 0.86, 11, 0.437, 1, 0, 1],
+  [1.42, 2.12, 1.02, 0.99, 8.7, 0.318, 0.79, 3, 1.52],
+  [0.86, 1.32, 0.66, 0.803, 13, 0.395, 1.28, 2, 0.58],
+  [0.71, 1.09, 0.54, 0.763, 14.7, 0.232, 1.51, 4, 0.33],
+  [0.81, 1.68, 1.13, 1.01, 15.5, 0.387, 1.16, 1, 1.91],
+  [1.09, 1.62, 0.68, 0.81, 9.4, 0.495, 0.91, 5, 1.22],
+  [1.85, 2.73, 0.97, 0.95, 7.2, 0.254, 0.67, 6, 1.38],
+  [0.96, 1.72, 1.04, 0.983, 13.8, 0.352, 1.08, 7, 0.92],
+].map(
+  ([mass, height, dirt, pace, steer, angle, engine, weapon, travel], i) => ({
+    mass,
+    height,
+    dirt,
+    pace,
+    steer,
+    angle,
+    engine,
+    weapon,
+    travel,
+    // offset, elevation, visual length
+    mount: [
+      [1.016, 1.21, 1.0],
+      [0.67, 1.486, 1.1],
+      [0.856, 0.588, 0.43],
+      [0.265, 0.493, 0.68],
+      [0.527, 0.827, 0.93],
+      [0.518, 1.09, 0.81],
+      [0.786, 1.39, 1.05],
+      [0.593, 0.853, 0.59],
+    ][i],
+    front: [
+      [0.68, 0.726],
+      [0.825, 1.04],
+      [0.756, 0.684],
+      [0.79, 0.26],
+      [0.58, 0.692],
+      [0.625, 0.756],
+      [0.79, 0.932],
+      [0.73, 0.88],
+    ][i],
+    rear: [
+      [0.66, 0.749],
+      [0.898, 1.06],
+      [0.705, 0.73],
+      [0.47, 0.59],
+      [0.59, 0.761],
+      [0.502, 0.72],
+      [0.896, 0.987],
+      [0.755, 0.904],
+    ][i],
+    exhaust: [
+      [0.67, 0.28],
+      [0.626, 0.46],
+      [0.16, 0.49],
+      [0.118, 0.41],
+      [0.324, 0.533],
+      [0.432, 0.413],
+      [0.634, 0.67],
+      [0.56, 0.387],
+    ][i],
+    axle: [1.47, 1.47, 1.47, 1.619, 1.354, 1.389, 1.837, 1.317][i],
+    rim: [0.444, 0.552, 0.414, 0.407, 0.535, 0.528, 0.554, 0.413][i],
+    width: [0.973, 0.945, 0.973, 1.028, 1.025, 0.951, 0.97, 0.906][i],
+  }),
+);
+export const arsenal = [
+  {
+    name: "머신건",
+    kind: "gun",
+    interval: 0.093,
+    heat: 0.091,
+    speed: 203,
+    power: 6,
+    range: 150,
+  },
+  {
+    name: "화염방사기",
+    kind: "flame",
+    interval: 0.074,
+    heat: 0.061,
+    speed: 74,
+    power: 11,
+    range: 15,
+  },
+  {
+    name: "레이저포",
+    kind: "laser",
+    interval: 0.92,
+    heat: 0.51,
+    speed: 1300,
+    power: 37,
+    range: 130,
+  },
+  {
+    name: "샷건",
+    kind: "scatter",
+    interval: 0.79,
+    heat: 0.395,
+    speed: 178,
+    power: 5,
+    range: 34,
+  },
+  {
+    name: "레일건",
+    kind: "rail",
+    interval: 1.52,
+    heat: 0.63,
+    speed: 1600,
+    power: 51,
+    range: 168,
+  },
+  {
+    name: "쌍열포",
+    kind: "twin",
+    interval: 0.285,
+    heat: 0.158,
+    speed: 159,
+    power: 11,
+    range: 105,
+  },
+  {
+    name: "고폭포",
+    kind: "shell",
+    interval: 1.83,
+    heat: 0.61,
+    speed: 77,
+    power: 48,
+    range: 83,
+  },
+  {
+    name: "펄스포",
+    kind: "pulse",
+    interval: 1.15,
+    heat: 0.397,
+    speed: 119,
+    power: 19,
+    range: 72,
+  },
+];
+const missile = { kind: "rocket", speed: 107, power: 56, range: 153 };
 export const paint = [
   0x243447, 0xe74718, 0xfbb416, 0x167ccc, 0x28b090, 0xe5e7d7, 0xae274b,
   0x7841b0,
@@ -120,6 +268,13 @@ export class Circuit {
           .sub(tangent(i - 6))
           .dot(r) / 12;
       const dirt = tracks[id][3].some(([a, b]) => i / n > a && i / n < b);
+      // Temporary barriers taper across the shoulder. Signed metres taken
+      // from the right (+) or left (-) side of the course.
+      const workStart = [1092, 624, 852][id],
+        meters = i - workStart;
+      const taper = clamp(Math.min(meters, 187 - meters) / 49);
+      const works =
+        (id === 1 ? -1 : 1) * 3.46 * taper * taper * (3 - 2 * taper);
       const bank = clamp(-k * 8, -0.145, 0.145);
       r.y = bank;
       r.normalize();
@@ -131,6 +286,7 @@ export class Circuit {
         f,
         k,
         dirt,
+        works,
         q: new Quaternion().setFromRotationMatrix(
           new Matrix4().makeBasis(r, u, f.clone().negate()),
         ),
@@ -179,14 +335,17 @@ function driver(i, kit, random) {
     accel,
     grip,
     maxHP,
-    mass: [1, 1.42, 0.86][kit],
-    height: [1.46, 2.11, 1.24][kit],
+    mass: builds[kit].mass,
+    height: builds[kit].height,
     item: i ? null : "shield",
     guard: 0,
     shield: 0,
     jam: 0,
     deflect: 0,
     slide: 0,
+    tail: 0,
+    tailRate: 0,
+    scrub: 0,
     throttle: 0,
     charge: 0,
     kick: 0,
@@ -196,6 +355,10 @@ function driver(i, kit, random) {
     hitForce: 0,
     wounds: {},
     burn: 0,
+    weapon: builds[kit].weapon,
+    ignite: 0,
+    incendiary: null,
+    smolder: 0,
     destroyed: 0,
     clean: 0,
     off: false,
@@ -214,7 +377,7 @@ function driver(i, kit, random) {
     boost: 100,
     turbo: false,
     draft: false,
-    lock: 0,
+    thrust: 0,
     gun: i ? 2 + random() * 5 : 0,
     rocket: 0,
     heat: 0,
@@ -249,7 +412,9 @@ export class Race {
     this.laps = laps;
     this.goal = laps * course.length;
     this.t = -3.6;
-    this.cars = names.map((_, i) => driver(i, i ? i % 3 : kit, random));
+    this.cars = names.map((_, i) =>
+      driver(i, i === 0 ? kit : i === kit ? 0 : i, random),
+    );
     this.player = this.cars[0];
     this.bullets = [];
     this.trails = [];
@@ -260,7 +425,9 @@ export class Race {
     this.pads = Array.from({ length: 8 }, (_, i) =>
       [-1, 1].map((side, j) => ({
         s: Math.round(course.length * (0.067 + i * 0.12)),
-        x: side * (i % 2 ? 4.7 : 3.1),
+        x:
+          side * (i % 2 ? 4.7 : 3.1) -
+          course.at(Math.round(course.length * (0.067 + i * 0.12))).works * 0.5,
         type: ["shield", "repair", "emp"][(i + j + course.id) % 3],
         ready: 0,
       })),
@@ -301,8 +468,7 @@ export class Race {
     const speed = min(
       c.top,
       Math.sqrt(
-        (42 * c.grip * (turn.dirt ? [0.76, 1.02, 0.66][c.kit] : 1)) /
-          turn.curve,
+        (42 * c.grip * (turn.dirt ? builds[c.kit].dirt : 1)) / turn.curve,
       ),
     );
     const brakeDist =
@@ -332,7 +498,8 @@ export class Race {
       c.hp = min(c.maxHP, c.hp + 42);
       c.heat = 0;
       c.hot = false;
-      c.burn = 0;
+      c.burn = c.ignite = c.smolder = 0;
+      c.incendiary = null;
     } else {
       for (const rival of this.cars) {
         if (
@@ -393,10 +560,21 @@ export class Race {
         );
     }
   }
-  hit(c, amount, part, source, impact = null) {
+  hit(c, amount, part, source, impact = null, kind = "contact") {
     if (c.dead || c.ghost || c.finish) return;
     if (c.shield) amount = this.absorb(c, amount, source, impact);
     if (!amount) return false;
+    // A focused burst can strip a panel before the chassis itself is in danger.
+    // Only rounds that pass the shield benefit from an exposed section.
+    const breach = !!impact && c.parts.includes(part);
+    if (breach) amount = Math.round(amount * 1.33);
+    if (kind === "flame") {
+      c.ignite = 1.45;
+      c.incendiary = source;
+    }
+    if (kind === "burn") {
+      amount = min(amount, c.hp);
+    }
     c.wounds[part] = (c.wounds[part] || 0) + amount;
     c.hitSide =
       part === "left"
@@ -409,10 +587,18 @@ export class Race {
     c.hitForce = clamp(amount / 30, 0.22, 1.25);
     c.hp = max(0, c.hp - amount);
     if (c.hp < c.maxHP * 0.28) c.burn = 1;
-    if (impact) c.side += (c.hitSide * min(5, amount * 0.098)) / c.mass;
+    if (impact) {
+      const lateral = impact.clone().sub(this.pos(c)).dot(this.track.at(c.s).r);
+      if (abs(lateral) > 0.17) c.hitSide = -sign(lateral);
+      c.side += (c.hitSide * min(5, amount * 0.125)) / c.mass;
+    }
     if (c.hp === 0) c.side = 0;
-    c.damage = 0.28;
-    this.emit("hit", { c, source, amount, part, impact });
+    if (kind !== "burn") c.damage = 0.28;
+    this.emit("hit", { c, source, amount, part, impact, breach, kind });
+    if (c.hp > 0 && c.wounds[part] >= 30 && !c.parts.includes(part)) {
+      c.parts.push(part);
+      this.emit("shed", { c, part, source });
+    }
     const fraction = c.hp / c.maxHP;
     const count =
       fraction <= 0
@@ -445,7 +631,7 @@ export class Race {
       if (c.parts.length >= count) break;
       if (!c.parts.includes(p)) {
         c.parts.push(p);
-        this.emit("shed", { c, part: p });
+        this.emit("shed", { c, part: p, source });
       }
     }
     if (!c.hp) {
@@ -455,16 +641,19 @@ export class Race {
       c.v *= 0.32;
       c.side = 0;
       c.turbo = false;
+      c.thrust = 0;
       c.drift = false;
-      this.emit("wreck", { c });
+      c.tail = c.tailRate = c.scrub = 0;
+      this.emit("wreck", { c, source });
     }
   }
   // A trigger pull creates one ballistic round in world space. No target search or steering.
   muzzle(c, side) {
     const frame = this.track.at(c.s);
-    return this.pos(c, side ? [1.21, 1.473, 1.033][c.kit] : 1.12)
-      .addScaledVector(frame.f, 2.35 * cos(c.yaw) - side * 1.016 * sin(c.yaw))
-      .addScaledVector(frame.r, side * 1.016 * cos(c.yaw) + 2.35 * sin(c.yaw));
+    const [offset, h] = builds[c.kit].mount;
+    return this.pos(c, side ? h : 1.12)
+      .addScaledVector(frame.f, 2.35 * cos(c.yaw) - side * offset * sin(c.yaw))
+      .addScaledVector(frame.r, side * offset * cos(c.yaw) + 2.35 * sin(c.yaw));
   }
   fire(c, direction, rocket = false) {
     if (
@@ -479,105 +668,260 @@ export class Race {
     const frame = this.track.at(c.s);
     const d = direction.clone().normalize();
     if (d.dot(frame.f) < 0.42) return false;
+    const weapon = rocket ? missile : arsenal[c.weapon];
     const side = rocket ? 0 : c.barrel;
     const p = this.muzzle(c, side);
     if (rocket) c.rocket = 5.5;
     else {
       c.barrel *= -1;
-      c.heat = clamp(c.heat + 0.091);
+      c.heat = clamp(c.heat + weapon.heat);
       if (c.heat >= 1) c.hot = true;
-      const spread = 0.0015 + c.heat ** 2 * 0.021;
+      const spread = weapon.kind === "gun" ? 0.0015 + c.heat ** 2 * 0.018 : 0;
       d.addScaledVector(frame.r, (this.random() - 0.5) * spread)
         .addScaledVector(frame.u, (this.random() - 0.5) * spread)
         .normalize();
-      c.gun = 0.093;
+      c.gun = weapon.interval;
     }
-    const bullet = {
-      owner: c,
-      p,
-      d,
-      speed: (rocket ? 97 : 188) + c.v * 0.7,
-      age: 0,
-      rocket,
-      side,
-      s: c.s + 2.35,
-    };
-    this.bullets.push(bullet);
-    this.emit("shot", bullet);
+    const count =
+      weapon.kind === "scatter" ? 11 : weapon.kind === "twin" ? 2 : 1;
+    for (let i = 0; i < count; i++) {
+      const dir = d.clone();
+      if (i && weapon.kind === "scatter") {
+        const a = i * 2.4 + this.random() * 0.39,
+          r = 0.128 * Math.sqrt(i / count);
+        dir
+          .addScaledVector(frame.r, cos(a) * r)
+          .addScaledVector(frame.u, sin(a) * r * 0.65)
+          .normalize();
+      }
+      const twin = weapon.kind === "twin" && i === 1;
+      const point = twin ? this.muzzle(c, -side) : p.clone();
+      const bullet = {
+        owner: c,
+        p: point,
+        d: dir,
+        speed: weapon.speed + c.v * 0.79,
+        age: 0,
+        rocket,
+        side: twin ? -side : side,
+        s: c.s + 2.35,
+        weapon,
+        kind: weapon.kind,
+        travel: 0,
+      };
+      this.bullets.push(bullet);
+      if (!i || twin) this.emit("shot", bullet);
+    }
     return true;
   }
+  blast(b, direct) {
+    this.emit("impact", b);
+    if (!b.rocket && b.kind !== "shell") return;
+    for (const c of this.cars) {
+      if (c === b.owner || c === direct || c.dead || c.ghost || c.finish)
+        continue;
+      const dist = this.pos(c, 0.78).distanceTo(b.p);
+      if (dist >= 4.6) continue;
+      const amount = Math.ceil(24 * (1 - dist / 4.6));
+      this.hit(
+        c,
+        amount,
+        c.x > b.owner.x ? "left" : "right",
+        b.owner,
+        b.p.clone(),
+        "blast",
+      );
+    }
+  }
   projectiles(dt) {
-    this.trails = this.trails.filter((t) => (t.age += dt) < 0.035);
+    this.trails = this.trails.filter((t) => (t.age += dt) < t.life);
     for (const b of this.bullets) {
       b.age += dt;
-      const before = b.p.clone();
-      b.p = b.p.clone().addScaledVector(b.d, dt * b.speed);
-      if (!b.rocket && this.trails.length < 100)
-        this.trails.push({ from: before, to: b.p, age: 0 });
-      const road = this.track.at(b.s);
-      b.s += dt * b.speed * b.d.dot(road.f);
-      const local = b.p.clone().sub(this.track.point(b.s));
-      const y = local.dot(road.u);
-      if (y < 0.02 || (abs(local.dot(road.r)) > 9.3 && y < 0.9)) {
-        this.emit("impact", b);
-        b.age = 2;
-        continue;
-      }
-      for (const c of this.cars) {
-        if (c === b.owner || c.dead || c.finish || c.ghost) continue;
-        const frame = this.track.at(c.s),
-          center = this.pos(c, (c.height + 0.08) / 2);
-        if (b.p.distanceToSquared(center) > 20) continue;
-        const delta = b.p.clone().sub(center),
-          start = before.clone().sub(center);
-        const right = frame.r
-          .clone()
-          .multiplyScalar(cos(c.yaw))
-          .addScaledVector(frame.f, -sin(c.yaw));
-        const forward = frame.f
-          .clone()
-          .multiplyScalar(cos(c.yaw))
-          .addScaledVector(frame.r, sin(c.yaw));
-        let lo = 0,
-          hi = 1,
-          part = "rear";
-        for (const [axis, w, minus, plus] of [
-          [forward, 2.28, "rear", "front"],
-          [right, 1.04, "left", "right"],
-          [frame.u, (c.height - 0.08) / 2, "rear", "hood"],
-        ]) {
-          const x = start.dot(axis),
-            v = delta.dot(axis) - x;
-          if (abs(v) < 1e-8) {
-            if (abs(x) > w) hi = -1;
-            continue;
-          }
-          const t0 = (-w - x) / v,
-            t1 = (w - x) / v;
-          if (min(t0, t1) > lo) {
-            lo = min(t0, t1);
-            part = v > 0 ? minus : plus;
-          }
-          hi = min(hi, max(t0, t1));
-        }
-        if (lo <= hi) {
-          b.p.lerp(before, 1 - lo);
-          b.age = 2;
-          const guarded = c.shield > 0;
-          this.hit(
-            c,
-            b.rocket ? 44 : b.owner.id ? 4 : 6,
-            part,
-            b.owner,
-            b.p.clone(),
+      // Substep precise beams as well as pellets to avoid tunnelling through a car.
+      const beam = b.kind === "laser" || b.kind === "rail";
+      const from = b.p.clone();
+      const distance = beam
+        ? b.weapon.range
+        : Math.min(
+            dt * b.speed,
+            (b.weapon.range - b.travel) *
+              (b.kind === "flame" ? b.speed / b.weapon.speed : 1),
           );
-          if (b.rocket) this.emit("impact", b);
-          if (!guarded) c.v *= b.rocket ? 0.916 : 0.998;
-          break;
-        }
+      const steps = Math.ceil(distance / 1.7);
+      for (let j = 0; j < steps && !b.spent; j++)
+        this.sweep(b, distance / steps);
+      b.travel +=
+        distance * (b.kind === "flame" ? b.weapon.speed / b.speed : 1);
+      if (
+        (beam ||
+          b.kind === "gun" ||
+          b.kind === "scatter" ||
+          b.kind === "twin" ||
+          b.kind === "pulse") &&
+        this.trails.length < 200
+      )
+        this.trails.push({
+          from,
+          to: b.p,
+          age: 0,
+          life: beam ? 0.161 : 0.044,
+          kind: b.kind,
+          player: !b.owner.id,
+        });
+      if (!b.spent && b.travel >= b.weapon.range - 0.001) {
+        b.spent = true;
+        if (b.rocket || b.kind === "shell") this.blast(b);
       }
     }
-    this.bullets = this.bullets.filter((b) => b.age < (b.rocket ? 1.5 : 0.82));
+    this.bullets = this.bullets.filter((b) => !b.spent);
+  }
+  // Simulate only the centreline, without spending ammo, moving any car or
+  // changing the firing direction. The same world sweep resolves real shots.
+  sight(direction, rocket = false) {
+    const c = this.player,
+      weapon = rocket ? missile : arsenal[c.weapon];
+    if (
+      c.dead ||
+      c.finish ||
+      c.ghost ||
+      c.jam ||
+      this.t < 0 ||
+      direction.dot(this.track.at(c.s).f) < 0.42
+    )
+      return null;
+    const originSide = rocket ? 0 : c.barrel;
+    const candidates = this.cars.filter(
+      (other) =>
+        other !== c &&
+        !other.dead &&
+        !other.finish &&
+        !other.ghost &&
+        this.gap(c, other) > 0 &&
+        this.gap(c, other) < weapon.range + 6,
+    );
+    if (!candidates.length) return null;
+    for (const side of weapon.kind === "twin"
+      ? [originSide, -originSide]
+      : [originSide]) {
+      const b = {
+        p: this.muzzle(c, side),
+        s: c.s + 2.35,
+        d: direction.clone().normalize(),
+        owner: c,
+        travel: 0,
+        kind: weapon.kind,
+        probe: candidates,
+        speed: weapon.speed + c.v * 0.79,
+      };
+      const factor = weapon.kind === "flame" ? weapon.speed / b.speed : 1;
+      for (let a = 0; a < weapon.range && !b.spent; a += 1.55 * factor) {
+        b.travel = a;
+        const target = this.sweep(
+          b,
+          Math.min(1.55, (weapon.range - a) / factor),
+        );
+        if (target) return target;
+      }
+    }
+    return null;
+  }
+  sweep(b, distance) {
+    const before = b.p;
+    b.p = before.clone().addScaledVector(b.d, distance);
+    const road = this.track.at(b.s);
+    b.s += distance * b.d.dot(road.f);
+    const local = b.p.clone().sub(this.track.point(b.s));
+    const y = local.dot(road.u);
+    if (
+      y < 0.02 ||
+      (abs(local.dot(road.r) + road.works * 0.5) >
+        9.3 - abs(road.works) * 0.5 &&
+        y < 0.9)
+    ) {
+      if (!b.probe) this.blast(b);
+      b.spent = true;
+      return;
+    }
+    for (const c of b.probe || this.cars) {
+      if (b.pierced?.has(c) || c === b.owner || c.dead || c.finish || c.ghost)
+        continue;
+      const eta =
+        b.probe && b.kind !== "rail" && b.kind !== "laser"
+          ? b.travel / (b.kind === "flame" ? arsenal[1].speed : b.speed)
+          : 0;
+      const s = c.s + eta * c.v;
+      if (
+        Math.abs(s - b.s) > 8 &&
+        Math.abs(Math.abs(s - b.s) - this.track.length) > 8
+      )
+        continue;
+      const frame = this.track.at(s),
+        center = this.track.point(s, c.x + eta * c.side, (c.height + 0.08) / 2);
+      if (b.p.distanceToSquared(center) > 20) continue;
+      const delta = b.p.clone().sub(center),
+        start = before.clone().sub(center);
+      const right = frame.r
+        .clone()
+        .multiplyScalar(cos(c.yaw))
+        .addScaledVector(frame.f, -sin(c.yaw));
+      const forward = frame.f
+        .clone()
+        .multiplyScalar(cos(c.yaw))
+        .addScaledVector(frame.r, sin(c.yaw));
+      let lo = 0,
+        hi = 1,
+        part = "rear";
+      const plume = b.kind === "flame" ? Math.min(0.79, b.travel * 0.054) : 0;
+      for (const [axis, w, minus, plus] of [
+        [forward, 2.28, "rear", "front"],
+        [right, 1.04 + plume, "left", "right"],
+        [frame.u, (c.height - 0.08) / 2 + plume * 0.55, "rear", "hood"],
+      ]) {
+        const x = start.dot(axis),
+          v = delta.dot(axis) - x;
+        if (abs(v) < 1e-8) {
+          if (abs(x) > w) hi = -1;
+          continue;
+        }
+        const t0 = (-w - x) / v,
+          t1 = (w - x) / v;
+        if (min(t0, t1) > lo) {
+          lo = min(t0, t1);
+          part = v > 0 ? minus : plus;
+        }
+        hi = min(hi, max(t0, t1));
+      }
+      if (lo <= hi) {
+        if (b.probe) return c;
+        b.p.lerp(before, 1 - lo);
+        b.spent = true;
+        const guarded = c.shield > 0;
+        this.hit(
+          c,
+          b.owner.id && b.kind === "gun" ? 4 : b.weapon.power,
+          part,
+          b.owner,
+          b.p.clone(),
+          b.kind,
+        );
+        if (!guarded && b.kind === "pulse") {
+          c.jam = Math.max(c.jam, 0.74);
+          c.v *= 0.943;
+          this.emit("jam", { c });
+        }
+        if (b.kind === "rail" && !guarded) {
+          (b.pierced ??= new Set()).add(c);
+          if (b.pierced.size < 3) {
+            b.spent = false;
+            b.p = before.clone().addScaledVector(b.d, distance);
+          }
+        }
+        if (b.rocket || b.kind === "shell") this.blast(b, c);
+        if (!guarded)
+          c.v *= b.rocket ? 0.916 : b.kind === "laser" ? 0.966 : 0.998;
+        break;
+      }
+    }
   }
   brain(c, dt) {
     const frame = this.track.at(c.s);
@@ -657,7 +1001,13 @@ export class Race {
           (frame.dirt ? 0.91 : 1),
       ) * pace;
     const steer = clamp(
-      (c.lane - c.x) * 0.21 -
+      (clamp(
+        c.lane,
+        -6.6 - min(0, this.track.at(c.s + 28).works),
+        6.6 - max(0, this.track.at(c.s + 28).works),
+      ) -
+        c.x) *
+        0.21 -
         c.side * 0.04 +
         (frame.k * c.v * c.v) / (49 * c.grip * (frame.dirt ? 0.78 : 1)),
       -1,
@@ -691,23 +1041,35 @@ export class Race {
         c.hp = c.maxHP;
         c.parts = [];
         c.wounds = {};
+        c.incendiary = null;
+        c.ignite = c.smolder = 0;
         c.burn = c.jam = c.kick = c.slide = c.charge = c.shield = c.guard = 0;
         c.item = "shield";
         c.ghost = 2.7;
         c.gun = 1;
         c.v = 24;
         c.x = clamp(c.x, -5, 5);
-        c.yaw = c.side = c.steer = 0;
+        c.tail = c.tailRate = c.scrub = c.yaw = c.side = c.steer = 0;
         this.emit("respawn", { c });
       }
       return;
+    }
+    if (c.ignite > 0) {
+      c.ignite = max(0, c.ignite - dt);
+      c.smolder += dt;
+      if (c.smolder >= 0.31) {
+        c.smolder -= 0.31;
+        this.hit(c, 2, "hood", c.incendiary, null, "burn");
+        if (c.dead) return;
+      }
+      if (!c.ignite) c.smolder = 0;
     }
     for (const key of ["guard", "deflect", "jam", "kick", "shift"])
       c[key] = max(0, c[key] - dt);
     if (!c.guard) c.shield = 0;
     c.ghost = max(0, c.ghost - dt);
     c.gun = max(0, c.gun - dt);
-    c.lock = max(0, c.lock - dt);
+
     c.cooldown = max(0, c.cooldown - dt);
     c.rocket = max(0, c.rocket - dt);
     c.heat = max(0, c.heat - dt * (c.hot ? 0.48 : 0.27));
@@ -715,12 +1077,10 @@ export class Race {
     const control = c.id ? this.brain(c, dt) : input;
     const steer = control.steer ?? +!!control.right - +!!control.left;
     const dirt = frame.dirt;
-    const grip =
-      c.grip * (dirt ? [0.76, 1.02, 0.66][c.kit] : 1) * (c.off ? 0.76 : 1);
+    const grip = c.grip * (dirt ? builds[c.kit].dirt : 1) * (c.off ? 0.76 : 1);
     const steering = clamp(steer, -1, 1);
     c.steer +=
-      (steering - c.steer) *
-      min(1, dt * (steering ? [11, 8.7, 13][c.kit] : 18));
+      (steering - c.steer) * min(1, dt * (steering ? builds[c.kit].steer : 18));
     c.throttle += (+!!control.gas - c.throttle) * min(1, dt * 10);
     const gear = clamp(1 + Math.floor(c.v / 13), 1, 6);
     if (gear !== c.gear && !c.shift) {
@@ -730,14 +1090,27 @@ export class Race {
     }
     const sliding = c.drift;
     c.braking = !!control.brake;
+    // Braking by itself never pulls the handbrake. Allow a short countersteer
+    // while the rear is still out, instead of toggling sides as the keys cross.
     c.drift =
-      abs(c.steer) > 0.3 &&
-      c.v > 23 &&
-      (c.braking || !!control.drift || (dirt && abs(c.side) > 7));
-    if (c.drift && control.drift)
-      c.charge = min(1, c.charge + dt * (c.kit === 0 ? 1.34 : 1));
-    else if (!control.drift) {
-      if (sliding && c.charge > 0.52 && !c.jam && c.v > 21) {
+      !!control.drift &&
+      c.v > (sliding ? 19 : 23) &&
+      !c.off &&
+      (abs(c.steer) > 0.32 || (sliding && abs(c.tail) > 0.105));
+    if (c.drift) {
+      c.charge = min(
+        1,
+        c.charge + dt * (c.kit === 0 ? 1.34 : 1) * clamp(abs(c.tail) * 4.6),
+      );
+    } else {
+      if (
+        sliding &&
+        !control.drift &&
+        c.charge > 0.52 &&
+        !c.jam &&
+        !c.off &&
+        c.v > 21
+      ) {
         c.kick = 0.42 + c.charge * 0.53;
         c.boost = min(100, c.boost + 9);
         this.emit("kick", { c });
@@ -756,7 +1129,7 @@ export class Race {
     c.draft = draft;
     const boost =
       !c.jam &&
-      (c.kick > 0 || (!!control.boost && !c.lock && c.boost > 0)) &&
+      (c.kick > 0 || (!!control.boost && (!c.id || c.boost > 0))) &&
       c.v > 9 &&
       !c.braking;
     if (boost && !c.turbo) this.emit("boost", { c });
@@ -767,18 +1140,20 @@ export class Race {
       0,
       100,
     );
-    if (c.boost === 0) c.lock = 2.5;
+    // Emptying the reserve eases down to sustained thrust, without firing a new boost.
+    const output = boost ? (c.kick ? 1 : 0.66 + 0.34 * clamp(c.boost / 15)) : 0;
+    c.thrust += (output - c.thrust) * min(1, dt * (boost ? 14 : 9));
     const pace = 1 + Math.max(0, control.chase || 0) * 0.065;
     const top =
-      pace * c.top * (dirt ? [0.86, 0.99, 0.803][c.kit] : 1) +
+      pace * c.top * (dirt ? builds[c.kit].pace : 1) +
       (draft ? 4.5 : 0) +
-      (boost ? 19 : 0);
+      (boost ? 19 * c.thrust : 0);
     const accel = c.braking
       ? -34 * grip
       : boost
         ? c.kick > 0
           ? 31
-          : 22
+          : 22 * output
         : control.gas
           ? c.accel * pace * pace * (1 - 0.62 * (c.v / top) ** 2)
           : -5.5;
@@ -812,7 +1187,8 @@ export class Race {
     if (c.slide > 0.1)
       c.v *= Math.exp(-dt * c.slide * (control.drift && c.drift ? 0.94 : 1.88));
     c.x += dt * c.side;
-    c.off = abs(c.x) > 7.45;
+    const edge = Math.max(0, sign(c.x) * frame.works);
+    c.off = abs(c.x) > 7.45 - edge;
     if (c.off) {
       c.v *= Math.exp(-dt * (c.kit === 1 ? 0.32 : 0.64));
       c.invalid = true;
@@ -820,18 +1196,26 @@ export class Race {
     }
     if (c.drift && abs(force) > gripLimit * 0.65) c.v = max(0, c.v - dt * 6);
 
-    c.yaw +=
-      (clamp(
-        (c.side / max(20, c.v)) * 0.74 + c.steer * (c.drift ? 0.26 : 0.04),
-        -0.45,
-        0.45,
-      ) -
-        c.yaw) *
-      min(1, dt * 9);
-    if (abs(c.x) > 8.16) {
+    // A damped slip angle separates the heading of the chassis from its path.
+    const driftAngle = builds[c.kit].angle;
+    const desired = c.drift ? c.steer * driftAngle * clamp(c.v / 32) : 0;
+    const spring = c.drift ? 10 : 12;
+    c.tailRate +=
+      (spring * spring * (desired - c.tail) - 1.65 * spring * c.tailRate) * dt;
+    c.tail += dt * c.tailRate;
+    const heading = Math.atan2(c.side, max(16, c.v));
+    const yaw = clamp(heading * 0.87 + c.steer * 0.033 + c.tail, -0.59, 0.59);
+    c.yaw += (yaw - c.yaw) * min(1, dt * 13);
+    const speedFactor = clamp((c.v - 12) / 24);
+    const slidingRubber = clamp((abs(c.tail) - 0.048) * 2.93);
+    const limitScrub = clamp((c.slide - 0.23) * 0.82) * clamp(abs(c.side) / 9);
+    c.scrub +=
+      (speedFactor * max(slidingRubber, limitScrub) - c.scrub) *
+      min(1, dt * 11);
+    if (abs(c.x) > 8.16 - edge) {
       const strength = abs(c.side);
       c.side = -sign(c.x) * max(4.8, strength * 0.49);
-      c.x = sign(c.x) * 7.98;
+      c.x = sign(c.x) * (7.98 - edge);
       c.invalid = true;
       if (!c.cooldown && c.v > 5) {
         c.cooldown = 0.65;

@@ -156,9 +156,17 @@ export function crumple(obj, point, amount, part) {
       const k = 1 - v.distanceTo(hit) / radius;
       if (k <= 0) continue;
       const rust = Math.sin(v.x * 21 + v.z * 19 + v.y * 24);
-      const strength = k * (0.026 + Math.min(36, amount) * 0.009);
+      const strength = k * (0.011 + Math.min(36, amount) * 0.0059);
       v.addScaledVector(dir, strength * (1 + rust * 0.42));
       v.y += rust * strength * 0.46;
+      // Bound repeated deformation relative to the factory skin, even under a shotgun burst.
+      for (let i = 0; i < 3; i++) {
+        const home = saved.initial[j * 3 + i];
+        v.setComponent(
+          i,
+          T.MathUtils.clamp(v.getComponent(i), home - 0.234, home + 0.234),
+        );
+      }
       p.setXYZ(j, v.x, v.y, v.z);
       const mult = 1 - 0.79 * k;
       color.setXYZ(
@@ -174,7 +182,7 @@ export function crumple(obj, point, amount, part) {
   const loose = obj.userData.parts[part];
   if (loose && loose.visible) {
     loose.rotation.z += 0.031 * (hit.x > 0 ? 1 : -1);
-    loose.rotation.x += 0.051;
+    loose.rotation.x = Math.min(0.145, loose.rotation.x + 0.031);
   }
 }
 export function straighten(obj) {

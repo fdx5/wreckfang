@@ -1,3 +1,6 @@
+import { trackProbe } from "./reflections.js";
+import { builds } from "./race.js";
+import { wake } from "./wake.js";
 import { scenery, environment, isSurface } from "./scenery.js";
 import { suppliesFX, crumple, straighten } from "./salvage.js";
 import { pit } from "./pit.js";
@@ -65,6 +68,10 @@ export class World {
     this.gl.shadowMap.enabled = budget > 920000;
   }
   clear() {
+    this.reflection?.dispose();
+    this.reflection = null;
+    this.probe?.dispose();
+    this.probe = null;
     this.floor?.getRenderTarget().dispose();
     this.floor = null;
     if (this.scene) dispose(this.scene);
@@ -101,6 +108,19 @@ export class World {
       this.clear();
       this.inGarage = true;
       this.floor = pit(this.scene, this.sun);
+      // Capture once per garage visit, before placing the car. No self reflections.
+      this.probe = new T.WebGLCubeRenderTarget(256, {
+        type: this.gl.extensions.has("EXT_color_buffer_float")
+          ? T.HalfFloatType
+          : T.UnsignedByteType,
+      });
+      const probeCamera = new T.CubeCamera(0.1, 40, this.probe);
+      probeCamera.position.set(0, 1, 0);
+      this.floor.visible = false;
+      probeCamera.update(this.gl, this.scene);
+      this.floor.visible = true;
+      this.scene.environment = this.probe.texture;
+      this.scene.environmentIntensity = 1.54;
       this.intro = 0;
       this.orbit = 2.23;
       this.lift = 0.23;
@@ -137,20 +157,21 @@ export class World {
     if (!home && !this.drag) this.orbit += dt * 0.22;
     const a = home ? 2.36 + 0.238 * sin(t * 0.32) - 0.49 * k : this.orbit;
     const d = home
-      ? (portrait
-          ? 5.2 / this.cam.aspect
-          : Math.max(7.05, 10.29 / this.cam.aspect)) -
-        0.42 * k
+      ? (portrait ? 5.07 : Math.max(7.05, 10.29 / this.cam.aspect)) - 0.42 * k
       : portrait
-        ? 5.4 / this.cam.aspect
+        ? 5.13
         : Math.max(7.22, 10.52 / this.cam.aspect);
     this.cam.position.set(
       d * sin(a),
       home ? 1.37 + 0.46 * cos(t * 0.45) + 0.6 * k : 0.73 + this.lift * d,
       d * cos(a),
     );
-    this.cam.lookAt(0, 0.73, 0);
-    this.cam.fov = portrait ? 55 : home ? 39 : 42;
+    this.cam.lookAt(0, this.showKit === 6 ? 1.18 : 0.73, 0);
+    this.cam.fov = portrait
+      ? Math.min(111, (2 * Math.atan(0.574 / this.cam.aspect) * 180) / Math.PI)
+      : home
+        ? 39
+        : 42;
     this.cam.setViewOffset(
       this.w,
       this.h,
@@ -164,35 +185,6 @@ export class World {
     this.gl.render(this.scene, this.cam);
     const ctx = this.ctx;
     ctx.clearRect(0, 0, this.w, this.h);
-    if (cos(a) < -0.14) {
-      ctx.globalCompositeOperation = "lighter";
-      for (const s of [-1, 1]) {
-        const [x, y] = this.project(
-          new V(
-            s * [0.68, 0.825, 0.686][this.showKit],
-            [0.726, 1.04, 0.522][this.showKit],
-            this.showKit === 2 ? -2.16 : -2.31,
-          ),
-        );
-        const rad = (this.h * 1.06) / d;
-        const grad = ctx.createRadialGradient(x, y, 1, x, y, rad);
-        grad.addColorStop(0, "#fffed9");
-        grad.addColorStop(0.17, "#ffa34397");
-        grad.addColorStop(0.4, "#ff922735");
-        grad.addColorStop(1, "#ff761000");
-        ctx.globalAlpha = clamp(-cos(a) * 1.5 - 0.2) * clamp((t - 0.25) * 6);
-        ctx.fillStyle = grad;
-        ctx.fillRect(x - rad, y - rad, rad * 2, rad * 2);
-        ctx.save();
-        ctx.translate(x, y);
-        ctx.scale(2.8, 0.046);
-        ctx.translate(-x, -y);
-        ctx.fillRect(x - rad, y - rad, rad * 2, rad * 2);
-        ctx.restore();
-      }
-      ctx.globalAlpha = 1;
-      ctx.globalCompositeOperation = "source-over";
-    }
   }
   start(race, col) {
     this.clear();
@@ -201,13 +193,28 @@ export class World {
     this.race = race;
     const track = race.track;
     this.land = buildCircuit(this.scene, track);
+    this.sunVector = new V(
+      ...[
+        [0.44, 0.268, -0.857],
+        [0.842, 0.48, 0.246],
+        [0.792, 0.15, 0.592],
+      ][track.id],
+    ).normalize();
+    this.scene.environmentIntensity = 0.59;
+    this.sun.intensity = 4.4;
+    this.sun.color.set(0xffc893);
     this.skids = tyreMarks(this.scene, track);
     if (track.id > 0) {
       this.scene.environmentIntensity = 0.86;
       this.sun.color.set(track.id === 2 ? 0xff9a74 : 0xffc278);
       this.sun.intensity = track.id === 2 ? 1.48 : 2.15;
     }
-    this.ordnance = new Ordnance(this.scene, race);
+    this.wake = wake(this.scene, track);
+    this.ordnance = new Ordnance(this.scene, race, this.wake);
+    this.shock = null;
+    this.kickback = 0;
+    this.kickRate = 0;
+    this.lean = 0;
     this.cam.clearViewOffset();
     this.cam.fov = 52 + max(0, 1 - this.cam.aspect) * 18;
     this.models = race.cars.map((c) => {
@@ -246,6 +253,7 @@ export class World {
       return car;
     });
     this.cam.up.set(0, 1, 0);
+    this.reflection = trackProbe(this.gl, this.scene, this.land, this.models);
     this.items = suppliesFX(this.scene, race, this.models);
     this.camX = race.player.x;
     this.pull = 0;
@@ -272,6 +280,20 @@ export class World {
     this.ordnance.event(name, e);
     const g = this.race,
       c = e.c;
+    if (name === "impact" && (e.rocket || e.kind === "shell")) {
+      const distance = e.p.distanceTo(g.pos(g.player));
+      if (distance < 53)
+        this.shock = {
+          pos: e.p.clone(),
+          age: 0,
+          life: 0.329,
+          strength: 1.43 * Math.max(0.23, 1 - distance / 55),
+        };
+      this.shake = Math.max(this.shake, 0.35 * Math.max(0, 1 - distance / 41));
+      this.light.intensity = 154;
+      this.light.color.set(0xff9621);
+      this.light.position.copy(e.p).addScaledVector(g.track.at(e.s).u, 1.13);
+    }
     if (!c && name !== "shot") return;
     const obj = this.models[c?.id ?? e.owner.id];
     if (name === "activate") this.items.activate(c, e.type);
@@ -314,6 +336,7 @@ export class World {
       return;
     }
     if (name === "respawn") {
+      obj.userData.lost = 0;
       for (const scar of obj.userData.scars || []) {
         scar.removeFromParent();
         scar.geometry.dispose();
@@ -326,7 +349,8 @@ export class World {
     if (name === "shot") {
       if (!e.rocket) {
         const gun = obj.userData.guns[e.side];
-        gun.position.z = -1.218;
+        gun.position.z =
+          gun.userData.home + (e.kind === "flame" ? 0.007 : 0.163);
         gun.quaternion
           .copy(obj.quaternion)
           .invert()
@@ -334,7 +358,14 @@ export class World {
             new T.Quaternion().setFromUnitVectors(new V(0, 0, -1), e.d),
           );
       }
-      if (!e.owner.id) this.shake = max(this.shake, e.rocket ? 0.145 : 0.051);
+      if (!e.owner.id) {
+        this.kickRate = e.rocket
+          ? 15
+          : { flame: 0.76, gun: 6.2, scatter: 13, rail: 12, shell: 15 }[
+              e.kind
+            ] || 5.2;
+        this.shake = max(this.shake, e.rocket ? 0.104 : 0.032);
+      }
       return;
     }
     const pos = g.pos(c);
@@ -344,6 +375,16 @@ export class World {
         this.shake = max(this.shake, 0.113 * c.hitForce);
       const frame = g.track.at(c.s);
       if (name === "hit") {
+        if (e.source === g.player && c.id && e.kind !== "flame") {
+          const energy = clamp(e.amount / 34, 0.23, 1);
+          this.shock = {
+            pos: e.impact || pos,
+            age: 0,
+            life: 0.157 + energy * 0.096,
+            strength: 0.24 + energy * 0.74,
+          };
+          this.kickRate -= Math.min(4, 0.91 + energy * 3.6);
+        }
         pos.addScaledVector(
           frame.r,
           e.part === "left" ? -1 : e.part === "right" ? 1 : 0,
@@ -356,6 +397,10 @@ export class World {
         obj.quaternion.copy(frame.q);
         obj.rotateY(-c.yaw);
         obj.updateMatrixWorld(true);
+        obj.userData.lost = Math.min(
+          c.maxHP - c.hp,
+          (obj.userData.lost || 0) + e.amount,
+        );
         crumple(obj, e.impact || pos, e.amount, e.part);
         if (e.amount > 15 || e.impact) {
           this.light.position.copy(e.impact || pos);
@@ -363,6 +408,13 @@ export class World {
           this.light.intensity = e.amount > 14 ? 33 : 8;
         }
       } else {
+        if (pos.distanceTo(g.pos(g.player)) < 51)
+          this.shock = {
+            pos: pos.clone(),
+            age: 0,
+            life: 0.423,
+            strength: 1.54,
+          };
         for (const w of [obj.userData.wheels[1], obj.userData.wheels[2]])
           this.event("shed", { c, wheel: w });
         this.light.color.set(0xff6015);
@@ -401,7 +453,14 @@ export class World {
           );
           mark.scale.x = 0.73;
           parent.add(mark);
-          (obj.userData.scars ??= []).push(mark);
+          const scars = (obj.userData.scars ??= []);
+          scars.push(mark);
+          if (scars.length > 14) {
+            const old = scars.shift();
+            old.removeFromParent();
+            old.geometry.dispose();
+            old.material.dispose();
+          }
         }
       }
     }
@@ -472,7 +531,7 @@ export class World {
           material.opacity = 1 - 0.88 * fade;
       }
       for (const gun of Object.values(obj.userData.guns)) {
-        gun.position.z += (-1.34 - gun.position.z) * clamp(dt * 16);
+        gun.position.z += (gun.userData.home - gun.position.z) * clamp(dt * 16);
         gun.quaternion.slerp(identity, clamp(dt * 6));
         gun.visible = !c.dead;
       }
@@ -524,20 +583,26 @@ export class World {
       this.skids(c);
       shell.rotation.z =
         impulse * c.hitSide * 0.45 -
-        c.side * (c.kit === 1 ? 0.006 : 0.0035) +
+        c.side * (0.0039 * builds[c.kit].travel) +
         sin(g.t * 23 + c.id) * min(1, c.v / 28) * (dirt ? 0.009 : 0.002);
       shell.rotation.x =
-        0.29 * impulse +
-        (c.dead
-          ? 0.06
-          : c.braking
-            ? -0.033
-            : c.turbo
-              ? 0.019
-              : 0.014 * c.throttle);
+        0.37 * impulse +
+        builds[c.kit].travel *
+          (c.dead
+            ? 0.06
+            : c.braking
+              ? -0.033
+              : c.turbo
+                ? 0.019
+                : 0.014 * c.throttle);
       shell.position.y =
-        (dirt ? 0.018 : 0.004) * sin(c.s * 1.23) * min(1, c.v / 30);
+        builds[c.kit].travel *
+        (dirt ? 0.031 : 0.004) *
+        sin(c.s * 1.23) *
+        min(1, c.v / 30);
       obj.userData.wear.value = 1 - c.hp / c.maxHP;
+      if (!c.damage)
+        obj.userData.lost = max(0, (obj.userData.lost || 0) - dt * 97);
       for (const [part, panel] of Object.entries(parts)) {
         if (panel.visible && c.wounds[part]) {
           panel.rotation.z =
@@ -555,38 +620,31 @@ export class World {
       mats.glass.color.setScalar(
         c.dead ? 0.05 : c.hp < c.maxHP * 0.45 ? 0.39 : 1,
       );
-      mats.light.color.setScalar(c.dead ? 0.025 : 1);
+      obj.userData.setLamps(c, obj.userData.fade || 0);
       mats.paint.emissive.set(
         c.ghost ? 0x117799 : c.damage > 0.2 ? 0x641904 : 0x000000,
       );
       for (const w of wheels) {
         w.rotation.order = "YXZ";
-        w.rotation.y = w.position.z < 0 ? -c.steer * 0.24 : 0;
+        w.rotation.y =
+          w.position.z < 0
+            ? clamp(-c.steer * 0.24 + c.tail * 1.16, -0.37, 0.37)
+            : 0;
         w.rotation.x = -c.s / w.position.y;
-      }
-      if (c.dead && Math.random() < dt * 30)
-        this.spark(g.pos(c, 1.2), new V(0, 3, 0), "smoke", 1.5, 3.4);
-      if (c.off && rand() < dt * 38)
-        this.spark(g.pos(c, 0.35), new V(0, 2, 0), "dust", 0.72, 2.51);
-      if (!obj.visible || (p.dead && c === p)) continue;
-      if (!c.dead && c.hp < c.maxHP * 0.45 && rand() < dt * 16)
-        this.spark(g.pos(c, 1.28), new V(0, 2, 0), "smoke", 1, 1.46);
-      if (
-        (dirt || c.drift || (g.t < 0.62 && g.t > 0)) &&
-        c.v > 4 &&
-        obj.position.distanceToSquared(pos) < 6400
-      ) {
-        for (const side of [-1, 1]) {
-          if (rand() > dt * 35) continue;
-          this.spark(
-            track.point(c.s - 1.85, c.x + side * 0.93, 0.34),
-            new V(side * 1.3, 1.3, 0),
-            dirt ? "dust" : "tire",
-            0.78,
-            1.45 + rand(),
+        const caliper = w.getObjectByName("caliper");
+        if (caliper) {
+          caliper.rotation.x = -w.rotation.x;
+          caliper.position.set(
+            caliper.position.x,
+            0.196 * Math.sin(w.rotation.x),
+            0.196 * Math.cos(w.rotation.x),
           );
         }
       }
+      if (c.dead && Math.random() < dt * 30)
+        this.spark(g.pos(c, 1.2), new V(0, 3, 0), "smoke", 1.5, 3.4);
+
+      if (obj.position.distanceToSquared(pos) < 6400) this.wake.tyres(c, dt);
     }
     this.items.update(dt);
     this.land.line(g);
@@ -597,27 +655,35 @@ export class World {
     this.lastV = p.v;
     this.pull += (thrust - this.pull) * clamp(dt * 6);
     this.rush += (speed * speed - this.rush) * clamp(dt * 4.5);
+    const damp = Math.exp(-dt * 34),
+      force = this.kickRate + 34 * this.kickback;
+    this.kickback = (this.kickback + dt * force) * damp;
+    this.kickRate = (this.kickRate - 34 * dt * force) * damp;
+    this.lean += (p.tail - this.lean) * min(1, dt * 5);
     this.camX += (p.x - this.camX) * min(1, dt * 7);
     const back = look ? -1 : 1;
     this.follow =
-      7.99 +
+      7.71 +
+      abs(this.lean) * 0.91 +
+      (shake ? this.kickback : 0) +
       (p.dead ? 2.5 : 0) +
-      (p.kit === 1 ? 0.55 : 0) -
-      0.67 * this.rush +
+      max(0, p.height - 1.6) * 0.93 -
+      0.98 * this.rush +
       0.38 * this.pull +
-      (p.turbo ? 0.41 : 0) +
+      p.thrust * 0.25 +
       intro * 7 +
       clamp(1.32 - camera.aspect) * 4;
     const head =
-      (p.kit === 1 ? 4.24 : 3.42) -
-      0.53 * this.rush -
+      3.24 +
+      max(0, p.height - 1.48) * 1.37 -
+      0.71 * this.rush -
       0.14 * this.pull +
       intro * 5.21 +
       0.28 * speed +
       (p.dead ? 1.35 : 0);
     const origin = track.point(
       p.s - this.follow * back,
-      clamp(this.camX * 0.6 + p.x * 0.4, -7.22, 7.22),
+      clamp(this.camX * 0.6 + p.x * 0.4 + this.lean * 1.97, -7.22, 7.22),
       head,
     );
     const target = track.point(
@@ -631,15 +697,17 @@ export class World {
       .add(new V((rand() - 0.5) * shakeSize, (rand() - 0.5) * shakeSize, 0));
     camera.up.lerp(f.u, clamp(dt * 7 + 0.01));
     camera.lookAt(target);
+    if (shake) camera.rotateX(0.042 * this.kickback);
     camera.rotateZ(
-      -p.side * 0.0032 +
+      -p.side * 0.0025 -
+        this.lean * 0.064 +
         (shake ? p.hitSide * p.damage * p.hitForce * 0.093 : 0),
     );
     camera.fov +=
       (51 +
         17 * this.rush +
         2.2 * this.pull +
-        (p.turbo ? 8 : 0) +
+        p.thrust * 11 +
         max(0, 1 - camera.aspect) * 18 -
         camera.fov) *
       clamp(dt * 6);
@@ -652,7 +720,9 @@ export class World {
       this.land.panels[4].map = this.land.panels[3].map;
     }
     this.sun.target.position.copy(pos).addScaledVector(f.f, 12);
-    this.sun.position.copy(this.sun.target.position).add(new V(53, 31, -54));
+    this.sun.position
+      .copy(this.sun.target.position)
+      .addScaledVector(this.sunVector, 85);
     for (const { group, first } of this.land.chunks) {
       const d =
         wrap(first - p.s + track.length / 2, track.length) - track.length / 2;
@@ -680,26 +750,21 @@ export class World {
       if (bit.age > 3.1) this.scene.remove(bit.part);
     }
     this.bits = this.bits.filter((b) => b.age <= 3.1);
-    for (const b of g.bullets) {
-      if (b.rocket && b.p.distanceToSquared(camera.position) < 6400) {
-        for (let j = 0; j < 3; j++)
-          this.spark(
-            b.p.clone().addScaledVector(b.d, -0.9 - (j * dt * b.speed) / 3),
-            new V(0, 1.1, 0),
-            "rocket",
-            0.39,
-            0.71 + rand() * 0.38,
-          );
-      }
-    }
-    this.ordnance.render(dt);
+    this.ordnance.render(dt, this.models);
+    this.wake.draw(dt);
+    if (dt > 0)
+      this.reflection.capture(g.pos(p, 1.37), this.gl.shadowMap.enabled);
     this.post(
       this.scene,
       camera,
       p.turbo ? 1.36 : this.rush * 1.23,
       p.damage * 3.1 * p.hitForce,
       this.gl.shadowMap.enabled,
+      this.sunVector,
+      track.id,
+      shake ? this.shock : null,
     );
+    if (this.shock) this.shock.age += dt;
     this.effects(dt, look);
   }
   project(point) {
@@ -730,7 +795,7 @@ export class World {
       const dist = point.distanceTo(this.cam.position);
       if (dist > 95 || (car.id && abs(g.gap(p, car)) > 95)) continue;
       const scale = focal / dist;
-      const [x, y, z] = this.project(g.pos(car, 2.08));
+      const [x, y, z] = this.project(g.pos(car, car.height + 0.44));
       if (z > 1 || z < 0) continue;
       if (car.id && dist > 10 && dist < 47 && g.t > 0 && abs(car.x - p.x) < 9) {
         c.save();
@@ -743,7 +808,14 @@ export class World {
         c.fillText(car.name, x, y);
         c.fillStyle = "#11191ad1";
         c.fillRect(x - 1.48 * size, y + 4, 2.96 * size, 3);
-        c.fillStyle = car.hp > 38 ? "#ffad4a" : "#ff391f";
+        c.fillStyle = "#ff471b";
+        c.fillRect(
+          x - 1.48 * size,
+          y + 4,
+          2.96 * size * min(1, (car.hp + (obj.userData.lost || 0)) / car.maxHP),
+          4,
+        );
+        c.fillStyle = car.hp > car.maxHP * 0.28 ? "#ffad4a" : "#ff391f";
         c.fillRect(
           x - 1.48 * size,
           y + 4,
@@ -752,47 +824,19 @@ export class World {
         );
         c.restore();
       }
-      if (look) continue;
-      for (const s of [-1, 1]) {
-        let [a, b] = this.project(
-          new V(
-            [0.66, 0.898, 0.744][car.kit] * s,
-            [0.749, 1.06, 0.73][car.kit],
-            2.319,
-          ).applyMatrix4(obj.matrixWorld),
-        );
+      if (car.damage > 0.085 && car.hitForce > 0.15 && obj.userData.lost > 0) {
+        const k = (car.damage - 0.085) / 0.195;
+        const [ax, ay] = this.project(g.pos(car, car.height * 0.55));
+        c.save();
         c.globalCompositeOperation = "lighter";
         glow(
-          a,
-          b,
-          scale * (car.braking ? 0.71 : 0.41),
-          "#ff2208",
-          car.braking ? 0.8 : 0.45,
+          ax,
+          ay,
+          scale * (0.52 + car.hitForce),
+          car.jam ? "#6ec4ff" : "#ff7425",
+          k * 0.31,
         );
-        if (car.turbo) {
-          const [x0, y0] = this.project(
-            new V(
-              [0.67, 0.626, 0.16][car.kit] * s,
-              [0.28, 0.46, 0.504][car.kit],
-              2.42,
-            ).applyMatrix4(obj.matrixWorld),
-          );
-          const [x1, y1] = this.project(
-            new V(
-              [0.67, 0.626, 0.16][car.kit] * s,
-              [0.2, 0.37, 0.395][car.kit],
-              3.35 + rand() * 0.75,
-            ).applyMatrix4(obj.matrixWorld),
-          );
-          glow(x0, y0, scale * 0.63, "#169bff", 0.9);
-          c.fillStyle = "#83ebff";
-          c.beginPath();
-          c.moveTo(x0 - 0.119 * scale, y0);
-          c.lineTo(x1, y1);
-          c.lineTo(x0 + 0.119 * scale, y0);
-          c.fill();
-        }
-        c.globalCompositeOperation = "source-over";
+        c.restore();
       }
     }
     for (const fx of this.fx) {
