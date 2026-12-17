@@ -1,0 +1,728 @@
+<!doctype html>
+<html lang="ko">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <title>레크팽 제작 노트 · WRECKFANG</title>
+    <meta
+      name="description"
+      content="브라우저용 전투 레이싱 게임에서 도로, 차량, 무기와 두 손 터치를 구현한 과정. 실제 화면과 소스, 코너 계산기로 살펴봅니다."
+    />
+    <meta property="og:type" content="article" />
+    <meta
+      property="og:url"
+      content="https://wreckfang.onrender.com/making-of/"
+    />
+    <meta
+      property="og:title"
+      content="WRECKFANG 제작 노트 · 8대가 끝까지 달리는 레이스"
+    />
+    <meta
+      property="og:image"
+      content="https://wreckfang.onrender.com/making-of/share-v8.jpg"
+    />
+    <meta
+      property="og:description"
+      content="Three.js로 만든 전투 레이싱 게임의 그래픽, 주행, 조준과 기록 저장을 실제 화면과 함께 살펴보세요."
+    />
+    <meta name="twitter:card" content="summary_large_image" />
+    <link rel="stylesheet" href="./notes.css" />
+  </head>
+  <body>
+    <header>
+      <div class="bar">
+        <a class="logo" href="/">WRECK<b>FANG</b></a
+        ><a href="/">레이스 시작하기 ↗</a>
+      </div>
+    </header>
+    <div class="hero">
+      <div class="title">
+        <div class="tag">DEVELOPMENT NOTES &nbsp; / &nbsp; 0.8</div>
+        <h1>레크팽<br />제작 노트</h1>
+        <p>
+          한 코너 먼저 브레이크를 밟을까, 마지막 한 발을 더 쏠까. 여덟 대가
+          결승선까지 겨루는 브라우저 레이싱 게임을 설계한 과정입니다.
+        </p>
+      </div>
+    </div>
+    <main>
+      <nav aria-label="목차">
+        <small>CONTENTS</small><a href="#part1"><span>01</span>첫 번째 그리드</a
+        ><a href="#part2"><span>02</span>노면과 코너</a
+        ><a href="#part3"><span>03</span>차체와 반사</a
+        ><a href="#part4"><span>04</span>탄도와 파손</a
+        ><a href="#part5"><span>05</span>두 엄지의 역할</a
+        ><a href="#part6"><span>06</span>모래와 엔진음</a
+        ><a href="#part7"><span>07</span>결승선과 기록</a
+        ><a href="#part8"><span>08</span>빌드와 검증</a>
+      </nav>
+      <article>
+        <section id="part1">
+          <div class="tag">01 / 첫 번째 그리드</div>
+          <h2>여덟 대가 세 바퀴를 달린다</h2>
+          <p>
+            레크팽은 한 명의 플레이어와 AI 일곱 명이 달리는 3D 전투 레이싱
+            게임입니다. 차량을 파괴해도 상대는 2.25초 뒤 같은 구간에서
+            복귀합니다. 싱글 레이스의 승자는 결승선을 가장 먼저 통과한 차입니다.
+            챔피언십에서는 세 경기의 순위에 따라 15·12·10·8·6·4·2·1점을
+            더합니다.
+          </p>
+          <figure>
+            <a href="./crate.jpg"
+              ><img
+                src="./crate.jpg"
+                width="1280"
+                height="720"
+                loading="lazy"
+                alt="레드록 패스의 현수교. 주황색 상자까지 차를 옮기면 다른 차종의 무기를 얻을 수 있습니다."
+            /></a>
+            <figcaption>
+              레드록 패스의 현수교. 주황색 상자까지 차를 옮기면 다른 차종의
+              무기를 얻을 수 있습니다.
+            </figcaption>
+          </figure>
+          <h3>첫 경기에서 해 볼 세 가지</h3>
+          <ul>
+            <li>
+              처음 지급되는 바이퍼 GT로 출발하세요. 코너 안내가 빨갛게 바뀌면
+              감속하고, 코너 안쪽을 통과해 니트로 보너스를 노려 보세요.
+            </li>
+            <li>
+              시작할 때 보유한 실드를 먼저 쓰세요. 실드는 5초 동안 최대 62의
+              피해를 막습니다. 비어 있는 슬롯으로 보급품을 받을 수 있습니다.
+            </li>
+            <li>
+              무기 상자는 한 바퀴에 세 곳입니다. 고유 무기는 항상 남고, 주운
+              무기는 PC에서 R 키로, 터치에서는 무기 이름을 눌러 전환합니다.
+              파괴되면 주운 무기는 사라집니다.
+            </li>
+          </ul>
+          <h3>같은 차를 두 번 만들지 않는 배정 방식</h3>
+          <p>
+            선택한 차량 번호와 0번 차량의 자리를 맞바꿉니다. 예를 들어 팬텀 RS를
+            고르면 원래 팬텀을 맡던 AI가 바이퍼 GT로 옮겨 갑니다. 표의 속도는
+            니트로와 슬립스트림을 적용하기 전의 포장도로 기준값입니다. 조향
+            수치는 핸들 입력을 따라가는 빠르기입니다.
+          </p>
+          <div class="scroll">
+            <table>
+              <thead>
+                <tr>
+                  <th>차량</th>
+                  <th>km/h</th>
+                  <th>HP</th>
+                  <th>조향</th>
+                  <th>고유 무기</th>
+                  <th>사거리 m</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr>
+                  <td>바이퍼 GT</td>
+                  <td>274</td>
+                  <td>270</td>
+                  <td>11</td>
+                  <td>머신건</td>
+                  <td>150</td>
+                </tr>
+                <tr>
+                  <td>바하 V8</td>
+                  <td>252</td>
+                  <td>373</td>
+                  <td>8.7</td>
+                  <td>샷건</td>
+                  <td>34</td>
+                </tr>
+                <tr>
+                  <td>팬텀 RS</td>
+                  <td>292</td>
+                  <td>220</td>
+                  <td>13</td>
+                  <td>레이저포</td>
+                  <td>130</td>
+                </tr>
+                <tr>
+                  <td>에어로 X1</td>
+                  <td>310</td>
+                  <td>186</td>
+                  <td>14.7</td>
+                  <td>레일건</td>
+                  <td>168</td>
+                </tr>
+                <tr>
+                  <td>더스트 잭</td>
+                  <td>263</td>
+                  <td>239</td>
+                  <td>15.5</td>
+                  <td>화염방사기</td>
+                  <td>15</td>
+                </tr>
+                <tr>
+                  <td>헬벤트 32</td>
+                  <td>299</td>
+                  <td>251</td>
+                  <td>9.4</td>
+                  <td>쌍열포</td>
+                  <td>105</td>
+                </tr>
+                <tr>
+                  <td>골리앗 6×6</td>
+                  <td>234</td>
+                  <td>486</td>
+                  <td>7.2</td>
+                  <td>고폭포</td>
+                  <td>83</td>
+                </tr>
+                <tr>
+                  <td>스위치 RX</td>
+                  <td>281</td>
+                  <td>294</td>
+                  <td>13.8</td>
+                  <td>펄스포</td>
+                  <td>72</td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+          <aside>
+            <strong>소스 보기</strong
+            ><a href="https://github.com/fdx5/wreckfang/blob/main/src/race.js"
+              >src/race.js ↗</a
+            ><a href="https://github.com/fdx5/wreckfang/blob/main/src/app.js"
+              >src/app.js ↗</a
+            >
+          </aside>
+        </section>
+        <section id="part2">
+          <div class="tag">02 / 노면과 코너</div>
+          <h2>같은 곡선 위에 물리와 도로를 놓기</h2>
+          <p>
+            먼저 높이를 포함한 제어점을 닫힌 Catmull–Rom 곡선으로 연결했습니다.
+            레드록 패스는 2,215m, 아이언 밸리는 2,332m, 스톰 리지는
+            2,502m입니다. 곡선 길이를 4,096구간으로 근사한 뒤 약 1m 간격으로
+            점을 뽑습니다. 각 점에는 전방·오른쪽·노면 위쪽 벡터와 곡률을
+            저장합니다.
+          </p>
+          <figure>
+            <a href="./bend.jpg"
+              ><img
+                src="./bend.jpg"
+                width="1280"
+                height="720"
+                loading="lazy"
+                alt="포장 코너. 햇빛이 닿는 타이어 자국과 그늘진 바깥쪽 아스팔트의 거칠기가 다릅니다."
+            /></a>
+            <figcaption>
+              포장 코너. 햇빛이 닿는 타이어 자국과 그늘진 바깥쪽 아스팔트의
+              거칠기가 다릅니다.
+            </figcaption>
+          </figure>
+          <p>
+            차량의 위치는 누적 주행 거리 <code>s</code>와 중앙선 기준 횡방향
+            거리 <code>x</code>로 관리합니다. 진행 방향 앞뒤 6m에서 접선이
+            얼마나 달라지는지 구하면 코너의 곡률을 추정할 수 있습니다. 같은 값을
+            차체에 걸리는 횡가속도, 도로의 기울기, 코너 안내에 사용합니다.
+          </p>
+          <h3>코너 진입 속도를 직접 계산해 보기</h3>
+          <p>
+            바이퍼 GT의 접지 계수는 1이고 비포장 계수는 0.76입니다. 코너의
+            곡률을 반지름의 역수로 두고, 현재 위치와 코너의 노면이 같다고 가정한
+            <code>Race.corner()</code> 계산입니다. 수치는 게임 내 안내용입니다.
+          </p>
+          <div class="lab">
+            <label
+              >반지름
+              <input type="range" id="radius" min="25" max="160" value="65" /><b
+                id="metres"
+                >65 m</b
+              ></label
+            >
+            <label
+              >진입 속도
+              <input
+                id="velocity"
+                type="range"
+                min="90"
+                max="274"
+                value="225"
+              /><b id="km">225 km/h</b></label
+            >
+            <label
+              >노면
+              <select id="surface">
+                <option value="1">아스팔트</option>
+                <option value=".76">모래·자갈</option>
+              </select></label
+            >
+            <div class="grid" aria-live="polite">
+              <div>권장 속도<output id="maxspeed"></output></div>
+              <div>제동 안내 거리<output id="distance"></output></div>
+            </div>
+          </div>
+          <pre><code>vTurn = min(76, sqrt(42 * grip * surface * radius))
+distance = max(0, (v² - vTurn²) / (61 * grip * brakeGrip))
+           + v * 0.21</code></pre>
+          <p>
+            속도는 계산 전에 m/s로 바꿉니다. 비포장에서는 제동 계수도 0.8로
+            떨어집니다. 현재 속도가 권장 속도보다 2m/s 넘게 빠를 때만 제동
+            안내를 켭니다.
+          </p>
+          <figure>
+            <a href="./cross.jpg"
+              ><img
+                src="./cross.jpg"
+                width="1280"
+                height="720"
+                loading="lazy"
+                alt="모래 구간. 바퀴가 다져 놓은 홈과 흙이 쌓인 가장자리에 서로 다른 경사와 반사를 적용했습니다."
+            /></a>
+            <figcaption>
+              모래 구간. 바퀴가 다져 놓은 홈과 흙이 쌓인 가장자리에 서로 다른
+              경사와 반사를 적용했습니다.
+            </figcaption>
+          </figure>
+          <h3>속도가 올라가도 표면이 읽히게 만들기</h3>
+          <p>
+            도로 한 단면을 34칸으로 나눴습니다. 전후 6m의 비포장 비율로 재질을
+            이어 붙이고 바퀴가 지나간 부분은 최대 4cm 낮춥니다. 높이 변화의
+            기울기도 법선에 반영해 역광에서 홈의 양쪽 밝기가 갈리도록 했습니다.
+            포장에는 넓은 보수 자국과 미세한 골재를 다른 크기로 겹치고, 제동이
+            잦은 구간은 고무가 눌어붙은 것처럼 더 짙고 매끄럽게 처리합니다.
+          </p>
+          <div class="grid">
+            <figure>
+              <a href="./iron.jpg"
+                ><img
+                  src="./iron.jpg"
+                  width="1280"
+                  height="720"
+                  loading="lazy"
+                  alt="아이언 밸리의 탱크와 강철 구조물"
+              /></a>
+              <figcaption>아이언 밸리의 탱크와 강철 구조물</figcaption>
+            </figure>
+            <figure>
+              <a href="./storm.jpg"
+                ><img
+                  src="./storm.jpg"
+                  width="1280"
+                  height="720"
+                  loading="lazy"
+                  alt="스톰 리지의 숲과 젖은 길"
+              /></a>
+              <figcaption>스톰 리지의 숲과 젖은 길</figcaption>
+            </figure>
+          </div>
+          <p>
+            84m마다 도로와 주변 지형을 한 그룹으로 묶습니다. 전방을 볼 때와
+            후방을 볼 때 보여 줄 구간을 바꾸고, 같은 바위 형상은 인스턴싱으로
+            그립니다. 가드레일과 철교는 같은 구간의 정적 메시로 합쳐 부품마다
+            그리기 명령을 보내는 비용을 줄였습니다.
+          </p>
+          <aside>
+            <strong>소스 보기</strong
+            ><a href="https://github.com/fdx5/wreckfang/blob/main/src/race.js"
+              >src/race.js ↗</a
+            ><a href="https://github.com/fdx5/wreckfang/blob/main/src/road.js"
+              >src/road.js ↗</a
+            ><a href="https://github.com/fdx5/wreckfang/blob/main/src/land.js"
+              >src/land.js ↗</a
+            ><a
+              href="https://github.com/fdx5/wreckfang/blob/main/src/scenery.js"
+              >src/scenery.js ↗</a
+            >
+          </aside>
+        </section>
+        <section id="part3">
+          <div class="tag">03 / 차체와 반사</div>
+          <h2>차고와 서킷에서 달라지는 빛</h2>
+          <div class="grid">
+            <figure>
+              <a href="./gt.jpg"
+                ><img
+                  src="./gt.jpg"
+                  width="1280"
+                  height="720"
+                  loading="lazy"
+                  alt="팬텀 RS의 낮은 보닛과 휠 아치"
+              /></a>
+              <figcaption>팬텀 RS의 낮은 보닛과 휠 아치</figcaption>
+            </figure>
+            <figure>
+              <a href="./truck.jpg"
+                ><img
+                  src="./truck.jpg"
+                  width="1280"
+                  height="720"
+                  loading="lazy"
+                  alt="골리앗의 수직형 캐빈과 3축 하부 구조"
+              /></a>
+              <figcaption>골리앗의 수직형 캐빈과 3축 하부 구조</figcaption>
+            </figure>
+          </div>
+          <p>
+            차체는 Three.js 지오메트리로 조립합니다. 바퀴는 각각 회전축을 두고,
+            후드와 도어, 범퍼는 분리할 수 있게 별도 중심점을 둡니다.
+            차폭·차고·차축 위치·총구·배기구·램프의 기준값은 차종별로 공유합니다.
+            차량 폭을 바꿀 때 충돌 경계까지 함께 달라지는 이유입니다.
+          </p>
+          <h3>검은 뒷유리의 원인 찾기</h3>
+          <p>
+            차고에서는 차를 놓기 전에 한 번 주변을 촬영합니다. 주행 중에는
+            이동하는 카메라가 큐브맵 여섯 면 중 한 면을 프레임마다 갱신합니다.
+            차체를 제외한 트랙과 조명만 담아 자기 자신이 반사되는 문제를
+            피합니다.
+          </p>
+          <p>
+            반사 카메라는 165m까지만 보는데 하늘 돔의 반지름은 690m였습니다.
+            하늘을 방향으로 투영하고 깊이를 원거리 평면에 맞춰 반사 영상에
+            하늘이 들어오도록 고쳤습니다. 고품질 주행에서는 면당 192×192픽셀을
+            사용합니다. 그림자가 꺼지는 낮은 해상도에서는 이 촬영을 건너뜁니다.
+          </p>
+          <p>
+            차체에는 거친 색상층과 매끈한 투명 코팅을 겹칩니다. 유리는 비스듬한
+            각도에서 반사가 강해지며 뒷유리에는 열선, 손상이 쌓이면 균열이
+            나타납니다. 배기구는 안쪽 관과 바깥쪽 금속 테두리의 깊이와 색을
+            나눴습니다.
+          </p>
+          <aside>
+            <strong>소스 보기</strong
+            ><a href="https://github.com/fdx5/wreckfang/blob/main/src/car.js"
+              >src/car.js ↗</a
+            ><a href="https://github.com/fdx5/wreckfang/blob/main/src/fleet.js"
+              >src/fleet.js ↗</a
+            ><a
+              href="https://github.com/fdx5/wreckfang/blob/main/src/glazing.js"
+              >src/glazing.js ↗</a
+            ><a
+              href="https://github.com/fdx5/wreckfang/blob/main/src/reflections.js"
+              >src/reflections.js ↗</a
+            ><a href="https://github.com/fdx5/wreckfang/blob/main/src/lamps.js"
+              >src/lamps.js ↗</a
+            >
+          </aside>
+        </section>
+        <section id="part4">
+          <div class="tag">04 / 탄도와 파손</div>
+          <h2>조준점과 실제 탄환의 경로 맞추기</h2>
+          <figure>
+            <a href="./laser.jpg"
+              ><img
+                src="./laser.jpg"
+                width="1280"
+                height="720"
+                loading="lazy"
+                alt="팬텀 RS 레이저포 발사 테스트. 총구에서 착탄 지점까지의 경로가 보입니다."
+            /></a>
+            <figcaption>
+              팬텀 RS 레이저포 발사 테스트. 총구에서 착탄 지점까지의 경로가
+              보입니다.
+            </figcaption>
+          </figure>
+          <p>
+            조준선을 화면 중앙에서 그대로 쏘면 카메라와 총구 사이의 거리 때문에
+            근접 표적을 빗맞힐 수 있습니다. <code>World.direction()</code>이
+            화면 좌표를 발사 방향으로 바꾸고, <code>Race.muzzle()</code>이 차량
+            각도와 좌우 총열 위치를 반영합니다. 조준 예측과 실제 탄환은 같은
+            <code>sweep()</code> 함수를 사용합니다.
+          </p>
+          <p>
+            레이저포와 레일건도 한 번에 끝점으로 건너뛰지 않습니다. 사거리를
+            최대 1.7m씩 나눈 다음 앞에서부터 충돌을 검사합니다. 조준점이
+            빨간색이면 사거리 안의 차량, 하늘색이면 실드에 닿을 가능성이
+            있습니다. 예측 뒤에 상대가 방향을 바꾸거나 머신건의 열이 올라 탄이
+            퍼지면 빗나갈 수 있습니다.
+          </p>
+          <figure>
+            <a href="./flame.jpg"
+              ><img
+                src="./flame.jpg"
+                width="1280"
+                height="720"
+                loading="lazy"
+                alt="무장별 비교를 위해 테스트 차량에 화염방사기를 장착한 장면. 실제 고유 장착 차량은 더스트 잭입니다."
+            /></a>
+            <figcaption>
+              무장별 비교를 위해 테스트 차량에 화염방사기를 장착한 장면. 실제
+              고유 장착 차량은 더스트 잭입니다.
+            </figcaption>
+          </figure>
+          <h3>피해가 부품을 떼어내는 순서</h3>
+          <ol>
+            <li>
+              실드가 피해를 먼저 흡수합니다. 남은 피해만 부위별 누적값과 차량
+              HP에 반영합니다.
+            </li>
+            <li>
+              한 부위에 30 이상이 쌓이면 외장이 떨어질 수 있습니다. 이미 노출된
+              곳에 직접 맞으면 피해량에 1.33을 곱해 반올림합니다. 차체 좌표로
+              최대 여덟 곳의 탄흔을 관리하며 가까운 같은 유형의 탄흔은 합칩니다.
+            </li>
+            <li>
+              화염방사기의 사거리는 15m입니다. 한 번 맞을 때 기본 피해는 11이며,
+              마지막 화염 피격 후 최대 1.45초 동안 0.31초마다 잔불 피해를
+              줍니다. 머신건의 기본 피해는 6입니다.
+            </li>
+            <li>
+              HP가 28% 아래로 떨어지면 화재 연출을 켭니다. 파괴 후 복귀할 때
+              외장과 HP를 복원하고 2.7초간 보호하면서 공격도 제한합니다.
+            </li>
+          </ol>
+          <aside>
+            <strong>소스 보기</strong
+            ><a href="https://github.com/fdx5/wreckfang/blob/main/src/race.js"
+              >src/race.js ↗</a
+            ><a
+              href="https://github.com/fdx5/wreckfang/blob/main/src/ordnance.js"
+              >src/ordnance.js ↗</a
+            ><a href="https://github.com/fdx5/wreckfang/blob/main/src/impact.js"
+              >src/impact.js ↗</a
+            ><a
+              href="https://github.com/fdx5/wreckfang/blob/main/src/salvage.js"
+              >src/salvage.js ↗</a
+            >
+          </aside>
+        </section>
+        <section id="part5">
+          <div class="tag">05 / 두 엄지의 역할</div>
+          <h2>도로를 가리지 않는 두 엄지 조작</h2>
+          <figure>
+            <a href="./touch.jpg"
+              ><img
+                src="./touch.jpg"
+                width="844"
+                height="390"
+                loading="lazy"
+                alt="844×390 터치 테스트. 아래쪽 두 패드를 쓰면 앞차와 조준점을 계속 볼 수 있습니다."
+            /></a>
+            <figcaption>
+              844×390 터치 테스트. 아래쪽 두 패드를 쓰면 앞차와 조준점을 계속 볼
+              수 있습니다.
+            </figcaption>
+          </figure>
+          <p>
+            화면 위의 상대를 직접 누르면 작은 차가 손끝에 가려집니다. 그래서
+            터치 위치 대신 손가락이 이동한 거리만 읽습니다. 왼손은 조향과
+            드리프트, 오른손은 조준과 발사에 씁니다. 조준 패드나 빈 화면을
+            문질러도 발사되지 않습니다. 조준은 손을 떼도 유지되고 패드를 두 번
+            탭하거나 ‘중앙’을 누르면 초기 위치로 돌아갑니다.
+          </p>
+          <pre><code>speed = hypot(dx, dy) / max(5, elapsedMs)
+u = clamp((speed - 0.11) / 0.78, 0, 1)
+gain = (0.81 + 1.65 * u² * (3 - 2*u)) * sensitivity / 100</code></pre>
+          <p>
+            천천히 밀면 정밀하게, 빠르게 밀면 한 번에 멀리 움직입니다. 발사
+            버튼을 누른 채 밀 때는 감도를 79%로 낮춥니다. 각 손가락의 ID별로
+            입력을 따로 관리해 발사에서 손을 떼도 조향이 풀리지 않습니다. 제동은
+            자동 가속과 니트로에 우선합니다.
+          </p>
+          <p>
+            PC에서는 WASD로 달리고 마우스로 조준합니다. 왼쪽 버튼은 주무기,
+            오른쪽 버튼은 직사 로켓, Shift는 니트로, Space는 드리프트입니다. H로
+            조준점을 초기화할 수 있습니다.
+          </p>
+          <aside>
+            <strong>소스 보기</strong
+            ><a
+              href="https://github.com/fdx5/wreckfang/blob/main/src/controls.js"
+              >src/controls.js ↗</a
+            ><a href="https://github.com/fdx5/wreckfang/blob/main/src/app.js"
+              >src/app.js ↗</a
+            ><a
+              href="https://github.com/fdx5/wreckfang/blob/main/test/control.test.js"
+              >test/control.test.js ↗</a
+            >
+          </aside>
+        </section>
+        <section id="part6">
+          <div class="tag">06 / 모래와 엔진음</div>
+          <h2>모래에서 반복되던 박자 없애기</h2>
+          <p>
+            비포장 직선에서 가속을 유지하면 타이어 소리와 가드레일을 스치는
+            소리가 일정한 박자로 겹쳤습니다. 모래에서는 24m마다 발생하던
+            통과음을 껐습니다. 타이어가 지면을 누르는 저음은 5.71초, 모래가
+            흩어지는 소리는 3.17초 길이로 따로 만들고 규칙적으로 음량을 흔들던
+            파형을 제거했습니다.
+          </p>
+          <p>
+            가속할수록 모래 소리의 고역을 열고 옆으로 미끄러질 때만 마찰음을
+            더합니다. 0.42~1.51초 사이의 불규칙한 간격으로 입자 소리의 세기를
+            바꾸고 Web Audio의 <code>setTargetAtTime()</code>으로 연결합니다.
+            변속 경계에서는 감속 시 2.4m/s의 여유를 두어 작은 속도 변화에 같은
+            변속음이 반복되는 현상도 줄였습니다.
+          </p>
+          <p>
+            발사 순간에는 총구음을 먼저 냅니다. 원거리 타격음 일부는 명중 후
+            거리(m)를 343으로 나눈 시간만큼 늦춥니다. 68.6m 떨어진 차체라면 약
+            0.2초입니다. 설정에서 배경음악만 낮추면 각 층의 차이를 듣기
+            쉽습니다.
+          </p>
+          <aside>
+            <strong>소스 보기</strong
+            ><a href="https://github.com/fdx5/wreckfang/blob/main/src/audio.js"
+              >src/audio.js ↗</a
+            ><a
+              href="https://github.com/fdx5/wreckfang/blob/main/public/licenses/Audio.md"
+              >public/licenses/Audio.md ↗</a
+            >
+          </aside>
+        </section>
+        <section id="part7">
+          <div class="tag">07 / 결승선과 기록</div>
+          <h2>완주 시간은 멈추고 차는 계속 달린다</h2>
+          <figure>
+            <a href="./roll.jpg"
+              ><img
+                src="./roll.jpg"
+                width="1280"
+                height="720"
+                loading="lazy"
+                alt="결승선 통과 1.65초 뒤의 주행 화면. 시간은 통과 시점에 고정됩니다."
+            /></a>
+            <figcaption>
+              결승선 통과 1.65초 뒤의 주행 화면. 시간은 통과 시점에 고정됩니다.
+            </figcaption>
+          </figure>
+          <p>
+            한 프레임이 길더라도 물리 계산을 최대 0.01초씩 나누어 진행합니다.
+            결승선을 넘긴 스텝에서는 초과한 거리의 비율만큼 시간을 되돌려 통과
+            시각을 구합니다. 이후 약 4.45초 동안 감속하며 주행을 이어가고 마지막
+            0.45초에 화면이 어두워집니다.
+          </p>
+          <pre><code>finish = t - dt * (s - goal) / max(0.001, s - previousS)</code></pre>
+          <p>
+            로컬 테스트에서 결승선 통과 후 0.30초와 3.60초 사이에 차량이 약 182m
+            더 이동했습니다. 두 시점의 완주 시간은 모두 134.751초였습니다.
+            재현을 위해 차를 결승선 근처에 배치한 테스트입니다.
+          </p>
+          <figure>
+            <a href="./rank.jpg"
+              ><img
+                src="./rank.jpg"
+                width="1280"
+                height="720"
+                loading="lazy"
+                alt="임시 DB의 테스트 드라이버 기록. 코스별 개인 최고 기록을 기준으로 순위를 매깁니다."
+            /></a>
+            <figcaption>
+              임시 DB의 테스트 드라이버 기록. 코스별 개인 최고 기록을 기준으로
+              순위를 매깁니다.
+            </figcaption>
+          </figure>
+          <h3>드라이버와 기록을 저장하는 네 테이블</h3>
+          <ul>
+            <li>
+              <code>wf_sequence</code>의 카운터 증가와 게스트 생성, 세션 저장은
+              하나의 쓰기 트랜잭션으로 처리합니다.
+            </li>
+            <li>
+              <code>wf_drivers</code>에는 ID, 차량, 도색, 키와 터치 설정,
+              챔피언십 진행 상태를 저장합니다. 신규 드라이버의 기본 차량은
+              바이퍼 GT입니다.
+            </li>
+            <li>
+              <code>wf_sessions</code>에는 쿠키 토큰의 해시와 만료 시각을
+              저장합니다. ID만으로 다시 들어올 수 있으므로 본인 증명이 필요한
+              서비스에는 별도 인증이 필요합니다.
+            </li>
+            <li>
+              <code>wf_races</code>에는 세 랩 기록, 최종 순위, 여덟 차량의
+              결과를 남깁니다. 드라이버와 경기 ID를 묶어 저장 재시도 시 중복을
+              막습니다.
+            </li>
+          </ul>
+          <p>
+            전체 기록은 코스별로 각 드라이버의 가장 빠른 경기 한 건만 뽑아
+            순위를 정합니다. 나머지 경기도 이력에는 남깁니다. 내 이력의 순위는
+            그 경기에서의 등수입니다. 완주 시간은 클라이언트가 제출하므로 경쟁
+            대회를 운영하려면 서버에서 주행을 재검증하는 절차가 필요합니다.
+          </p>
+          <aside>
+            <strong>소스 보기</strong
+            ><a
+              href="https://github.com/fdx5/wreckfang/blob/main/server/schema.sql"
+              >server/schema.sql ↗</a
+            ><a href="https://github.com/fdx5/wreckfang/blob/main/server/api.js"
+              >server/api.js ↗</a
+            ><a
+              href="https://github.com/fdx5/wreckfang/blob/main/src/drivers.js"
+              >src/drivers.js ↗</a
+            ><a
+              href="https://github.com/fdx5/wreckfang/blob/main/test/drivers.test.js"
+              >test/drivers.test.js ↗</a
+            >
+          </aside>
+        </section>
+        <section id="part8">
+          <div class="tag">08 / 빌드와 검증</div>
+          <h2>직접 실행하고 변경 사항 검증하기</h2>
+          <p>
+            Node.js 22.12 이상과 WebGL 2 지원 브라우저를 준비합니다. 개발 서버는
+            로컬 파일 DB를 사용하고 브라우저 테스트는 메모리 DB에서 실행합니다.
+          </p>
+          <pre><code>git clone https://github.com/fdx5/wreckfang.git
+cd wreckfang
+npm ci
+npm run dev</code></pre>
+          <details open>
+            <summary>차량 또는 무기 수치를 바꿨다면</summary>
+            <p>
+              <code>npm test</code>로 차량과 무기 조합, 충돌 폭, 부품 복구, 코스
+              경계와 완주를 확인합니다. 차폭이나 총구 위치를 바꿨다면 차고에서
+              전면·측면·후면을 확인하고 실제 레이스의 근접 사격까지 확인하세요.
+            </p>
+          </details>
+          <details open>
+            <summary>그래픽과 터치 조작을 바꿨다면</summary>
+            <p>
+              Chrome이 설치된 환경에서 <code>npm run smoke</code>를 실행합니다.
+              데스크톱과 모바일 화면을 <code>.tmp/screens</code>에 남깁니다.
+              조준 후 손 떼기, 중앙 복귀, 조향과 연사 동시 입력, 터치 취소를
+              확인합니다. 터치 에뮬레이션 결과는 실제 휴대폰의 발열이나 장시간
+              주행 성능까지 보장하지 않습니다.
+            </p>
+          </details>
+          <details>
+            <summary>해상도와 배포 구조</summary>
+            <p>
+              자동 품질은 약 2초마다 프레임 속도를 확인합니다. 49fps 아래로
+              떨어지면 내부 픽셀 수를 줄이고, 58fps를 넘는 구간이 충분히
+              누적되면 늘립니다. HUD 좌표는 CSS 픽셀을 사용해 내부 해상도가
+              바뀌어도 조준 감도가 유지됩니다.
+            </p>
+            <p>
+              Render Web Service에서
+              <code>npm ci &amp;&amp; npm run build</code> 후
+              <code>npm start</code>로 정적 파일과 API를 함께 제공합니다. Turso
+              접속 정보는 서버 환경 변수에만 둡니다. 큰 게임 리소스는 assets
+              브랜치의 특정 커밋을 가리키는 CDN에서 받습니다.
+            </p>
+          </details>
+          <p>
+            본문의 그림은 게임 엔진에서 촬영한 개발용 화면입니다. 비교를 위해
+            차의 위치, 무기와 시점을 고정한 장면이 포함되어 있습니다.
+            <a href="./share-v8.jpg"><strong>공유용 표지 ↗</strong></a
+            >는 실제 차량과 코스를 참고해 이미지 생성 도구로 제작한 홍보용
+            일러스트입니다.
+          </p>
+          <aside>
+            <strong>소스 보기</strong
+            ><a
+              href="https://github.com/fdx5/wreckfang/blob/main/scripts/smoke.mjs"
+              >scripts/smoke.mjs ↗</a
+            ><a
+              href="https://github.com/fdx5/wreckfang/blob/main/scripts/serve.mjs"
+              >scripts/serve.mjs ↗</a
+            ><a href="https://github.com/fdx5/wreckfang/blob/main/ART.md"
+              >ART.md ↗</a
+            >
+          </aside>
+        </section>
+      </article>
+    </main>
+    <footer>
+      <a href="#part1">처음으로 ↑</a><a href="/">레크팽 플레이 ↗</a>
+    </footer>
+    <script src="./notes.js"></script>
+  </body>
+</html>

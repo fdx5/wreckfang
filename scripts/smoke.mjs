@@ -48,6 +48,7 @@ try {
       await page.keyboard.press("Enter");
     }
     await page.waitForSelector("nav", { timeout: 35000 });
+    assert.match(await page.locator(".pitplate").innerText(), /바이퍼 GT/);
     await click("records");
     await page.click("[data-list=mine]");
     await click("back");
@@ -76,6 +77,7 @@ try {
       );
     await page.reload();
     await page.waitForSelector("nav", { timeout: 35000 });
+    assert.match(await page.locator(".pitplate").innerText(), /팬텀 RS/);
     await click("garage");
     assert.match(await page.locator(".chosen").innerText(), /팬텀/);
     await click("back");
@@ -123,6 +125,19 @@ try {
       };
       const steer = await at("steer", 1),
         fire = await at("fire", 2);
+      const pad = await at("aim", 3);
+      await touch("touchStart", pad);
+      await touch("touchMove", { ...pad, x: pad.x + 37, y: pad.y - 12 });
+      await touch("touchEnd");
+      await page.waitForFunction(
+        () => parseFloat(document.querySelector("#sight").style.left) > 53,
+      );
+      assert.equal(await page.locator("[data-key=fire].pressed").count(), 0);
+      await page.tap("[data-key=aim]");
+      await page.tap("[data-key=aim]");
+      await page.waitForFunction(
+        () => parseFloat(document.querySelector("#sight").style.left) === 50,
+      );
       steer.x += 56;
       await touch("touchStart", steer);
       await touch("touchStart", steer, fire);

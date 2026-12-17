@@ -1284,7 +1284,38 @@ export function vehicle(kit, id = 0, colorIndex = id, wear = null) {
     cyl(steel, ex, tipY, zEnd - 0.12, bore, 0.47, "z");
     cyl(0x3c3742, ex, tipY, zEnd + 0.076, bore * 1.101, 0.12, "z");
     cyl(chrome, ex, tipY, zEnd + 0.129, bore * 1.12, 0.022, "z");
+    // Recessed inner sleeve with a heat-stained rolled titanium lip.
     cyl(0x090808, ex, tipY, zEnd + 0.142, bore * 0.921, 0.009, "z");
+    if (!id) {
+      add(
+        new T.TorusGeometry(bore * 1.015, bore * 0.111, 8, 32),
+        truck ? 0x96724e : 0x607593,
+        ex,
+        tipY,
+        zEnd + 0.155,
+      );
+      add(
+        new T.TorusGeometry(bore * 0.79, bore * 0.051, 6, 32),
+        0x62503d,
+        ex,
+        tipY,
+        zEnd + 0.149,
+      );
+      for (let j = 0; j < 12; j++) {
+        const a = (j * Math.PI) / 6;
+        cyl(
+          0x292322,
+          ex + bore * 0.66 * Math.cos(a),
+          tipY + bore * 0.66 * Math.sin(a),
+          zEnd + 0.148,
+          bore * 0.047,
+          0.004,
+          "z",
+          "trim",
+          5,
+        );
+      }
+    }
     if (truck) {
       const sx = side * 0.68;
       cyl(0x9b5b24, sx, 0.57, spec.axle + 0.14, 0.051, 0.51, "y");

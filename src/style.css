@@ -765,27 +765,30 @@ body.play {
   color: #131619;
 }
 .ending #shade {
-  background:linear-gradient(#070c14a6,transparent 32%,transparent 81%,#04071088),rgba(5,9,14,calc(var(--fade,0)*.94));
+  background:
+    linear-gradient(#070c14a6, transparent 32%, transparent 81%, #04071088),
+    rgba(5, 9, 14, calc(var(--fade, 0) * 0.94));
 }
-.ending #shade:before,.ending #shade:after{
-  position:absolute;
-  left:50%;
-  transform:translateX(-50%) skew(-9deg);
-  white-space:nowrap;
+.ending #shade:before,
+.ending #shade:after {
+  position: absolute;
+  left: 50%;
+  transform: translateX(-50%) skew(-9deg);
+  white-space: nowrap;
 }
 .ending #shade:before {
-  content:"FINISH";
-  top:6%;
-  font:clamp(40px,9vh,106px)/1 Anton;
-  text-shadow:0 4px 8px #0009;
+  content: "FINISH";
+  top: 6%;
+  font: clamp(40px, 9vh, 106px)/1 Anton;
+  text-shadow: 0 4px 8px #0009;
 }
 .ending #shade:after {
-  content:attr(data-result);
-  top:calc(6% + clamp(40px,9vh,106px) + 9px);
-  padding:6px 18px;
-  background:#12171ee6;
-  border-left:4px solid var(--accent);
-  font:900 clamp(14px,2.25vh,24px) KR;
+  content: attr(data-result);
+  top: calc(6% + clamp(40px, 9vh, 106px) + 9px);
+  padding: 6px 18px;
+  background: #12171ee6;
+  border-left: 4px solid var(--accent);
+  font: 900 clamp(14px, 2.25vh, 24px) KR;
 }
 
 @media (max-aspect-ratio: 3/4) {
@@ -1418,7 +1421,7 @@ body.play {
   --r: max(env(safe-area-inset-right), 3vw);
   --h: clamp(46px, 11vh, 62px);
   --top: max(env(safe-area-inset-top), 3vh);
-  --edge: calc(var(--panelY) + var(--h) * 2 + 13px);
+  --edge: calc(var(--panelY) + var(--h) * 2.36 + 13px);
   font-size: 13px;
   -webkit-touch-callout: none;
 }
@@ -1435,16 +1438,16 @@ body.play {
 .touch .pedals {
   display: grid;
   gap: 5px;
-  grid-template-rows: var(--h) var(--h);
+  grid-template-rows: var(--h) calc(var(--h) * 1.36);
   pointer-events: auto;
 }
 .touch .wheel {
-  width: min(43vw, 200px);
-  grid-template-columns: 1fr 1.72fr;
+  width: min(43vw, 210px);
+  grid-template-columns: 1fr 1.65fr 1fr;
 }
 .touch .pedals {
-  width: min(46vw, 219px);
-  grid-template-columns: 1fr 1fr 1.16fr;
+  width: min(48vw, 236px);
+  grid-template-columns: repeat(6, 1fr);
 }
 .touch #pad button,
 .touch #weapon,
@@ -1484,11 +1487,62 @@ body.play {
   background: #ff7e36;
 }
 .touch #pad [data-key="fire"] {
-  grid-column: 3;
-  grid-row: 1/3;
+  grid-column: 5/-1;
+  grid-row: 2;
   flex-direction: column;
   border: 1px solid #ff9861;
   background: linear-gradient(#db501cf2, #7f250cde);
+}
+.touch #pad [data-key="aim"] {
+  grid-column: 1/5;
+  grid-row: 2;
+  position: relative;
+  background:
+    radial-gradient(#bad6df38 1px, transparent 1.5px) 0 0/9px 9px,
+    linear-gradient(#1d303cba, #0a121ad6);
+  border-color: #bad6df99;
+  color: #dfeefa;
+  align-items: end;
+  padding-bottom: 6px;
+}
+.touch [data-key="aim"] i {
+  position: absolute;
+  top: 34%;
+  left: 50%;
+  transform: translate(
+    calc(-50% + var(--dx, 0px)),
+    calc(-50% + var(--dy, 0px))
+  );
+  border-radius: 50%;
+  border: 1.5px solid currentColor;
+  width: 20px;
+  height: 20px;
+  display: grid;
+  place-items: center;
+}
+.touch [data-key="aim"] i:after {
+  content: "";
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: currentColor;
+}
+.touch #pad [data-key="aim"].pressed {
+  background: #12364bc9;
+  color: #77e8ff;
+}
+.touch #pad [data-key="aim"].pressed span {
+  visibility: hidden;
+}
+.touch[data-contact="hit"] #pad [data-key="fire"] {
+  box-shadow:
+    inset 0 0 0 2px #ffac88,
+    0 0 16px #fa320aba;
+  background: #c3250e;
+}
+.touch[data-contact="shield"] #pad [data-key="fire"] {
+  border: 2px solid #65edff;
+  box-shadow: 0 0 14px #2dc4ffaa;
 }
 .touch #pad svg {
   width: 26px;
@@ -1499,20 +1553,42 @@ body.play {
   color: #87e8ff;
 }
 .touch #pad [data-key="brake"] {
-  grid-column: 1;
-  grid-row: 2;
   border-bottom: 3px solid #ff6145;
 }
 .touch #pad [data-key="gas"] {
-  grid-column: 2;
-  grid-row: 2;
   border-bottom: 3px solid #90f885;
+}
+.touch #pad .pedals button:nth-child(-n + 4) {
+  grid-row: 1;
+  grid-column: span 2;
+}
+.touch:not(.auto) .pedals {
+  grid-template-columns: repeat(12, 1fr);
+  width: min(51vw, 252px);
+}
+.touch:not(.auto) #pad .pedals button:nth-child(-n + 4) {
+  grid-column: span 3;
+}
+.touch:not(.auto) #pad [data-key="aim"] {
+  grid-column: 1/9;
+}
+.touch:not(.auto) #pad [data-key="fire"] {
+  grid-column: 9/-1;
+}
+.touch:not(.auto) .wheel {
+  width: min(40vw, 202px);
+}
+@media (max-width: 375px) {
+  .touch #pad button {
+    font-size: 11px;
+  }
+  .touch .wheel,
+  .touch .pedals {
+    gap: 3px;
+  }
 }
 .touch.auto #pad [data-key="gas"] {
   display: none;
-}
-.touch.auto #pad [data-key="rocket"] {
-  grid-column: 1/3;
 }
 .touch #pad button.pressed:not([data-key="steer"]),
 .touch #item.pressed,

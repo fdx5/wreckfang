@@ -18,6 +18,7 @@ import {
   rebind,
   restoreKeys,
   steerAt,
+  aimDelta,
 } from "./controls.js";
 import { supplies } from "./salvage.js";
 import "@fontsource/anton/latin-400.css";
@@ -75,7 +76,7 @@ const opts = {
   automatic: true,
   steering: 100,
   aimSpeed: 100,
-  kit: 2,
+  kit: 0,
   color: 1,
   course: 0,
   records: {},
@@ -246,7 +247,7 @@ function menu(next) {
     <p role="status">${loginMessage || "처음 입력한 ID는 자동 가입됩니다."}</p>
     <button type="submit" class="menu hot">로그인 / 회원가입${icon("next")}</button>
     <button class="menu" type="button" id="guest">${icon("flag")}게스트로 시작</button>
-    <p>비밀번호 없이 ID만으로 접속합니다. 다른 사람도 같은 ID로 접속할 수 있으니 개인정보는 사용하지 마세요. 완주 기록은 전체 공개됩니다.</p></form></section>`;
+    <p>비밀번호 없이 ID만으로 접속합니다. 다른 사람도 같은 ID로 접속할 수 있으니 개인정보는 사용하지 마세요. 완주 기록은 전체 공개됩니다.</p></form><a class="makingLink" href="/making-of/" target="_blank" rel="noopener">게임 소개 · 제작 노트 ↗</a></section>`;
     const enter = async (guest) => {
       const form = $(".signin form");
       const status = $(".signin [role=status]");
@@ -376,7 +377,7 @@ function menu(next) {
       <label>조향 감도<input type="range" data-volume="steering" min="65" max="145" step="5" value="${opts.steering}"><output>${opts.steering}</output></label>
       <label>조준 감도<input type="range" data-volume="aimSpeed" min="40" max="160" step="5" value="${opts.aimSpeed}"><output>${opts.aimSpeed}</output></label>
       </div><p>왼쪽 패드를 좌우로 밀어 조향하세요. 위로 밀면 드리프트하고 아래로 돌아오면 풀립니다. 코너에서는 제동을 누르세요.</p>
-      <p>발사 버튼을 누른 채 밀면 손으로 시야를 가리지 않고 조준할 수 있습니다. 화면을 직접 눌러도 발사합니다. 로켓은 마지막 조준 방향으로 나갑니다.</p>`
+      <p>오른쪽 조준 패드를 밀면 조준점만 움직입니다. 손을 떼도 위치가 유지됩니다. 두 번 탭하면 중앙으로 돌아옵니다. 발사를 누른 채 밀어도 조준할 수 있습니다. 로켓도 같은 조준점을 사용합니다.</p>`
       : `<div class="bindGrid">${Object.entries(bindings)
           .map(
             ([k, [name]]) =>
@@ -408,7 +409,8 @@ function menu(next) {
  <label>소리<button data-go="mute">${opts.mute ? "꺼짐" : "켜짐"}</button></label>
  <label>화면 흔들림<button data-go="shake">${opts.shake ? "켜짐" : "꺼짐"}</button></label>
  <label>그래픽 품질<button data-go="quality">‹　${["자동", "성능", "균형", "고화질"][opts.quality]}　›</button></label></div>` +
-        button("guide", "keys", "조작 설정"),
+        button("guide", "keys", "조작 설정") +
+        '<a class="makingLink" href="/making-of/" target="_blank" rel="noopener">게임 소개 · 제작 노트 ↗</a>',
     );
   else if (mode === "pause")
     main.innerHTML = page(
@@ -815,11 +817,27 @@ function drive(e, p) {
   $("#slide").classList.toggle("pressed", drift);
   wheel.classList.add("pressed");
 }
+let lastAimTap = -Infinity;
 function releasePointer(e) {
   const p = pointers.get(e.pointerId);
   if (!p) return;
   pointers.delete(e.pointerId);
   controls.release(e.pointerId);
+  if (p.key === "aim") {
+    p.button?.style.removeProperty("--dx");
+    p.button?.style.removeProperty("--dy");
+    if (
+      e.type === "pointerup" &&
+      p.button &&
+      !p.moved &&
+      e.timeStamp - p.start < 245
+    ) {
+      if (e.timeStamp - lastAimTap < 305) {
+        center();
+        lastAimTap = -Infinity;
+      } else lastAimTap = e.timeStamp;
+    } else lastAimTap = -Infinity;
+  }
   p.button?.classList.remove("pressed");
   if (p.box) {
     wheel.style.removeProperty("--travel");
@@ -840,7 +858,7 @@ addEventListener("pointerdown", (e) => {
   const button = e.target.closest("[data-key]");
   if (!button && e.pointerType === "mouse") return;
   e.preventDefault();
-  const key = button?.dataset.key || "direct";
+  const key = button?.dataset.key || "aim";
   const p = { button, key, x: e.clientX, y: e.clientY };
   const owner = button || hud;
   owner.setPointerCapture(e.pointerId);
@@ -851,10 +869,14 @@ addEventListener("pointerdown", (e) => {
     return;
   }
   button?.classList.add("pressed");
-  if (key === "direct") position(p.x / innerWidth, p.y / innerHeight);
-  const action = key === "direct" ? "fire" : key;
-  controls.press(e.pointerId, { [action]: true });
-  trigger(action);
+  if (key === "aim" || key === "fire") {
+    p.originX = p.x;
+    p.originY = p.y;
+    p.start = p.time = e.timeStamp;
+    if (key === "aim") return;
+  }
+  controls.press(e.pointerId, { [key]: true });
+  trigger(key);
 });
 addEventListener("mousedown", (e) => {
   if (
@@ -883,18 +905,32 @@ addEventListener("pointermove", (e) => {
   if (mode !== "play") return;
   const p = pointers.get(e.pointerId);
   if (p?.box) return drive(e, p);
-  if (p?.key === "fire") {
-    const scale = opts.aimSpeed / 100;
-    position(
-      aim.x + ((e.clientX - p.x) * scale) / innerWidth,
-      aim.y + ((e.clientY - p.y) * scale) / innerHeight,
+  if (p?.key === "fire" || p?.key === "aim") {
+    const dx = e.clientX - p.originX,
+      dy = e.clientY - p.originY;
+    if (!p.moved && Math.hypot(dx, dy) < 3) return;
+    p.moved = true;
+    const motion = aimDelta(
+      e.clientX - p.x,
+      e.clientY - p.y,
+      e.timeStamp - p.time,
+      innerWidth,
+      innerHeight,
+      opts.aimSpeed,
+      p.key === "fire",
     );
+    position(
+      clamp(aim.x + motion.x, 0.045, 0.955),
+      clamp(aim.y + motion.y, 0.13, 0.76),
+    );
+    if (p.key === "aim" && p.button) {
+      p.button.style.setProperty("--dx", clamp(dx, -32, 32) + "px");
+      p.button.style.setProperty("--dy", clamp(dy, -17, 17) + "px");
+    }
+    p.time = e.timeStamp;
     p.x = e.clientX;
     p.y = e.clientY;
-  } else if (
-    p?.key === "direct" ||
-    (!p && e.pointerType === "mouse" && !e.target.closest("button"))
-  ) {
+  } else if (!p && e.pointerType === "mouse" && !e.target.closest("button")) {
     position(e.clientX / innerWidth, e.clientY / innerHeight);
   }
 });
@@ -1057,6 +1093,7 @@ function updateHud() {
       ? "#ffaa32"
       : "white";
   sight.dataset.target = inRange ? (inRange.shield ? "shield" : "hit") : "";
+  if (touchMode) hud.dataset.contact = sight.dataset.target;
   sight.style.left = aim.x * 100 + "%";
   sight.style.top = aim.y * 100 + "%";
   if ($("#map").course !== g.track) {
@@ -1133,7 +1170,7 @@ function loop(now) {
   } else if (mode === "garage" || mode === "home" || mode === "login") {
     pitElapsed += dt;
     if (mode === "garage" || pitElapsed >= 0.032) {
-      view.showroom(pitElapsed, mode !== "garage");
+      view.showroom(pitElapsed, mode !== "garage", mode === "login");
       pitElapsed = 0;
     }
   }

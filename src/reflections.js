@@ -4,7 +4,7 @@ import * as T from "three";
 // diffuse illumination. Only track geometry is in layer 2. No car reflects
 // itself or samples the render target currently being written.
 export function trackProbe(gl, scene, land, models) {
-  const target = new T.WebGLCubeRenderTarget(144, {
+  const target = new T.WebGLCubeRenderTarget(192, {
     generateMipmaps: true,
     minFilter: T.LinearMipmapLinearFilter,
   });
@@ -42,8 +42,8 @@ export function trackProbe(gl, scene, land, models) {
          vec3 probeColor=textureLod(localMap,directionWorld,${material === glass ? "0.39" : "1.16"}).rgb;
          ${
            material === glass
-             ? "outgoingLight=mix(outgoingLight,outgoingLight*.42+probeColor*(.24+fr*.64),localMix);"
-             : "outgoingLight=mix(outgoingLight,outgoingLight*(.91-.23*fr)+probeColor*(.065+fr*.43)*(1.-damage*.68),localMix);"
+             ? "outgoingLight=mix(outgoingLight,outgoingLight*.63+probeColor*(.32+fr*.56)*(1.-.35*band),localMix);"
+             : "outgoingLight=mix(outgoingLight,outgoingLight*(.92-.22*fr)+probeColor*(.092+fr*.5)*(1.-damage*.68)*(1.-.73*mud),localMix);"
          }
          #include <opaque_fragment>
        `,

@@ -120,7 +120,7 @@ export function coatGlass(material, kit, wear) {
  float edge=1.-smoothstep(.013,.063,min(height,1.-height));
  float band=smoothstep(.792,.892,height);
  float fresnel=pow(1.-abs(dot(normalize(vViewPosition),normal)),3.);
- vec3 tint=mix(vec3(.009,.014,.021),vec3(.038,.064,.085),height);
+ vec3 tint=mix(vec3(.009,.016,.024),vec3(.047,.092,.126),height);
  outgoingLight=outgoingLight*.62+tint*(.49+.54*side);
  outgoingLight*=1.-.51*band-.18*edge;
  float thread=abs(fract(pane.y*21.)-.5);
@@ -130,7 +130,7 @@ export function coatGlass(material, kit, wear) {
  float cracks=fracture(plane-vec2(.293,glassLimits.x+.224))*smoothstep(.19,.51,wearGlass);
  cracks+=fracture(plane-vec2(-.357,glassLimits.y-.14))*smoothstep(.46,.74,wearGlass);
  outgoingLight+=vec3(.43,.55,.67)*cracks;
- diffuseColor.a*=clamp(.52+.11*side+.3*rear+.36*band+.21*edge+.71*fresnel+cracks,.52,1.);
+ diffuseColor.a*=clamp(.49+.09*side+.2*rear+.36*band+.21*edge+.71*fresnel+cracks,.49,1.);
  #include <opaque_fragment>
  `,
       );

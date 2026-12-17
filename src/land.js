@@ -60,7 +60,9 @@ function skyBox(map, haze) {
     side: T.BackSide,
     depthWrite: false,
     uniforms: { sky: { value: map }, haze: { value: haze } },
-    vertexShader: `varying vec3 v;void main(){v=position;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.0);}`,
+    // A sky ray has no finite distance. Keep the dome inside the short
+    // reflection camera frustum as well as the main camera frustum.
+    vertexShader: `varying vec3 v;void main(){v=position;gl_Position=projectionMatrix*vec4(mat3(viewMatrix)*position,1.0);gl_Position.z=gl_Position.w;}`,
     fragmentShader: `varying vec3 v;uniform sampler2D sky;uniform vec3 haze;
  void main(){vec3 d=normalize(v);float u=atan(d.x,-d.z)*.15915494+.538;
  float t=.195+asin(d.y)*.78;
@@ -484,6 +486,40 @@ export function buildCircuit(scene, track) {
           );
         }
       }
+      // Steel rail crossing. Use the common batch and its shadow pass;
+      // keep all piers outside the guards, even on the widest section.
+      if (i === [706, 818, 1430][id]) {
+        const rust = [0x713724, 0x83551f, 0x3f5259][id];
+        const deck = 10.1;
+        slab(i, 0, deck, 82, 0.56, 5.1, 0x393335);
+        for (const sign of [-1, 1]) {
+          const z = i + sign * 2.38;
+          for (const h of [0, 3.5]) slab(z, 0, deck + h, 82, 0.34, 0.42, rust);
+          slab(i + sign * 0.83, 0, deck + 0.71, 82, 0.16, 0.153, 0x625751);
+          for (let j = -10; j <= 10; j++) {
+            const x = j * 4;
+            slab(z, x, deck, 0.29, 3.59, 0.29, rust);
+            if (j === 10) continue;
+            const y = deck + (j % 2 ? 0 : 3.5),
+              endY = deck + (j % 2 ? 3.5 : 0);
+            quad(
+              plain,
+              p(z, x, y),
+              p(z, x + 4, endY),
+              p(z, x + 4, endY + 0.29),
+              p(z, x, y + 0.29),
+              undefined,
+              0x633728,
+            );
+          }
+          for (const d of [13, 29, 39]) {
+            slab(i, sign * d, -18, 1.47, 28.1, 4.38, 0x70655b);
+            slab(i, sign * d, deck - 1, 2.76, 1, 5.35, 0x544842);
+          }
+        }
+        for (let n = -39; n < 40; n++)
+          slab(i, n, deck + 0.52, 0.23, 0.19, 2.93, 0x43332a);
+      }
       if (i >= track.length - 40 && i % 4 === 0) {
         for (let side of [-1, 1]) {
           const x = 2.35 * side;
@@ -511,7 +547,30 @@ export function buildCircuit(scene, track) {
         const x = side * 9.3;
         if (!dirt) {
           strip(plain, side * 8.13, side * 8.29, 0.018, 0xfff0ce);
-          strip(plain, side * 8.35, x, 0.036, i % 6 < 3 ? 0xe83113 : 0xeee2d8);
+          const paint = i % 6 < 3 ? 0xe83113 : 0xeee2d8;
+          if (Math.abs(k) > 0.004 && !works) {
+            // Sloping, serrated kerbs. The dark end face catches the low sun.
+            const a = side * 8.32,
+              b = side * 9.28;
+            quad(
+              plain,
+              p(i, a, 0.018),
+              p(i, b, 0.046),
+              p(i + 1, b, 0.154),
+              p(i + 1, a, 0.018),
+              undefined,
+              paint,
+            );
+            quad(
+              plain,
+              p(i + 1, a, 0.018),
+              p(i + 1, b, 0.154),
+              p(i + 1, b, 0.046),
+              p(i + 1, a, 0.018),
+              undefined,
+              0x544947,
+            );
+          } else strip(plain, side * 8.35, x, 0.036, paint);
         }
         if (!onSpan) {
           const h = (z) =>

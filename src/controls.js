@@ -66,6 +66,27 @@ export function steerAt(x, box, sensitivity) {
     ? Math.sign(offset) * Math.min(1, (magnitude * sensitivity) / 100)
     : 0;
 }
+// Short slow drags trim the shot. A flick can traverse the pack in one stroke.
+// Use CSS pixels and pointer time, independent of render resolution and FPS.
+export function aimDelta(
+  dx,
+  dy,
+  ms,
+  width,
+  height,
+  sensitivity,
+  firing = false,
+) {
+  const speed = Math.hypot(dx, dy) / Math.max(5, ms);
+  const u = Math.min(1, Math.max(0, (speed - 0.11) / 0.78));
+  const gain =
+    (((0.81 + 1.65 * u * u * (3 - 2 * u)) * sensitivity) / 100) *
+    (firing ? 0.79 : 1);
+  return {
+    x: (dx * gain) / Math.min(width, 810),
+    y: (dy * gain * 0.69) / Math.min(height, 650),
+  };
+}
 export class Controls {
   sources = new Map();
   held = {};

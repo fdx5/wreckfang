@@ -7,7 +7,15 @@ import {
   rebind,
   restoreKeys,
   steerAt,
+  aimDelta,
 } from "../src/controls.js";
+test("Fine aim and flicks scale with pointer velocity, not pixel ratio", () => {
+  const slow = aimDelta(2, -1, 32, 390, 844, 100);
+  const fast = aimDelta(20, -10, 16, 390, 844, 100);
+  assert.ok(fast.x > slow.x * 20 && slow.y < 0);
+  assert.ok(aimDelta(20, -10, 16, 390, 844, 100, true).x < fast.x);
+  assert.equal(aimDelta(20, -10, 16, 390, 844, 50).x, fast.x / 2);
+});
 import { Race, builds, Circuit } from "../src/race.js";
 
 test("Remapping swaps occupied bindings, preserves arrows and protects shortcuts", () => {

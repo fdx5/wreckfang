@@ -11,6 +11,7 @@ export function roadSurface(track, macro) {
   mat.onBeforeCompile = (shader) => {
     const maps = {
       macro,
+      binder: textures.race.aoMap,
       loose: textures.gravel.map,
       looseN: textures.gravel.normalMap,
       mud: textures.muddy_tracks.map,
@@ -68,6 +69,7 @@ export function roadSurface(track, macro) {
  vec3 pebble=texture2D(loose,pebbleUV).rgb;
  vec2 patchUV=road*vec2(.154,.107);
  vec3 paving=texture2D(map,patchUV).rgb;
+ vec2 pavement=texture2D(binder,patchUV).rg;
  vec3 grain=texture2D(map,road*.614).rgb;
  float polish=trackWeight*(.36+.53*vSurface.z);
  vec3 tar=paving*1.38+grain*1.02;
@@ -91,6 +93,14 @@ export function roadSurface(track, macro) {
  seal+=.76*(1.-smoothstep(.004,.035,branch))*smoothstep(.36,.63,field)*closeUp;
  tar=mix(tar,grain*1.16,repair*.74);
  tar*=1.-.53*seal;
+ // Stretched, worn strips of asphalt and dusty singed shoulders. Split
+ // the broad bands from the small aggregates so both survive at speed.
+ float sweep=texture2D(macro,vec2(x*.36+.025*field,s*.031)).r;
+ float dust=clamp(.32*field+.74*shoulder+.56*sweep-.26*polish,.0,1.);
+ float tarWear=clamp(.26+.73*polish+.32*rubber+.24*repair-.55*sweep,0.,1.);
+ tar*=mix(.71,1.31,smoothstep(.05,.24,sweep))*(.42+.58*pavement.r);
+ tar=mix(tar,tar*vec3(1.52,1.19,.9)+vec3(.039,.022,.008),dust*dust);
+ tar*=1.-.36*smoothstep(7.45,9.36,abs(x));
  tar=mix(tar,pebble*vec3(2.3,1.67,1.17),shoulder*smoothstep(.12,.85,field));
  // Packed clay, eroded gravel, tyre cuts and standing water have independent specular response.
  vec2 rutUV=vec2((x+.39*sin(.066*s))*.37,s*.227);
@@ -102,6 +112,8 @@ export function roadSurface(track, macro) {
  soil=mix(soil,pebble*vec3(2.93,1.91,1.59),debris);
  float tread=1.-smoothstep(.19,.28,abs(fract(road.y*6.55+groove*2.35)-.5));
  soil*=.64+field*.64+.14*trackWeight-rut*(.375+.23*tread*closeUp)+grit*.76;
+ float ridge=smoothstep(.15,.32,groove)*(1.-smoothstep(.33,.55,groove));
+ soil*=1.+ridge*(.17+.22*field)-.24*trackWeight;
  float puddle=clamp(wet*(1.26+.85*dirt),0.,1.);
  diffuseColor.rgb=mix(tar,soil,dirt)*(1.-.46*puddle);
  float section=mod(s,610.);
@@ -113,7 +125,8 @@ export function roadSurface(track, macro) {
         .replace(
           "#include <roughnessmap_fragment>",
           `
- float roughnessFactor=mix(.81-.27*polish-.2*rubber-.19*seal-.08*repair,.94-.28*erosion,dirt);
+ float asphaltRough=clamp(.52+.31*pavement.g+.11*dust-.29*tarWear-.18*seal,.32,.92);
+ float roughnessFactor=mix(asphaltRough,.94-.28*erosion,dirt);
  roughnessFactor=mix(roughnessFactor,.125,puddle);
  `,
         )
@@ -121,11 +134,13 @@ export function roadSurface(track, macro) {
           "#include <normal_fragment_maps>",
           `
  vec3 asphaltN=texture2D(normalMap,patchUV).xyz*2.-1.;
+ asphaltN.xy+=closeUp*(texture2D(normalMap,road*.614).xy-.5)*1.17;
  vec3 rockN=texture2D(looseN,pebbleUV).xyz*2.-1.;
  vec3 soilN=mix(texture2D(earthN,road*.18).xyz,texture2D(mudN,rutUV).xyz,erosion)*2.-1.;
  vec3 mixedN=mix(asphaltN*vec3(2.28,2.28,1.),soilN,dirt);
  mixedN=mix(mixedN,rockN,mix(.14+.61*shoulder,debris,dirt));
  mixedN.xy*=mix(.82,1.55,closeUp)*(1.-.965*puddle);
+ mixedN.x+=.053*x/8.-.037*shoulder*sign(x);
  normal=normalize(tbn*mixedN);
  `,
         )
@@ -161,11 +176,9 @@ export function roadMesh(track, mat, first, end) {
     const load = Math.min(1, Math.abs(bend) * 65);
     for (let j = 0; j <= columns; j++) {
       const x = (j / columns - 0.5) * 18.94;
-      const groove = Math.abs(
-        Math.abs(
-          x - apex + 0.67 * Math.sin(i * 0.038) + 0.19 * Math.sin(i * 0.109),
-        ) - 1.01,
-      );
+      const offset =
+        x - apex + 0.67 * Math.sin(i * 0.038) + 0.19 * Math.sin(i * 0.109);
+      const groove = Math.abs(offset) - 1.01;
       const mound = T.MathUtils.smoothstep(Math.abs(x), 6.5, 9.47);
       const height =
         dirt *
@@ -175,7 +188,18 @@ export function roadMesh(track, mat, first, end) {
           mound * (0.126 + 0.083 * Math.sin(i * 0.42 + x)));
       const k = pos.length / 3;
       pos.push(...track.roadside(i, x, height).toArray());
-      normal.push(...a.u.toArray());
+      // Differentiate the wheel rut and shoulder profile in track space.
+      const slope =
+        dirt *
+        (0.108 * Math.cos(x * 9 + i * 0.83) +
+          0.016 * Math.cos(x * 2 - i * 0.5) +
+          0.48 * groove * Math.exp(-groove * groove * 6) * Math.sign(offset) +
+          mound * 0.083 * Math.cos(i * 0.42 + x));
+      normal.push(
+        a.u.x - a.r.x * slope,
+        a.u.y - a.r.y * slope,
+        a.u.z - a.r.z * slope,
+      );
       surface.push(dirt, apex, load);
       uv.push(x, i);
       if (i > first && j > 0)

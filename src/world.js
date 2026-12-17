@@ -149,7 +149,7 @@ export class World {
     shadow.position.y = 0.057;
     obj.add(shadow);
   }
-  showroom(dt, home = false) {
+  showroom(dt, home = false, login = false) {
     this.intro += dt;
     const portrait = this.cam.aspect < 1;
     const t = this.intro,
@@ -176,7 +176,7 @@ export class World {
       this.w,
       this.h,
       portrait ? 0 : -this.w * 0.144,
-      portrait ? this.h * (home ? 0.115 : 0.26) : 0,
+      portrait ? this.h * (login ? 0.247 : home ? 0.15 : 0.26) : 0,
       this.w,
       this.h,
     );

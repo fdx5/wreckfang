@@ -1,4 +1,16 @@
 /* Registration and timing screens */
+.makingLink {
+  display: inline-block;
+  margin-top: 0.75em;
+  color: #f2c6a5;
+  font: 700 0.93em KR;
+  text-decoration: none;
+  padding: 0.35em 0;
+}
+.makingLink:hover {
+  color: white;
+  text-decoration: underline;
+}
 body.login #shade {
   backdrop-filter: none;
   background:

@@ -1,4 +1,5 @@
 import { defineConfig } from "vite";
+import { cpSync } from "node:fs";
 import version from "./asset-version.json" with { type: "json" };
 async function localApi(server, preview = false) {
   const { openStore, api } = await import("./server/api.js");
@@ -10,6 +11,13 @@ async function localApi(server, preview = false) {
 }
 export default defineConfig(({ mode }) => ({
   plugins: [
+    {
+      name: "making-of",
+      apply: "build",
+      writeBundle({ dir }) {
+        cpSync("making-of", dir + "/making-of", { recursive: true });
+      },
+    },
     {
       name: "local-driver-api",
       apply: "serve",

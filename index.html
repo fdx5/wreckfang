@@ -8,6 +8,41 @@
     />
     <meta name="theme-color" content="#101316" />
     <title>WRECKFANG • 레크팽</title>
+    <meta
+      name="description"
+      content="8대가 맞붙는 3랩 전투 레이싱. 바이퍼 GT로 출발해 비포장 협곡을 돌파하고, 직접 조준해 추월 기회를 만드세요."
+    />
+    <link rel="canonical" href="https://wreckfang.onrender.com/" />
+    <meta property="og:type" content="website" />
+    <meta property="og:locale" content="ko_KR" />
+    <meta property="og:site_name" content="WRECKFANG" />
+    <meta property="og:title" content="WRECKFANG · 레크팽 | 3D 전투 레이싱" />
+    <meta
+      property="og:description"
+      content="차량 8대, 서킷 3곳, 승부는 3랩. PC와 모바일에서 바로 달리세요."
+    />
+    <meta property="og:url" content="https://wreckfang.onrender.com/" />
+    <meta
+      property="og:image"
+      content="https://wreckfang.onrender.com/making-of/share-v8.jpg"
+    />
+    <meta property="og:image:type" content="image/jpeg" />
+    <meta property="og:image:width" content="1200" />
+    <meta property="og:image:height" content="630" />
+    <meta
+      property="og:image:alt"
+      content="석양의 협곡을 질주하는 27번 팬텀 RS와 추격하는 픽업트럭"
+    />
+    <meta name="twitter:card" content="summary_large_image" />
+    <meta name="twitter:title" content="WRECKFANG · 레크팽" />
+    <meta
+      name="twitter:description"
+      content="여덟 대의 차량으로 겨루는 3랩 전투 레이싱"
+    />
+    <meta
+      name="twitter:image"
+      content="https://wreckfang.onrender.com/making-of/share-v8.jpg"
+    />
     <link rel="icon" href="/fang.svg" />
     <link rel="preload" href="/grid.webp" as="image" />
   </head>
@@ -38,15 +73,22 @@
         <div class="wheel">
           <button data-key="look">후방</button>
           <button data-key="drift" id="slide">↑ 드리프트</button>
+          <button data-key="center" aria-label="조준점 중앙 복귀">중앙</button>
           <button data-key="steer" aria-label="좌우 조향">
             <span>❮</span><i></i><span>❯</span>
           </button>
         </div>
         <div class="pedals">
-          <button data-key="rocket">로켓</button>
           <button data-key="brake">제동</button>
+          <button data-key="rocket">로켓</button>
           <button data-key="gas">가속</button>
           <button data-key="boost">니트로</button>
+          <button
+            data-key="aim"
+            aria-label="밀어서 조준, 두 번 탭하면 중앙으로"
+          >
+            <i></i><span>밀어서 조준</span>
+          </button>
           <button data-key="fire">
             <svg viewBox="0 0 24 24" aria-hidden="true">
               <circle cx="12" cy="12" r="8" />
