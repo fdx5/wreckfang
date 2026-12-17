@@ -207,22 +207,33 @@ export function buildCircuit(scene, track) {
   const arrows = new T.MeshBasicMaterial({ map: arrow, side: T.DoubleSide });
   const pitWall = new T.MeshStandardMaterial({
     side: T.DoubleSide,
-    map: texture(1024, 512, (c) => {
-      c.fillStyle = "#111619";
-      c.fillRect(0, 0, 1024, 512);
-      for (let j = 0; j < 56; j++) {
-        c.fillStyle = j % 2 ? "#262f38" : "#171e23";
-        c.fillRect(0, j * 9, 1024, 8);
+    map: texture(2048, 2048, (c) => {
+      // A 4 by 8 atlas gives each bay a number without adding draw calls.
+      for (let bay = 0; bay < 32; bay++) {
+        c.save();
+        c.translate((bay % 4) * 512, Math.floor(bay / 4) * 256);
+        c.scale(0.5, 0.5);
+        c.fillStyle = "#111619";
+        c.fillRect(0, 0, 1024, 512);
+        for (let j = 0; j < 56; j++) {
+          c.fillStyle = j % 2 ? "#262f38" : "#171e23";
+          c.fillRect(0, j * 9, 1024, 8);
+        }
+        c.fillStyle = bay % 4 < 2 ? "#cd4119" : "#416585";
+        c.fillRect(0, 66, 1024, 72);
+        c.font = "italic 185px Anton";
+        c.fillStyle = "#c7b697";
+        c.fillText(String(bay + 1).padStart(2, "0"), 51, 352);
+        c.font = "italic 72px Anton";
+        c.fillText("WRECKFANG", 368, 275);
+        c.fillStyle = "#e07227";
+        c.fillRect(384, 312, 571, 12);
+        c.fillStyle = "#151921";
+        c.fillRect(0, 0, 1024, 31);
+        c.fillStyle = "#fff3df";
+        for (let j = 0; j < 2; j++) c.fillRect(69 + 498 * j, 9, 364, 13);
+        c.restore();
       }
-      c.fillStyle = "#cd4119";
-      c.fillRect(0, 66, 1024, 72);
-      c.font = "italic 185px Anton";
-      c.fillStyle = "#c7b697";
-      c.fillText("27", 51, 352);
-      c.font = "italic 72px Anton";
-      c.fillText("WRECKFANG", 368, 275);
-      c.fillStyle = "#e07227";
-      c.fillRect(384, 312, 571, 12);
     }),
   });
   const rimrock = stoneMaterial(
@@ -646,6 +657,12 @@ export function buildCircuit(scene, track) {
         if (i < 88 || track.length - i < 86) {
           if (i % 12 === 0) {
             const face = (v, y) => p(i + v, side * 13.76, y);
+            const bay =
+              (side < 0 ? 0 : 16) +
+              7 +
+              Math.floor((i < 88 ? i : i - track.length) / 12);
+            const u = (bay % 4) / 4,
+              v = 1 - Math.floor(bay / 4) / 8;
             slab(i, side * 16.3, -2.3, 4.83, 10.68, 12.01, 0x292933);
             quad(
               pitWall,
@@ -653,6 +670,7 @@ export function buildCircuit(scene, track) {
               face(5.83 * side, 0.16),
               face(5.83 * side, 5.02),
               face(-5.83 * side, 5.02),
+              [u + 0.249, v - 0.124, u + 0.001, v - 0.001],
             );
             slab(i, side * 13.6, 5.14, 0.64, 0.41, 12, 0xe7430e);
             for (let k = 0; k < 5; k++) {
