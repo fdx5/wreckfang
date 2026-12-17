@@ -42,7 +42,7 @@ export function vehicle(kit, id = 0, colorIndex = id, wear = null) {
   const mats = {
     paint: new T.MeshPhysicalMaterial({
       clearcoat: 0.96,
-      clearcoatRoughness: 0.063,
+      clearcoatRoughness: 0.083,
       map: wear,
       metalness: kit === 6 ? 0.32 : 0.48,
       roughness: kit === 6 ? 0.354 : 0.248,
@@ -187,7 +187,7 @@ export function vehicle(kit, id = 0, colorIndex = id, wear = null) {
   function decal(parent, text, w, h, x, y, z, angle = 0) {
     const map = texture(256, 112, (c) => {
       const badge = text.length > 2;
-      c.fillStyle = badge ? "#05070c" : "#ede4c7";
+      c.fillStyle = badge ? "#101722" : "#ede4c7";
       c.fillRect(0, 0, 256, 112);
       c.fillStyle = badge ? "#dfc99f" : "#15171d";
       c.fillRect(0, 0, 256, 21);
@@ -200,7 +200,7 @@ export function vehicle(kit, id = 0, colorIndex = id, wear = null) {
         16,
       );
       c.fillStyle = badge ? "#f9eed0" : "#16191c";
-      c.font = "italic 900 85px Arial";
+      c.font = badge ? "900 81px Arial" : "italic 900 85px Arial";
       c.fillText(text, 128, 98, 224);
       if (!badge) {
         c.fillStyle = "#f45c18";
@@ -210,7 +210,13 @@ export function vehicle(kit, id = 0, colorIndex = id, wear = null) {
     });
     const m = new T.Mesh(
       new T.PlaneGeometry(w, h),
-      new T.MeshBasicMaterial({ map }),
+      new T.MeshStandardMaterial({
+        map,
+        metalness: 0.14,
+        roughness: 0.4,
+        emissiveMap: map,
+        emissive: 0x989898,
+      }),
     );
     m.position.set(x, y, z);
     m.rotation.y = angle;
@@ -561,6 +567,41 @@ export function vehicle(kit, id = 0, colorIndex = id, wear = null) {
   const ride = truck ? 0.366 : 0.212;
   const graphite = 0x232a30;
   const [tipX, tipY] = spec.exhaust;
+  // The crash bar and finned cooler remain visible through a torn-off tail.
+  if ([0, 1, 2, 7].includes(kit)) {
+    const h = spec.rear[1] - 0.083;
+    box(0x17191e, 0, h, zEnd - 0.29, 1.32, 0.39, 0.173, 0.033);
+    for (let i = -4; i <= 4; i++)
+      box(
+        i % 2 ? 0x616771 : 0x454954,
+        0,
+        h + i * 0.034,
+        zEnd - 0.197,
+        1.27,
+        0.014,
+        0.018,
+      );
+    for (const s of [-1, 1]) {
+      box(steel, s * 0.567, h, zEnd - 0.185, 0.034, 0.396, 0.033);
+      beam(
+        [s * 0.71, h - 0.217, zEnd - 0.15],
+        [s * 0.27, h + 0.171, zEnd - 0.152],
+        0.025,
+        0x444b54,
+      );
+      cyl(
+        0x9f4924,
+        s * 0.693,
+        h + 0.102,
+        zEnd - 0.208,
+        0.042,
+        0.181,
+        "y",
+        "trim",
+        10,
+      );
+    }
+  }
   for (const side of [-1, 1]) {
     const x = (truck ? 0.514 : 0.45) * side;
     box(graphite, x, ride, -0.04, 0.145, 0.14, 4.14);

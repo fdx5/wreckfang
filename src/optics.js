@@ -1,5 +1,42 @@
 import * as T from "three";
 
+// Tileable density field in metres. Generate once, independent of window size,
+// to avoid evaluating five octaves of noise for every shaded fragment.
+export function cloudMap() {
+  const size = 256;
+  const values = new Float32Array(size * size);
+  const smooth = (x) => x * x * (3 - 2 * x);
+  for (let n = 4; n <= 64; n *= 2) {
+    const grid = Float32Array.from(
+      { length: n * n },
+      (_, i) => Math.abs(Math.sin(i * 37.137 + n * 7.1) * 47622.39) % 1,
+    );
+    for (let y = 0; y < size; y++)
+      for (let x = 0; x < size; x++) {
+        const u = (x * n) / size,
+          v = (y * n) / size;
+        const a = u | 0,
+          b = v | 0,
+          fx = smooth(u - a),
+          fy = smooth(v - b);
+        const row = (j) =>
+          grid[j * n + a] * (1 - fx) + grid[j * n + ((a + 1) % n)] * fx;
+        values[y * size + x] +=
+          (row(b) * (1 - fy) + row((b + 1) % n) * fy) * (2 / n);
+      }
+  }
+  const t = new T.DataTexture(
+    Uint8Array.from(values, (v) => v * 255),
+    size,
+    size,
+    T.RedFormat,
+  );
+  t.wrapS = t.wrapT = T.RepeatWrapping;
+  t.magFilter = t.minFilter = T.LinearFilter;
+  t.needsUpdate = true;
+  return t;
+}
+
 // Downsample linear radiance before tone mapping. The soft knee avoids
 // flicker from small lights and bounds the energy of a single hot texel.
 export function highlights(source, hdr) {
@@ -112,14 +149,16 @@ export const optics = `
  }
  vec3 grade(vec3 rgb){
     // Luminance-preserving shoulder with gradual highlight desaturation.
-    vec3 c=max(vec3(0.),rgb*1.17-.0045);
+    vec3 c=max(vec3(0.),rgb*1.23-.004);
     float peak=max(max(c.r,c.g),c.b);
     float shoulder=max(0.,peak-.46);
     c*=min(1.,(.46+.54*shoulder/(shoulder+.54))/max(peak,.00001));
     float y=dot(c,vec3(.2126,.7152,.0722));
-    c=mix(vec3(y),c,1.035-.29*smoothstep(1.4,5.,peak));
-    c*=mix(vec3(.91,1.,1.11),vec3(1.035,1.008,.982),smoothstep(.006,.33,y));
-    return pow(max(c,vec3(0.)),vec3(1.079,1.077,1.07));
+    c=mix(vec3(y),c,1.012-.36*smoothstep(1.45,5.,peak));
+    c*=mix(vec3(.85,.99,1.16),vec3(1.046,1.012,.969),smoothstep(.005,.38,y));
+    // S-curve with a shallow toe to keep rubber and shaded metal distinct.
+    c*=.85+.23*smoothstep(.019,.33,y);
+    return pow(max(c,vec3(0.)),vec3(1.075,1.072,1.066))+.0015;
  }
 `;
 // Integrate distance haze close to the track elevation. Use world coordinates
@@ -128,14 +167,27 @@ export const air = `
  uniform mat4 cameraWorld;
  uniform vec3 towardSun,airTint;
  uniform float hazeStrength,time;
+ uniform sampler2D clouds;
+ uniform float coverStrength;
  vec3 aerial(vec3 col,vec3 pos){
     float distanceToCamera=length(pos);
-    if(distanceToCamera<18.||distanceToCamera>840.)return col;
+    if(distanceToCamera>840.)return col;
     vec3 dir=mat3(cameraWorld)*normalize(pos);
+    vec3 surface=cameraWorld[3].xyz+dir*distanceToCamera;
+    // Intersect the sunlight ray with a moving cloud deck. Adjacent hills,
+    // bodywork and road share one shadow even as the camera turns.
+    vec2 q=surface.xz+(94.-surface.y)*towardSun.xz/max(.14,towardSun.y);
+    q=(q+time*vec2(1.36,.56))*.0037;
+    float density=.75*textureLod(clouds,q,0.).r+.25*textureLod(clouds,q*3.65,0.).r;
+    float strength=(1.-smoothstep(125.,430.,distanceToCamera))*coverStrength;
+    strength*=1.-smoothstep(.65,1.4,max(col.r,max(col.g,col.b)));
+    vec3 direct=mix(vec3(1.17,1.12,1.04),vec3(.53,.66,.81),smoothstep(.39,.64,density));
+    col*=mix(vec3(1.),direct,strength);
+    if(distanceToCamera<18.)return col;
     vec3 posWorld=cameraWorld[3].xyz+dir*min(distanceToCamera,205.)*.72;
     float low=exp(-max(.0,dir.y*min(distanceToCamera,164.)+1.)*.072);
     vec2 drift=posWorld.xz*vec2(.047,.073)+vec2(time*.047,time*.036);
-    float mist=.84+.16*sin(drift.x+.87*sin(drift.y))+.1*sin(drift.y*.79+.41*sin(drift.x*1.31));
+    float mist=.41+1.11*textureLod(clouds,drift*.074,0.).r;
     float facing=max(.0,dot(towardSun,dir));
     float shafts=pow(facing,11.);
     float weight=low*mist*hazeStrength*(1.-exp(-max(0.,distanceToCamera-18.)*.012));

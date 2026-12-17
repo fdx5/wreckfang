@@ -4,21 +4,23 @@ import { textures } from "./scenery.js";
 // A stationary middle distance between the nearby scans and the distant sky.
 // Two concentric ridges share a draw call. Vary the rock strata in world space
 // and fade detail before hitting the far plane.
-export function ridges(scene, id) {
+export function ridges(scene, id, sun) {
   const positions = [],
     indices = [],
     uv = [];
   const alpine = id === 2 || id === 3 || id === 4;
-  const count = 512;
+  const count = 896;
   const profile = [
     [-134, -103],
     [-83, -43],
     [-56, -17],
-    [-34, 0.14],
-    [-20, 0.38],
-    [-17, 0.51],
-    [-12, 0.56],
-    [-7, 0.86],
+    [-48, 0.14],
+    [-35, 0.32],
+    [-28, 0.44],
+    [-25, 0.53],
+    [-18, 0.61],
+    [-13, 0.73],
+    [-6, 0.86],
     [0, 1],
     [36, 1],
   ];
@@ -34,23 +36,38 @@ export function ridges(scene, id) {
         wave(47) * 4 +
         wave(131) * 2;
       const m = wave(8) + wave(13) * 0.55 + wave(19) * 0.37;
+      const spur = Math.abs(
+        wave(37) + 0.53 * wave(64) + 0.34 * wave(91) + 0.21 * wave(213),
+      );
+      const sea = id === 5;
       const high =
         id === 5
-          ? Math.max(-37, 53 * Math.tanh(m * 1.68) - 25 + wave(47) * 2.37)
+          ? Math.max(
+              -37,
+              62 * Math.tanh(m * 1.32) - 23 + wave(47) * 5.37 - 9 * spur,
+            )
           : alpine
-            ? 87 + 34 * m + wave(72) * 6
-            : 43 + 37 * Math.tanh(m * 2.6) + wave(29) * 4;
+            ? 105 + 46 * m + wave(72) * 6 - 22 * spur
+            : 51 + 51 * Math.tanh(m * 2.6) + wave(29) * 4 - spur * 6;
       const height =
         (high + tier * (id === 5 ? 4 : 32) + wave(187) * 1.75) *
         (id === 1 ? 0.41 : 1);
       for (let j = 0; j < profile.length; j++) {
         const [o, h] = profile[j];
-        const d = r + o + wave(11 + j * 3) * (j < 5 ? 5 : 1.2);
-        const y = j < 3 ? h : h * height + wave(43 + j * 3) * 1.08;
+        // Fluted rock buttresses under the desert cap, broader glacial valleys elsewhere.
+        const apron = Math.max(0, 1 - Math.abs(h - 0.44) * 1.78);
+        const d =
+          r +
+          o -
+          (alpine || sea ? 38 : 0) * (1 - Math.max(0, h)) +
+          wave(11 + j * 3) * (j < 5 ? 5 : 1.2) -
+          apron * (8 * spur + 5 * wave(113));
+        const y =
+          j < 3 ? h : h * height + wave(43 + j * 3) * 1.58 - apron * spur * 4;
         const k = positions.length / 3,
           n = profile.length;
         positions.push(298 + d * Math.cos(a), y, -123 + d * Math.sin(a));
-        uv.push(i * 0.158, y * 0.019 + o * 0.015);
+        uv.push((i * 81) / count, y * 0.019 + o * 0.015);
         if (i && j) indices.push(k - 1 - n, k - n, k, k - 1 - n, k, k - 1);
       }
     }
@@ -71,6 +88,7 @@ export function ridges(scene, id) {
       },
       haze: { value: scene.fog.color },
       zone: { value: id },
+      lightAxis: { value: sun },
     },
     vertexShader: `
  varying vec2 coord;
@@ -83,12 +101,13 @@ export function ridges(scene, id) {
  varying vec2 coord;
  varying vec3 world,n;
  uniform sampler2D rock;
- uniform vec3 hue,haze;uniform float zone;
+ uniform vec3 hue,haze,lightAxis;uniform float zone;
  void main(){
   float d=distance(cameraPosition,world);
   float grain=texture2D(rock,coord).r;
   float bands=sin(world.y*.89+sin(coord.x*2.3)+grain);
-  float sun=dot(normalize(n),normalize(vec3(.44,.27,-.85)));
+  vec3 facet=normalize(n)*(gl_FrontFacing?1.:-1.);
+  float sun=dot(facet,lightAxis);
   vec3 face=hue*(.34+.46*sun+grain*1.57+.23*bands);
   if(zone==3.){
      vec2 rockUV=vec2(coord.x*1.86+world.y*.007,world.y*.0142);
@@ -116,10 +135,19 @@ export function ridges(scene, id) {
     face=mix(face,vec3(.035,.125,.074)*(.33+exposure*1.9),treeline*shelf);
   }
   float distanceFog=smoothstep(113.,749.,d);
+  float sunward=pow(max(0.,dot(normalize(world-cameraPosition),lightAxis)),6.);
+  float rim=smoothstep(.21,.84,sun+.31*(cuts.x-.32));
+  vec3 key=mix(vec3(1.26,1.03,.76),vec3(1.,1.12,1.18),step(1.5,zone));
+  face*=mix(vec3(.46,.56,.71),key*1.31,rim);
+  if(zone==5.){
+    float surf=1.-smoothstep(-3.,1.6,world.y+cuts.y*2.);
+    face=mix(face,vec3(.74,.83,.78),.63*surf);
+  }
   float dust=1.-smoothstep(-44.,62.,world.y);
   float weight=clamp(.18+.17*dust+.41*distanceFog,.14,.79);
   vec3 lit=mix(face,haze*(.56+.24*distanceFog),weight*(zone==3.?.84:1.));
-  if(zone>=3.)lit=mix(lit,haze,smoothstep(550.,835.,d));
+  lit+=haze*sunward*(.12+.27*distanceFog);
+  lit=mix(lit,haze,smoothstep(600.,877.,d));
   gl_FragColor=vec4(lit,1.);
   #include <colorspace_fragment>
  }`,

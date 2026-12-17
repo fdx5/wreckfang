@@ -172,10 +172,19 @@ export function woodland(track, pack, clock) {
   if (!pack) return null;
   const [wood, needles] = firGeometry();
   // Beyond the near chunks, retain the full silhouette but drop the small side sprays.
-  const distant = needles.clone();
-  distant.setIndex(
-    Array.from(needles.index.array).filter((_, i) => i % 36 < 12),
+  function reduced(geo, index) {
+    const g = new T.BufferGeometry();
+    for (const [name, attr] of Object.entries(geo.attributes))
+      g.setAttribute(name, attr);
+    g.setIndex(new T.BufferAttribute(index, 1));
+    return g;
+  }
+  const distant = reduced(
+    needles,
+    needles.index.array.filter((_, i) => i % 36 < 12),
   );
+  // The first ten nine-sided sections form the trunk. Twigs and roots disappear first.
+  const trunk = reduced(wood, wood.index.array.slice(0, 10 * 9 * 6));
   const fern = fernGeometry(pack.data);
   const bark = new T.MeshLambertMaterial({
     map: pack.bark,
@@ -285,7 +294,8 @@ export function woodland(track, pack, clock) {
       if (!list.length) return;
       const mesh = new T.InstancedMesh(geo, material, list.length);
       mesh.name = name;
-      mesh.userData.skipProbe = name === "fern" || name === "evergreen";
+      mesh.userData.skipProbe = name === "fern";
+      if (name === "timber") mesh.userData.lod = { near: wood, far: trunk };
       if (name === "evergreen")
         mesh.userData.lod = { near: needles, far: distant };
       list.forEach(([matrix, tint], i) => {

@@ -37,7 +37,7 @@
     </header>
     <div class="hero">
       <div class="title">
-        <div class="tag">DEVELOPMENT NOTES &nbsp; / &nbsp; 0.12.0</div>
+        <div class="tag">DEVELOPMENT NOTES &nbsp; / &nbsp; 0.13.0</div>
         <h1>레크팽<br />제작 노트</h1>
         <p>
           한 코너 먼저 브레이크를 밟을까, 마지막 한 발을 더 쏠까. 여덟 대가
@@ -512,6 +512,31 @@ distance = max(0, (v² - vTurn²) / (61 * grip * brakeGrip))
         <section id="part3">
           <div class="tag">03 / 차체와 반사</div>
           <h2>차고와 서킷에서 달라지는 빛</h2>
+          <h3 id="distance">뒷유리에서 먼 능선까지</h3>
+          <div class="grid">
+            <figure>
+              <a href="./redrock13.jpg"><img src="./redrock13.jpg" width="1600"
+                height="900" loading="lazy" alt="레드록 현수교를 건너는 바이퍼 GT와 석양을 등진 능선" /></a>
+              <figcaption>레드록 패스 · 투명 코팅에 비친 노을과 후미등의 반사판</figcaption>
+            </figure>
+            <figure>
+              <a href="./storm13.jpg"><img src="./storm13.jpg" width="1600"
+                height="900" loading="lazy" alt="스톰 리지의 젖은 노면과 빗물이 맺힌 뒷유리" /></a>
+              <figcaption>스톰 리지 · 젖은 차체와 물웅덩이에 비친 방호벽</figcaption>
+            </figure>
+          </div>
+          <p>
+            두 장면에서 바이퍼 GT의 속도는 모두 시속 151km입니다. 레드록 패스에서는
+            차체의 투명 코팅과 유리가 서로 다른 선명도로 햇빛과 다리를 비춥니다.
+            스톰 리지에서는 속도에 따라 유리에 맺힌 물방울이 길어지고, 빗방울이
+            떨어진 웅덩이에 잔물결이 퍼집니다.
+          </p>
+          <p>
+            차에서 52m 넘게 멀어진 상대는 외장 부품이 모두 붙어 있을 때 같은
+            재질의 패널을 묶어 그립니다. 거리가 46m 이내로 좁혀지거나 패널이
+            떨어지면 개별 부품을 다시 표시합니다. 경계에서 두 모습이 빠르게
+            번갈아 나타나는 현상을 줄이기 위해 두 거리를 다르게 정했습니다.
+          </p>
           <h3>바이퍼 GT의 차체를 다시 깎다</h3>
           <div class="grid">
             <figure>
@@ -770,7 +795,7 @@ distance = max(0, (v² - vTurn²) / (61 * grip * brakeGrip))
             피합니다.
           </p>
           <p>
-            반사 카메라는 165m까지만 보는데 하늘 돔의 반지름은 690m였습니다.
+            반사 카메라의 가시거리는 125m이고 하늘 돔의 반지름은 690m입니다.
             하늘을 방향으로 투영하고 깊이를 원거리 평면에 맞춰 반사 영상에
             하늘이 들어오도록 고쳤습니다. 고품질 주행에서는 면당 256×256픽셀을
             사용합니다. 그림자가 꺼지는 낮은 해상도에서는 이 촬영을 건너뜁니다.

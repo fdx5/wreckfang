@@ -111,9 +111,31 @@ export function coatGlass(material, kit, wear) {
  return max(wire,(1.-smoothstep(.015,.069,web))*.65)*(1.-smoothstep(.068,.13+.241*jitter,r));
  }
  ` +
-      shader.fragmentShader.replace(
-        "#include <opaque_fragment>",
-        `
+      shader.fragmentShader
+        .replace(
+          "#include <normal_fragment_maps>",
+          `
+ #include <normal_fragment_maps>
+ // Rivulets bend reflections through the glass. The local chart moves with
+ // the cabin and the longer axis of the droplets follows airflow at speed.
+ if(rain>.01){
+   vec2 uvRain=vec2(pane.x+pane.z*.67,pane.y-.36*pane.z);
+   vec2 beads=uvRain*vec2(41.,29.);
+   vec2 cell=floor(beads);
+   vec3 key=fract(vec3(cell.xyx)*vec3(.1031,.103,.0973));
+   key+=dot(key,key.yzx+33.33);
+   vec3 hash=fract((key.xxy+key.yzz)*key.zyx);
+   vec2 offset=fract(beads)-.25-.5*hash.xy;
+   offset.y*=1.-.49*airflow;
+   float size=.083+.19*hash.z;
+   float detail=1.-smoothstep(.26,.99,length(fwidth(beads)));
+   float bead=(1.-smoothstep(size*.71,size,length(offset)))*detail;
+   normal=normalize(normal+vec3(offset*bead*2.41,0.));
+ }`,
+        )
+        .replace(
+          "#include <opaque_fragment>",
+          `
  float height=clamp((pane.y-glassLimits.x)/(glassLimits.y-glassLimits.x),0.,1.);
  float side=smoothstep(.555,.786,abs(pane.x));
  float rear=smoothstep(.46,.95,pane.z);
@@ -133,7 +155,7 @@ export function coatGlass(material, kit, wear) {
  diffuseColor.a*=clamp(.49+.09*side+.2*rear+.36*band+.21*edge+.71*fresnel+cracks,.49,1.);
  #include <opaque_fragment>
  `,
-      );
+        );
   };
 }
 

@@ -1,9 +1,19 @@
 import { textureAsset, binaryAsset } from "./assets.js";
+import indices from "./rock-indices.js";
 import * as T from "three";
 import { HDRLoader } from "three/addons/loaders/HDRLoader.js";
 export const textures = {},
   scans = {};
 export const environment = {};
+const distant = {};
+export function reducedRock(key, geometry) {
+  const bytes = Uint8Array.from(atob(indices[key]), (c) => c.charCodeAt(0));
+  const low = new T.BufferGeometry();
+  for (const [name, attr] of Object.entries(geometry.attributes))
+    low.setAttribute(name, attr);
+  low.setIndex(new T.BufferAttribute(new Uint16Array(bytes.buffer), 1));
+  return low;
+}
 const base = "surface/";
 export async function scenery() {
   const loader = new T.TextureLoader();
@@ -68,6 +78,7 @@ export async function scenery() {
           center = b.getCenter(new T.Vector3());
         geo.translate(-center.x, -b.min.y, -center.z);
         scans[key] = geo;
+        distant[key] = reducedRock(key, geo);
       }
     }),
   ]);
@@ -170,6 +181,8 @@ export function terrainBatch(track) {
     function finish() {
       for (const [key, list] of Object.entries(placements)) {
         const mesh = new T.InstancedMesh(scans[key], mats[key], list.length);
+        mesh.name = "outcrop";
+        mesh.userData.lod = { near: scans[key], far: distant[key] };
         list.forEach((matrix, i) => mesh.setMatrixAt(i, matrix));
         mesh.receiveShadow = true;
         mesh.castShadow = true;

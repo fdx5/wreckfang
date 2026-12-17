@@ -156,6 +156,15 @@ export function roadworks(track) {
   function place(key, s, x, y, angle, a = 1, b = 1, c = 1, offset = 0) {
     dummy.position.copy(track.roadside(s, x, y));
     dummy.quaternion.copy(track.at(s).q);
+    if (key === "headland0") {
+      // Anchor the base below the water line, independent of bridge elevation
+      // or camber. Keep the original height of the rim beside the track.
+      const level = track.id === 5 ? -6 : -11;
+      b += Math.max(0, dummy.position.y - level) / 10;
+      dummy.position.y = Math.min(level, dummy.position.y);
+      const forward = track.at(s).f;
+      dummy.rotation.set(0, Math.atan2(-forward.x, -forward.z), 0);
+    }
     dummy.rotateY(angle);
     dummy.translateX(offset);
     dummy.scale.set(a, b, c);
@@ -293,7 +302,7 @@ export function roadworks(track) {
       mesh.name = "site-" + batch.key;
       if (batch.far) {
         mesh.userData.lod = { near: batch.geometry, far: batch.far };
-        mesh.userData.skipProbe = batch.key !== "headland0";
+        mesh.userData.skipProbe = /^(block|mesa|moss)/.test(batch.key);
       }
       mesh.receiveShadow = mesh.castShadow = true;
       list.forEach((m, i) => mesh.setMatrixAt(i, m));

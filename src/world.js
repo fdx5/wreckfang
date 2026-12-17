@@ -1,5 +1,6 @@
 import { suspension, strike, settleBody, wheelAngle } from "./motion.js";
 import { trackProbe } from "./reflections.js";
+import { trafficBody } from "./traffic.js";
 import { builds } from "./race.js";
 import { wake } from "./wake.js";
 import { scenery, environment, isSurface } from "./scenery.js";
@@ -61,14 +62,17 @@ export class World {
       Math.max(devicePixelRatio, budget >= 8294400 ? 1.35 : 1),
       Math.sqrt(budget / (innerWidth * innerHeight)),
     );
-    this.w = Math.floor(innerWidth * scale);
-    this.h = Math.floor(innerHeight * scale);
+    const w = Math.max(1, Math.floor(innerWidth * scale));
+    const h = Math.max(1, Math.floor(innerHeight * scale));
+    this.gl.shadowMap.enabled = budget > 920000;
+    if (w === this.w && h === this.h) return;
+    this.w = w;
+    this.h = h;
     this.gl.setSize(this.w, this.h, false);
     this.cam.aspect = this.w / this.h;
     this.cam.updateProjectionMatrix();
     this.overlay.width = this.w;
     this.overlay.height = this.h;
-    this.gl.shadowMap.enabled = budget > 920000;
   }
   clear() {
     this.reflection?.dispose();
@@ -222,7 +226,6 @@ export class World {
     this.model = null;
     this.race = race;
     const track = race.track;
-    this.land = buildCircuit(this.scene, track);
     this.sunVector = new V(
       ...[
         [0.44, 0.268, -0.857],
@@ -233,6 +236,11 @@ export class World {
         [-0.64, 0.46, -0.44],
       ][track.id],
     ).normalize();
+    this.land = buildCircuit(this.scene, track, this.sunVector);
+    const across = new V()
+      .crossVectors(this.sun.up, this.sunVector)
+      .normalize();
+    this.shadowAxes = [across, new V().crossVectors(this.sunVector, across)];
     this.scene.environmentIntensity = 0.59;
     this.sun.intensity = 4.4;
     this.sun.color.set(0xffc893);
@@ -299,6 +307,7 @@ export class World {
           };
         }
         car.userData.occluders = materials;
+        car.userData.detail = trafficBody(car);
       }
       this.shadow(car);
       this.scene.add(car);
@@ -686,6 +695,11 @@ export class World {
       shell.rotation.z = body.roll;
       shell.rotation.x = body.pitch;
       shell.position.y = body.lift;
+      if (c.id)
+        obj.userData.detail(
+          obj.position.distanceTo(pos),
+          !c.dead && c.parts.length === 0,
+        );
       obj.userData.finish.tick(c, dt, dirt && track.id !== 3, track.id === 2);
       obj.userData.wear.value = 1 - c.hp / c.maxHP;
       if (!c.damage)
@@ -862,6 +876,15 @@ export class World {
       this.land.panels[4].map = this.land.panels[3].map;
     }
     this.sun.target.position.copy(pos).addScaledVector(f.f, 12);
+    // Snap in light space so static edges stay on the same shadow texels.
+    const texel = 64 / this.sun.shadow.mapSize.x;
+    for (const axis of this.shadowAxes) {
+      const d = this.sun.target.position.dot(axis);
+      this.sun.target.position.addScaledVector(
+        axis,
+        Math.round(d / texel) * texel - d,
+      );
+    }
     this.sun.position
       .copy(this.sun.target.position)
       .addScaledVector(this.sunVector, 85);
@@ -877,21 +900,24 @@ export class World {
             child.name === "grass"
           )
             child.visible = look ? d > -178 && d < 32 : d > -143 && d < 83;
-          else if (child.name.startsWith("site-")) {
+          else if (child.name === "outcrop" || child.name.startsWith("site-")) {
             const lod = child.userData.lod;
             const range = Math.abs(d + 42);
             if (lod) {
-              const near = range < (this.gl.shadowMap.enabled ? 134 : 98);
+              const cliff =
+                child.name === "outcrop" || child.name === "site-headland0";
+              const near =
+                range < (this.gl.shadowMap.enabled ? (cliff ? 120 : 99) : 82);
               child.geometry = near ? lod.near : lod.far;
               child.castShadow = near;
-              child.visible = child.name === "site-headland0" || range < 313;
+              child.visible = cliff || range < 313;
             } else child.castShadow = range < 137;
           } else if (child.name === "evergreen" || child.name === "timber") {
             child.visible = look ? d > -348 && d < 89 : d > -156 && d < 280;
             const lod = child.userData.lod;
             if (lod) {
               const near =
-                Math.abs(d + 42) < (this.gl.shadowMap.enabled ? 166 : 114);
+                Math.abs(d + 42) < (this.gl.shadowMap.enabled ? 116 : 94);
               child.geometry = near ? lod.near : lod.far;
               child.castShadow = near;
             }

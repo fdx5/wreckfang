@@ -9,7 +9,8 @@ export function bodyFinish(mats, noiseMap) {
   let next = 0;
   const count = { value: 0 },
     grime = { value: 0 },
-    rain = { value: 0 };
+    rain = { value: 0 },
+    airflow = { value: 0 };
   const profiles = {
     flame: [0.58, 1],
     laser: [0.276, 2],
@@ -70,6 +71,7 @@ export function bodyFinish(mats, noiseMap) {
         activeMarks: count,
         grime,
         rain,
+        airflow,
         bodyMap: { value: noiseMap },
         lampHits: { value: glow },
       });
@@ -86,7 +88,7 @@ export function bodyFinish(mats, noiseMap) {
        uniform vec4 scars[8];
        uniform vec2 energy[8];
        uniform sampler2D bodyMap;
-       uniform float grime,rain;uniform float lampHits[4];
+       uniform float grime,rain,airflow;uniform float lampHits[4];
      ` +
         s.fragmentShader.replace(
           "#include <opaque_fragment>",
@@ -183,6 +185,7 @@ export function bodyFinish(mats, noiseMap) {
     },
     tick(c, dt, dirt, wet = false) {
       rain.value = wet ? 1 : 0;
+      airflow.value = T.MathUtils.smoothstep(c.v, 5, 58);
       if (dirt && !c.dead)
         grime.value = Math.min(1, grime.value + (dt * c.v) / 425);
       for (let i = 0; i < count.value; i++)

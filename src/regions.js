@@ -16,22 +16,29 @@ export const spans = [
   ],
 ];
 import { caves } from "./race.js";
-export function region(scene, track) {
+export function region(scene, track, sun, horizon) {
   const ice = track.id === 3,
     sea = track.id === 5;
   const clock = { value: 0 };
   // A separate sea level lets the road rise over the water at the bridges.
   if (ice || sea) {
     const water = new T.Mesh(
-      new T.PlaneGeometry(3200, 3200),
+      new T.PlaneGeometry(2200, 2200, 64, 64),
       new T.ShaderMaterial({
         uniforms: {
           t: clock,
           ripple: { value: textures.gravel.normalMap },
           polar: { value: ice ? 1 : 0 },
+          sunDir: { value: sun },
+          panorama: { value: horizon },
+          useSky: { value: !!horizon },
         },
-        vertexShader: `varying vec3 pos;void main(){pos=(modelMatrix*vec4(position,1.)).xyz;gl_Position=projectionMatrix*viewMatrix*vec4(pos,1.);}`,
+        vertexShader: `varying vec3 pos;uniform float polar,t;
+        void main(){pos=(modelMatrix*vec4(position,1.)).xyz;
+        pos.y+=(1.-polar)*(.28*sin(dot(pos.xz,vec2(.063,.041))-t)+.14*sin(dot(pos.xz,vec2(.086,-.07))-t*.74));
+        gl_Position=projectionMatrix*viewMatrix*vec4(pos,1.);}`,
         fragmentShader: `varying vec3 pos;uniform float t,polar;uniform sampler2D ripple;
+      uniform sampler2D panorama; uniform bool useSky;uniform vec3 sunDir;
       void main(){
         vec2 q=pos.xz;
         vec3 eye=normalize(cameraPosition-pos);
@@ -40,7 +47,9 @@ export function region(scene, track) {
         float wave=sin(.59*q.x+.37*q.y+t*1.73+1.46*swell+4.*n.x);
         float chop=cos(.39*q.x-1.25*q.y-t*2.04+3.7*n.y+wave);
         vec3 normal=normalize(vec3(n.x*.41+.049*wave+.022*swell,1.,n.y*.44+.053*chop+.025*swell));
-        float glint=pow(max(0.,dot(reflect(-eye,normal),normalize(vec3(-.64,.46,-.44)))),90.);
+        vec3 ray=reflect(-eye,normal);
+        float cosine=max(0.,dot(ray,sunDir));
+        float glint=.16*pow(cosine,58.)+1.7*pow(cosine,670.);
         float far=smoothstep(32.,296.,distance(pos,cameraPosition));
         vec3 color=mix(vec3(.009,.51,.56),vec3(.007,.22,.46),far);
         color=mix(color,vec3(.023,.16,.26),polar);
@@ -48,8 +57,16 @@ export function region(scene, track) {
         color*=.65+.63*caustic+.41*n.y+.089*wave+.086*chop;
         float foam=smoothstep(1.97,2.41,wave+.73*chop+swell*.63+n.x*1.81);
         color=mix(color,vec3(.8,.91,.98),foam*(1.-far)*.75);
-        color+=vec3(1.,.93,.76)*glint*4.;
-        color=mix(color,vec3(.53,.79,.91),.33*pow(1.-clamp(dot(normal,eye),0.,1.),5.)+.37*far);
+        vec3 sky=vec3(.53,.79,.91);
+        if(useSky){
+          vec2 uv=vec2(atan(ray.x,-ray.z)*.15915494+.52,
+           clamp(.228+.035*polar+asin(max(0.,ray.y))*.63662,.002,.998));
+          sky=mix(sky,textureLod(panorama,uv,2.+2.*far).rgb,.72);
+        }
+        float fresnel=.022+.978*pow(1.-clamp(dot(normal,eye),0.,1.),5.);
+        color=mix(color,sky,.67*fresnel+.16*far);
+        color+=vec3(1.,.93,.76)*glint*3.;
+        color=mix(color,vec3(.39,.68,.83),smoothstep(235.,805.,distance(pos,cameraPosition)));
         gl_FragColor=vec4(color,1.);
         #include <colorspace_fragment>
       }`,

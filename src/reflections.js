@@ -11,13 +11,16 @@ export function trackProbe(gl, scene, land, models) {
     generateMipmaps: true,
     minFilter: T.LinearMipmapLinearFilter,
   });
-  const probe = new T.CubeCamera(0.28, 165, target);
+  const probe = new T.CubeCamera(0.28, 125, target);
   probe.layers.set(2);
   probe.coordinateSystem = T.WebGLCoordinateSystem;
   probe.updateCoordinateSystem();
+  const simplified = [];
   for (const object of [land.sky, ...land.chunks.map((c) => c.group)])
     object.traverse((o) => {
-      if (!o.userData.skipProbe) o.layers.enable(2);
+      if (o.userData.skipProbe) return;
+      o.layers.enable(2);
+      if (o.userData.lod) simplified.push(o);
     });
   scene.traverse((o) => {
     if (o.isLight) o.layers.enable(2);
@@ -39,14 +42,23 @@ export function trackProbe(gl, scene, land, models) {
           shader.fragmentShader.replace(
             "#include <opaque_fragment>",
             `
-         vec3 screenRay=reflect(-normalize(vViewPosition),normal);
+         vec3 coatN=normal;
+         #ifdef USE_CLEARCOAT
+            coatN=clearcoatNormal;
+         #endif
+         vec3 eyeVector=normalize(vViewPosition);
+         vec3 screenRay=reflect(-eyeVector,coatN);
          vec3 directionWorld=inverseTransformDirection(screenRay,viewMatrix);
-         float fr=pow(1.-clamp(dot(normal,normalize(vViewPosition)),0.,1.),3.);
-         vec3 probeColor=textureLod(localMap,directionWorld,${material === glass ? "0.56" : "1.01"}).rgb;
+         float fr=pow(1.-clamp(dot(coatN,eyeVector),0.,1.),3.);
+         float level=${material === glass ? ".18+1.7*wearGlass" : ".51+2.1*damage+1.6*mud"};
+         vec3 probeColor=textureLod(localMap,directionWorld,level).rgb;
+         probeColor=min(vec3(4.),probeColor*(.86+.34*smoothstep(.035,.43,probeColor.g)));
          ${
            material === glass
-             ? "outgoingLight=mix(outgoingLight,outgoingLight*.44+probeColor*(.31+fr*.67)*(1.-.35*band),localMix);"
-             : "outgoingLight=mix(outgoingLight,outgoingLight*(.93-.48*fr)+probeColor*(.056+fr*.64)*(1.-damage*.68)*(1.-.73*mud),localMix);"
+             ? `float clarity=(1.-.32*band)*(1.-.65*cracks);
+                outgoingLight=mix(outgoingLight,outgoingLight*.51+probeColor*vec3(.75,.91,1.)*(.48+fr*.56)*clarity,localMix);`
+             : `float coat=(.106+fr*.77+.044*rain)*(1.-damage*.78)*(1.-.91*mud);
+                outgoingLight=mix(outgoingLight,outgoingLight*(.95-.56*coat)+probeColor*coat,localMix);`
          }
          #include <opaque_fragment>
        `,
@@ -55,16 +67,33 @@ export function trackProbe(gl, scene, land, models) {
     }
   }
   let frame = 0;
+  const last = new T.Vector3();
+  const restore = [];
   function capture(pos, enabled) {
     if (!enabled) {
       weight.value = 0;
+      frame = 0;
       return;
     }
+    // Refresh slowly at a standstill. Keep moving foliage and clouds in the glass.
+    if (frame >= 12 && pos.distanceToSquared(last) < 0.0016 && ++idle % 5 !== 0)
+      return;
+    last.copy(pos);
     probe.position.copy(pos);
     probe.updateMatrixWorld(true);
     const update = gl.shadowMap.autoUpdate;
     gl.shadowMap.autoUpdate = false;
     try {
+      for (const mesh of simplified) {
+        if (
+          !mesh.parent.visible ||
+          !mesh.visible ||
+          mesh.geometry === mesh.userData.lod.far
+        )
+          continue;
+        restore.push(mesh);
+        mesh.geometry = mesh.userData.lod.far;
+      }
       // One face per frame. Refresh the mip chain once after all six.
       const side = frame++ % 6;
       target.texture.mipmapsAutoUpdate = side === 5;
@@ -72,9 +101,12 @@ export function trackProbe(gl, scene, land, models) {
       gl.render(scene, probe.children[side]);
       weight.value = Math.min(1, Math.max(0, frame - 5) * 0.17);
     } finally {
+      for (const mesh of restore) mesh.geometry = mesh.userData.lod.near;
+      restore.length = 0;
       gl.setRenderTarget(null);
       gl.shadowMap.autoUpdate = update;
     }
   }
+  let idle = 0;
   return { capture, dispose: () => target.dispose() };
 }

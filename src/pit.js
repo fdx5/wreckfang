@@ -14,15 +14,41 @@ export function pit(scene, sun) {
   sun.intensity = 1.38;
   sun.color.set(0xd7efff);
   scene.environmentIntensity = 1.07;
+  const fixtures = [[], []];
   const strip = (x, y, z, w, h, d, color, lit = false) => {
-    const mat = lit
-      ? new T.MeshBasicMaterial({ color })
-      : new T.MeshStandardMaterial({ color, roughness: 0.56, metalness: 0.46 });
-    const bar = new T.Mesh(new T.BoxGeometry(w, h, d), mat);
+    const bar = new T.Object3D();
     bar.position.set(x, y, z);
-    room.add(bar);
+    bar.scale.set(w, h, d);
+    const tint = new T.Color(color);
+    if (lit && y > 4.3) tint.multiplyScalar(11);
+    fixtures[+lit].push([bar, tint]);
     return bar;
   };
+  const tyreProfile = [
+    [0.285, -0.141],
+    [0.425, -0.141],
+    [0.466, -0.127],
+    [0.481, -0.09],
+    ...[-0.065, 0, 0.065].flatMap((y) => [
+      [0.482, y - 0.008],
+      [0.465, y],
+      [0.482, y + 0.008],
+    ]),
+    [0.48, 0.092],
+    [0.462, 0.131],
+    [0.411, 0.143],
+    [0.285, 0.14],
+    [0.285, -0.141],
+  ];
+  const tyres = new T.InstancedMesh(
+    new T.LatheGeometry(
+      tyreProfile.map((p) => new T.Vector2(...p)),
+      36,
+    ),
+    new T.MeshStandardMaterial({ color: 0x17181b, roughness: 0.71 }),
+    12,
+  );
+  room.add(tyres);
   for (const j of [-1, 0, 1]) {
     const x = j * 8;
     const door = texture(1024, 640, (c, w, h) => {
@@ -58,7 +84,11 @@ export function pit(scene, sun) {
     });
     const wall = new T.Mesh(
       new T.PlaneGeometry(8, 5),
-      new T.MeshBasicMaterial({ map: door }),
+      new T.MeshStandardMaterial({
+        map: door,
+        roughness: 0.58,
+        metalness: 0.24,
+      }),
     );
     wall.position.set(x, 2.51, 5.8);
     wall.rotation.y = Math.PI;
@@ -69,6 +99,22 @@ export function pit(scene, sun) {
       strip(x + s * 3.83, 1.03, 5.43, 0.4, 1.93, 0.72, 0xbd330b);
       strip(x + s * 3.83, 3.46, 5.12, 0.09, 2.41, 0.05, 0xff561b, true);
       strip(x + s * 2.52, 2.42, 5.72, 0.038, 4.91, 0.06, 0x16181c);
+      for (let y = 0.22; y < 5; y += 0.42) {
+        strip(x + s * 2.52, y, 5.672, 0.14, 0.064, 0.058, 0x66686a);
+        strip(x + s * 3.82, y, 5.052, 0.136, 0.051, 0.05, 0x26292e);
+      }
+      for (const dz of [-0.29, 0.29])
+        strip(x - 2.8 + s * 0.58, 0.08, 4.6 + dz, 0.113, 0.16, 0.15, 0x0c1014);
+      for (let k = 0; k < 3; k++)
+        strip(
+          x + s * (2.81 + 0.09 * k),
+          5.08,
+          -1.6,
+          0.062,
+          0.062,
+          14.1,
+          k === 0 ? 0xa42c0e : 0x716958,
+        );
       strip(x + s * 1.94, 0.012, 0, 0.066, 0.007, 9.25, 0xe17b23);
       for (let i = 0; i < 16; i++)
         strip(
@@ -96,16 +142,17 @@ export function pit(scene, sun) {
         );
     }
     strip(x, 0.09, 5.7, 7.5, 0.17, 0.07, 0xff8f27, true);
+    for (const y of [0.123, 0.19])
+      strip(x - 2.8, y, 4.6, 1.45, 0.05, 0.76, 0x181b21);
     // Stack of spare rubber and a rolling tool chest.
     for (let i = 0; i < 4; i++) {
-      const tyre = new T.Mesh(
-        new T.CylinderGeometry(0.483, 0.483, 0.284, 32),
-        new T.MeshStandardMaterial({ color: 0x090909 }),
+      tyres.setMatrixAt(
+        4 * (j + 1) + i,
+        new T.Matrix4().makeTranslation(x + 3, 0.144 + i * 0.288, 4.31),
       );
-      tyre.position.set(x + 3, 0.142 + i * 0.3, 4.31);
-      room.add(tyre);
       strip(x - 2.8, 0.33 + i * 0.23, 4.6, 1.52, 0.21, 0.81, 0x951d0c);
       strip(x - 2.8, 0.386 + i * 0.23, 4.18, 1.3, 0.018, 0.026, 0x949384);
+      strip(x - 3.27, 0.31 + i * 0.23, 4.18, 0.23, 0.046, 0.024, 0xb8b2a5);
     }
     strip(x - 2.8, 1.18, 4.6, 1.62, 0.13, 0.84, 0x181c20);
   }
@@ -116,6 +163,27 @@ export function pit(scene, sun) {
     strip(side * 12, 3, -1.5, 0.33, 6, 16, 0x171c26);
     for (let i = 0; i < 9; i++) {
       strip(side * 11.77, 3.3, 4.7 - i * 1.52, 0.19, 2.1, 1.22, 0x37414e);
+      for (let j = 0; j < 8; j++)
+        strip(
+          side * 11.657,
+          2.41 + j * 0.257,
+          4.7 - i * 1.52,
+          0.12,
+          0.092,
+          1.22,
+          0x151b22,
+        ).rotation.z = side * 0.49;
+      if (i % 3 === 1)
+        strip(
+          side * 11.57,
+          3.32,
+          4.07 - i * 1.52,
+          0.06,
+          2.77,
+          0.064,
+          0xc3e9ff,
+          true,
+        );
       strip(
         side * 11.65,
         1.81,
@@ -144,15 +212,18 @@ export function pit(scene, sun) {
     for (const delta of [-0.1, 0.1])
       strip(x, 4.45, -5.21 + delta, 3, 0.075, 0.08, 0xb6e2ff, true);
   }
-  // Bright area sources in the probe leave long highlights on gloss paint.
-  for (const mesh of room.children) {
-    if (
-      mesh.material.isMeshBasicMaterial &&
-      !mesh.material.map &&
-      mesh.position.y > 4.3
-    ) {
-      mesh.material.color.multiplyScalar(11);
-    }
+  // Two batches for the entire bay, including its reflection and cube capture.
+  for (const [lit, bars] of fixtures.entries()) {
+    const mat = lit
+      ? new T.MeshBasicMaterial()
+      : new T.MeshStandardMaterial({ roughness: 0.48, metalness: 0.46 });
+    const batch = new T.InstancedMesh(new T.BoxGeometry(), mat, bars.length);
+    bars.forEach(([bar, tint], i) => {
+      bar.updateMatrix();
+      batch.setMatrixAt(i, bar.matrix);
+      batch.setColorAt(i, tint);
+    });
+    room.add(batch);
   }
   const fill = new T.DirectionalLight(0xff5618, 3.95);
   fill.position.set(-5, 1.8, 1);

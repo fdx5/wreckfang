@@ -15,6 +15,7 @@ import horizons from "./horizons.webp";
 import flora from "./flora.webp";
 import tempest from "./tempest.webp";
 import { ridges } from "./ridges.js";
+import { foothills, steam } from "./landscape.js";
 import { gallery } from "./gallery.js";
 import { vegetation, verge } from "./verge.js";
 import { roadSurface, roadMesh } from "./road.js";
@@ -81,7 +82,7 @@ export function signMap(text, theme = 0) {
       }
   });
 }
-function skyBox(map, haze, id) {
+function skyBox(map, haze, id, sun) {
   const m = new T.ShaderMaterial({
     side: T.BackSide,
     depthWrite: false,
@@ -89,12 +90,20 @@ function skyBox(map, haze, id) {
       sky: { value: map },
       haze: { value: haze },
       band: { value: id },
+      axis: { value: sun },
       photo: { value: map === horizon ? 1 : 0 },
     },
     // A sky ray has no finite distance. Keep the dome inside the short
     // reflection camera frustum as well as the main camera frustum.
     vertexShader: `varying vec3 v;void main(){v=position;gl_Position=projectionMatrix*vec4(mat3(viewMatrix)*position,1.0);gl_Position.z=gl_Position.w;}`,
-    fragmentShader: `varying vec3 v;uniform sampler2D sky;uniform vec3 haze;uniform float band,photo;
+    fragmentShader: `varying vec3 v;uniform sampler2D sky;uniform vec3 haze,axis;uniform float band,photo;
+ vec3 solar(vec3 d){
+    float f=max(0.,dot(d,axis));
+    float disc=smoothstep(.999934,.999972,f);
+    float cloud=band==2.?.07:band==1.?.41:1.;
+    vec3 light=band<1.5?vec3(1.,.59,.24):vec3(1.,.93,.78);
+    return light*cloud*(.25*pow(f,36.)+.91*pow(f,640.)+7.5*disc);
+ }
  void main(){vec3 d=normalize(v);float u=atan(d.x,-d.z)*.15915494+.538;
  if(band==4.){
    vec3 sun=normalize(vec3(.46,.41,-.813));
@@ -109,6 +118,7 @@ function skyBox(map, haze, id) {
    return;
  }
  float t=.195+asin(d.y)*.78;
+ if(band==1.) t=.478+asin(d.y)*1.42;
  float x=.04+fract(u)*.96;
  float y=clamp(t,.005,.995);
  if(band==2.)y=clamp(.213+asin(d.y)*1.21,.009,.989);
@@ -125,25 +135,27 @@ function skyBox(map, haze, id) {
    }
    if(band==5.)skyCol=pow(skyCol,vec3(.94,.74,.82))*vec3(.82,1.18,1.37);
    float mist=.67*(1.-smoothstep(-.06,.095,d.y));
-   gl_FragColor=vec4(mix(skyCol,haze,mist),1.);
+   gl_FragColor=vec4(mix(skyCol,haze,mist)+solar(d),1.);
    #include <colorspace_fragment>
    return;
  }
  vec3 c=texture2D(sky,vec2(x,y)).rgb;
  if(x>.96)c=mix(c,texture2D(sky,vec2(x-.96,y)).rgb,smoothstep(.96,1.,x));
  if(band<2.5){
- c=mix(haze*.77,c,smoothstep(.094,.33,t));
+ c=mix(haze*.77,c,smoothstep(-.09,.13,d.y));
+ if(band==1.)c=mix(haze,c,.35+.49*smoothstep(.016,.29,d.y));
  c=mix(c,vec3(dot(c,vec3(.2126,.7152,.0722))),.17);
  }else c=mix(haze,c,.58+.42*smoothstep(-.05,.2,d.y));
- gl_FragColor=vec4(c,1.);
+ gl_FragColor=vec4(c+solar(d),1.);
  #include <colorspace_fragment>
  }`,
   });
   let sphere = new T.Mesh(new T.SphereGeometry(690, 48, 24), m);
-  sphere.renderOrder = -10;
+  // The depth-tested dome shades only pixels left open by opaque scenery.
+  sphere.renderOrder = 10;
   return sphere;
 }
-export function buildCircuit(scene, track) {
+export function buildCircuit(scene, track, sun) {
   const id = track.id,
     map =
       id < 3
@@ -157,10 +169,12 @@ export function buildCircuit(scene, track) {
     [0xd0a88a, 0xb28a69, 0x9eb6c3, 0xbfdff4, 0x879e93, 0x9adcfa][id],
     [0.0042, 0.0042, 0.0056, 0.0048, 0.006, 0.0035][id],
   );
-  const sky = skyBox(map, scene.fog.color, id);
+  const sky = skyBox(map, scene.fog.color, id, sun);
   scene.add(sky);
-  ridges(scene, id);
-  const clock = region(scene, track);
+  ridges(scene, id, sun);
+  scene.add(foothills(track));
+  const stacks = [];
+  const clock = region(scene, track, sun, horizon);
   const grass = groundCover(track, clock);
   const stand = woodland(track, grove, clock);
   const batch = terrainBatch(track);
@@ -500,6 +514,7 @@ export function buildCircuit(scene, track) {
       }
       course(-5, 1, 0x432c27);
       if (stack) {
+        stacks.push(at(0, h + 0.12, 0));
         for (let i = 1; i < h; i += 3) {
           course(i, i + 3, i % 2 ? 0x983c23 : 0xbfae97);
           course(i, i + 0.14, 0x422c22, r + 0.09);
@@ -1362,5 +1377,6 @@ export function buildCircuit(scene, track) {
       o.matrixAutoUpdate = o.matrixWorldAutoUpdate = false;
     });
   }
+  steam(scene, stacks, clock, assets.tar);
   return { sky, chunks, panels, line };
 }

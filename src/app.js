@@ -159,7 +159,7 @@ let mode = "loading",
   back = "home",
   game,
   view,
-  slow = 0,
+  steady = 0,
   frame = 0,
   total = 0,
   budget = 2880000,
@@ -585,6 +585,7 @@ async function prepareGrid(id, cup) {
   await loadDetail(id, view.gl);
   if (mode !== "staging") return;
   cupMode = cup;
+  steady = total = frame = 0;
   round = id;
   opts.course = id;
   save();
@@ -691,6 +692,7 @@ async function act(a) {
   else if (["mute", "shake", "quality"].includes(a)) {
     if (a === "quality") {
       opts.quality = (opts.quality + 1) % 4;
+      steady = total = frame = 0;
       resize();
     } else opts[a] = !opts[a];
     audio.apply();
@@ -1175,22 +1177,26 @@ function loop(now) {
       updateHud();
       ui = now;
     }
-    if (!opts.quality && elapsed < 0.18) {
+    if (!opts.quality && elapsed < 0.35 && !document.hidden) {
       frame++;
       total += elapsed;
       if (total > 2) {
-        if (frame / total < 49 && budget > 1040000) {
+        const fps = frame / total;
+        const previous = budget;
+        steady = fps > 58 ? steady + 1 : 0;
+        // If reducing pixels no longer helps, use the same lean pass as the
+        // performance preset. Wait longer before retrying shadows and HDR.
+        if (fps < 34 && budget <= 1036800) budget = 884736;
+        else if (fps < 49 && budget > 1036800) {
           budget = Math.max(
             1036800,
-            budget * (frame / total < 35 ? 0.73 : 0.88),
+            Math.min(budget, view.w * view.h) * (fps < 35 ? 0.73 : 0.88),
           );
-          resize();
-          slow = 0;
-        } else if (frame / total > 58 && budget < 2860000 && ++slow >= 3) {
-          budget = Math.min(2880000, budget * 1.12);
-          resize();
-          slow = 0;
+        } else if (steady >= (budget < 920000 ? 10 : 3)) {
+          budget = budget < 920000 ? 1036800 : Math.min(2880000, budget * 1.12);
+          steady = 0;
         }
+        if (budget !== previous) view.resize(budget);
         frame = total = 0;
       }
     }

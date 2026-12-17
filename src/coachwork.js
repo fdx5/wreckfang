@@ -529,6 +529,47 @@ export function coachwork(kit, id, tools) {
         2.332 - 0.026 * (2 * u - 1) ** 4,
       ];
       patch(32, 5, frame, black, "trim");
+      // The registration recess, reflectors and latch leave with the hatch.
+      box(0x343a41, 0, -0.036 + H, 2.344, 0.617, 0.188, 0.044, 0.014);
+      box(black, 0, H - 0.036, 2.363, 0.591, 0.169, 0.012);
+      for (const s of sides) {
+        box(alloy, s * 0.234, H + 0.072, 2.352, 0.092, 0.014, 0.023);
+        box(
+          0xffe5bc,
+          s * 0.234,
+          H + 0.064,
+          2.362,
+          0.061,
+          0.006,
+          0.012,
+          0,
+          "light",
+        );
+        if (!id) {
+          for (const v of sides)
+            cyl(
+              alloy,
+              s * 0.246,
+              H - 0.036 + v * 0.058,
+              2.374,
+              0.007,
+              0.006,
+              "z",
+              "trim",
+              6,
+            );
+          // Twin chevron inlays, bent around the crown of the trunk.
+          if (!truck)
+            for (const y of [0.832, 0.881])
+              line(
+                (t) => nose(s * t * 0.091, y + 0.041 * t, 0.014),
+                0.009,
+                alloy,
+                "trim",
+                5,
+              );
+        }
+      }
       for (const edge of [0, 1]) {
         patch(
           32,
@@ -609,6 +650,30 @@ export function coachwork(kit, id, tools) {
         );
       } else {
         const wide = truck ? 0.102 : 0.269;
+        // Recessed smoked lens beneath the two light guides.
+        patch(
+          20,
+          4,
+          (u, v) => [
+            x + s * wide * (u * 2 - 1) * 1.06,
+            H + (v * 2 - 1) * (0.057 + 0.042 * u * u) * (truck ? 2 : 1),
+            2.346 - 0.043 * u * u + 0.005 * sin(v * PI),
+          ],
+          0x530a12,
+          "trim",
+        );
+        if (!id)
+          for (const edge of sides)
+            line(
+              (t) => [
+                x + s * wide * (t * 2 - 1),
+                H + edge * (0.059 + 0.044 * t * t) * (truck ? 2 : 1),
+                2.348 - 0.041 * t * t,
+              ],
+              0.005,
+              0x9a6264,
+              "trim",
+            );
         for (const v of [-1, 1])
           line(
             (t) => [
@@ -616,7 +681,7 @@ export function coachwork(kit, id, tools) {
               H + v * (0.036 + 0.044 * t * t) * (truck ? 2 : 1),
               2.357 - 0.04 * t * t,
             ],
-            0.019,
+            truck ? 0.017 : 0.014,
             0xff1a09,
             "light",
           );
@@ -625,7 +690,7 @@ export function coachwork(kit, id, tools) {
             0x940307,
             x + wide * i * 0.212,
             H,
-            2.353 - (0.031 * (i / 4 + 1) ** 2) / 4,
+            2.354 - (0.036 * ((s * i) / 4 + 1) ** 2) / 4,
             wide * 0.127,
             truck ? 0.144 : 0.056,
             0.017,
@@ -665,6 +730,37 @@ export function coachwork(kit, id, tools) {
     truck ? carbon : body,
     "paint",
   );
+  if (!truck) {
+    box(black, 0, h + 0.023, z + 0.147, 0.464, 0.044, 0.029, 0.009);
+    for (let i = -7; i <= 7; i++)
+      box(
+        0x940307,
+        0.028 * i,
+        h + 0.024,
+        z + 0.164,
+        0.024,
+        0.018,
+        0.008,
+        0,
+        "light",
+      );
+    for (const s of sides) {
+      box(0x343940, s * 0.665, h - 0.046, z + 0.064, 0.071, 0.078, 0.15, 0.012);
+      if (!id)
+        for (const dz of [-0.074, 0.078])
+          cyl(
+            alloy,
+            s * 1.026,
+            h + 0.018,
+            z + dz,
+            0.011,
+            0.012,
+            "x",
+            "trim",
+            6,
+          );
+    }
+  }
   part("wing", 0, h, z);
   // Roll the front and rear corners around the lamps. Transform normals with
   // the inverse transpose so the clear coat follows the continuously bent skin.

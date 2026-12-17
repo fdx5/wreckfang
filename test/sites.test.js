@@ -33,13 +33,13 @@ test("Every scenery part has a valid indexed surface with UVs and reusable sourc
       );
       assert.equal(geometry.index.count % 3, 0);
       assert.ok(geometry.index.count <= 3 * 7300);
-      if (name !== "works") {
-        assert.equal(far.attributes.position, position);
-        assert.ok(far.index.array.every((i) => i < position.count));
-        assert.ok(
-          far.index.count > 0 && far.index.count < geometry.index.count / 3,
-        );
-      }
+      assert.equal(far.attributes.position, position);
+      assert.ok(far.index.array.every((i) => i < position.count));
+      assert.equal(far.index.count % 3, 0);
+      const limit = name === "works" ? 0.85 : 1 / 3;
+      assert.ok(
+        far.index.count > 0 && far.index.count < geometry.index.count * limit,
+      );
       assert.equal(geometry.boundingBox.isEmpty(), false);
     }
     assert.ok(source.equals(Buffer.from(bytes)));

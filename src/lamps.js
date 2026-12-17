@@ -96,9 +96,17 @@ export function lamps(root, kit, player) {
     #include <color_fragment>
     if(vColor.g<.09 && vColor.r>.2){
        bool stopOnly=vColor.r<.36;
-       diffuseColor.rgb*=stopOnly?(.12+braking*18.):(1.65+braking*3.2);
-       diffuseColor.gb+=vec2(.052,.012)*braking;
-    }else diffuseColor.rgb*=2.04;
+       // Prismatic reflector flutes resolve into a continuous strip in the distance.
+       float cell=panel.x*52.+panel.y*21.;
+       float detail=1.-smoothstep(.24,.73,fwidth(cell));
+       float lens=sin(cell*6.28318);
+       float driver=(stopOnly?.22+braking*18.:2.12+braking*4.1);
+       diffuseColor.rgb*=driver*(1.+.41*detail*lens);
+       diffuseColor.gb+=vec2(.11,.019)*braking+vColor.r*vec2(.047,.019)*detail*smoothstep(.43,1.,lens);
+    }else {
+       float prism=panel.y*91.;
+       diffuseColor.rgb*=2.21+.64*sin(prism*6.28318)*(1.-smoothstep(.28,.55,fwidth(prism)));
+    }
     `,
       );
   };

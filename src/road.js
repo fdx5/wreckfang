@@ -214,6 +214,19 @@ export function roadSurface(track, macro, clock) {
    mixedN=mix(mixedN,detailN,dirt*(zone==4.?.34+.53*shoulderMix:.91));
  }
  mixedN.xy*=mix(.82,1.55,closeUp)*(1.-.965*puddle);
+ // Expanding, staggered ringlets break up highlights in shallow pools.
+ if(zone==2. && puddle>.32 && closeUp>.02 && shade<.1){
+   vec2 drops=road*2.35;
+   vec3 seeds=fract(vec3(floor(drops),floor(drops.x))*.1031);
+   seeds+=dot(seeds,seeds.yzx+33.33);
+   vec3 jitter=fract((seeds.xxy+seeds.yzz)*seeds.zyx);
+   float age=fract(sunTime*2.4+jitter.z);
+   vec2 delta=fract(drops)-.31-.38*jitter.xy;
+   float r=length(delta);
+   float ring=abs(r-age*.29);
+   float amplitude=(1.-age)*smoothstep(.33,.72,puddle)*closeUp;
+   mixedN.xy+=delta*(.83*amplitude)*(1.-smoothstep(.009,.055,ring));
+ }
  mixedN.x+=.053*x/8.-.037*shoulder*sign(x);
  normal=normalize(tbn*mixedN);
  `,

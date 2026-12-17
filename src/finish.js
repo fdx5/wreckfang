@@ -1,4 +1,4 @@
-import { highlights, optics, air, sunlight } from "./optics.js";
+import { highlights, optics, air, sunlight, cloudMap } from "./optics.js";
 import { builds } from "./race.js";
 import * as T from "three";
 
@@ -31,6 +31,8 @@ export function finishPass(gl) {
       towardSun: { value: null },
       airTint: { value: null },
       hazeStrength: { value: 0 },
+      clouds: { value: cloudMap() },
+      coverStrength: { value: 0 },
       time: { value: 0 },
       shaftMap: { value: rays.texture },
       rayDensity: { value: 0 },
@@ -209,6 +211,9 @@ export function finishPass(gl) {
       course
     ];
     mat.uniforms.time.value = seconds;
+    mat.uniforms.coverStrength.value =
+      [0.79, 0.68, 0.53, 0.69, 0.81, 0.92][course] *
+      Math.min(1, keyLight.intensity / 1.5);
     if (course === 4)
       mat.uniforms.hazeStrength.value *= Math.min(1, keyLight.intensity / 2.9);
     const scatter = [0.081, 0.046, 0, 0, 0.106, 0][course];
