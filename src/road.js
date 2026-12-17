@@ -170,7 +170,7 @@ export function roadMesh(track, mat, first, end) {
           0.04 * Math.exp(-groove * groove * 6) +
           mound * (0.126 + 0.083 * Math.sin(i * 0.42 + x)));
       const k = pos.length / 3;
-      pos.push(...track.point(i, x, height).toArray());
+      pos.push(...track.roadside(i, x, height).toArray());
       normal.push(...a.u.toArray());
       surface.push(dirt, apex, load);
       uv.push(x, i);

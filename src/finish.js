@@ -41,7 +41,7 @@ export function finishPass(gl) {
  void main(){
  vec2 d=v-vec2(.5,.57);
  float radius=length(d);
- float sides=smoothstep(.115,.54,abs(d.x));
+ float sides=smoothstep(.145,.48,abs(d.x));
  float power=sides*(1.-smoothstep(.61,.94,v.y))+.23*smoothstep(.38,.72,radius);
  power=clamp(power,0.,1.);
  vec3 col=texture2D(screen,v).rgb;
@@ -49,7 +49,7 @@ export function finishPass(gl) {
  float nearFactor=clamp(11./max(4.,z),.1,1.4);
  vec3 sum=vec3(0.);
  for(int i=1;i<=6;i++){
- vec3 tap=texture2D(screen,v-d*(power*rush*.014*nearFactor*float(i))).rgb;
+ vec3 tap=texture2D(screen,v-d*(power*rush*.017*nearFactor*float(i))).rgb;
  sum+=tap;
  }
  col=mix(col,sum/6.,min(.81,power*rush*2.2));

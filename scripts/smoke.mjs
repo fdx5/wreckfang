@@ -40,7 +40,7 @@ try {
       waitUntil: "domcontentloaded",
     });
     await page.evaluate(() => window.dispatchEvent(new Event("resize")));
-    await page.waitForSelector("nav");
+    await page.waitForSelector("nav", { timeout: 35000 });
     await page.evaluate(() => document.fonts.ready);
     await snap("menu");
     await click("garage");
@@ -49,20 +49,44 @@ try {
     await click("back");
     await click("guide");
     await snap("guide");
+    if (!mobile) {
+      await page.click('[data-bind="fire"]');
+      await page.keyboard.press("b");
+      assert.equal(await page.locator("[data-bind=fire] kbd").innerText(), "B");
+    }
     await click("back");
     await click("options");
     await click("shake");
     await click("back");
     await page.reload();
+    if (!mobile)
+      assert.equal(
+        await page.evaluate(() => JSON.parse(localStorage.wfSave).keys.fire),
+        "KeyB",
+      );
+    await page.waitForSelector("nav", { timeout: 35000 });
     await click("garage");
     assert.match(await page.locator(".chosen").innerText(), /팬텀/);
     await click("back");
     await click("select");
     await snap("tracks");
     await click("track0");
-    await page.keyboard.down("w");
+    if (!mobile) await page.keyboard.down("w");
     await page.waitForSelector(".play #hud", { timeout: 30000 });
-    await page.waitForTimeout(4250);
+    await page.waitForSelector("#sight:not([hidden])",{timeout:30000});
+    await page.waitForTimeout(420);
+    assert.match(await page.locator("#weapon").textContent(), /레이저포/);
+    if (!mobile) {
+      await page.keyboard.press("1");
+      await page.keyboard.press("r");
+      assert.match(await page.locator("#weapon").textContent(), /레이저포/);
+      await page.keyboard.press("h");
+      await page.waitForFunction(()=>parseFloat(document.querySelector("#sight").style.left)===50);
+      await page.keyboard.down("j");
+      await page.waitForFunction(()=>parseFloat(document.querySelector("#sight").style.left)<48);
+      await page.keyboard.up("j");
+      await page.keyboard.press("h");
+    }
     if (mobile) await page.tap("[data-key=item]");
     else await page.keyboard.press("q");
     await page.waitForFunction(() =>
@@ -71,6 +95,44 @@ try {
     if (mobile) {
       await page.tap("[data-key=rocket]");
       await snap("combat");
+      await page.setViewportSize({ width: 844, height: 390 });
+      await snap("wide");
+      const cdp = await page.context().newCDPSession(page);
+      const touch = (type, ...touchPoints) =>
+        cdp.send("Input.dispatchTouchEvent", { type, touchPoints });
+      const at = async (key, id) => {
+        const { x, y, width, height } = await page
+          .locator("[data-key=" + key + "]")
+          .boundingBox();
+        return { x: x + width * 0.5, y: y + height * 0.5, id };
+      };
+      const steer = await at("steer", 1),
+        fire = await at("fire", 2);
+      steer.x += 56;
+      await touch("touchStart", steer);
+      await touch("touchStart", steer, fire);
+      await touch(
+        "touchMove",
+        { ...steer, y: steer.y - 57 },
+        { ...fire, x: fire.x - 68, y: fire.y - 14 },
+      );
+      await page.waitForSelector("#slide.pressed");
+      await page.waitForSelector("[data-key=fire].pressed");
+      await page.waitForFunction(
+        () => parseFloat(document.querySelector("#sight").style.left) < 46,
+      );
+      await touch("touchCancel");
+      await page.waitForFunction(
+        () => !document.querySelector("#pad .pressed"),
+      );
+      await click("pause");
+      await click("guide");
+      await click("automatic");
+      await click("back");
+      await click("resume");
+      await page.waitForSelector("[data-key=gas]");
+      await page.setViewportSize({ width: 320, height: 568 });
+      await snap("manual");
     } else {
       await page.mouse.move(890, 465);
       await page.mouse.down();

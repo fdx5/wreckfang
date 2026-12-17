@@ -157,6 +157,7 @@ export const builds = [
     ][i],
     axle: [1.47, 1.47, 1.47, 1.619, 1.354, 1.389, 1.837, 1.317][i],
     rim: [0.444, 0.552, 0.414, 0.407, 0.535, 0.528, 0.554, 0.413][i],
+    breadth: [1, 1.072, 1.015, 1.018, 0.923, 0.958, 1.13, 0.902][i],
     width: [0.973, 0.945, 0.973, 1.028, 1.025, 0.951, 0.97, 0.906][i],
   }),
 );
@@ -275,6 +276,18 @@ export class Circuit {
       const taper = clamp(Math.min(meters, 187 - meters) / 49);
       const works =
         (id === 1 ? -1 : 1) * 3.46 * taper * taper * (3 - 2 * taper);
+      // Signed change to each verge in metres. Keep the grid and work zones clear.
+      const t = i / n;
+      const open = clamp((min(i, n - i) - 64) / 64) * (1 - taper);
+      const widthDelta =
+        open *
+        clamp(
+          1.78 * cos(2 * Math.PI * (3 * t + id * 0.21 - 0.31)) +
+            0.53 * sin(2 * Math.PI * 7 * t) -
+            clamp(abs(k) * 37) * 0.62,
+          -1.87,
+          1.64,
+        );
       const bank = clamp(-k * 8, -0.145, 0.145);
       r.y = bank;
       r.normalize();
@@ -287,6 +300,7 @@ export class Circuit {
         k,
         dirt,
         works,
+        widthDelta,
         q: new Quaternion().setFromRotationMatrix(
           new Matrix4().makeBasis(r, u, f.clone().negate()),
         ),
@@ -314,6 +328,16 @@ export class Circuit {
   at(s) {
     return this.frames[wrap(Math.floor(s), this.length)];
   }
+  // Only the static road cross-section stretches. Vehicles and shots use world metres.
+  roadside(s, x = 0, h = 0) {
+    const a = this.at(s).widthDelta,
+      b = this.at(s + 1).widthDelta;
+    return this.point(
+      s,
+      x + clamp(x / 9.3, -1, 1) * (a + (b - a) * (s - Math.floor(s))),
+      h,
+    );
+  }
   point(s, x = 0, h = 0) {
     const a = this.at(s),
       b = this.at(s + 1);
@@ -337,6 +361,7 @@ function driver(i, kit, random) {
     maxHP,
     mass: builds[kit].mass,
     height: builds[kit].height,
+    halfWidth: 1.06 * builds[kit].breadth,
     item: i ? null : "shield",
     guard: 0,
     shield: 0,
@@ -356,6 +381,7 @@ function driver(i, kit, random) {
     wounds: {},
     burn: 0,
     weapon: builds[kit].weapon,
+    pickupWeapon: null,
     ignite: 0,
     incendiary: null,
     smolder: 0,
@@ -432,6 +458,27 @@ export class Race {
         ready: 0,
       })),
     ).flat();
+    // Separate lines from utility pickups. Each driver can take a crate once per lap.
+    for (let i = 0; i < 3; i++) {
+      this.pads.push({
+        s: Math.round(course.length * (0.104 + i * 0.36)),
+        x: [0, -3, 3][i],
+        type: "weapon",
+        weapon: i + course.id * 3,
+        taken: Array(8).fill(0),
+      });
+    }
+  }
+  crate(c, pad, lap = c.lap) {
+    const own = builds[c.kit].weapon;
+    const index = (pad.weapon + 3 * (lap - 1)) % (arsenal.length - 1);
+    return index >= own ? index + 1 : index;
+  }
+  switchWeapon(c) {
+    if (c.pickupWeapon === null || c.dead || c.finish || c.jam) return false;
+    const own = builds[c.kit].weapon;
+    c.weapon = c.weapon === own ? c.pickupWeapon : own;
+    return true;
   }
   get speed() {
     return this.player.v * 3.6;
@@ -543,11 +590,28 @@ export class Race {
         before > pass ||
         c.s < pass ||
         abs(c.x - pad.x) > 1.92 ||
-        pad.ready > this.t ||
-        c.item ||
-        c.ghost
+        c.ghost ||
+        c.dead ||
+        c.finish ||
+        this.t < 0
       )
         continue;
+      if (pad.type === "weapon") {
+        if (pad.taken[c.id] === c.lap) continue;
+        pad.taken[c.id] = c.lap;
+        const weapon = this.crate(c, pad);
+        if (weapon === c.pickupWeapon) continue;
+        c.pickupWeapon = weapon;
+        if (c.id || c.weapon !== builds[c.kit].weapon) c.weapon = weapon;
+        this.emit("pickup", { c, type: "weapon", weapon });
+        if (!c.id)
+          this.message(
+            arsenal[weapon].name + (c.weapon === weapon ? " 장착" : " 획득"),
+            1.2,
+          );
+        continue;
+      }
+      if (c.item || pad.ready > this.t) continue;
       pad.ready = this.t + 1.65;
       c.item = pad.type;
       this.emit("pickup", { c, type: c.item });
@@ -650,7 +714,8 @@ export class Race {
   // A trigger pull creates one ballistic round in world space. No target search or steering.
   muzzle(c, side) {
     const frame = this.track.at(c.s);
-    const [offset, h] = builds[c.kit].mount;
+    const [lateral, h] = builds[c.kit].mount;
+    const offset = lateral * builds[c.kit].breadth;
     return this.pos(c, side ? h : 1.12)
       .addScaledVector(frame.f, 2.35 * cos(c.yaw) - side * offset * sin(c.yaw))
       .addScaledVector(frame.r, side * offset * cos(c.yaw) + 2.35 * sin(c.yaw));
@@ -764,9 +829,11 @@ export class Race {
           from,
           to: b.p,
           age: 0,
-          life: beam ? 0.161 : 0.044,
+          life: beam ? 0.218 : b.kind === "scatter" ? 0.058 : 0.074,
           kind: b.kind,
           player: !b.owner.id,
+          owner: b.owner,
+          side: b.side,
         });
       if (!b.spent && b.travel >= b.weapon.range - 0.001) {
         b.spent = true;
@@ -835,7 +902,7 @@ export class Race {
     if (
       y < 0.02 ||
       (abs(local.dot(road.r) + road.works * 0.5) >
-        9.3 - abs(road.works) * 0.5 &&
+        9.3 + road.widthDelta - abs(road.works) * 0.5 &&
         y < 0.9)
     ) {
       if (!b.probe) this.blast(b);
@@ -874,7 +941,7 @@ export class Race {
       const plume = b.kind === "flame" ? Math.min(0.79, b.travel * 0.054) : 0;
       for (const [axis, w, minus, plus] of [
         [forward, 2.28, "rear", "front"],
-        [right, 1.04 + plume, "left", "right"],
+        [right, c.halfWidth + plume, "left", "right"],
         [frame.u, (c.height - 0.08) / 2 + plume * 0.55, "rear", "hood"],
       ]) {
         const x = start.dot(axis),
@@ -954,6 +1021,7 @@ export class Race {
         !c.item &&
         this.pads.find(
           (p) =>
+            p.type !== "weapon" &&
             p.ready <= this.t &&
             wrap(p.s - c.s, this.track.length) < 51 &&
             abs(p.x - c.x) < 5,
@@ -1000,11 +1068,12 @@ export class Race {
         min(c.top, Math.sqrt((frame.dirt ? 32 : 45) / max(curve, 0.0001))) *
           (frame.dirt ? 0.91 : 1),
       ) * pace;
+    const laneAhead = this.track.at(c.s + 28);
     const steer = clamp(
       (clamp(
         c.lane,
-        -6.6 - min(0, this.track.at(c.s + 28).works),
-        6.6 - max(0, this.track.at(c.s + 28).works),
+        -6.6 - laneAhead.widthDelta - min(0, laneAhead.works),
+        6.6 + laneAhead.widthDelta - max(0, laneAhead.works),
       ) -
         c.x) *
         0.21 -
@@ -1045,6 +1114,8 @@ export class Race {
         c.ignite = c.smolder = 0;
         c.burn = c.jam = c.kick = c.slide = c.charge = c.shield = c.guard = 0;
         c.item = "shield";
+        c.pickupWeapon = null;
+        c.weapon = builds[c.kit].weapon;
         c.ghost = 2.7;
         c.gun = 1;
         c.v = 24;
@@ -1187,7 +1258,10 @@ export class Race {
     if (c.slide > 0.1)
       c.v *= Math.exp(-dt * c.slide * (control.drift && c.drift ? 0.94 : 1.88));
     c.x += dt * c.side;
-    const edge = Math.max(0, sign(c.x) * frame.works);
+    const edge =
+      Math.max(0, sign(c.x) * frame.works) -
+      frame.widthDelta +
+      (c.halfWidth - 1.06);
     c.off = abs(c.x) > 7.45 - edge;
     if (c.off) {
       c.v *= Math.exp(-dt * (c.kit === 1 ? 0.32 : 0.64));
@@ -1234,7 +1308,7 @@ export class Race {
     if (c.dead) return;
     const before = c.s;
     c.s += (dt * c.v * cos(c.yaw * 0.8)) / clamp(1 - frame.k * c.x, 0.8, 1.2);
-    if (!c.item) this.collect(c, before);
+    this.collect(c, before);
     if (!c.id) {
       const turn = this.corner(c);
       if (turn) {
@@ -1286,12 +1360,13 @@ export class Race {
     if (a.finish || b.finish || a.ghost || b.ghost || a.dead || b.dead) return;
     const dz = this.gap(a, b),
       dx = b.x - a.x;
-    if (abs(dz) >= 4.65 || abs(dx) >= 2.12) return;
-    const side = 2.12 - abs(dx) < 4.65 - abs(dz);
+    const width = a.halfWidth + b.halfWidth;
+    if (abs(dz) >= 4.65 || abs(dx) >= width) return;
+    const side = width - abs(dx) < 4.65 - abs(dz);
     const dir = sign(side ? dx : dz) || 1;
     const rel = dir * (side ? a.side - b.side : a.v - b.v);
     if (side) {
-      const split = (2.13 - abs(dx)) * 0.5 * dir;
+      const split = (width + 0.01 - abs(dx)) * 0.5 * dir;
       a.x -= split;
       b.x += split;
       const push = dir * clamp(rel * 0.65 + 1.4, 0, 13);

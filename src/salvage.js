@@ -1,7 +1,8 @@
 import * as T from "three";
 import { texture } from "./car.js";
-import { wrap } from "./race.js";
+import { arsenal, wrap } from "./race.js";
 export const supplies = {
+  weapon: ["무기", 0xffaf37],
   shield: ["실드", 0x43ccff],
   repair: ["수리", 0x65ffa0],
   emp: ["EMP", 0xc58aff],
@@ -20,6 +21,8 @@ function label(type) {
     c.fillStyle = ink;
     const glyph = new Path2D(
       {
+        weapon:
+          "M45 118 V68 L56 48 L67 68 V118 Z M76 118 V55 L88 34 L100 55 V118 Z M109 118 V68 L120 48 L131 68 V118 Z M45 126 H131 V136 H45Z",
         shield: "M88 39 L126 55 Q126 113 88 137 Q50 113 50 55 Z",
         repair: "M74 43 H102 V74 H133 V102 H102 V133 H74 V102 H43 V74 H74Z",
         emp: "M106 31 L52 97 H86 L70 145 L129 79 H94 Z",
@@ -53,6 +56,34 @@ export function suppliesFX(scene, g, models) {
     group.position.copy(g.track.point(p.s, p.x, 0.067));
     group.quaternion.copy(g.track.at(p.s).q);
     group.add(icon, base);
+    if (p.type === "weapon") {
+      const map = texture(320, 88 * g.laps, (ctx) => {
+        ctx.fillStyle = "#140e08fa";
+        ctx.fillRect(0, 0, 320, 88 * g.laps);
+        ctx.fillStyle = "#ffc465";
+        ctx.font = "900 53px KR, sans-serif";
+        ctx.textAlign = "center";
+        for (let i = 0; i < g.laps; i++)
+          ctx.fillText(
+            arsenal[g.crate(g.player, p, i + 1)].name,
+            160,
+            88 * i + 63,
+            304,
+          );
+      });
+      map.repeat.y = 1 / g.laps;
+      const plate = new T.Mesh(
+        new T.PlaneGeometry(3.5, 0.96),
+        new T.MeshBasicMaterial({
+          map,
+          transparent: true,
+          depthWrite: false,
+          side: T.DoubleSide,
+        }),
+      );
+      plate.position.y = 1.51;
+      icon.add(plate);
+    }
     scene.add(group);
     return { group, icon, p };
   });
@@ -103,11 +134,15 @@ export function suppliesFX(scene, g, models) {
     update(dt) {
       for (const { group, icon, p } of pads) {
         group.visible =
-          g.t >= p.ready &&
+          (p.type === "weapon"
+            ? p.taken[0] !== g.player.lap
+            : g.t >= p.ready) &&
           Math.abs(
             wrap(p.s - g.player.s + g.track.length / 2, g.track.length) -
               g.track.length / 2,
           ) < 186;
+        if (group.visible && p.type === "weapon")
+          icon.children[0].material.map.offset.y = 1 - g.player.lap / g.laps;
         icon.position.y = 1.34 + 0.15 * Math.sin(g.t * 3 + p.s);
       }
       shields.forEach((fx, i) => {
@@ -135,16 +170,26 @@ export function suppliesFX(scene, g, models) {
 }
 
 // Keep original vertex buffers until the next pit reset. Local metal deforms where the impact occurred.
-export function crumple(obj, point, amount, part) {
+// Rigid panels use a local pivot. Include the struck removable panel in
+// deformation and track its original geometry until the next respawn.
+export function crumple(obj, point, amount, part, kind = "contact") {
   const hit = obj.userData.shell.worldToLocal(point.clone());
   const dir = new T.Vector3(
     part === "right" ? -1 : part === "left" ? 1 : 0,
     part === "hood" ? -1 : 0.085,
     part === "rear" ? -1 : part === "front" ? 1 : 0,
   );
-  const radius = amount > 19 ? 1.46 : 0.72;
-  for (const mesh of obj.userData.shell.children) {
+  const radius =
+    { gun: 0.405, scatter: 0.321, twin: 0.58, laser: 0.49, rail: 0.76 }[kind] ??
+    (amount > 19 ? 1.46 : 0.72);
+  const { shell, parts } = obj.userData;
+  const panel = parts[part];
+  for (const mesh of panel?.visible
+    ? [...shell.children, ...panel.children]
+    : shell.children) {
     if (!mesh.isMesh || !mesh.geometry.attributes.color) continue;
+    const localHit =
+      mesh.parent === shell ? hit : mesh.parent.worldToLocal(point.clone());
     const { position: p, color, normal } = mesh.geometry.attributes;
     const saved = mesh.userData;
     if (!saved.initial) {
@@ -157,12 +202,13 @@ export function crumple(obj, point, amount, part) {
       gradient = new T.Vector3();
     for (let j = 0; j < p.count; j++) {
       v.fromBufferAttribute(p, j);
-      const k = 1 - v.distanceTo(hit) / radius;
+      const k = 1 - v.distanceTo(localHit) / radius;
       if (k <= 0) continue;
       const rust = Math.sin(v.x * 21 + v.z * 19 + v.y * 24);
-      const strength = k * (0.011 + Math.min(36, amount) * 0.0059);
+      const crease = 0.74 + 0.26 * Math.cos((v.x + v.y * 0.55 + v.z) * 18);
+      const strength = k * crease * (0.011 + Math.min(36, amount) * 0.0059);
       n.fromBufferAttribute(normal, j);
-      gradient.subVectors(v, hit).normalize();
+      gradient.subVectors(v, localHit).normalize();
       n.addScaledVector(gradient, strength * n.dot(dir) * 2.68).normalize();
       normal.setXYZ(j, n.x, n.y, n.z);
       v.addScaledVector(dir, strength * (1 + rust * 0.42));
@@ -194,16 +240,16 @@ export function crumple(obj, point, amount, part) {
   }
 }
 export function straighten(obj) {
-  for (const mesh of obj.userData.shell.children) {
+  obj.userData.shell.traverse((mesh) => {
     const { initial, rgb } = mesh.userData;
-    if (!initial) continue;
+    if (!initial) return;
     const { position, color, normal } = mesh.geometry.attributes;
     normal.array.set(mesh.userData.normals);
     normal.needsUpdate = true;
     position.array.set(initial);
     color.array.set(rgb);
     position.needsUpdate = color.needsUpdate = true;
-  }
+  });
   for (const p of Object.values(obj.userData.parts)) {
     p.visible = true;
     p.rotation.set(0, 0, 0);

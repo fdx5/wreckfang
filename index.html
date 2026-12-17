@@ -33,14 +33,27 @@
       <div id="turn"></div>
       <div id="feedback"></div>
       <div id="warning"></div>
-      <button id="item" data-key="item"></button
-      ><button id="slide" data-key="drift">DRIFT</button>
+      <button id="item" data-key="item" aria-label="아이템 사용"></button>
       <div id="pad">
-        <button data-key="left">◀</button><button data-key="right">▶</button
-        ><i></i><button data-key="rocket">로켓</button
-        ><button data-key="boost">니트로</button
-        ><button data-key="brake">제동</button
-        ><button data-key="gas">가속</button>
+        <div class="wheel">
+          <button data-key="look">후방</button>
+          <button data-key="drift" id="slide">↑ 드리프트</button>
+          <button data-key="steer" aria-label="좌우 조향">
+            <span>❮</span><i></i><span>❯</span>
+          </button>
+        </div>
+        <div class="pedals">
+          <button data-key="rocket">로켓</button>
+          <button data-key="brake">제동</button>
+          <button data-key="gas">가속</button>
+          <button data-key="boost">니트로</button>
+          <button data-key="fire">
+            <svg viewBox="0 0 24 24" aria-hidden="true">
+              <circle cx="12" cy="12" r="8" />
+              <path d="M12 1v7m0 8v7M1 12h7m8 0h7" /></svg
+            >발사
+          </button>
+        </div>
       </div>
     </div>
     <main>

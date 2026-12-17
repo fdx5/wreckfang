@@ -1,3 +1,4 @@
+import { asset, binaryAsset, backup } from "./assets.js";
 import { builds } from "./race.js";
 const tau = Math.PI * 2;
 // Synthesise short, reusable samples once. Only the engine and wind run continuously.
@@ -36,8 +37,7 @@ export class Audio {
       "report",
     ].map(async (key) => {
       try {
-        const r = await fetch("/audio/" + key + ".wav");
-        if (r.ok) return [key, await r.arrayBuffer()];
+        return [key, await binaryAsset("audio/" + key + ".wav")];
       } catch {
         /* Synth layers remain playable offline. */
       }
@@ -85,6 +85,79 @@ export class Audio {
     };
     const { exp, sin, tanh } = Math;
     this.buffers = {
+      // A short ionisation chirp, descending carrier and detuned tail.
+      // Integrate the exponential sweep to keep phase continuous through the drop.
+      laser: sample(0.62, (t, r, l, m) => {
+        const phase = tau * (156 * t + 118 * (1 - exp(-t * 13.8)));
+        const attack = 1 - exp(-t * 680);
+        const body = sin(phase + 0.58 * sin(phase * 2.01) * exp(-t * 15));
+        const tail = sin(phase * 1.018 + 0.45 * sin(t * 68));
+        const snap = sin(tau * (77 * t + 14 * (1 - exp(-t * 64))));
+        return (
+          attack *
+          tanh(
+            (body + 0.36 * tail + 0.22 * sin(phase * 1.502)) * exp(-t * 7.9) +
+              0.88 * snap * exp(-t * 20) +
+              0.54 * (r - m) * exp(-t * 85) +
+              (m - l) * 0.36 * exp(-t * 9),
+          )
+        );
+      }),
+      // Metallic transients have inharmonic modes. Keep the tonal tail short
+      // on automatic weapons so rapid hits don't mask the next shot.
+      pingPlate: sample(0.37, (t, r, l, m) => {
+        const a = tau * t;
+        return tanh(
+          (sin(908 * a) + 0.6 * sin(1722 * a) + 0.48 * sin(2751 * a)) *
+            exp(-t * 25) *
+            0.425 +
+            (r - m) * exp(-t * 135) * 1.6 +
+            sin(a * 206) * exp(-t * 33) +
+            m * 2.7 * exp(-t * 37),
+        );
+      }),
+      bolt: sample(0.32, (t, r, l, m) => {
+        const pitch = tau * (84 * t + 12 * (1 - exp(-t * 51)));
+        return tanh(
+          sin(pitch) * 1.32 * exp(-17 * t) +
+            (m - l) * exp(-t * 26) * 3.4 +
+            (r - m) * exp(-t * 154),
+        );
+      }),
+      induction: sample(0.63, (t, r, l, m) => {
+        const phase = tau * (202 * t + 240 * t * t + 27 * (1 - exp(-t * 55)));
+        return tanh(
+          (sin(phase) + sin(phase * 1.04) * 0.56 + sin(2 * phase) * 0.36) *
+            exp(-t * 5.6) +
+            m * exp(-t * 29),
+        );
+      }),
+      discharge: sample(0.41, (t, r, l, m) => {
+        const phase = tau * (119 * t + 51 * (1 - exp(-t * 14)));
+        return tanh(
+          (sin(phase + 1.4 * sin(phase * 0.51)) + sin(phase * 2.02) * 0.45) *
+            exp(-t * 8.7) +
+            m * exp(-t * 42),
+        );
+      }),
+      torchRoar: sample(1.5, (t, r, l, m) => {
+        const flutter =
+          0.73 + 0.12 * sin(t * tau * 19) + 0.1 * sin(t * tau * 7);
+        return tanh((l * 5.7 + 0.36 * m + 0.12 * sin(t * tau * 66)) * flutter);
+      }),
+      arc: sample(0.34, (t, r, l, m) => {
+        const plasma = sin(
+          tau * (630 * t + 29 * (1 - exp(-t * 57))) + 1.35 * m,
+        );
+        return (
+          (1 - exp(-t * 850)) *
+          tanh(
+            (m - l) * 2.1 * exp(-t * 13) +
+              plasma * 0.54 * exp(-t * 23) +
+              (r - m) * 0.45 * exp(-t * 21),
+          )
+        );
+      }),
       motor: sample(2, (t, r, l, m, p) => {
         const f = t * tau * 23;
         return (
@@ -211,14 +284,26 @@ export class Audio {
     this.skid = this.play("skid", 0, 1, true, 0, this.tyreFilter);
     this.rivals = this.play("motor", 0, 1, true);
     // Stream the full track instead of decoding two minutes of stereo into RAM.
-    const song = (this.song = new window.Audio("/audio/roadway.mp3"));
+    const song = (this.song = new window.Audio());
+    song.crossOrigin = "anonymous";
+    const musicFile = "audio/roadway.mp3";
+    if (backup)
+      song.addEventListener(
+        "error",
+        () => {
+          song.src = backup + musicFile;
+          song.play().catch(() => {});
+        },
+        { once: true },
+      );
+    song.src = asset(musicFile);
     song.loop = true;
     song.preload = "auto";
     const musicSource = ac.createMediaElementSource(song);
     musicSource.connect(this.music);
     song.play().catch(() => {});
     this.jet = this.play("jet", 0, 1, true);
-    this.torch = this.play("jet", 0, 1, true);
+    this.torch = this.play("torchRoar", 0, 1, true);
     this.fireUntil = 0;
     this.beat = 0;
     this.next = 0;
@@ -307,83 +392,146 @@ export class Audio {
         else if (!e.up) this.play("report", 0.055, 0.86);
         break;
       case "flame":
-        if (now > this.fireUntil) tap("flash", 0.36, 0.73);
+        if (now > this.fireUntil) {
+          tap("flash", 0.37, 0.7);
+          tap("vent", 0.37, 0.71, 0, 0, 0.48);
+          tap("bolt", 0.39, 0.45);
+        }
+        tap("jet", 0.14, 0.73 * p, 0, e.side * 0.18, 0.15);
         this.fireUntil = now + 0.12;
         break;
       case "laser":
-        tap("coil", 0.73, p * 1.24, 0, 0, 0.49);
-        tap("whip", 0.52, 1.62, 0.027, 0, 0.36);
-        tap("sub", 0.58, 1.76, 0, 0, 0.29);
+        {
+          const pitch = 0.98 + Math.random() * 0.04;
+          this.play("laser", 0.84, pitch);
+          this.play(
+            "laser",
+            0.17,
+            pitch * 0.94,
+            false,
+            now + 0.086,
+            this.fx,
+            -0.42,
+          );
+          this.play(
+            "laser",
+            0.09,
+            pitch * 0.89,
+            false,
+            now + 0.173,
+            this.fx,
+            0.49,
+          );
+        }
         break;
       case "rail":
-        tap("coil", 0.63, 0.66, 0, 0, 0.86);
-        tap("slug", 0.61, 0.86, 0.012, 0, 0.57);
-        tap("boom", 0.7, 0.93, 0, 0, 0.62);
+        tap("induction", 0.74, p * 0.83, 0, 0, 0.64);
+        tap("whip", 0.6, 1.56, 0.018, 0.09, 0.36);
+        tap("slug", 0.59, 0.72, 0.031, -0.11, 0.5);
+        tap("sub", 0.6, 0.89, 0, 0, 0.44);
         break;
       case "pulse":
-        tap("pulse", 0.71, 1.44, 0, 0, 0.56);
-        tap("whip", 0.76, 0.98, 0.014, 0, 0.6);
+        tap("discharge", 0.83, p, 0, 0, 0.42);
+        tap("discharge", 0.32, p * 0.81, 0.071, 0.34, 0.38);
+        tap("bolt", 0.59, 0.75);
         break;
       case "scatter":
-        tap("report", 0.97, 0.86, 0, 0, 0.55);
-        tap("smash", 0.45, 0.73, 0.01);
-        tap("boom", 0.78, 1.38, 0, 0, 0.53);
-        tap("breach", 0.49, 0.82, 0.33, -0.27);
-        tap("hammer", 0.44, 1.35, 0.41, -0.24);
+        tap("report", 0.82, 0.74, 0, 0, 0.5);
+        tap("cannon", 0.57, 0.94, 0.014, -0.2, 0.32);
+        tap("bolt", 0.74, 0.53, 0.02, 0.16, 0.5);
+        tap("breach", 0.37, 1.26, 0.29, -0.27, 0.16);
+        tap("hammer", 0.41, 1.6, 0.417, -0.24, 0.13);
         break;
       case "twin":
+        // Each barrel dispatches a separate shot.
         tap(
-          e.side > 0 ? "slug" : "punch",
-          0.53,
-          p * 0.793,
-          0,
-          e.side * 0.62,
-          0.36,
+          "slug",
+          0.51,
+          p * 0.82,
+          e.side < 0 ? 0.034 : 0,
+          e.side * 0.54,
+          0.29,
         );
-        tap("cannon", 0.29, 0.79, 0, e.side * 0.48, 0.29);
+        tap(
+          "bolt",
+          0.56,
+          p * 0.85,
+          e.side < 0 ? 0.034 : 0,
+          e.side * 0.47,
+          0.22,
+        );
+        tap("hammer", 0.18, 1.67, 0.107, -e.side * 0.3, 0.11);
         break;
       case "shell":
-        tap("slug", 0.94, 0.57, 0, 0, 0.824);
-        tap("boom", 0.96, 0.88, 0, 0, 0.89);
-        tap("breach", 0.32, 0.51, 0.43);
+        tap("cannon", 0.8, 0.64, 0, 0, 0.81);
+        tap("slug", 0.77, 0.6, 0.015, 0, 0.74);
+        tap("sub", 0.79, 0.75, 0, 0, 0.72);
+        tap("vent", 0.23, 0.94, 0.17, 0.27, 0.51);
+        tap("breach", 0.29, 0.75, 0.41);
         break;
       case "strike": {
-        if (e.kind === "flame") return;
-        if (e.kind === "scatter" && now - this.scatterHit < 0.04) return;
-        if (e.kind === "scatter") this.scatterHit = now;
-        if (e.kind === "laser" || e.kind === "pulse" || e.kind === "rail")
-          tap("coil", 0.41, 1.91, 0.013);
-        if (e.breach) tap("shards", 0.29, p * 1.29, 0.02, -e.c.hitSide * 0.43);
-        tap(
-          e.breach ? "breach" : "hammer",
-          e.c.id ? 0.61 : 0.76,
-          p * (e.breach ? 0.69 : 1.13),
-          0.009,
-          -e.c.hitSide * 0.39,
-          0.17,
-        );
-        tap("boom", 0.34, p * 1.83, 0.015, 0, 0.14);
-        if (["laser", "rail", "pulse"].includes(e.kind)) break;
-        const pan = e.c.id ? -0.2 * e.c.hitSide : 0.52 * e.c.hitSide;
-        this.play(
-          e.amount > 15 ? "smash" : Math.random() < 0.5 ? "smack" : "rip",
-          e.c.id ? 0.24 : 0.46,
-          p * 1.27,
-          false,
-          0,
-          this.fx,
-          pan,
-        );
-        this.play(
-          "metal",
-          0.31,
-          p * 1.23,
-          false,
-          this.ac.currentTime + 0.014,
-          this.fx,
-          pan,
-        );
-        if (e.amount > 19) this.play("sub", 0.43, 1.61);
+        const pan = e.c.hitSide * (e.c.id ? -0.26 : 0.51);
+        const level = e.c.id ? 0.79 : 1;
+        const strike = (sample, gain, pitch, delay = 0, duration = 0.28) =>
+          tap(sample, gain * level, p * pitch, delay, pan, duration);
+        if (e.kind === "flame") {
+          if (now - this.lastScorch < 0.14) return;
+          this.lastScorch = now;
+          strike("crackle", 0.38, 1.46);
+          strike("torchRoar", 0.29, 0.74, 0.01, 0.23);
+          break;
+        }
+        if (e.kind === "scatter") {
+          if (now - this.scatterHit < 0.075) return;
+          this.scatterHit = now;
+          for (let i = 0; i < 4; i++)
+            tap(
+              "pingPlate",
+              0.29 * level,
+              p * (0.69 + 0.26 * i),
+              i * 0.019,
+              pan + 0.18 * (i % 2 ? 1 : -1),
+              0.15,
+            );
+          strike("smash", 0.41, 0.88);
+        } else if (e.kind === "laser") {
+          // Beam contact and launch may share a frame.
+          strike("arc", 0.78, 1, e.c.id ? 0.074 : 0, 0.34);
+          strike("pingPlate", 0.17, 1.54, 0.092, 0.14);
+        } else if (e.kind === "rail") {
+          strike("pingPlate", 0.53, 0.53, 0.062);
+          strike("rip", 0.5, 0.87, 0.074);
+          strike("arc", 0.34, 0.66, 0.062);
+        } else if (e.kind === "pulse") {
+          strike("discharge", 0.48, 1.76, 0.033);
+          strike("arc", 0.53, 1.29);
+        } else if (
+          e.kind === "shell" ||
+          e.kind === "rocket" ||
+          e.kind === "blast"
+        ) {
+          // The area explosion already has a separate low-frequency bus.
+          strike("shards", 0.34, 0.91, 0.09);
+          strike("rip", 0.34, 0.81, 0.03);
+        } else {
+          const heavy = e.kind === "twin";
+          strike(
+            "pingPlate",
+            heavy ? 0.41 : 0.33,
+            heavy ? 0.56 : 1.15,
+            0.012,
+            heavy ? 0.24 : 0.147,
+          );
+          strike(
+            heavy ? "breach" : "hammer",
+            heavy ? 0.49 : 0.37,
+            heavy ? 0.91 : 1.42,
+            0,
+            0.16,
+          );
+          strike("smack", heavy ? 0.41 : 0.31, 1.22, 0.012, 0.115);
+        }
+        if (e.breach) strike("shards", 0.24, 1.22, 0.09);
         break;
       }
       case "shed":
@@ -416,8 +564,8 @@ export class Audio {
       case "gun": {
         const pan = e.side * 0.36;
         tap(e.side > 0 ? "bark" : "punch", 0.68, p * 0.89, 0, pan, 0.179);
-        tap("flash", 0.26, p * 1.33, 0, pan, 0.122);
-        tap("gun", 0.54, p * 0.67, 0, pan, 0.162);
+        tap("flash", 0.18, p * 1.33, 0, pan, 0.122);
+        tap("bolt", 0.63, p * 1.17, 0, pan, 0.158);
         tap("hammer", 0.168, p * 1.91, 0.051, pan * 1.9, 0.091);
         tap("punch", 0.098, p * 0.81, 0.117, -pan, 0.17);
         break;
@@ -448,8 +596,15 @@ export class Audio {
         this.play("kick", 0.34);
         break;
       case "detonate":
-        tap("blastwave", 0.86, p * 0.78, 0, 0, 1.22);
-        tap("boom", 0.88, 0.87, 0.017, 0, 0.94);
+        tap(
+          "blastwave",
+          0.78,
+          p * (e.kind === "shell" ? 0.64 : 0.92),
+          0,
+          0,
+          1.22,
+        );
+        tap("boom", 0.78, e.kind === "shell" ? 0.73 : 1.01, 0.017, 0, 0.94);
         tap("rupture", 0.4, p * 0.96, 0.124, 0, 0.7);
         tap("shards", 0.37, 0.79, 0.22, 0.4, 0.46);
         break;
@@ -459,9 +614,13 @@ export class Audio {
         tap("jet", 0.43, 1.24, 0.065, 0, 0.68);
         break;
       case "rocket":
-        tap("report", 0.88, 0.74, 0, 0, 0.29);
+        tap("bolt", 0.66, 0.54, 0, 0, 0.34);
+        const motor = this.play("torchRoar", 0.63, 0.76);
+        motor.src.playbackRate.exponentialRampToValueAtTime(2.48, now + 0.45);
+        motor.gain.exponentialRampToValueAtTime(0.001, now + 0.91);
+        motor.src.stop(now + 0.92);
         tap("blastwave", 0.45, 1.32, 0.015, 0, 0.31);
-        tap("jet", 0.73, 1.67, 0.024, 0, 0.81);
+        tap("jet", 0.39, 1.23, 0.024, 0, 0.81);
         tap("vent", 0.46, 0.82, 0.053, 0, 0.68);
         break;
       case "warning":

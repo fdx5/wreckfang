@@ -39,7 +39,7 @@ export function vehicle(kit, id = 0, colorIndex = id, wear = null) {
   const mats = {
     paint: new T.MeshPhysicalMaterial({
       clearcoat: 0.96,
-      clearcoatRoughness: 0.114,
+      clearcoatRoughness: 0.085,
       map: wear,
       metalness: kit === 6 ? 0.37 : 0.62,
       roughness: kit === 6 ? 0.375 : 0.217,
@@ -921,6 +921,7 @@ export function vehicle(kit, id = 0, colorIndex = id, wear = null) {
     part("wing", 0, wh, 2.08);
   }
   const spec = builds[kit];
+  root.scale.x = spec.breadth;
   if (kit < 3) [muscle, pickup, prototype][kit]();
   else
     special(kit, {
@@ -1254,6 +1255,114 @@ export function vehicle(kit, id = 0, colorIndex = id, wear = null) {
       );
   };
   if (kit < 2 || kit === 7 || kit === 6) sculpt(shell, kit);
+  // Keep the load-bearing frame attached when the outer bumper and hatch tear away.
+  // Merge it with the existing trim mesh so it costs no extra draw calls.
+  const truck = [1, 4, 5, 6].includes(kit);
+  const zEnd = [2.35, 2.31, 2.29, 2.11, 2.06, 2.12, 2.34, 2.17][kit];
+  const ride = truck ? 0.366 : 0.212;
+  const graphite = 0x232a30;
+  const [tipX, tipY] = spec.exhaust;
+  for (const side of [-1, 1]) {
+    const x = (truck ? 0.514 : 0.45) * side;
+    box(graphite, x, ride, -0.04, 0.145, 0.14, 4.14);
+    beam([x, ride, 1.07], [-x, ride, 0.12], 0.039, steel);
+    beam([x, ride, spec.axle], [0.28 * side, ride + 0.15, zEnd], 0.063, steel);
+    beam(
+      [side * spec.width, spec.rim, spec.axle],
+      [x, ride, spec.axle - 0.46],
+      0.045,
+      graphite,
+    );
+    const ex = side * tipX;
+    const bore = kit === 3 ? 0.066 : truck ? 0.102 : 0.086;
+    beam(
+      [x * 0.76, ride + 0.08, 1.15],
+      [ex, tipY, zEnd - 0.18],
+      bore * 0.79,
+      0x695745,
+    );
+    cyl(steel, ex, tipY, zEnd - 0.12, bore, 0.47, "z");
+    cyl(0x3c3742, ex, tipY, zEnd + 0.076, bore * 1.101, 0.12, "z");
+    cyl(chrome, ex, tipY, zEnd + 0.129, bore * 1.12, 0.022, "z");
+    cyl(0x090808, ex, tipY, zEnd + 0.142, bore * 0.921, 0.009, "z");
+    if (truck) {
+      const sx = side * 0.68;
+      cyl(0x9b5b24, sx, 0.57, spec.axle + 0.14, 0.051, 0.51, "y");
+      for (let j = 0; j < (id ? 4 : 7); j++)
+        add(
+          new T.TorusGeometry(0.084, 0.014, 4, 10),
+          accent,
+          sx,
+          0.43 + j * (id ? 0.08 : 0.044),
+          spec.axle + 0.14,
+          half,
+        );
+      beam([sx, 0.4, spec.axle], [x, 0.72, zEnd - 0.04], 0.043, steel);
+      box(graphite, side * 0.94, 0.412, spec.axle + 0.53, 0.327, 0.51, 0.047);
+      box(0x9a4e31, side * 0.94, 0.228, spec.axle + 0.559, 0.306, 0.035, 0.013);
+    } else {
+      for (let j = 0; j < 3; j++) {
+        const dx = side * (0.18 + 0.215 * j);
+        box(
+          0x10151c,
+          dx,
+          0.185,
+          zEnd - 0.16,
+          0.024,
+          0.14,
+          0.59,
+          0,
+          "trim",
+          -0.12,
+          side * 0.082,
+        );
+        box(steel, dx, 0.199, zEnd + 0.125, 0.023, 0.106, 0.009);
+      }
+    }
+  }
+  for (const z of [-spec.axle, 0, spec.axle]) {
+    box(graphite, 0, ride + 0.044, z, 1.3, 0.12, 0.12);
+    if (z) cyl(0x38383b, 0, spec.rim, z, 0.069, 1.84, "x");
+  }
+  if (truck) {
+    cyl(0x373433, 0, 0.46, spec.axle, 0.179, 0.32, "z");
+    cyl(steel, 0, 0.46, spec.axle + 0.16, 0.137, 0.023, "z");
+    for (let i = 0; i < 8; i++)
+      cyl(
+        dark,
+        0.11 * Math.sin(i * 0.785),
+        0.46 + 0.11 * Math.cos(i * 0.785),
+        spec.axle + 0.176,
+        0.016,
+        0.029,
+        "z",
+        "trim",
+        6,
+      );
+  }
+  box(carbon, 0, ride + 0.18, zEnd - 0.09, 1.52, 0.13, 0.09);
+  for (let i = -4; i <= 4; i++)
+    cyl(
+      steel,
+      i * 0.161,
+      ride + 0.18,
+      zEnd - 0.035,
+      0.024,
+      0.022,
+      "z",
+      "trim",
+      6,
+    );
+  const trim = shell.children.find((m) => m.material === mats.trim);
+  if (trim) {
+    const prev = trim.geometry;
+    const frame = mergeGeometries(arrays.trim);
+    frame.setAttribute("skin", frame.attributes.position.clone());
+    trim.geometry = mergeGeometries([prev, frame]);
+    prev.dispose();
+    frame.dispose();
+    arrays = {};
+  } else finish(shell);
   const damage = { value: 0 };
   coatGlass(mats.glass, kit, damage);
   if (wear)
@@ -1273,7 +1382,7 @@ export function vehicle(kit, id = 0, colorIndex = id, wear = null) {
  float stain=texture2D(map,vMapUv*.68+.22).g;
  float chips=1.-smoothstep(.07,.38,patina-.59*damage);
  float exposed=chips*smoothstep(.11,.51,damage);
- diffuseColor.rgb*=.875+(.11*flake-.053)*detailFade;
+ diffuseColor.rgb*=.966+(.11*flake-.053)*detailFade;
  diffuseColor.rgb+=vec3(.036,.023,.016)*smoothstep(.85,1.,flake)*detailFade;
  float ash=damage*smoothstep(.31,.91,1.-patina)*.8;
  diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.023,.014,.011),ash);
@@ -1373,6 +1482,7 @@ function sculpt(shell, kit) {
         (bulge * edge * 0.064 -
           cap * u * u * 0.122 -
           (z < 0 ? 0.071 : 0.035) * arc);
+      mesh.geometry.attributes.skin?.setXYZ(i, v.x, v.y, v.z);
       v.sub(pivot);
       position.setXYZ(i, v.x, v.y, v.z);
       v.fromBufferAttribute(normal, i);

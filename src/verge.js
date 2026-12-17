@@ -166,7 +166,7 @@ export function verge(
     );
   };
   const plant = (i, x, base, w, h, tile, col) => {
-    const center = track.point(i, x, base);
+    const center = track.roadside(i, x, base);
     for (let j = 0; j < 3; j++)
       card(center, j * 1.047 + hash(i) * 3, w, h, tile, col);
   };
@@ -221,7 +221,7 @@ export function verge(
       const x = side * (13.5 + hash(n + 87) * 5.5);
       const h = 7 + hash(n) * 13;
       slab(i, x, -1.4, 0.31, h * 0.94, 0.31, 0x38281c);
-      const p = track.point(i, x, -0.84);
+      const p = track.roadside(i, x, -0.84);
       for (let level = 0; level < 15; level++) {
         const t = level / 15;
         const w = h * (0.207 - 0.161 * t) * (0.65 + 0.42 * hash(n + level));
@@ -278,7 +278,7 @@ export function verge(
         (dirt ? 5.68 + 3.52 * hash(n) : 7.43 + 0.66 * hash(n));
       const size = dirt ? 0.023 + hash(n + 13) ** 3 * 0.127 : 0.028;
       const y = dirt ? 0.087 * T.MathUtils.smoothstep(abs(x), 6.55, 9.45) : 0;
-      dummy.position.copy(track.point(i + hash(n + 39), x, y));
+      dummy.position.copy(track.roadside(i + hash(n + 39), x, y));
       dummy.rotation.set(0.21, hash(n + 9) * 6, 0.14);
       dummy.scale.set(size, 0.67 * size, size * 0.79);
       dummy.updateMatrix();

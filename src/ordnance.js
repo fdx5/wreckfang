@@ -62,6 +62,35 @@ export class Ordnance {
       scene.add(m);
       return m;
     };
+    // Soft volumetric envelope around the barrel, moving round and contact.
+    // The normalized view in ellipsoid space keeps the halo circular end-on.
+    this.aura = this.pool(
+      new T.SphereGeometry(1, 12, 8),
+      new T.ShaderMaterial({
+        blending: T.AdditiveBlending,
+        transparent: true,
+        depthWrite: false,
+        vertexShader: `
+        varying vec3 rgb;varying vec3 surface;varying vec3 eye;
+        void main(){
+          vec4 center=modelViewMatrix*instanceMatrix[3];
+          mat3 basis=mat3(modelViewMatrix*instanceMatrix);
+          vec3 axes=vec3(dot(basis[0],basis[0]),dot(basis[1],basis[1]),dot(basis[2],basis[2]));
+          eye=(-center.xyz*basis)/max(vec3(.00001),axes);
+          surface=position;
+          rgb=instanceColor;
+          gl_Position=projectionMatrix*(center+vec4(basis*position,0.));
+        }`,
+        fragmentShader: `
+        varying vec3 rgb;varying vec3 surface;varying vec3 eye;
+        void main(){
+          float a=max(0.,dot(normalize(surface),normalize(eye-surface)));
+          gl_FragColor=vec4(rgb,.46*pow(a,4.)+.39*pow(a,18.));
+        }`,
+      }),
+      156,
+    );
+    this.aura.setColorAt(0, new T.Color());
     this.bright = this.pool(
       new T.OctahedronGeometry(1),
       new T.MeshBasicMaterial({
@@ -70,6 +99,11 @@ export class Ordnance {
         depthWrite: false,
       }),
       1200,
+    );
+    this.beams = this.pool(
+      new T.CylinderGeometry(1, 1, 1, 10).rotateX(Math.PI / 2),
+      this.bright.material,
+      64,
     );
     this.ring = this.pool(
       new T.TorusGeometry(1, 0.025, 5, 48),
@@ -107,9 +141,18 @@ export class Ordnance {
     this.flare = new T.PointLight(0xff8b29, 0, 9, 1.75);
     scene.add(this.flare);
   }
-  chip(p, v, s, type, life) {
+  chip(p, v, s, type, life, tint) {
     if (this.chips.length < 680)
-      this.chips.push({ p: p.clone(), v, s, type, life, t: 0, k: rand() });
+      this.chips.push({
+        p: p.clone(),
+        v,
+        s,
+        type,
+        life,
+        t: 0,
+        k: rand(),
+        tint,
+      });
   }
   flame(p, size, forward, v) {
     const m = this.fires[this.count++ % this.fires.length];
@@ -257,7 +300,15 @@ export class Ordnance {
           .multiplyScalar((e.c.v || 0) * 0.72)
           .addScaledVector(frame.u, 2);
         this.wake.puff(pos.clone(), dir, 0.89, 0.63, 0x82786c, 0.42);
-        this.chip(pos, dir.clone(), s, "hit", 0.1);
+        this.chip(
+          pos,
+          dir.clone(),
+          s,
+          "hit",
+          e.amount > 15 ? 0.178 : 0.111,
+          { laser: 0x5ebaff, rail: 0xbc4cff, pulse: 0x21ffdd }[e.kind] ||
+            0xff8624,
+        );
         for (let i = 0; i < 6; i++)
           this.chip(
             pos,
@@ -297,7 +348,13 @@ export class Ordnance {
     this.flare.intensity *= Math.exp(-dt * 33);
     const bright = this.bright,
       shard = this.shard;
-    this.ring.count = this.missiles.count = bright.count = shard.count = 0;
+    this.beams.count =
+      this.aura.count =
+      this.ring.count =
+      this.missiles.count =
+      bright.count =
+      shard.count =
+        0;
     function stamp(m, p, v, x, y, z, color) {
       if (m.count >= m.instanceMatrix.count) return;
       temp.position.copy(p);
@@ -336,15 +393,43 @@ export class Ordnance {
     this.pulses = this.pulses.filter((a) => {
       const b = a.e,
         heavy = b.rocket || b.kind === "shell" || b.kind === "scatter";
-      const t = (a.t += dt) / (heavy ? 0.113 : 0.069);
+      const t =
+        (a.t += dt) / (heavy ? 0.161 : b.kind === "gun" ? 0.088 : 0.121);
       if (t >= 1) return false;
       const start = this.race.muzzle(b.owner, b.side);
       const frame = this.track.at(b.owner.s);
       const blue = ["laser", "rail", "pulse"].includes(b.kind);
-      const tint = blue
-        ? new T.Color(0.21, 1.51, 4)
-        : new T.Color(4, 1.36, 0.149);
-      const w = (heavy ? 0.39 : 0.247) * (1 - t);
+      const tint =
+        b.kind === "rail"
+          ? new T.Color(1.1, 0.18, 3.2)
+          : b.kind === "pulse"
+            ? new T.Color(0.07, 2, 1.37)
+            : blue
+              ? new T.Color(0.21, 1.51, 4)
+              : new T.Color(4, 1.36, 0.149);
+      const w =
+        (heavy ? 0.56 : blue ? 0.44 : 0.33) *
+        Math.sqrt(1 - t) *
+        (b.owner.id ? 0.74 : 1);
+      stamp(
+        this.aura,
+        start.clone().addScaledVector(b.d, w * 2.1),
+        b.d,
+        w * 2.48,
+        w * 2.48,
+        w * 4.6,
+        tint.clone().multiplyScalar(0.72),
+      );
+      if (heavy || blue)
+        stamp(
+          this.ring,
+          start.clone().addScaledVector(b.d, t * 3.45),
+          b.d,
+          0.25 + t * 0.93,
+          0.25 + t * 0.93,
+          1,
+          tint.clone().multiplyScalar(1 - t),
+        );
       for (let i = 0; i < 6; i++) {
         const dir = b.d
           .clone()
@@ -372,49 +457,57 @@ export class Ordnance {
       );
       this.flare.color.copy(tint);
       this.flare.position.copy(start).addScaledVector(frame.u, 0.22);
-      this.flare.intensity = (heavy ? 19 : 7) * (1 - t);
+      this.flare.intensity = (heavy ? 38 : 16) * (1 - t);
       return true;
     });
     // Keep short, fading sections of the actual swept path, including the last step into the impact.
     for (const t of this.race.trails) {
-      const delta = t.to.clone().sub(t.from),
-        span = delta.length();
-      if (span < 0.001) continue;
       const beam = t.kind === "laser" || t.kind === "rail";
+      const origin = beam ? this.race.muzzle(t.owner, t.side) : t.from;
+      const delta = t.to.clone().sub(origin),
+        span = delta.length();
+      if (span < 0.001 || (beam && delta.dot(t.to.clone().sub(t.from)) <= 0))
+        continue;
       const glow = beam || t.kind === "pulse";
       const radius =
-        (beam ? 0.132 : t.kind === "scatter" ? 0.032 : 0.055) *
-        (1 - t.age / t.life);
+        (beam
+          ? 0.168
+          : t.kind === "scatter"
+            ? 0.048
+            : t.kind === "twin"
+              ? 0.108
+              : 0.081) *
+        Math.sqrt(1 - t.age / t.life) *
+        (t.player ? 1 : 0.72);
       if (beam) {
         const color =
           t.kind === "rail"
             ? new T.Color(1.07, 0.034, 2.08)
             : new T.Color(0.009, 0.376, 1.37);
-        for (let i = 0; i < 10; i++) {
-          const p = t.from.clone().lerp(t.to, (i + 0.5) * 0.1);
-          stamp(
-            bright,
-            p,
-            delta,
-            radius * 1.28,
-            radius * 1.28,
-            span * 0.112,
-            color,
-          );
-          stamp(
-            bright,
-            p,
-            delta,
-            radius * 0.51,
-            radius * 0.51,
-            span * 0.109,
-            0xeeffff,
-          );
-        }
+        const mid = origin.clone().lerp(t.to, 0.5);
+        stamp(
+          this.aura,
+          mid,
+          delta,
+          radius * 4.9,
+          radius * 4.9,
+          span * 0.5,
+          color.clone().multiplyScalar(0.95),
+        );
+        stamp(this.beams, mid, delta, radius, radius, span, color);
+        stamp(
+          this.beams,
+          mid,
+          delta,
+          radius * 0.41,
+          radius * 0.41,
+          span,
+          0xeeffff,
+        );
         for (let j = 1; j <= 4; j++)
           stamp(
             this.ring,
-            t.from.clone().lerp(t.to, (t.age / t.life) * 0.61 + j * 0.073),
+            origin.clone().lerp(t.to, (t.age / t.life) * 0.61 + j * 0.073),
             delta,
             radius * (2 + j * 0.51),
             radius * (2 + j * 0.51),
@@ -433,7 +526,7 @@ export class Ordnance {
         glow
           ? t.kind === "rail"
             ? 0xa648ff
-            : 0x19baff
+            : 0x38ffd1
           : t.age < 0.02
             ? 0xffdb68
             : 0xff7926,
@@ -441,6 +534,23 @@ export class Ordnance {
     }
     for (const b of this.race.bullets) {
       if (b.kind === "flame") continue;
+      const aura =
+        b.kind === "scatter"
+          ? 0.175
+          : b.kind === "pulse"
+            ? 0.89
+            : b.rocket || b.kind === "shell"
+              ? 0.54
+              : 0.345;
+      stamp(
+        this.aura,
+        b.p,
+        b.d,
+        aura,
+        aura,
+        aura * 3.6,
+        b.kind === "pulse" ? 0x41ffd7 : 0xff7b1a,
+      );
       if (b.rocket || b.kind === "shell") {
         stamp(this.missiles, b.p, b.d, 1, 1, 0.99, 0x485561);
         stamp(
@@ -456,8 +566,8 @@ export class Ordnance {
         stamp(shard, tail, b.d, 0.059, 0.613, 0.338, 0x35363a);
         stamp(shard, tail, b.d, 0.607, 0.059, 0.338, 0x35363a);
       } else if (b.kind === "pulse") {
-        stamp(this.ring, b.p, b.d, 0.367, 0.367, 1.4, 0x76edff);
-        stamp(bright, b.p, b.d, 0.23, 0.23, 0.47, 0x775bff);
+        stamp(this.ring, b.p, b.d, 0.51, 0.51, 1.4, 0x76ffdc);
+        stamp(bright, b.p, b.d, 0.29, 0.29, 0.61, 0x74ffed);
       } else {
         stamp(bright, b.p, b.d, 0.054, 0.054, 1.9, 0xffd65c);
         stamp(bright, b.p, b.d, 0.025, 0.025, 2.1, 0xfffeeb);
@@ -517,7 +627,8 @@ export class Ordnance {
           b.k > 0.5 ? 0xa7bdc2 : 0x477079,
         );
       } else if (b.type === "hit") {
-        const r = 0.55 * (1 - t);
+        const r = (b.life > 0.12 ? 0.73 : 0.42) * (1 - t);
+        stamp(this.aura, b.p, b.v, r * 2.61, r * 2.61, r * 2.61, b.tint);
         stamp(bright, b.p, b.v, r, r, r * 1.7, new T.Color(3, 1.4, 0.39));
       } else if (b.type === "flash") {
         const size = (1 - t) * 0.137;
@@ -554,7 +665,14 @@ export class Ordnance {
       }
     }
     this.chips = this.chips.filter((b) => b.t < b.life);
-    for (const m of [bright, shard, this.ring, this.missiles]) {
+    for (const m of [
+      bright,
+      shard,
+      this.aura,
+      this.beams,
+      this.ring,
+      this.missiles,
+    ]) {
       m.instanceMatrix.needsUpdate = true;
       if (m.instanceColor) m.instanceColor.needsUpdate = true;
     }

@@ -103,7 +103,7 @@ export class World {
     );
     this.ctx.clearRect(0, 0, this.w, this.h);
   }
-  garage(kit, col, weapon) {
+  garage(kit, col) {
     if (!this.inGarage) {
       this.clear();
       this.inGarage = true;
@@ -132,7 +132,6 @@ export class World {
     }
     this.showKit = kit;
     this.model = vehicle(kit, 0, col, assets.wearplate);
-    this.model.userData.equip(weapon ?? builds[kit].weapon);
     this.scene.add(this.model);
     this.shadow(this.model);
   }
@@ -311,6 +310,7 @@ export class World {
       part.visible = true;
       obj.updateMatrixWorld(true);
       item.getWorldPosition(part.position);
+      item.getWorldScale(part.scale);
       item.getWorldQuaternion(part.quaternion);
       this.scene.add(part);
       const frame = g.track.at(c.s),
@@ -346,7 +346,16 @@ export class World {
       if (!e.rocket) {
         const gun = obj.userData.guns[e.side];
         gun.position.z =
-          gun.userData.home + (e.kind === "flame" ? 0.007 : 0.163);
+          gun.userData.home +
+          (e.kind === "flame"
+            ? 0.014
+            : {
+                gun: 0.176,
+                twin: 0.23,
+                scatter: 0.29,
+                shell: 0.32,
+                rail: 0.28,
+              }[e.kind] || 0.19);
         gun.quaternion
           .copy(obj.quaternion)
           .invert()
@@ -357,9 +366,16 @@ export class World {
       if (!e.owner.id) {
         this.kickRate = e.rocket
           ? 15
-          : { flame: 0.76, gun: 6.2, scatter: 13, rail: 12, shell: 15 }[
-              e.kind
-            ] || 5.2;
+          : {
+              flame: 1.05,
+              gun: 7.5,
+              scatter: 16,
+              rail: 16,
+              shell: 18,
+              laser: 10,
+              pulse: 9,
+              twin: 11,
+            }[e.kind] || 5.2;
         this.shake = max(this.shake, e.rocket ? 0.104 : 0.032);
       }
       return;
@@ -379,7 +395,10 @@ export class World {
             life: 0.157 + energy * 0.096,
             strength: 0.24 + energy * 0.74,
           };
-          this.kickRate -= Math.min(4, 0.91 + energy * 3.6);
+          this.kickRate = max(
+            -5,
+            this.kickRate - Math.min(4, 0.91 + energy * 3.6),
+          );
         }
         pos.addScaledVector(
           frame.r,
@@ -422,11 +441,14 @@ export class World {
             e.amount,
           );
           if (e.kind !== "flame" && e.kind !== "pulse")
-            crumple(obj, point, e.amount, e.part);
+            crumple(obj, point, e.amount, e.part, e.kind);
         }
         if (e.amount > 15 || e.impact) {
           this.light.position.copy(e.impact || pos);
-          this.light.color.set(0xff9947);
+          this.light.color.set(
+            { laser: 0x39dfff, rail: 0xc494ff, pulse: 0x48ffd6 }[e.kind] ||
+              0xff9947,
+          );
           this.light.intensity = e.amount > 14 ? 33 : 8;
         }
       } else {
@@ -518,7 +540,7 @@ export class World {
         for (const material of obj.userData.occluders)
           material.opacity = 1 - 0.88 * fade;
       }
-      if (!c.id) obj.userData.equip(c.weapon);
+      obj.userData.equip(c.weapon);
       for (const gun of Object.values(obj.userData.guns)) {
         gun.position.z += (gun.userData.home - gun.position.z) * clamp(dt * 16);
         gun.quaternion.slerp(identity, clamp(dt * 6));
@@ -653,12 +675,12 @@ export class World {
     this.camX += (p.x - this.camX) * min(1, dt * 7);
     const back = look ? -1 : 1;
     this.follow =
-      7.71 +
+      7.64 +
       abs(this.lean) * 0.91 +
       (shake ? this.kickback : 0) +
       (p.dead ? 2.5 : 0) +
       max(0, p.height - 1.6) * 0.93 -
-      0.98 * this.rush +
+      1.18 * this.rush +
       0.38 * this.pull +
       p.thrust * 0.25 +
       intro * 7 +
@@ -666,10 +688,10 @@ export class World {
     const head =
       3.24 +
       max(0, p.height - 1.48) * 1.37 -
-      0.71 * this.rush -
+      0.87 * this.rush -
       0.14 * this.pull +
       intro * 5.21 +
-      0.28 * speed +
+      0.26 * speed +
       (p.dead ? 1.35 : 0);
     const origin = track.point(
       p.s - this.follow * back,
@@ -695,8 +717,8 @@ export class World {
     );
     camera.fov +=
       (51 +
-        17 * this.rush +
-        2.2 * this.pull +
+        19.5 * this.rush +
+        3.4 * this.pull +
         p.thrust * 11 +
         max(0, 1 - camera.aspect) * 18 -
         camera.fov) *
@@ -750,7 +772,7 @@ export class World {
     this.post(
       this.scene,
       camera,
-      p.turbo ? 1.36 : this.rush * 1.23,
+      this.rush * 1.48 + p.thrust * 0.39,
       p.damage * 3.1 * p.hitForce,
       this.gl.shadowMap.enabled,
       this.sunVector,

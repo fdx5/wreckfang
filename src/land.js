@@ -1,3 +1,4 @@
+import { textureAsset } from "./assets.js";
 import { ridges } from "./ridges.js";
 import { gallery } from "./gallery.js";
 import { vegetation, verge } from "./verge.js";
@@ -14,7 +15,7 @@ export async function preload() {
   const loader = new T.TextureLoader();
   await Promise.all(
     ["panorama", "tar", "refinery", "storm", "wearplate"].map(async (key) => {
-      const map = await loader.loadAsync("/" + key + ".webp");
+      const map = await textureAsset(loader, key + ".webp");
       map.colorSpace = T.SRGBColorSpace;
       if (key === "tar") {
         map.wrapS = map.wrapT = T.RepeatWrapping;
@@ -267,7 +268,7 @@ export function buildCircuit(scene, track) {
       else data.uv.push(l, t, r, t, r, f, l, f);
       data.index.push(k, k + 1, k + 2, k, k + 2, k + 3);
     }
-    const p = (z, x, y) => track.point(z, x, y);
+    const p = (z, x, y) => track.roadside(z, x, y);
     function slab(s, x, y, w, h, d, col) {
       const a = s - d / 2,
         b = s + d / 2,
@@ -513,6 +514,19 @@ export function buildCircuit(scene, track) {
               undefined,
               0x24272a,
             );
+        }
+        // Rows of cat's eyes close to the driver give a steady visual beat at speed.
+        if (i % 4 === 0 && !onSpan) {
+          const sx = side * 9.24;
+          quad(
+            tunnelLight,
+            p(i, sx, 0.51),
+            p(i, sx - side * 0.095, 0.51),
+            p(i, sx - side * 0.095, 0.71),
+            p(i, sx, 0.71),
+            undefined,
+            dirt ? 0xff9941 : side < 0 ? 0xff5424 : 0xe1e5cb,
+          );
         }
         const wallColor = i % 16 < 8 ? (dirt ? 0xff8b0a : 0xc42810) : 0xdfd4bc;
         const wall = (bottom, top, offset, col) =>
@@ -852,6 +866,72 @@ export function buildCircuit(scene, track) {
               undefined,
               step % 2 ? 0x101218 : 0xee4521,
             );
+          }
+        }
+      }
+      // Transmission lines over the canyon, steam mains in the mill and snow fences on the ridge.
+      if (
+        !onSpan &&
+        i > 92 &&
+        i < track.length - 115 &&
+        i % 184 === 88 &&
+        (id !== 2 || i % 610 > 124)
+      ) {
+        const beam = (x, y, w, h, d, color) => slab(i, x, y, w, h, d, color);
+        if (id === 1) {
+          for (const side of [-1, 1]) {
+            beam(side * 10.1, -1, 0.46, 10.2, 0.58, 0x373637);
+            beam(side * 10.1, 3.4, 0.49, 1.6, 0.61, 0xc8a249);
+          }
+          for (const h of [6.4, 8.1]) {
+            beam(0, h, 21, 0.32, 0.64, 0x443d3a);
+            beam(0, h + 0.32, 21, 0.12, 0.67, 0x978576);
+          }
+          for (let n = -10; n <= 10; n += 2)
+            beam(n, 6.8, 0.15, 1.38, 0.17, 0x645748);
+          for (let n = -10; n < 10; n += 2)
+            quad(
+              plain,
+              p(i - 0.28, n, 6.8),
+              p(i - 0.28, n + 0.19, 6.8),
+              p(i - 0.28, n + 2.1, 8.1),
+              p(i - 0.28, n + 1.91, 8.1),
+              undefined,
+              0x534a49,
+            );
+          beam(0, 7, 21, 0.64, 0.44, 0x974326);
+        } else if (!id) {
+          for (const side of [-1, 1]) {
+            beam(12 * side, -3, 0.27, 15, 0.33, 0x4a392d);
+            beam(12 * side, 11.6, 1, 0.25, 3, 0x312f30);
+          }
+          for (const z of [-1, 0, 1]) {
+            const wire = (t, d) =>
+              p(i + z, (t - 0.5) * 24, 11.9 - 2.6 * sin(t * Math.PI) + d);
+            for (let n = 0; n < 12; n++)
+              quad(
+                plain,
+                wire(n / 12, 0),
+                wire(n / 12, 0.06),
+                wire((n + 1) / 12, 0.06),
+                wire((n + 1) / 12, 0),
+                undefined,
+                0x131419,
+              );
+          }
+        } else {
+          for (let n = 0; n < 32; n += 4) {
+            slab(i + n, -10.7, -0.7, 0.16, 4.2, 0.17, 0x685144);
+            for (let j = 0; j < 6; j++)
+              slab(
+                i + n + 2,
+                -10.7,
+                1 + j * 0.4,
+                0.085,
+                0.27,
+                4.05,
+                j === 5 ? 0xa02d19 : 0x897569,
+              );
           }
         }
       }

@@ -1,20 +1,24 @@
+import { textureAsset, binaryAsset } from "./assets.js";
 import * as T from "three";
 import { HDRLoader } from "three/addons/loaders/HDRLoader.js";
 export const textures = {},
   scans = {};
 export const environment = {};
-const base = "/surface/";
+const base = "surface/";
 export async function scenery() {
   const loader = new T.TextureLoader();
   await Promise.all([
-    new HDRLoader().loadAsync(base + "speedway.hdr").then((hdr) => {
+    textureAsset(new HDRLoader(), base + "speedway.hdr").then((hdr) => {
       hdr.mapping = T.EquirectangularReflectionMapping;
       environment.hdr = hdr;
     }),
     ...["muddy_tracks", "rocks_ground_05", "gravel"].map(async (key) => {
       const [map, normalMap] = await Promise.all(
         ["Diffuse", "nor_gl"].map(async (part) => {
-          const t = await loader.loadAsync(base + key + "_" + part + ".webp");
+          const t = await textureAsset(
+            loader,
+            base + key + "_" + part + ".webp",
+          );
           if (part === "Diffuse") t.colorSpace = T.SRGBColorSpace;
           t.wrapS = t.wrapT = T.RepeatWrapping;
           t.anisotropy = 4;
@@ -27,7 +31,10 @@ export async function scenery() {
       const scan = index < 3;
       const [map, normalMap, aoMap] = await Promise.all(
         ["albedo", "normal", "arm"].map(async (suffix) => {
-          const t = await loader.loadAsync(base + key + "-" + suffix + ".webp");
+          const t = await textureAsset(
+            loader,
+            base + key + "-" + suffix + ".webp",
+          );
           if (suffix === "albedo") t.colorSpace = T.SRGBColorSpace;
           t.flipY = !scan;
           t.anisotropy = scan ? 2 : 6;
@@ -37,7 +44,7 @@ export async function scenery() {
       );
       textures[key] = { map, normalMap, aoMap };
       if (scan) {
-        const data = await (await fetch(base + key + ".bin")).arrayBuffer();
+        const data = await binaryAsset(base + key + ".bin");
         const n = new Uint32Array(data, 0, 1)[0];
         const buffer = new T.InterleavedBuffer(
           new Float32Array(data, 4, n * 8),
@@ -126,7 +133,7 @@ export function terrainBatch(track) {
     const placements = {};
     function add(key, s, x, base, rotation, sx, sy, sz) {
       const dummy = new T.Object3D();
-      dummy.position.copy(track.point(s, x, base));
+      dummy.position.copy(track.roadside(s, x, base));
       dummy.quaternion.copy(track.at(s).q);
       dummy.rotateY(rotation);
       dummy.scale.set(sx, sy, sz);

@@ -12,15 +12,15 @@ export function bodyFinish(mats, noiseMap) {
   const profiles = {
     flame: [0.58, 1],
     laser: [0.276, 2],
-    rail: [0.294, 2],
+    rail: [0.369, 4],
     shell: [0.88, 1],
     rocket: [1.01, 1],
     blast: [0.96, 1],
     contact: [0.48, 3],
-    pulse: [0.36, 2],
-    scatter: [0.097, 0],
+    pulse: [0.41, 5],
+    scatter: [0.138, 0],
     twin: [0.184, 0],
-    gun: [0.142, 0],
+    gun: [0.196, 0],
   };
   const glow = new Float32Array(4);
   function hit(p, kind, amount) {
@@ -29,7 +29,7 @@ export function bodyFinish(mats, noiseMap) {
     const w =
       radius *
       (kind === "contact" ? T.MathUtils.clamp(amount / 20, 0.45, 1.57) : 1);
-    let id = next;
+    let id = -1;
     for (let i = 0; i < count.value; i++) {
       const point = scars[i];
       if (
@@ -40,8 +40,15 @@ export function bodyFinish(mats, noiseMap) {
         break;
       }
     }
-    if (id === next) next = (next + 1) % slots;
-    scars[id].set(p.x, p.y, p.z, w);
+    if (id < 0) {
+      id = next;
+      next = (next + 1) % slots;
+      scars[id].set(p.x, p.y, p.z, w);
+    } else {
+      // Repeated fire widens the existing scar instead of consuming fresh slots.
+      const mark = scars[id];
+      mark.w = Math.min(w * 1.62, mark.w + w * 0.12);
+    }
     energy[id].set(type === 3 ? 0 : 1, type);
     count.value = Math.max(count.value, id + 1);
     if (Math.abs(p.z) > 1.69 && Math.abs(p.x) > 0.33 && p.y < 1.39) {
@@ -97,10 +104,12 @@ export function bodyFinish(mats, noiseMap) {
            vec3 delta=panel-hit.xyz;
            if(dot(delta,delta)>hit.w*hit.w*1.45)continue;
            vec2 eventInfo=energy[i];
-           bool scrape=eventInfo.y>2.5;
+           bool scrape=eventInfo.y==3.;
            bool charred=eventInfo.y>.5&&eventInfo.y<1.5;
            float d=length(delta)/hit.w;
            if(scrape)d=length(delta*vec3(1.,2.6,.86))/hit.w;
+           if(eventInfo.y==2.)d=length(delta*vec3(.83,1.93,.83))/hit.w;
+           if(eventInfo.y==4.)d=length(delta*vec3(1.27,1.,1.27))/hit.w;
            float edge=d+.19*(noise-.52)+.22*(dirtSample.r-.52);
            float core=1.-smoothstep(.13,.26,edge);
            float lip=smoothstep(.16,.27,edge)*(1.-smoothstep(.28,.43,edge));
@@ -113,7 +122,19 @@ export function bodyFinish(mats, noiseMap) {
              outgoingLight*=1.-soot*(charred?.94:.87);
              outgoingLight+=vec3(.26,.232,.19)*lip*noise*(charred?.079:1.);
              outgoingLight=mix(outgoingLight,vec3(.003,.002,.002),core*.91);
-             outgoingLight+=vec3(2.31,.208,.009)*eventInfo.x*eventInfo.x*(charred?soot*speckle:lip+core*.23);
+             float hot=eventInfo.x*eventInfo.x;
+             vec3 heat=eventInfo.y==5.?vec3(.074,1.78,.92):vec3(2.31,.208,.009);
+             if(eventInfo.y==2.||eventInfo.y==4.){
+               float oxide=soot*(1.-core);
+               vec3 temper=mix(vec3(.025,.042,.117),vec3(.19,.083,.032),smoothstep(.28,.74,edge));
+               outgoingLight=mix(outgoingLight,temper,oxide*.69);
+               heat+=vec3(.1,1.07,.39)*hot;
+             }
+             if(eventInfo.y==0.||eventInfo.y==4.){
+               float chip=step(.46,noise)*smoothstep(.29,.38,edge)*(1.-smoothstep(.41,.73,edge));
+               outgoingLight=mix(outgoingLight,vec3(.295,.261,.213),chip*.68);
+             }
+             outgoingLight+=heat*hot*(charred?soot*speckle:lip+core*.23);
            }
            ${
              part === "glass"
@@ -141,7 +162,8 @@ export function bodyFinish(mats, noiseMap) {
       for (let i = 0; i < count.value; i++)
         energy[i].x = Math.max(
           0,
-          energy[i].x - dt * (energy[i].y === 1 ? 1.44 : 3.12),
+          energy[i].x -
+            dt * (energy[i].y === 1 ? 0.78 : energy[i].y === 2 ? 1.19 : 3.12),
         );
     },
   };

@@ -137,7 +137,7 @@ export function combustion(scene, race, wake) {
           jet(
             at(t),
             at(t + 0.123),
-            (0.144 + t * 0.77) * power,
+            (0.194 + t * 0.97) * power,
             0,
             0.395 - t * 0.385,
             power * (1 - t * 0.42),
@@ -146,7 +146,7 @@ export function combustion(scene, race, wake) {
         }
       }
       fire.position.copy(pos).addScaledVector(e.d, length * 0.46);
-      fire.intensity = 19 * power;
+      fire.intensity = 31 * power;
       if (power <= 0) streams.delete(owner);
     }
     for (const c of race.cars) {
@@ -156,7 +156,8 @@ export function combustion(scene, race, wake) {
         spec = builds[c.kit];
       if (c.turbo) {
         for (const s of [-1, 1]) {
-          const [x, y] = spec.exhaust;
+          const [offset, y] = spec.exhaust;
+          const x = offset * spec.breadth;
           const start = new V(x * s, y, 2.405)
             .applyQuaternion(obj.quaternion)
             .add(obj.position);
@@ -225,7 +226,7 @@ export function combustion(scene, race, wake) {
     for (const b of race.bullets)
       if (b.rocket || b.kind === "shell") {
         const p = b.p.clone().addScaledVector(b.d, -0.55);
-        jet(p, p.clone().addScaledVector(b.d, -1.62), 0.158, 0, 0.66, 1, time);
+        jet(p, p.clone().addScaledVector(b.d, -2.31), 0.213, 0, 0.66, 1, time);
         for (let j = 0; j < 3; j++)
           wake.puff(
             p.clone().addScaledVector(b.d, (-b.speed * dt * j) / 3),

@@ -9,7 +9,7 @@ export function viaduct(group, track, start, end, paint) {
   const dark = 0x242830,
     steel = 0x55565a,
     beamColor = 0xaa3619;
-  const point = (s, x, y) => track.point(s, x, 0).add(new T.Vector3(0, y, 0));
+  const point = (s, x, y) => track.roadside(s, x, 0).add(new T.Vector3(0, y, 0));
   function bar(a, b, w, h, col) {
     const d = b.clone().sub(a);
     temp.position.lerpVectors(a, b, 0.5);
