@@ -1,19 +1,10 @@
 {
-  "source": "13e7024129a24e7ecd8c599de014acf662e02fe101d003ffc4814c3b6ccd8b5d",
+  "source": "5dd8ce7dec7be56e694368715bcca0a5330971f5f5eebf8c919a2f2a9469b560",
   "revision": "5f8d5182dafe026c58b9959ef91d4d0a984078d3",
-  "assets": [
-    "assets/Pretendard-Black.subset-DBVlHUpa.woff2",
-    "assets/Pretendard-Bold.subset-NvQkMce4.woff2",
-    "assets/anton-latin-400-normal-AUNGEG_V.woff",
-    "assets/anton-latin-400-normal-Byf51wtH.woff2",
-    "assets/barlow-condensed-latin-700-normal-Dmwat-ge.woff",
-    "assets/barlow-condensed-latin-700-normal-v1xN8_Wq.woff2",
-    "assets/flora-BAn4sc2v.webp",
-    "assets/horizons-Dv4WRu-E.webp",
-    "assets/index-BPoK4ny5.js",
-    "assets/index-BZ9iRIQ0.css",
-    "assets/tempest-DATEdtcw.webp",
-    "assets/three-core-7txsG2yw.js",
-    "assets/three-webgl-CcQYs1Aq.js"
+  "tags": [
+    "<script type=\"module\" crossorigin src=\"./assets/index-BPoK4ny5.js\"></script>",
+    "<link rel=\"modulepreload\" crossorigin href=\"./assets/three-core-7txsG2yw.js\">",
+    "<link rel=\"modulepreload\" crossorigin href=\"./assets/three-webgl-CcQYs1Aq.js\">",
+    "<link rel=\"stylesheet\" crossorigin href=\"./assets/index-BZ9iRIQ0.css\">"
   ]
 }

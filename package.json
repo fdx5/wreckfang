@@ -5,8 +5,8 @@
   "type": "module",
   "scripts": {
     "dev": "vite",
-    "build": "vite build && node scripts/static.mjs",
-    "static:publish": "vite build && node scripts/static.mjs --publish",
+    "build": "node scripts/static.mjs",
+    "static:publish": "node scripts/static.mjs --publish",
     "preview": "vite preview",
     "test": "node --test",
     "smoke": "npm run build && node scripts/smoke.mjs",

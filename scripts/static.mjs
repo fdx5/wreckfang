@@ -5,6 +5,7 @@ import {
   writeFileSync as write,
   readdirSync,
   existsSync,
+  mkdirSync,
 } from "node:fs";
 const publishing = process.argv.includes("--publish");
 const manifest = "static-version.json";
@@ -20,7 +21,7 @@ for (const path of [
   "index.html",
   "vite.config.js",
   "asset-version.json",
-  "package-lock.json",
+  "package.json",
 ]) {
   const bytes = read(path);
   digest
@@ -32,11 +33,23 @@ for (const path of [
     );
 }
 const source = digest.digest("hex");
-const assets = files("dist/assets");
-const docs = files("dist/making-of").filter((x) => !x.endsWith(".html"));
+
 const base = (sha) => "https://cdn.jsdelivr.net/gh/fdx5/wreckfang@" + sha + "/";
 let release = existsSync(manifest) ? JSON.parse(read(manifest, "utf8")) : null;
+// The renderer is compiled once on the publishing host. Production only
+// assembles the two HTML entry points using those exact filenames.
+const pinned = release && release.source === source;
+if (!publishing && !pinned && process.env.RENDER)
+  throw Error(
+    "Publish current static files with npm run static:publish before deployment",
+  );
+if (publishing || !pinned || !process.env.RENDER) {
+  const { build } = await import("vite");
+  await build();
+}
 if (publishing) {
+  const assets = files("dist/assets");
+  const docs = files("dist/making-of").filter((x) => !x.endsWith(".html"));
   // Build a Git tree directly from output bytes. No working tree switch,
   // source files, HTML or server environment end up on the static branch.
   const git = (args, input) =>
@@ -74,36 +87,40 @@ if (publishing) {
   }
   if (git(["ls-remote", "origin", ref]).split("\t")[0] !== sha)
     throw Error("Remote revision changed");
-  release = { source, revision: sha, assets: assets.map((p) => p.slice(5)) };
+  const entry = read("dist/index.html", "utf8");
+  const tags = entry.match(
+    /<(?:link|script)\b[^>]*["']\.\/assets\/[^>]*>(?:<\/script>)?/g,
+  );
+  if (
+    !tags?.some((t) => t.startsWith("<script")) ||
+    !tags.some((t) => t.includes("stylesheet"))
+  )
+    throw Error("Missing Vite entry");
+  release = { source, revision: sha, tags };
   write(manifest, JSON.stringify(release, null, 2) + "\n");
 }
-if (!release || release.source !== source) {
-  if (process.env.RENDER)
-    throw Error(
-      "Publish current static files with npm run static:publish before deployment",
-    );
-  console.warn("Unpublished edits. Preview uses local bundles.");
-} else {
+
+if (publishing || pinned) {
   const cdn = base(release.revision);
-  const shape = (p) => p.replace(/-[\w-]{8}\.(js|css)$/, ".$1");
-  const root = read("dist/index.html", "utf8").replace(
-    /(?:\.\/|\/)assets\/[\w.-]+\.(?:js|css)"/g,
-    (url) => {
-      const path = url.slice(url.indexOf("assets/"), -1);
-      const published = release.assets.find((x) => shape(x) === shape(path));
-      if (!published) throw Error("Missing CDN bundle " + path);
-      return cdn + published + '"';
-    },
+  const media =
+    base(JSON.parse(read("asset-version.json", "utf8")).revision) + "public/";
+  const filesToLoad = release.tags
+    .join("\n    ")
+    .replaceAll("./assets/", cdn + "assets/");
+  const entry = read("index.html", "utf8")
+    .replace('    <script type="module" src="/src/app.js"></script>', "")
+    .replace("  </head>", "    " + filesToLoad + "\n  </head>")
+    .replace(/href="\/(grid\.webp|fang\.svg)"/g, 'href="' + media + '$1"');
+  if (entry.includes("/src/app.js") || !entry.includes(cdn + "assets/index-"))
+    throw Error("Check HTML entry point");
+  const guide = read("making-of/index.html", "utf8").replaceAll(
+    '="./',
+    '="' + cdn + "making-of/",
   );
+  mkdirSync("dist/making-of", { recursive: true });
   for (const [name, html] of [
-    ["index.html", root],
-    [
-      "making-of/index.html",
-      read("dist/making-of/index.html", "utf8").replaceAll(
-        '="./',
-        '="' + cdn + "making-of/",
-      ),
-    ],
+    ["index.html", entry],
+    ["making-of/index.html", guide],
   ]) {
     write(
       "dist/" + name,
@@ -114,4 +131,4 @@ if (!release || release.source !== source) {
     );
   }
   console.log("Pinned static files", cdn);
-}
+} else console.warn("Unpublished edits. Preview uses local bundles.");
