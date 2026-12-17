@@ -58,16 +58,20 @@ export function signMap(text, theme = 0) {
       }
   });
 }
-function skyBox(map) {
+function skyBox(map, haze) {
   const m = new T.ShaderMaterial({
     side: T.BackSide,
     depthWrite: false,
-    uniforms: { sky: { value: map } },
+    uniforms: { sky: { value: map }, haze: { value: haze } },
     vertexShader: `varying vec3 v;void main(){v=position;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.0);}`,
-    fragmentShader: `varying vec3 v;uniform sampler2D sky;
+    fragmentShader: `varying vec3 v;uniform sampler2D sky;uniform vec3 haze;
  void main(){vec3 d=normalize(v);float u=atan(d.x,-d.z)*.15915494+.538;
  float t=.195+asin(d.y)*.78;
- vec3 c=texture2D(sky,vec2(fract(u),clamp(t,.005,.995))).rgb;
+ float x=.04+fract(u)*.96;
+ float y=clamp(t,.005,.995);
+ vec3 c=texture2D(sky,vec2(x,y)).rgb;
+ if(x>.96)c=mix(c,texture2D(sky,vec2(x-.96,y)).rgb,smoothstep(.96,1.,x));
+ c=mix(haze,c,smoothstep(-.025,.128,t));
  gl_FragColor=vec4(c,1.);
  #include <colorspace_fragment>
  }`,
@@ -81,9 +85,9 @@ export function buildCircuit(scene, track) {
     map = assets[["panorama", "refinery", "storm"][id]];
   map.wrapS = T.RepeatWrapping;
   map.needsUpdate = true;
-  const sky = skyBox(map);
-  scene.add(sky);
   scene.fog = new T.FogExp2([0xf4b97f, 0xd99252, 0xb05136][id], 0.0036);
+  const sky = skyBox(map, scene.fog.color);
+  scene.add(sky);
   const surface = (map, color, roughness = 0.9) =>
     new T.MeshStandardMaterial({ map, color, roughness, side: T.DoubleSide });
   const asphalt = surface(assets.tar, 0xd5cfc9, 0.66),
@@ -506,12 +510,5 @@ export function buildCircuit(scene, track) {
       group.add(mesh);
     }
   }
-  const floorPlane = new T.Mesh(
-    new T.PlaneGeometry(2900, 2900),
-    new T.MeshBasicMaterial({ color: 0x9c5b3f }),
-  );
-  floorPlane.rotation.x = -Math.PI / 2;
-  floorPlane.position.y = -58;
-  scene.add(floorPlane);
   return { sky, chunks, panels };
 }
