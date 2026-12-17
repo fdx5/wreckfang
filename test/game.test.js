@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { Circuit, Race, time } from "../src/race.js";
+import { Circuit, Race, time, clamp } from "../src/race.js";
 
 const track = new Circuit(0);
 function grid() {
@@ -117,4 +117,116 @@ for (let i = 0; i < 3; i++)
       assert.equal(car.splits.length, 3);
       assert(car.s >= r.goal);
     });
+  });
+test("Manual shield absorbs a finite pool, then breaks and passes residual damage", () => {
+  const { r, p, target } = grid();
+  assert(!r.tryItem(p));
+  r.t = 1;
+  assert(r.tryItem(p));
+  assert(!p.item);
+  r.hit(p, 44, "rear", target);
+  assert.equal(p.hp, p.maxHP);
+  assert.equal(p.shield, 18);
+  r.hit(p, 25, "rear", target);
+  assert.equal(p.shield, 0);
+  assert.equal(p.hp, p.maxHP - 7);
+});
+test("Pickups require crossing the lane with a free slot. EMP disables opponents only in range", () => {
+  const { r, p, target } = grid();
+  r.t = 1;
+  const pad = r.pads.find((pad) => pad.type === "emp");
+  p.x = pad.x;
+  p.s = pad.s + 0.1;
+  r.collect(p, p.s - 1);
+  assert.equal(p.item, "shield");
+  p.item = null;
+  p.x = 0;
+  r.collect(p, p.s - 1);
+  assert.equal(p.item, null);
+  p.x = pad.x;
+  r.collect(p, p.s - 1);
+  assert.equal(p.item, "emp");
+  target.s = p.s + 12;
+  r.tryItem(p);
+  assert(target.jam);
+  assert(!r.cars[3].jam);
+  assert(!r.fire(target, track.at(target.s).f, true));
+  assert(!p.jam);
+});
+test("Repair restores armour, extinguishes fire and clears heat without resetting distance", () => {
+  const { r, p } = grid();
+  r.t = 1;
+  p.item = "repair";
+  r.hit(p, 83, "rear", null);
+  p.hot = true;
+  assert(p.burn);
+  assert(r.tryItem(p));
+  assert.equal(p.hp, p.maxHP - 41);
+  assert(!p.hot && !p.burn);
+  assert.equal(p.s, 10);
+});
+test("Brake warning responds to entry speed. A clean apex earns an exit boost", () => {
+  const { r, p } = grid();
+  r.t = 1;
+  const turn = track.turns[0];
+  p.s = turn.s - 42;
+  p.v = 77;
+  assert(r.corner(p).brake);
+  p.v = r.corner(p).speed * 0.94;
+  assert(!r.corner(p).brake);
+  p.boost = 0;
+  for (let n = 0; n < 300 && p.s < turn.s + 22; n++) {
+    const k = track.at(p.s + 3).k;
+    r.advance(p, 0.01, {
+      steer: (k * p.v ** 2) / 50 - p.x * 0.17 - p.side * 0.063,
+    });
+  }
+  assert.equal(p.clean, 1);
+  assert(p.kick > 0 && p.boost >= 17);
+});
+test("Unsteered acceleration runs wide while overspeed exhausts grip", () => {
+  const { r, p } = grid();
+  r.t = 1;
+  p.s = track.turns[0].s - 42;
+  p.v = 77;
+  let slip = false;
+  for (let n = 0; n < 240; n++) {
+    r.advance(p, 0.01, { gas: true });
+    slip ||= p.slide > 0.15;
+  }
+  assert(slip);
+  assert(p.wallHits > 0);
+  assert(p.hp < p.maxHP);
+});
+// Compare identical steering over the same 3 laps without traffic, pickups or weapons.
+for (let id = 0; id < 3; id++)
+  test("Braking before bends beats holding throttle on course " + id, () => {
+    const track = new Circuit(id);
+    function trial(steering, braking) {
+      const r = new Race(track, 0, undefined, () => 0.5);
+      const p = r.player;
+      r.cars.slice(1).forEach((c) => (c.finish = 500));
+      for (let n = 0; n < 20000 && !p.finish; n++) {
+        const a = r.corner(p),
+          b = track.at(p.s + 6);
+        const steer = clamp(
+          (b.k * p.v ** 2) / (b.dirt ? 38 : 50) - p.x * 0.19 - p.side * 0.05,
+          -1,
+          1,
+        );
+        r.step(0.01, {
+          gas: true,
+          brake: braking && a.brake,
+          steer: steering ? steer : 0,
+        });
+      }
+      return p;
+    }
+    const straight = trial(false, false),
+      flat = trial(true, false),
+      braked = trial(true, true);
+    assert(straight.wallHits > 10);
+    assert(flat.finish && braked.finish);
+    assert(braked.finish < flat.finish);
+    assert(braked.clean > flat.clean);
   });

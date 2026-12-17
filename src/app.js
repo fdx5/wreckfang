@@ -1,3 +1,4 @@
+import { supplies } from "./salvage.js";
 import "@fontsource/anton/latin-400.css";
 import "@fontsource/barlow-condensed/latin-700.css";
 import "./style.css";
@@ -53,6 +54,15 @@ function save() {
   try {
     localStorage.wfSave = JSON.stringify(opts);
   } catch {}
+}
+let hitTimer;
+function feedback(text, color) {
+  const el = $("#feedback");
+  el.textContent = text;
+  el.style.color = color;
+  el.style.opacity = 1;
+  clearTimeout(hitTimer);
+  hitTimer = setTimeout(() => (el.style.opacity = 0), 710);
 }
 let mode = "loading",
   back = "home",
@@ -197,13 +207,14 @@ function menu(next) {
    ["조향", "A D  /  ← →"],
    ["드리프트 / 니트로", "SPACE  /  SHIFT"],
    ["조준 / 머신건", "마우스 이동  /  좌클릭 또는 F"],
+   ["실드 / 수리 / EMP 사용", "Q"],
    ["직사 로켓", "우클릭 또는 E"],
    ["후방 확인 / 일시정지", "C  /  ESC"],
  ]
    .map(([a, b]) => "<label>" + a + "<kbd>" + b + "</kbd></label>")
    .join(
      "",
-   )}</div><p>움직일 방향을 예측해 쏘세요. 머신건은 짧게 끊어 쏘면 탄이 덜 흩어집니다. 터치 화면은 누른 곳을 조준해 발사합니다.</p>`,
+   )}</div><p>빨간 제동 표시가 뜨면 권장 속도까지 감속하세요. 드리프트를 유지하다 놓으면 순간 가속합니다. 표시된 보급품은 빈 슬롯에 하나만 담을 수 있습니다.</p>`,
     );
   } else if (mode === "options")
     main.innerHTML = page(
@@ -248,7 +259,7 @@ function menu(next) {
         ? "CHAMPIONSHIP　 /　 ROUND 0" + (round + 1)
         : "FINISH　 /　 " + tracks[round][1],
       title,
-      `<p>${place}위　·　${time(game.player.finish)}　·　BEST LAP　${time(Math.min(...game.player.splits))} ${personBest || lapBest ? " ★" : ""}</p>
+      `<p>클린 코너 ${game.player.clean}　·　격파 ${game.player.destroyed}<br>${place}위　·　${time(game.player.finish)}　·　BEST LAP　${time(Math.min(...game.player.splits))} ${personBest || lapBest ? " ★" : ""}</p>
  <div class="standings">${leaderboard.map((c, i) => '<div class="' + (c.id ? "" : "mine") + '"><strong>' + (i + 1) + "</strong><span>" + c.name + "</span>" + time(c.finish) + (cupMode ? "　 " + c.points + " PTS" : "") + "</div>").join("")}</div>` +
         (cupMode && round < 2
           ? button("cup", "flag", "다음 경기", true)
@@ -280,12 +291,36 @@ function event(name, e) {
   view.event(name, e);
   const car = e.c || e.owner;
   if (car && Math.abs(game.gap(game.player, car)) > 75) return;
+  if (
+    name === "activate" ||
+    name === "pickup" ||
+    name === "clean" ||
+    name === "jam" ||
+    name === "block" ||
+    name === "shift"
+  ) {
+    if (!car.id || e.source === game.player) audio.event(name, e);
+    if (name === "block" && car.id && e.source === game.player)
+      feedback("BLOCK  " + e.amount, "#69dbff");
+  }
+  if (name === "hit" && e.source === game.player && car.id) {
+    feedback(
+      (e.impact ? "HIT " : "RAM ") + e.amount + "    " + car.name,
+      "#fff4cb",
+    );
+  }
+  if (
+    name === "shed" &&
+    !e.wheel &&
+    (!car.id || Math.abs(game.gap(game.player, car)) < 21)
+  )
+    audio.event("shed", e);
   if (name === "shot") {
     if (!e.owner.id) audio.event(e.rocket ? "rocket" : "gun", e);
     else
       audio.play(
-        "cannon" in audio.buffers ? "cannon" : "gun",
-        0.11 / (1 + Math.abs(game.gap(game.player, car)) * 0.052),
+        "punch" in audio.buffers ? "punch" : "gun",
+        0.23 / (1 + Math.abs(game.gap(game.player, car)) * 0.052),
         0.85 + Math.random() * 0.36,
         false,
         0,
@@ -295,14 +330,18 @@ function event(name, e) {
   }
   if (name === "boost" && !car.id) audio.event("boost");
   if (name === "hit") {
-    if (!car.id) audio.event(e.impact || e.amount < 9 ? "metal" : "damage");
+    if (!car.id)
+      audio.event(e.impact ? "strike" : e.amount < 9 ? "metal" : "damage", e);
     else if (e.source === game.player && e.impact) {
-      audio.event("metal");
+      audio.event("strike", e);
       $("#sight").classList.add("confirmed");
       setTimeout(() => $("#sight").classList.remove("confirmed"), 135);
     }
   }
-  if (name === "wreck") audio.event("blast", {});
+  if (name === "wreck") {
+    audio.event("blast", { dist: Math.abs(game.gap(game.player, car)) });
+    if (e.source === game.player) feedback(car.name + "    WRECKED", "#ff7929");
+  }
   if (name === "impact" && e.rocket) audio.event("detonate");
   if (name === "respawn" && !car.id) audio.event("repair");
 }
@@ -312,6 +351,7 @@ function start(id, cup) {
   opts.course = id;
   save();
   game = new Race(courses[id], opts.kit, event);
+  $("#feedback").textContent = "";
   delay = 0;
   aim.x = 0.5;
   aim.y = 0.41;
@@ -429,6 +469,7 @@ addEventListener("keydown", (e) => {
     return;
   }
   if (e.repeat || e.target.matches("input")) return;
+  if (mode === "play" && e.code === "KeyQ") game.tryItem(game.player);
   if (mode === "play" && e.code === "KeyE") rocket();
   if (mode === "home" && e.code === "Enter" && !e.target.matches("button"))
     act("select");
@@ -452,6 +493,7 @@ for (const el of document.querySelectorAll("[data-key]")) {
   el.onpointerdown = (e) => {
     el.setPointerCapture(e.pointerId);
     held[el.dataset.key] = true;
+    if (el.dataset.key === "item") game.tryItem(game.player);
     if (el.dataset.key === "rocket") rocket();
   };
   el.onlostpointercapture = () => (held[el.dataset.key] = false);
@@ -544,7 +586,7 @@ function updateHud() {
       : c.hot
         ? "머신건 과열"
         : c.drift
-          ? "DRIFT"
+          ? "DRIFT " + Math.round(c.charge * 100) + "%"
           : c.turbo
             ? "NITRO"
             : c.draft
@@ -553,9 +595,43 @@ function updateHud() {
                 ? "GRAVEL"
                 : "";
 
-  const ahead = g.track.at(c.s + 49);
-  if (Math.abs(ahead.k) > 0.011 && c.v > 39 && !c.dead && !g.toast)
-    note = ahead.k > 0 ? "우회전　❯❯" : "❮❮　좌회전";
+  const ahead = g.corner(c);
+  const item = c.item ? supplies[c.item] : ["빈 슬롯", 0xa0aab4];
+  const slot = $("#item");
+  slot.style.color = "#" + item[1].toString(16);
+  set(
+    "#item",
+    icon(
+      { shield: "shield", emp: "bolt", repair: "wrench" }[c.item] || "shield",
+    ) +
+      " " +
+      item[0] +
+      "<kbd>Q</kbd>",
+  );
+  set(
+    "#turn",
+    ahead && ahead.distance < Math.max(83, c.v * 2.34) && g.t > 0 && !c.dead
+      ? `<span class="${ahead.brake ? "braking" : ""}">${ahead.dir < 0 ? "❮❮ " : ""}${ahead.brake ? "제동" : "코너"}　${Math.round(ahead.speed * 3.6)} <small>km/h</small> ${ahead.dir > 0 ? " ❯❯" : ""}</span> <em>${Math.max(0, Math.round(ahead.distance))} m</em>`
+      : "",
+  );
+  set(
+    "#warning",
+    c.dead
+      ? ""
+      : c.off
+        ? "코스 이탈"
+        : c.jam
+          ? "EMP　" + c.jam.toFixed(1)
+          : c.slide > 0.24
+            ? "접지력 상실"
+            : c.shield
+              ? "실드 " + c.shield + "　" + c.guard.toFixed(1) + "s"
+              : c.burn
+                ? "엔진 화재"
+                : c.charge > 0.52
+                  ? "드리프트 가속 준비"
+                  : "",
+  );
 
   const gasHint = matchMedia("(pointer:coarse)").matches
     ? "오른쪽 아래 가속 버튼"
@@ -573,7 +649,7 @@ function updateHud() {
           : "",
   );
   const sight = $("#sight");
-  sight.hidden = !!(c.dead || c.ghost || held.look || g.t < 0);
+  sight.hidden = !!(c.dead || c.ghost || c.jam || held.look || g.t < 0);
   sight.style.setProperty("--spread", c.heat * 1.9 + "rem");
   sight.style.setProperty("--heat", c.heat * 100 + "%");
   sight.style.color = c.hot ? "#ff4922" : "white";

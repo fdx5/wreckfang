@@ -59,6 +59,11 @@ try {
     await click("track0");
     await page.keyboard.down("w");
     await page.waitForTimeout(4250);
+    if (mobile) await page.tap("[data-key=item]");
+    else await page.keyboard.press("q");
+    await page.waitForFunction(() =>
+      document.querySelector("#item").textContent.includes("빈 슬롯"),
+    );
     if (mobile) {
       await page.tap("[data-key=rocket]");
       await snap("combat");

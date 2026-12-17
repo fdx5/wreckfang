@@ -2,6 +2,18 @@
 
 피트, 차체, 바퀴, 무장, 파손 부위와 서킷은 Three.js로 모델링했습니다. 레이스의 화염은 시간에 따라 정점과 색, 투명도가 달라지는 셰이더로 렌더링합니다. 탄두와 탄피, 불꽃, 금속 파편은 인스턴스 메시를 사용합니다. 경기 중 연기와 광륜, 이름표는 3D 위치를 화면으로 투영한 뒤 보조 캔버스에 그립니다.
 
+## public/surface
+
+[Poly Haven의 CC0 자료](https://polyhaven.com/license)를 내려받아 게임과 함께 배포합니다. 실행 중 외부 요청은 없습니다.
+
+- 암벽과 바위는 [Namaqualand Cliff 01](https://polyhaven.com/a/namaqualand_cliff_01), [Namaqualand Cliff 02](https://polyhaven.com/a/namaqualand_cliff_02), [Namaqualand Boulder 04](https://polyhaven.com/a/namaqualand_boulder_04)를 각각 crag, bluff, granite로 변환했습니다. Meshopt로 삼각형 수를 줄이고 구간 단위로 인스턴싱합니다.
+- 포장도로는 [Asphalt Track](https://polyhaven.com/a/asphalt_track), 비포장도로는 [Gravel Road](https://polyhaven.com/a/gravel_road)를 사용합니다. 색상, 노멀과 재질 맵은 WebP로 압축했습니다.
+- 차체와 유리의 반사 및 환경광에는 [Zwartkops Straight Sunset](https://polyhaven.com/a/zwartkops_straight_sunset)을 사용합니다.
+
+src/scenery.js가 읽는 .bin 파일은 리틀 엔디안입니다. 첫 4바이트는 정점 수(uint32)이고 정점마다 위치 3개, 법선 3개, UV 2개의 float32가 이어집니다. 나머지는 삼각형 정점 인덱스(uint16)입니다.
+
+## 배경 및 질감 제작 기록
+
 아래는 image_gen으로 생성하고 WebP로 저장한 배경과 재질의 최종 프롬프트입니다. grid.webp는 서브 메뉴 배경이고 prop4.webp는 아틀라스에서 분리한 식생입니다. 실제 플레이 차량이나 폭발에 이미지 프레임을 사용하지 않습니다.
 
 ## public/grid.webp
@@ -11,14 +23,6 @@ Create a brand new premium arcade racing title screen BACKGROUND art only, cinem
 ## public/panorama.webp
 
 An extremely wide 3:1 equirectangular environment panorama landscape for 3D racing game skybox, entire 360-degree view in one single continuous wide flat strip. In the bottom quarter a sweeping photoreal view of faraway cinematic western US red desert sandstone mountains, epic mesas and a hazy mountain range. The upper 3/4 of image is a gorgeous vast moody sky, rich deep turquoise blue sky at zenith contrasting warm wispy varied clouds, sun dramatically shining through golden illuminated cumulus storm clouds, long streaks of god rays in light orange dust, hazy warm golden late afternoon. A single small brilliant sun at 62% from left, 62% below top. Flat horizon 77% from top, bottom 23% flat barren sandy ground. No foreground elements or structures anywhere. No vehicles or buildings. Left and right edges should align seamlessly. No text, no border, full bleed photorealistic detailed HDRI environment map.
-
-## public/stone.webp
-
-Seamless repeating square video game PBR albedo texture. Full bleed straight on photographic scan of rough natural American southwest red sandstone sedimentary rock wall, fine horizontal stratification layers, rugged cracks, eroded angular formations, midtone dusty burnt sienna and ochre colors. Approximately 7 meters across. Rich high frequency detail and natural variation, even lighting, no sky, no objects, no text. Seamless tile.
-
-## public/gravel.webp
-
-Production PBR albedo texture for a rally driving game. Square exact seamless tileable orthographic top-down photograph covering the entire surface of a wide compacted desert gravel rally track. Midtone ochre orange-brown dirt with gritty small loose rocks, scattered pebbles, coarse grains, pale dusty sand, irregular shallow ruts, long parallel car tire grooves oriented vertically top to bottom, dusty compacted paths. 5 meters across. No view of road edge. Neutral uniform flat lighting, no highlights or shadows, no vehicles, no text or painted markings. High contrast high fidelity game texture, repeatable on both axes.
 
 ## public/wearplate.webp
 

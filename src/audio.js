@@ -3,16 +3,34 @@ const tau = Math.PI * 2;
 export class Audio {
   constructor(settings) {
     this.s = settings;
-    this.samples = ["engine", "wreck", "cannon", "blast", "sub"].map(
-      async (key) => {
-        try {
-          const r = await fetch("/audio/" + key + ".wav");
-          if (r.ok) return [key, await r.arrayBuffer()];
-        } catch {
-          /* Synth layers remain playable offline. */
-        }
-      },
-    );
+    this.samples = [
+      "engine",
+      "idle",
+      "rev",
+      "load",
+      "wreck",
+      "cannon",
+      "blast",
+      "sub",
+      "smash",
+      "shards",
+      "rip",
+      "bark",
+      "smack",
+      "rupture",
+      "pulse",
+      "punch",
+      "crackle",
+      "slug",
+      "report",
+    ].map(async (key) => {
+      try {
+        const r = await fetch("/audio/" + key + ".wav");
+        if (r.ok) return [key, await r.arrayBuffer()];
+      } catch {
+        /* Synth layers remain playable offline. */
+      }
+    });
   }
   unlock() {
     if (this.ac) {
@@ -178,7 +196,8 @@ export class Audio {
           if (!sample) return;
           const [name, data] = sample;
           this.buffers[name] = await ac.decodeAudioData(data);
-          if (name === "engine") this.engine = this.play("engine", 0, 1, true);
+          if (["engine", "idle", "rev", "load"].includes(name))
+            this[name] = this.play(name, 0, 1, true);
         })
         .catch(() => {});
   }
@@ -190,7 +209,7 @@ export class Audio {
       0.02,
     );
     this.music.gain.setTargetAtTime(
-      this.s.music / 81,
+      this.s.music / 121,
       this.ac.currentTime,
       0.02,
     );
@@ -200,6 +219,7 @@ export class Audio {
     if (!this.ac) return;
     const src = this.ac.createBufferSource(),
       gain = this.ac.createGain();
+    if (!this.buffers[key]) return;
     src.buffer = this.buffers[key];
     src.loop = loop;
     src.playbackRate.value = pitch;
@@ -231,10 +251,83 @@ export class Audio {
   event(k, e) {
     const p = 0.89 + Math.random() * 0.21;
     switch (k) {
+      case "shift":
+        this.play("smack", e.up ? 0.21 : 0.16, e.up ? 0.85 : 0.66);
+        if (e.up && e.c.throttle > 0.5) this.play("crackle", 0.073, 1.31);
+        else if (!e.up) this.play("report", 0.055, 0.86);
+        break;
+      case "strike": {
+        const pan = e.c.id ? -0.2 * e.c.hitSide : 0.52 * e.c.hitSide;
+        this.play(
+          e.amount > 15 ? "smash" : Math.random() < 0.5 ? "smack" : "rip",
+          e.c.id ? 0.37 : 0.55,
+          p * 1.27,
+          false,
+          0,
+          this.fx,
+          pan,
+        );
+        this.play(
+          "metal",
+          0.31,
+          p * 1.23,
+          false,
+          this.ac.currentTime + 0.014,
+          this.fx,
+          pan,
+        );
+        if (e.amount > 19) this.play("sub", 0.43, 1.61);
+        break;
+      }
+      case "shed":
+        this.play("rip", e.c.id ? 0.23 : 0.48, p * 0.82);
+        this.play(
+          "shards",
+          e.c.id ? 0.18 : 0.37,
+          p * 0.72,
+          false,
+          this.ac.currentTime + 0.084,
+        );
+        break;
+      case "jam":
+      case "activate":
+        this.play(
+          "pulse",
+          e.type === "emp" ? 0.63 : 0.36,
+          e.type === "emp" ? 1 : 1.73,
+        );
+        break;
+      case "block":
+        this.play("smash", 0.26, 1.73);
+        this.ping(638, 0.15, 0, 0.14);
+        break;
+      case "pickup":
+      case "clean":
+        this.ping(745, 0.23);
+        this.ping(1120, 0.18, 0.084);
+        break;
       case "gun":
+        this.play(
+          e.side > 0 ? "bark" : "punch",
+          0.61,
+          p * 0.9,
+          false,
+          0,
+          this.fx,
+          e.side * 0.29,
+        );
+
         this.play("gun", 0.36, p * 0.91, false, 0, this.fx, e.side * 0.28);
         if (this.buffers.cannon)
-          this.play("cannon", 0.29, p * 1.16, false, 0, this.fx, e.side * 0.19);
+          this.play(
+            "cannon",
+            0.132,
+            p * 1.16,
+            false,
+            0,
+            this.fx,
+            e.side * 0.19,
+          );
         this.play(
           "metal",
           0.046,
@@ -249,21 +342,35 @@ export class Audio {
         this.play("metal", 0.15, p);
         break;
       case "damage":
+        this.play("smash", 0.71, p * 0.78);
+        this.play("report", 0.36, 0.67);
         this.play("metal", 0.48, 0.5);
         this.play("blast", 0.24, 1.36);
         if (this.buffers.wreck) this.play("wreck", 0.42, 0.98);
         break;
       case "blast":
-        this.play("blast", 0.69, e.type === 3 ? 0.69 : p);
+        this.play(
+          "rupture",
+          0.87,
+          p * 0.81,
+          false,
+          this.ac.currentTime + 0.078,
+        );
+        this.play("slug", 0.72, 0.69);
+        this.play("shards", 0.6, 0.75, false, this.ac.currentTime + 0.277);
+        this.play("blast", 0.69, p);
         if (this.buffers.sub) this.play("sub", 0.69, p);
         if (this.buffers.wreck) this.play("wreck", 0.74, p * 0.89);
         this.play("kick", 0.34);
         break;
       case "detonate":
+        this.play("crackle", 0.76, p);
+        this.play("sub", 0.52, 1.43);
         this.play("blast", 0.29, 1.5 * p);
         break;
       case "boost":
       case "rocket":
+        if (k === "rocket") this.play("report", 0.83, 0.76);
         this.play("boost", 0.73, k === "boost" ? 0.83 : 1.44);
         break;
       case "warning":
@@ -295,7 +402,7 @@ export class Audio {
         .filter((c) => !c.finish && !c.dead)
         .sort((a, b) => Math.abs(g.gap(p, a)) - Math.abs(g.gap(p, b)))[0];
     this.rivals.gain.setTargetAtTime(
-      rival ? Math.max(0, 0.132 - Math.abs(g.gap(p, rival)) * 0.004) : 0,
+      rival ? Math.max(0, 0.22 - Math.abs(g.gap(p, rival)) * 0.004) : 0,
       now,
       0.08,
     );
@@ -314,10 +421,10 @@ export class Audio {
     );
     this.gravel.src.playbackRate.setTargetAtTime(0.68 + rpm / 385, now, 0.11);
     this.skid.gain.setTargetAtTime(
-      rolling && (p.drift || (p.braking && p.v > 32))
+      rolling && (p.slide > 0.16 || p.drift || (p.braking && p.v > 32))
         ? dirt
           ? 0.057
-          : 0.154
+          : 0.227
         : 0,
       now,
       0.045,
@@ -327,29 +434,58 @@ export class Audio {
       now,
       0.05,
     );
-    if (this.engine) {
-      this.engine.gain.setTargetAtTime(rolling ? 0.166 : 0, now, 0.09);
-      this.engine.src.playbackRate.setTargetAtTime(
-        0.7 + rpm / 204 + (rpm % 62) / 156 + 0.05 * Math.sin(now * 3.6),
-        now,
-        0.083,
-      );
+    const velocity = rolling ? p.v : 0,
+      speed = velocity / 85;
+    const load = rolling ? (p.braking ? 0 : p.turbo ? 1 : p.throttle) : 0;
+    const stage = rolling
+      ? g.t < 0
+        ? 0.28 + 0.18 * Math.sin(now * 9)
+        : Math.max(0, Math.min(1, (velocity - (p.gear - 1) * 13) / 13))
+      : 0;
+    const ratio = rolling ? [1, 0.79, 1.28][p.kit] : 1;
+    const pitch =
+      ratio *
+      (0.78 +
+        0.64 * stage +
+        0.56 * speed +
+        0.16 * load +
+        0.019 * Math.sin(now * 17));
+    const clutch = rolling && p.shift > 0.09 ? 0.49 : 1;
+    const loop = (node, volume, rate, slew = 0.056) => {
+      if (!node) return;
+      node.gain.setTargetAtTime(rolling ? volume : 0, now, slew);
+      node.src.playbackRate.setTargetAtTime(rate, now, slew);
+    };
+    loop(this.idle, 0.22 * Math.max(0, 1 - speed * 3), pitch * 0.81);
+    loop(this.engine, (0.135 + 0.114 * load) * clutch, pitch);
+    loop(this.load, (0.085 + 0.112 * load) * clutch, pitch * 1.276);
+    loop(
+      this.rev,
+      Math.min(0.211, speed * 0.23) * (0.49 + load * 0.75),
+      pitch * 1.48,
+    );
+    loop(this.motor, (0.085 + load * 0.142) * clutch, pitch * 1.63);
+    loop(this.wind, 0.85 * speed ** 2, 0.72 + speed * 0.84, 0.108);
+    if (rolling && p.v > 37) {
+      const post = Math.floor(p.s / 24);
+      if (this.post !== post) {
+        const whoosh = this.play(
+          "wind",
+          0,
+          2.23,
+          false,
+          0,
+          this.fx,
+          Math.sign(p.x) * 0.63,
+        );
+        if (whoosh) {
+          whoosh.gain.linearRampToValueAtTime(speed ** 2 * 0.47, now + 0.037);
+          whoosh.gain.exponentialRampToValueAtTime(0.0001, now + 0.235);
+          whoosh.src.stop(now + 0.25);
+        }
+        this.post = post;
+      }
     }
-    this.motor.gain.setTargetAtTime(
-      rolling ? (this.engine ? 0.079 : 0.165) : 0,
-      now,
-      0.06,
-    );
-    this.wind.gain.setTargetAtTime(active ? rpm / 815 : 0, now, 0.14);
-    this.motor.src.playbackRate.setTargetAtTime(
-      0.62 +
-        rpm / 195 +
-        (rpm % 62) / 185 +
-        0.055 * Math.sin(now * 3.6) +
-        0.04 * Math.sin(now * 1.45),
-      now,
-      0.085,
-    );
     if (document.hidden || this.s.mute || !this.s.music) return;
     if (this.next < now) this.next = now + 0.01;
     while (this.next < now + 0.09) {

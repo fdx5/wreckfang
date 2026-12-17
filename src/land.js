@@ -1,3 +1,4 @@
+import { stoneMaterial, terrainBatch } from "./scenery.js";
 import * as T from "three";
 import { texture } from "./car.js";
 import { tracks } from "./race.js";
@@ -7,25 +8,17 @@ export const assets = {};
 export async function preload() {
   const loader = new T.TextureLoader();
   await Promise.all(
-    [
-      "panorama",
-      "tar",
-      "gravel",
-      "stone",
-      "vista",
-      "refinery",
-      "storm",
-      "wearplate",
-      "prop4",
-    ].map(async (key) => {
-      const map = await loader.loadAsync("/" + key + ".webp");
-      map.colorSpace = T.SRGBColorSpace;
-      if (["tar", "gravel", "stone"].includes(key)) {
-        map.wrapS = map.wrapT = T.RepeatWrapping;
-        map.anisotropy = 8;
-      }
-      assets[key] = map;
-    }),
+    ["panorama", "tar", "vista", "refinery", "storm", "wearplate", "prop4"].map(
+      async (key) => {
+        const map = await loader.loadAsync("/" + key + ".webp");
+        map.colorSpace = T.SRGBColorSpace;
+        if (key === "tar") {
+          map.wrapS = map.wrapT = T.RepeatWrapping;
+          map.anisotropy = 8;
+        }
+        assets[key] = map;
+      },
+    ),
   );
   assets.wearplate.wrapS = assets.wearplate.wrapT = T.RepeatWrapping;
   assets.soft = texture(128, 128, (c) => {
@@ -88,23 +81,32 @@ export function buildCircuit(scene, track) {
   scene.fog = new T.FogExp2([0xf4b97f, 0xd99252, 0xb05136][id], 0.0036);
   const sky = skyBox(map, scene.fog.color);
   scene.add(sky);
-  const surface = (map, color, roughness = 0.9) =>
-    new T.MeshStandardMaterial({ map, color, roughness, side: T.DoubleSide });
-  const asphalt = surface(assets.tar, 0xd5cfc9, 0.66),
-    earth = surface(assets.gravel, 0xe4bd97),
-    stone = surface(assets.stone, 0xcdab94);
+  const batch = terrainBatch(track);
+  const asphalt = stoneMaterial("race", 0xfaf6f4, 0.73, 1.18);
+  asphalt.color.multiplyScalar(2.36);
+  const earth = stoneMaterial(
+    "rally",
+    id === 2 ? 0xaaa5a1 : 0xffd3b9,
+    0.92,
+    1.18,
+  );
+
   for (const mat of [asphalt, earth]) {
     mat.onBeforeCompile = (s) => {
       s.fragmentShader = s.fragmentShader.replace(
         "#include <map_fragment>",
         `
  #include <map_fragment>
- vec2 road=vMapUv*8.;
+ vec2 road=vMapUv*4.;
  float tx=abs(road.x+0.26*sin(road.y*.066));
  float groove=abs(mod(tx,4.4)-2.2);
  float rubber=1.-smoothstep(.11,.57,abs(groove-1.02));
- float wear=texture2D(map,vMapUv*vec2(2.5,.14)).r;
- diffuseColor.rgb*=.79+1.82*wear-rubber*.28;
+ float wear=texture2D(map,vMapUv*vec2(.31,.08)).r;
+ float grain=texture2D(map,vMapUv*vec2(2.1,1.7)).r;
+ diffuseColor.rgb*=.66+clamp(grain*13.,0.,.74);
+ diffuseColor.rgb*=1.-.31*smoothstep(.15,.75,abs(sin(road.x*2.91+sin(road.y*.06)*.39)))*rubber;
+ float seam=1.-smoothstep(.0,.035,abs(mod(road.x,4.1)-2.05));
+ diffuseColor.rgb*=1.17+1.45*wear-rubber*.43-.18*seam;
  diffuseColor.rgb*=.68+.32*(1.-smoothstep(7.75,9.6,tx));
  `,
       );
@@ -115,6 +117,25 @@ export function buildCircuit(scene, track) {
     side: T.DoubleSide,
     roughness: 0.8,
   });
+  plain.onBeforeCompile = (shader) => {
+    shader.uniforms.grunge = { value: assets.tar };
+    shader.vertexShader =
+      "varying vec3 surfacePos;\n" +
+      shader.vertexShader.replace(
+        "#include <begin_vertex>",
+        "#include <begin_vertex>\nsurfacePos=position;",
+      );
+    shader.fragmentShader =
+      "varying vec3 surfacePos;uniform sampler2D grunge;\n" +
+      shader.fragmentShader.replace(
+        "#include <color_fragment>",
+        `
+ #include <color_fragment>
+ float grit=texture2D(grunge,(surfacePos.xz+surfacePos.y*vec2(.86,.32))*.21).r;
+ diffuseColor.rgb*=clamp(.41+grit*4.5,.41,1.01);
+ `,
+      );
+  };
   const soft = new T.MeshBasicMaterial({
     map: assets.prop4,
     alphaTest: 0.39,
@@ -152,7 +173,108 @@ export function buildCircuit(scene, track) {
     }
   });
   const arrows = new T.MeshBasicMaterial({ map: arrow, side: T.DoubleSide });
+  // Draw each tier as one cutout strip and keep the canopy, steps and railings in 3D.
+  const grandstand = texture(2048, 224, (c, w, h) => {
+    c.lineCap = "round";
+    for (let j = 0; j < 22; j++) {
+      const x = 51 + j * 93,
+        y = 51 + noise(j + 51) * 43;
+      const skin = ["#8d5435", "#e2a77f", "#b66d4b"][j % 3],
+        shirt = [
+          "#741b0a",
+          "#162432",
+          "#e8ceac",
+          "#314b6a",
+          "#a44620",
+          "#1b1815",
+          "#c48933",
+        ][j % 7];
+      c.fillStyle = shirt;
+      c.beginPath();
+      c.ellipse(x, y + 97, 43, 66, 0, 0, 7);
+      c.fill();
+      for (const side of [-1, 1]) {
+        const elbow = y + (noise(j * side + 125) > 0.71 ? -8 : 89);
+        c.strokeStyle = shirt;
+        c.lineWidth = 26;
+        c.beginPath();
+        c.moveTo(x + side * 23, y + 57);
+        c.lineTo(x + side * 48, elbow);
+        c.stroke();
+        c.strokeStyle = skin;
+        c.lineWidth = 14;
+        c.beginPath();
+        c.moveTo(x + side * 48, elbow);
+        c.lineTo(x + side * 43, elbow + (elbow > y ? 43 : -53));
+        c.stroke();
+      }
+      c.fillStyle = skin;
+      c.beginPath();
+      c.ellipse(x, y + 12, 22, 32, 0, 0, 7);
+      c.fill();
+      c.fillStyle = "#241c19";
+      c.beginPath();
+      c.arc(x, y + 5, 24, Math.PI, Math.PI * 2);
+      c.fill();
+      c.fillStyle = j % 3 === 0 ? "#e4571a" : "#232226";
+      c.fillRect(x - 24, y - 5, 55, 9);
+      c.fillStyle = "#171317";
+      c.fillRect(x - 19, y + 11, 37, 6);
+      c.fillStyle = "#ffffff33";
+      c.font = "bold 39px Arial";
+      c.fillText(String(10 + j), x - 22, y + 96);
+    }
+  });
+  const crowd = new T.MeshBasicMaterial({
+    map: grandstand,
+    alphaTest: 0.56,
+    side: T.DoubleSide,
+  });
   const chunks = [];
+  const mark = new T.MeshBasicMaterial({
+    color: 0xffc05c,
+    side: T.DoubleSide,
+    transparent: true,
+    opacity: 0.65,
+    depthWrite: false,
+  });
+  const marks = [];
+  for (const turn of track.turns) {
+    const vertices = [];
+    for (let j = -60; j <= 26; j += 5) {
+      const s = turn.s + j,
+        x = turn.dir * (5.85 * Math.exp(-((j / 27) ** 2)) - 2.45);
+      for (const side of [-1, 1]) {
+        for (const [offset, width] of [
+          [1, 0],
+          [0, 0.92],
+          [-0.56, 0.92],
+          [1, 0],
+          [-0.56, 0.92],
+          [0.44, 0],
+        ]) {
+          vertices.push(
+            ...track.point(s + offset, x + side * width, 0.086).toArray(),
+          );
+        }
+      }
+    }
+    const geo = new T.BufferGeometry();
+    geo.setAttribute("position", new T.Float32BufferAttribute(vertices, 3));
+    const mesh = new T.Mesh(geo, mark);
+    scene.add(mesh);
+    marks.push({ turn, mesh });
+  }
+  function line(race) {
+    const a = race.corner(race.player);
+    for (const { turn, mesh } of marks)
+      mesh.visible =
+        !!a && turn.s === a.s && a.distance < 139 && a.distance > -18;
+    mark.color.set(
+      a?.brake ? 0xff3414 : race.player.v > a?.speed + 2 ? 0xffb42c : 0x52ecbf,
+    );
+  }
+
   // Wider ribbons enclose the banked course. Chunk culling keeps distant cliffs off the GPU.
   for (let first = 0; first < track.length; first += 84) {
     const end = Math.min(first + 84, track.length),
@@ -160,6 +282,7 @@ export function buildCircuit(scene, track) {
       group = new T.Group();
     chunks.push({ first, group });
     scene.add(group);
+    const rocks = batch(group);
     function quad(mat, a, b, c, d, uv = [0, 0, 1, 1], col = 0xffffff) {
       if (!meshes.has(mat))
         meshes.set(mat, { pos: [], uv: [], colors: [], index: [] });
@@ -188,53 +311,86 @@ export function buildCircuit(scene, track) {
       }
       quad(plain, ...top, undefined, col);
     }
-    function rock(s, x, rad, height, seed) {
-      const center = p(s, x, -2),
-        n = height > 5 ? 17 : 8,
-        levels = height > 5 ? 14 : 3;
-      let prev;
-      const facing = track.at(s);
-      for (let j = 0; j <= levels; j++) {
-        let ring = [],
-          v = j / levels;
-        for (let k = 0; k < n; k++) {
-          const angle = ((k + noise(seed)) * Math.PI * 2) / n;
-          const r =
-            rad *
-            (0.83 -
-              v * 0.44 +
-              noise(k + seed) * 0.33 -
-              (j === levels ? 0.19 : 0) +
-              noise(j + seed) * 0.092 +
-              noise(j * k + seed) * 0.086);
-          ring.push(
-            center
-              .clone()
-              .addScaledVector(facing.r, cos(angle) * r)
-              .addScaledVector(facing.f, sin(angle) * r * 1.3)
-              .add(
-                new T.Vector3(
-                  0,
-                  (height + 2) * v * (0.78 + noise(seed + k) * 0.29),
-                  0,
-                ),
-              ),
+    // Keep the refinery vertical even on banked sections of the road.
+    function vessel(s, x, r, h, stack) {
+      const center = p(s, x, 0);
+      const sides = stack ? 12 : 28;
+      const at = (i, y, radius = r) => {
+        const angle = (i * 2 * Math.PI) / sides;
+        return new T.Vector3(
+          center.x + cos(angle) * radius,
+          center.y + y,
+          center.z + sin(angle) * radius,
+        );
+      };
+      function course(a, b, col, rad = r) {
+        for (let m = 0; m < sides; m++)
+          quad(
+            plain,
+            at(m, a, rad),
+            at(m, b, rad),
+            at(m + 1, b, rad),
+            at(m + 1, a, rad),
+            undefined,
+            col,
           );
-        }
-        if (prev)
-          for (let k = 0; k < n; k++) {
-            const u = (k + 1) % n;
-            quad(stone, prev[k], prev[u], ring[u], ring[k], [
-              (k * rad) / 9,
-              ((j - 1) * height) / levels / 7,
-              ((k + 1) * rad) / 9,
-              (j * height) / levels / 7,
-            ]);
-          }
-        prev = ring;
       }
-      for (let k = 1; k < n - 1; k++)
-        quad(stone, prev[0], prev[k], prev[k + 1], prev[0]);
+      course(-5, 1, 0x432c27);
+      if (stack) {
+        for (let i = 1; i < h; i += 3) {
+          course(i, i + 3, i % 2 ? 0x983c23 : 0xbfae97);
+          course(i, i + 0.14, 0x422c22, r + 0.09);
+        }
+        course(h, h + 0.32, 0x2e2020, r + 0.1);
+      } else {
+        course(1, h - 3, 0x927366);
+        course(h - 3, h - 1.5, 0x9c381c);
+        course(h - 1.5, h, 0x967966);
+        for (let y = 1; y < h; y += 2.1)
+          course(y, y + 0.065, 0x594138, r + 0.05);
+        for (let m = 0; m < sides; m++)
+          quad(
+            plain,
+            at(m, h),
+            at(m + 1, h),
+            at(m, h, 0),
+            at(m, h, 0),
+            undefined,
+            0x433630,
+          );
+      }
+      const top = stack ? h - 5 : h;
+      course(top - 0.22, top, 0x332524, r + 0.45);
+      course(top + 0.9, top + 1, 0xe29936, r + 0.42);
+      for (let m = 0; m < sides; m++)
+        quad(
+          plain,
+          at(m, top, r + 0.42),
+          at(m + 0.09, top, r + 0.42),
+          at(m + 0.09, top + 1, r + 0.42),
+          at(m, top + 1, r + 0.42),
+          undefined,
+          0x36271a,
+        );
+      const toward = track.at(s).p.clone().sub(center).setY(0).normalize();
+      const ladder = (u, v) =>
+        center
+          .clone()
+          .addScaledVector(toward, r + 0.19)
+          .add(new T.Vector3(-toward.z * u, v, toward.x * u));
+      function rail(a, b, y, z) {
+        quad(
+          plain,
+          ladder(a, y),
+          ladder(b, y),
+          ladder(b, z),
+          ladder(a, z),
+          undefined,
+          0x3a2924,
+        );
+      }
+      for (const d of [-0.37, 0.37]) rail(d - 0.055, d + 0.055, 0, top + 1);
+      for (let y = 0.2; y < top; y += 0.49) rail(-0.37, 0.37, y, y + 0.06);
     }
     for (let i = first; i < end; i++) {
       const { dirt, k } = track.at(i),
@@ -249,7 +405,7 @@ export function buildCircuit(scene, track) {
           [l / scale, i / scale, r / scale, (i + 1) / scale],
           color,
         );
-      strip(surface, -9.45, 9.45);
+      strip(surface, -9.45, 9.45, 0, 0xffffff, 4);
       if (i >= track.length - 40 && i % 4 === 0) {
         for (let side of [-1, 1]) {
           const x = 2.35 * side;
@@ -348,7 +504,113 @@ export function buildCircuit(scene, track) {
           );
         }
         const j = i + (side < 0 ? 371 : 0);
-        if (i % 4 === 0) {
+        // Course furniture doubles as close-range speed references.
+        if (!dirt && i % 6 === 0) {
+          for (const lane of [3.98, 7.76]) {
+            slab(i, lane * side, 0.023, 0.104, 0.02, 0.215, 0xffdf99);
+          }
+        }
+        if (!dirt && i % 12 < 4)
+          strip(plain, side * 4.05, side * 4.125, 0.022, 0xcecdc1);
+        if (i % 24 === 0) {
+          const stand = side * 9.72;
+          slab(i, stand, 0.14, 0.19, 3.4, 0.195, 0x37383a);
+          slab(
+            i,
+            stand,
+            2.73,
+            0.224,
+            0.48,
+            0.25,
+            id === 2 ? 0x80daff : 0xff450e,
+          );
+          slab(i, stand, 3.22, 0.232, 0.18, 0.27, 0xffe6a1);
+        }
+        if (i < 88 || track.length - i < 86) {
+          if (i % 12 === 0) {
+            for (let row = 0; row < 6; row++) {
+              const x = side * (12 + row * 1.27);
+              slab(i, x, -1.4, 1.27, 3.9 + row * 0.58, 12, 0x423c36);
+              const y = 2.5 + row * 0.58;
+              const offset = row % 2 ? 0.19 : 0;
+              quad(
+                crowd,
+                p(i - 6 + offset, x, y),
+                p(i + 6 + offset, x, y),
+                p(i + 6 + offset, x, 1.44 + y),
+                p(i - 6 + offset, x, 1.44 + y),
+              );
+            }
+            slab(i, side * 11.5, 2.51, 0.086, 0.068, 12, 0x6e6a64);
+            slab(i, side * 11.5, 3.08, 0.086, 0.068, 12, 0x413d38);
+            slab(i, side * 18.8, 1, 0.32, 9, 0.33, 0x3c393a);
+            slab(i, side * 15, 9.3, 9, 0.29, 11.98, 0x2c323a);
+            slab(i, side * 10.5, 8.95, 0.19, 0.38, 11.98, 0xc7330c);
+            for (let n = -3; n <= 3; n++)
+              slab(
+                i + n * 1.41,
+                side * 10.71,
+                8.69,
+                0.44,
+                0.28,
+                0.92,
+                0xffedb3,
+              );
+          }
+        } else if (id === 0 && i % 37 === 0 && i > 144 && abs(k) < 0.009) {
+          const tx = side * 14;
+          slab(i, tx, -2, 0.231, 12, 0.23, 0x4e2b15);
+          for (const y of [6.8, 8.88]) {
+            slab(i, tx, y, 3.46, 0.18, 0.24, 0x483125);
+            for (const f of [-1, 1]) {
+              const x = tx + 1.44 * f;
+              slab(i, x, y + 0.1, 0.245, 0.36, 0.245, 0x242c33);
+              const link = (t) =>
+                p(i + 37 * t, x, y + 0.4 - Math.sin(t * Math.PI) * 1.62);
+              if (abs(track.at(i + 37).k) < 0.009)
+                for (let j = 0; j < 8; j++) {
+                  const l = link(j / 8),
+                    r = link((j + 1) / 8);
+                  quad(
+                    plain,
+                    l,
+                    r,
+                    r.clone().add(new T.Vector3(0, 0.052, 0)),
+                    l.clone().add(new T.Vector3(0, 0.052, 0)),
+                    undefined,
+                    0x241e19,
+                  );
+                }
+            }
+          }
+        } else if (id === 2 && i % 6 === 0) {
+          const x = side * (13 + noise(j) * 9);
+          const h = 6 + noise(j + 1) * 12;
+          slab(i, x, -2, 0.49, h * 0.82, 0.49, 0x39271e);
+          for (let row = 0; row < 4; row++) {
+            const y = h * (0.14 + row * 0.172),
+              size = h * (0.224 - row * 0.03);
+            const tip = p(i, x, y + h * 0.412);
+            for (let edge = 0; edge < 8; edge++) {
+              const v = (n) =>
+                p(
+                  i + size * cos(n * 0.7854),
+                  x + size * sin(n * 0.7854),
+                  y + noise(i + n) * 0.83,
+                );
+              quad(
+                plain,
+                v(edge),
+                v(edge + 1),
+                tip,
+                tip,
+                undefined,
+                [0x112d29, 0x1f392c, 0x234432, 0x36533d][row],
+              );
+            }
+          }
+        }
+        if (i > 92 && i < track.length - 92 && i % 4 === 0) {
           const a = side * (10.8 + noise(j) * 9),
             w = 0.64 + noise(j + 3) * 1.5;
           quad(
@@ -359,63 +621,70 @@ export function buildCircuit(scene, track) {
             p(i, a - w, w * 1.55),
           );
         }
-        if (j % 9 === 0)
-          rock(
-            i,
-            side * (13 + noise(j) * 6),
-            1.35 + noise(j - 2) * 1.28,
-            noise(j + 4) * 2.5 + 0.55,
-            j,
-          );
-        if (id !== 1 && j % 23 === 0 && k * side < 0.006 && noise(j) > 0.49) {
-          const rad = 6 + noise(j + 5) * 10;
-          rock(
-            i,
-            side * (14 + rad + noise(j + 2) * 9),
-            rad,
-            4 + noise(j + 20) * 18,
-            j,
-          );
-        }
-        if (id === 1 && j % 67 === 0) {
-          const mid = side * 21,
-            rad = 6 + noise(j),
-            high = 11 + noise(j + 1) * 7;
-          for (let m = 0; m < 24; m++) {
-            const ring = (k, y) =>
-              p(
-                i + rad * Math.sin((k * Math.PI) / 12),
-                mid + rad * Math.cos((k * Math.PI) / 12),
-                y,
-              );
-            for (const [a, b, shade] of [
-              [-3, 1, 0x422927],
-              [1, high - 3, 0x876457],
-              [high - 3, high - 1.5, 0x9c381c],
-              [high - 1.5, high, 0x967966],
-              [high, high + 0.3, 0x332524],
-            ]) {
-              quad(
-                plain,
-                ring(m, a),
-                ring(m + 1, a),
-                ring(m + 1, b),
-                ring(m, b),
-                undefined,
-                shade,
-              );
-            }
-            quad(
-              plain,
-              ring(m, high),
-              ring(m + 1, high),
-              p(i, mid, high),
-              p(i, mid, high),
-              undefined,
-              0x433630,
+        if (i > 92 && i < track.length - 92) {
+          if (j % 8 === 0) {
+            const size = 0.52 + noise(j - 2) * 1.24;
+            rocks.add(
+              "granite",
+              i,
+              side * (12.6 + noise(j) * 8),
+              -1.06,
+              noise(j + 1) * 6.28,
+              size,
+              size * 1.27,
+              size,
             );
           }
+          if (
+            id !== 1 &&
+            j % 24 === 0 &&
+            k * side < 0.009 &&
+            (side < 0 || Math.sin(i * 0.036) > -0.29)
+          ) {
+            const factor = 1.16 + noise(j + 4) * 1.05;
+            const key = noise(j + 85) > 0.55 ? "crag" : "bluff";
+            const x = side * (11.52 + factor * 4 + noise(j - 2) * 4.1);
+            rocks.add(
+              key,
+              i,
+              x,
+              -2.22,
+              -side * 1.57 + (noise(j) - 0.5) * 0.37,
+              factor,
+              factor * (0.88 + noise(j) * 0.96),
+              factor,
+            );
+            if (noise(j) > 0.57)
+              rocks.add(
+                "crag",
+                i + 7,
+                side * 25,
+                -4.8,
+                -side * 1.48,
+                3.83,
+                3.7 + noise(j) * 3.21,
+                3.16,
+              );
+          }
+          if (
+            id !== 1 &&
+            j % 91 === 0 &&
+            k * side < 0.003 &&
+            noise(j + 7) > 0.45
+          )
+            rocks.add(
+              "bluff",
+              i,
+              side * 63,
+              -10,
+              -side * 1.58,
+              5,
+              6.6 + noise(j + 11) * 3,
+              6,
+            );
         }
+        if (id === 1 && j % 67 === 0)
+          vessel(i, side * 21, 6 + noise(j), 11 + noise(j + 1) * 7, false);
         if (id === 1 && i % 180 === 0 && i > 0) {
           slab(i, side * 10, -0.4, 0.61, 11.8, 0.62, 0x47362d);
           for (let a = 0; a < 4; a++)
@@ -429,14 +698,7 @@ export function buildCircuit(scene, track) {
               a % 2 ? 0xb1451f : 0x624738,
             );
         }
-        if (id === 1 && j % 87 === 0) {
-          const x = side * 17;
-          for (let y = 0; y < 23; y += 3) {
-            slab(i, x, y, 2.4, 3, 2.4, y % 2 ? 0x963711 : 0xaba494);
-            slab(i, x, y, 2.7, 0.2, 2.7, 0x30271e);
-          }
-          slab(i, x, 23.96, 2.68, 0.33, 2.68, 0xff6a13);
-        }
+        if (id === 1 && j % 87 === 0) vessel(i, side * 17, 1.33, 25, true);
         if (
           !dirt &&
           i % 8 === 0 &&
@@ -496,6 +758,7 @@ export function buildCircuit(scene, track) {
           slab(i - 0.42, j * 2.5, 5.38, 1.7, 0.19, 0.25, 0xffeb9d);
       }
     }
+    rocks.finish();
     for (const [material, data] of meshes) {
       const geo = new T.BufferGeometry();
       geo.setAttribute("position", new T.Float32BufferAttribute(data.pos, 3));
@@ -506,9 +769,9 @@ export function buildCircuit(scene, track) {
       geo.computeVertexNormals();
       const mesh = new T.Mesh(geo, material);
       mesh.receiveShadow = true;
-      mesh.castShadow = material === stone || material === plain;
+      mesh.castShadow = material === plain;
       group.add(mesh);
     }
   }
-  return { sky, chunks, panels };
+  return { sky, chunks, panels, line };
 }

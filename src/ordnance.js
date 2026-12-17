@@ -68,7 +68,7 @@ export class Ordnance {
       new T.MeshStandardMaterial({ metalness: 0.72, roughness: 0.39 }),
       400,
     );
-    this.fires = Array.from({ length: 28 }, () => {
+    this.fires = Array.from({ length: 52 }, () => {
       const mat = new T.ShaderMaterial({
         vertexShader: flameVertex,
         fragmentShader: flameFragment,
@@ -88,6 +88,17 @@ export class Ordnance {
   chip(p, v, s, type, life) {
     if (this.chips.length < 680)
       this.chips.push({ p: p.clone(), v, s, type, life, t: 0, k: rand() });
+  }
+  flame(p, size, forward, v) {
+    const m = this.fires[this.count++ % this.fires.length];
+    m.userData = {
+      p,
+      dir: new V(0, 1.23, 0),
+      size,
+      age: 0,
+      duration: 0.21,
+      flow: forward.clone().multiplyScalar(v * 0.84),
+    };
   }
   event(name, e) {
     if (name === "shot") {
@@ -114,12 +125,19 @@ export class Ordnance {
           .clone()
           .multiplyScalar(c.v + 12 + rand() * 10)
           .add(new V(rand() * 6 - 3, rand() * 6 - 3, rand() * 6 - 3));
-        this.chip(p, v, s, "flash", 0.044 + rand() * 0.042);
+        this.chip(p, v, s, "flash", 0.054 + rand() * 0.048);
       }
     } else if (name === "wreck" || name === "impact" || name === "hit") {
       const big = name === "wreck",
         fire = big || e.rocket;
-      const pos = e.impact || e.p || this.race.pos(e.c);
+      const pos =
+        e.impact ||
+        e.p ||
+        this.race.track.point(
+          e.c.s + (e.part === "rear" ? -2.21 : e.part === "front" ? 2.21 : 0),
+          e.c.x + (e.part === "left" ? -1 : e.part === "right" ? 1 : 0),
+          big ? 0.88 : 0.58,
+        );
       const s = e.c?.s ?? e.s,
         frame = this.track.at(s);
       if (fire) {
@@ -135,7 +153,11 @@ export class Ordnance {
           };
         }
       }
-      for (let j = 0; j < (big ? 90 : fire ? 43 : 13); j++) {
+      for (
+        let j = 0;
+        j < (big ? 140 : fire ? 59 : e.amount > 12 ? 44 : 14);
+        j++
+      ) {
         const v = frame.f
           .clone()
           .multiplyScalar((e.c?.v || 0) * 0.57 - rand() * 22)
@@ -263,7 +285,8 @@ export class Ordnance {
       m.position
         .copy(fx.p)
         .addScaledVector(fx.dir, fx.size * Math.sqrt(t) * 1.37);
-      m.position.y += t * t * 1.6;
+      if (fx.flow) m.position.addScaledVector(fx.flow, fx.age);
+      m.position.y += t * t * (fx.flow ? 0.04 : 1.63);
       m.scale.setScalar(fx.size * (0.23 + Math.sqrt(t)));
     }
   }
