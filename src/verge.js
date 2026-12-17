@@ -122,8 +122,8 @@ export function verge(
       const forest = track.id === 4,
         coast = track.id === 5;
       const clump = sin(n * 0.13) + cos(n * 0.049);
-      if (hash(n + 67) < (pine ? 0.7 : coast ? 0.2 : 0.46) + clump * 0.16) {
-        const w = 0.88 + hash(n) * 1.76;
+      if (hash(n + 67) < (pine ? 0.7 : coast ? 0.11 : 0.25) + clump * 0.16) {
+        const w = 0.87 + hash(n) * 1.35;
         const tile = pine
           ? hash(n + 5) > 0.63
             ? 3
@@ -138,12 +138,12 @@ export function verge(
           w,
           w * (0.58 + hash(n + 31) * 0.46),
           tile,
-          pine ? 0xbccaa2 : 0xe6d9b3,
+          pine ? 0x9eb593 : 0xcebea3,
         );
       }
       if (coast) continue;
       if (!pine) {
-        if (n % 11 === 0 && hash(n + 29) > 0.3)
+        if (n % 17 === 0 && hash(n + 29) > 0.3)
           plant(
             i,
             side * (13 + hash(n) * 2),
@@ -151,7 +151,7 @@ export function verge(
             4,
             2 + hash(n) * 1.8,
             7,
-            0xdfc696,
+            0xb39577,
           );
         continue;
       }

@@ -39,16 +39,16 @@ export function vehicle(kit, id = 0, colorIndex = id, wear = null) {
   const mats = {
     paint: new T.MeshPhysicalMaterial({
       clearcoat: 0.96,
-      clearcoatRoughness: 0.085,
+      clearcoatRoughness: 0.063,
       map: wear,
-      metalness: kit === 6 ? 0.37 : 0.62,
-      roughness: kit === 6 ? 0.375 : 0.217,
+      metalness: kit === 6 ? 0.32 : 0.48,
+      roughness: kit === 6 ? 0.354 : 0.248,
       vertexColors: true,
       side: T.DoubleSide,
     }),
     trim: new T.MeshStandardMaterial({
-      metalness: 0.41,
-      roughness: 0.48,
+      metalness: 0.56,
+      roughness: 0.369,
       vertexColors: true,
       side: T.DoubleSide,
     }),
@@ -105,7 +105,7 @@ export function vehicle(kit, id = 0, colorIndex = id, wear = null) {
   ) {
     add(
       rad
-        ? new RoundedBoxGeometry(w, h, d, 1, rad)
+        ? new RoundedBoxGeometry(w, h, d, type === "paint" && !id ? 3 : 1, rad)
         : new T.BoxGeometry(w, h, d),
       col,
       x,
@@ -1399,6 +1399,16 @@ export function vehicle(kit, id = 0, colorIndex = id, wear = null) {
   if (wear)
     mats.paint.onBeforeCompile = (shader) => {
       shader.uniforms.damage = damage;
+      shader.vertexShader =
+        "varying vec3 vWorldCurve;\n" +
+        shader.vertexShader.replace(
+          "#include <begin_vertex>",
+          `
+      #include <begin_vertex>
+      vWorldCurve=mat3(modelMatrix)*vec3(position.x*.115,.018*sin(position.x*5.),position.z*.042);`,
+        );
+      shader.fragmentShader =
+        "varying vec3 vWorldCurve;\n" + shader.fragmentShader;
       shader.fragmentShader =
         "uniform float damage;\n" +
         shader.fragmentShader.replace(
@@ -1435,7 +1445,9 @@ export function vehicle(kit, id = 0, colorIndex = id, wear = null) {
         #include <clearcoat_normal_fragment_maps>
         #ifdef USE_CLEARCOAT
         vec2 peel=texture2D(map,vMapUv*12.).rg-.5;
-        clearcoatNormal=normalize(clearcoatNormal+vec3(peel*.028,0.)*detailFade);
+        vec3 bent=mat3(viewMatrix)*vWorldCurve;
+        clearcoatNormal=normalize(clearcoatNormal+vec3(peel*.015,0.)*detailFade+bent);
+        normal=normalize(normal+bent*.74);
         #endif
       `,
         );

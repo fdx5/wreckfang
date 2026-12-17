@@ -60,11 +60,69 @@ export function region(scene, track) {
     water.layers.enable(2);
     scene.add(water);
   }
+  if (track.id === 2) {
+    // The ends of each drop share a world-space origin. A short physical
+    // exposure makes nearby rain sweep past faster than distant streaks.
+    const geometry = new T.BufferGeometry();
+    const positions = [],
+      lengths = [];
+    for (let i = 0; i < 3650; i++) {
+      const x = 52 * noise(3 * i),
+        y = 52 * noise(3 * i + 1),
+        z = 52 * noise(3 * i + 2);
+      positions.push(x, y, z, x, y, z);
+      lengths.push(0, 0.064 + 0.16 * noise(i + 17));
+    }
+    geometry.setAttribute(
+      "position",
+      new T.Float32BufferAttribute(positions, 3),
+    );
+    geometry.setAttribute("streak", new T.Float32BufferAttribute(lengths, 1));
+    const drops = new T.LineSegments(
+      geometry,
+      new T.ShaderMaterial({
+        uniforms: {
+          time: { value: clock.value },
+          velocity: { value: new T.Vector3() },
+          roof: { value: 0 },
+        },
+        transparent: true,
+        depthWrite: false,
+        vertexShader: `
+        uniform float time,roof;uniform vec3 velocity;attribute float streak;varying float a;
+        void main(){
+          vec3 fall=vec3(3.1,-14.2,1.6);
+          vec3 p=mod(position+fall*time-cameraPosition+26.,52.)-26.;
+          float range=length(p);
+          a=(1.-roof)*smoothstep(1.8,5.,range)*(1.-smoothstep(13.,25.,range))*(streak>0.?.037:.215);
+          vec3 head=cameraPosition+p+streak*(fall-velocity)/14.2;
+          gl_Position=projectionMatrix*viewMatrix*vec4(head,1.);
+        }`,
+        fragmentShader: `varying float a;void main(){gl_FragColor=vec4(.64,.77,.91,a);}`,
+      }),
+    );
+    drops.frustumCulled = false;
+    drops.userData.skipProbe = true;
+    scene.add(drops);
+    const u = drops.material.uniforms;
+    u.time = clock;
+    clock.updateWeather = (car) => {
+      u.velocity.value.copy(track.at(car.s).f).multiplyScalar(car.v);
+      const m = ((car.s % track.length) + track.length) % track.length;
+      const d = m % 610;
+      u.roof.value =
+        m >= 610 && m < 2440
+          ? T.MathUtils.smoothstep(d, 0, 7) *
+            (1 - T.MathUtils.smoothstep(d, 65, 72))
+          : 0;
+    };
+    return clock;
+  }
   // World-space motes wrap outside the visible sphere, not in screen space.
   const [count, r, g, b, vx, vy, size, density] = [
     [1030, 1, 0.76, 0.48, 2.4, -0.27, 16, 0.46],
     [780, 1, 0.64, 0.34, 1.8, 0.74, 19, 0.57],
-    [2650, 0.65, 0.85, 1, 3.1, -12, 39, 0.35],
+    null,
     [3700, 0.95, 1, 1, 2, -3.1, 17, 0.78],
     [1350, 1, 0.91, 0.54, 0.97, -0.63, 22, 0.76],
     [710, 0.82, 0.96, 1, 3.2, 0.41, 15, 0.44],
@@ -96,7 +154,6 @@ export function region(scene, track) {
         gl_Position=projectionMatrix*v;}`,
         fragmentShader: `uniform vec4 tint; varying float alpha;void main(){
         vec2 d=gl_PointCoord-.5;
-        ${track.id === 2 ? "d.x=(d.x+d.y*.28)*3.1;" : ""}
         gl_FragColor=vec4(tint.rgb,tint.a*alpha*(1.-smoothstep(.14,.5,length(d))));}`,
       }),
     );
@@ -108,7 +165,7 @@ export function region(scene, track) {
 }
 // Continuous cross sections share seam vertices. Keep relief frequencies
 // below the sampling rate and round the portal into a flared rock lip.
-export function cavern(i, p, quad, rock, glow, slab) {
+export function cavern(i, p, quad, rock, glow, slab, rocks) {
   const pair = caves.find(([a, b]) => i >= a && i < b);
   if (!pair) return;
   const [start, end] = pair;
@@ -180,6 +237,66 @@ export function cavern(i, p, quad, rock, glow, slab) {
   if (i === start || i === end - 1) {
     const s = i === start ? start : end,
       sign = i === start ? -1 : 1;
+    // Root the mouth in a stack of scanned ledges. The lowest lintel
+    // starts above the truck clearance and outcrops stay outside the rails.
+    for (const side of [-1, 1]) {
+      for (let layer = 0; layer < 4; layer++) {
+        const seed = s + side * 93 + layer * 17;
+        rocks.add(
+          "crag",
+          s + sign * (0.75 + noise(seed) * 1.4),
+          side * (13.8 + noise(seed + 8) * 2.3),
+          -2.1 + layer * 3.71,
+          -side * 1.56 + 0.14 * (noise(seed + 4) - 0.5),
+          1.14 + noise(seed + 51) * 0.53,
+          1.36 + noise(seed + 98) * 0.74,
+          1.14,
+        );
+        rocks.add(
+          "granite",
+          s + sign * (2 + noise(seed + 2) * 4.6),
+          side * (11.92 + noise(seed + 11) * 1.68),
+          -0.59,
+          noise(seed) * 6.28,
+          1.31,
+          1.04 + noise(seed + 23) * 1.27,
+          1.07,
+        );
+      }
+      rocks.add(
+        "bluff",
+        s + sign * 0.86,
+        side * 10.13,
+        8.66 + noise(s * side) * 0.99,
+        side * 0.14,
+        0.88,
+        1.49,
+        1.28,
+      );
+    }
+    for (let j = -2; j <= 2; j++) {
+      const seed = s + j * 71;
+      rocks.add(
+        "crag",
+        s + sign * (1.08 + noise(seed) * 1.13),
+        j * 4.47,
+        8.17 + 0.96 * noise(seed + 97),
+        noise(seed + 76) * 0.47,
+        1.16,
+        1.37 + noise(seed + 38) * 0.72,
+        1.12,
+      );
+      rocks.add(
+        "crag",
+        s - sign * 1.45,
+        j * 5.83,
+        13.6 + noise(seed + 44) * 1.35,
+        noise(seed + 11) * 0.46,
+        1.93,
+        1.91 + noise(seed + 29) * 0.98,
+        2.12,
+      );
+    }
     let prev = rows[i === start ? 0 : 1];
     for (let j = 1; j <= 9; j++) {
       const offset = j / 9;
@@ -248,16 +365,16 @@ export function glacier(i, side, rocks) {
       w,
     );
   }
-  if (i % 6 === 0)
+  if (noise(n * 4.64) < 0.178)
     rocks.add(
       "granite",
       i,
-      side * (12.9 + noise(n) * 5),
+      side * (13.4 + noise(n) * 7),
       -1.33,
       6 * noise(n + 4),
-      1.62,
-      1.5 + 2.4 * noise(n + 10),
-      1.38,
+      0.68 + 1.26 * noise(n + 42),
+      0.79 + 3.01 * noise(n + 10),
+      0.91 + 1.14 * noise(n + 2),
     );
 }
 export function palmLeaves(clock) {

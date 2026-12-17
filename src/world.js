@@ -238,9 +238,9 @@ export class World {
     this.sun.color.set(0xffc893);
     this.skids = tyreMarks(this.scene, track);
     if (track.id > 0) {
-      this.scene.environmentIntensity = 0.86;
-      this.sun.color.set(track.id === 2 ? 0xffdeb1 : 0xffc278);
-      this.sun.intensity = track.id === 2 ? 2.12 : 2.15;
+      this.scene.environmentIntensity = track.id === 2 ? 0.56 : 0.72;
+      this.sun.color.set(track.id === 2 ? 0xdce8ff : 0xffc278);
+      this.sun.intensity = track.id === 2 ? 1.48 : 2.15;
     }
     if (track.id >= 3) {
       this.sun.color.set([0xd3eaff, 0xffdfa1, 0xfff4da][track.id - 3]);
@@ -250,6 +250,12 @@ export class World {
         .find((o) => o.isHemisphereLight)
         .groundColor.set([0xa6d7f9, 0x68805c, 0xfbdd99][track.id - 3]);
       this.darkness = 0;
+    }
+    if (track.id === 2) {
+      const skyLight = this.scene.children.find((o) => o.isHemisphereLight);
+      skyLight.color.set(0xd1e3ff);
+      skyLight.groundColor.set(0x49596c);
+      skyLight.intensity = 0.93;
     }
     this.wake = wake(this.scene, track);
     this.ordnance = new Ordnance(this.scene, race, this.wake);
@@ -680,7 +686,7 @@ export class World {
       shell.rotation.z = body.roll;
       shell.rotation.x = body.pitch;
       shell.position.y = body.lift;
-      obj.userData.finish.tick(c, dt, dirt && track.id !== 3);
+      obj.userData.finish.tick(c, dt, dirt && track.id !== 3, track.id === 2);
       obj.userData.wear.value = 1 - c.hp / c.maxHP;
       if (!c.damage)
         obj.userData.lost = max(0, (obj.userData.lost || 0) - dt * 97);
@@ -865,7 +871,11 @@ export class World {
       group.visible = look ? d > -520 && d < 90 : d > -156 && d < 490;
       if (group.visible)
         for (const child of group.children)
-          if (child.name === "loose-gravel" || child.name === "fern")
+          if (
+            child.name === "loose-gravel" ||
+            child.name === "fern" ||
+            child.name === "grass"
+          )
             child.visible = look ? d > -178 && d < 32 : d > -143 && d < 83;
           else if (child.name === "evergreen" || child.name === "timber") {
             child.visible = look ? d > -348 && d < 89 : d > -156 && d < 280;
@@ -913,6 +923,9 @@ export class World {
       this.sunVector,
       track.id,
       shake ? this.shock : null,
+      dt,
+      this.sun,
+      g.t,
     );
     if (this.shock) this.shock.age += dt;
     this.effects(dt, look);

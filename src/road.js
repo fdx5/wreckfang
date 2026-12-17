@@ -8,6 +8,21 @@ export function roadSurface(track, macro, clock) {
   mat.aoMap = null;
   mat.roughnessMap = null;
   mat.side = T.FrontSide;
+  // A tightly bounded set of lamp footprints, each in track metres. No
+  // extra point lights or draw calls for each AI car.
+  const lamps = Array.from({ length: 8 }, () => new T.Vector4(0, 0, 0, 0));
+  mat.userData.lightRoad = (race) => {
+    for (const c of race.cars) {
+      const s = ((c.s % track.length) + track.length) % track.length;
+      const active = !c.dead && (!c.finish || c.runout < 8);
+      lamps[c.id].set(
+        c.x,
+        s,
+        Math.sin(c.yaw),
+        active ? (c.braking ? 1 : 0.24) : 0,
+      );
+    }
+  };
   mat.onBeforeCompile = (shader) => {
     const maps = {
       macro,
@@ -28,6 +43,8 @@ export function roadSurface(track, macro, clock) {
     shader.uniforms.climate = {
       value: [0, 0.19, 0.66, 0.28, 0.37, 0.08][track.id],
     };
+    shader.uniforms.tailLamps = { value: lamps };
+    shader.uniforms.lapMetres = { value: track.length };
     shader.uniforms.sunTime = clock;
     shader.uniforms.zone = { value: track.id };
     shader.vertexShader =
@@ -39,7 +56,8 @@ export function roadSurface(track, macro, clock) {
     shader.fragmentShader =
       declarations +
       `
- uniform float climate,zone,sunTime;
+ uniform float climate,zone,sunTime,lapMetres;
+ uniform vec4 tailLamps[8];
  varying vec4 vSurface;
  float pairTrack(float x){return abs(abs(x)-1.01);}
  float stripWear(float x,float w){return 1.-smoothstep(.054,w,pairTrack(x));}
@@ -68,6 +86,16 @@ export function roadSurface(track, macro, clock) {
  float drainage=texture2D(macro,road*.052+vec2(.415,.17)).r;
  float water=smoothstep(.46,.69,drainage*2.14+field*.25+vSurface.z*.15+rut*.095);
  float wet=water*climate;
+ // A continuous, eroded road marking, broken where the asphalt ends.
+ float dashed=step(mod(s,9.),3.96)*step(3.,s);
+ float brush=abs(x+.01*(grit-.14)+.006*sin(s*3.5));
+ float bandWidth=max(fwidth(x),.004);
+ float stripe=max(dashed*(1.-smoothstep(.073-bandWidth,.073+bandWidth,brush)),
+                   1.-smoothstep(.088-bandWidth,.088+bandWidth,abs(brush-8.21)));
+ float flaked=smoothstep(.055,.29,grit*.85+stones+.55*cloud);
+ stripe*=mix(.19,.84,flaked)*(1.-smoothstep(.09,.53,dirt))*(1.-.88*rut);
+ if(zone==2.)wet=clamp(.23+.63*water+.12*field-.09*trackWeight,0.,.84);
+ if(zone==4.)wet+=.048+.15*vSurface.w;
  // Compress fine grit beneath the racing line. The shaded shoulder retains loose aggregate.
  vec2 pebbleUV=road*vec2(.61,.42);
  vec3 pebble=texture2D(loose,pebbleUV).rgb;
@@ -153,7 +181,8 @@ export function roadSurface(track, macro, clock) {
  tar*=1.-.51*sealLine;
  puddle=max(puddle,climate*.65*sealLine*(1.-dirt));
  if(zone==4.) puddle=max(puddle,.84*smoothstep(.54,.71,.53*field+drainage*1.15+.15*rut+.16*vSurface.w));
- diffuseColor.rgb=mix(tar,soil,dirt)*(1.-.46*puddle);
+ tar=mix(tar,vec3(.49,.47,.405)*(.77+.4*pavement.r),stripe);
+ diffuseColor.rgb=mix(tar,soil,dirt)*(1.-.57*puddle);
  float section=mod(s,610.);
  float roof=step(.52,climate)*smoothstep(604.,615.,s)*(1.-smoothstep(2410.,2440.,s));
  float shade=roof*smoothstep(0.,9.,section)*(1.-smoothstep(63.,72.,section));
@@ -215,12 +244,27 @@ export function roadSurface(track, macro, clock) {
  vec3 day=mix(vec3(.81,.86,.94),vec3(1.22,1.14,1.04),sunlight);
  outgoingLight*=mix(day,vec3(.43,.55,.64),cover*(1.-vSurface.w));
  float grazing=pow(1.-clamp(dot(normal,normalize(vViewPosition)),0.,1.),4.);
- outgoingLight+=mix(vec3(.39,.58,.78),vec3(.077,.141,.109),cover)*grazing*puddle*.46*(1.-vSurface.w);
+ outgoingLight+=mix(vec3(.39,.58,.78),vec3(.077,.141,.109),cover)*grazing*puddle*.21*(1.-vSurface.w);
  if(zone==4.){
    float lamp=exp(-abs(abs(x)-8.87)*.71-abs(mod(s+4.5,9.)-4.5)*.98);
    outgoingLight+=vSurface.w*vec3(1.,.41,.105)*lamp*(.41+2.3*puddle);
  }
+ if(length(vViewPosition)<76.){
+   for(int j=0;j<8;j++){
+     vec4 light=tailLamps[j];
+     float gap=light.y-s;
+     gap-=round(gap/lapMetres)*lapMetres;
+     if(light.w<.01||gap<1.7||gap>10.)continue;
+     float along=gap-2.32;
+     float crossRoad=abs(x-light.x+light.z*2.25)-.73;
+     float halo=exp(-2.22*abs(along)-3.45*abs(crossRoad));
+     float glint=exp(-.67*abs(along)-6.1*abs(crossRoad+.052*(field-.5)))*puddle;
+     outgoingLight+=vec3(1.,.039,.009)*light.w*(halo*.29+glint*(.42+field*.61));
+   }
+ }
  #include <opaque_fragment>
+ // The opaque road owns alpha in the offscreen HDR buffer.
+ gl_FragColor.a=1.-.89*clamp(puddle*(.87+.16*grit),0.,1.);
  `,
         );
   };

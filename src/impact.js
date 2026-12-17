@@ -8,7 +8,8 @@ export function bodyFinish(mats, noiseMap) {
   const energy = Array.from({ length: slots }, () => new T.Vector2());
   let next = 0;
   const count = { value: 0 },
-    grime = { value: 0 };
+    grime = { value: 0 },
+    rain = { value: 0 };
   const profiles = {
     flame: [0.58, 1],
     laser: [0.276, 2],
@@ -68,6 +69,7 @@ export function bodyFinish(mats, noiseMap) {
         energy: { value: energy },
         activeMarks: count,
         grime,
+        rain,
         bodyMap: { value: noiseMap },
         lampHits: { value: glow },
       });
@@ -84,7 +86,7 @@ export function bodyFinish(mats, noiseMap) {
        uniform vec4 scars[8];
        uniform vec2 energy[8];
        uniform sampler2D bodyMap;
-       uniform float grime;uniform float lampHits[4];
+       uniform float grime,rain;uniform float lampHits[4];
      ` +
         s.fragmentShader.replace(
           "#include <opaque_fragment>",
@@ -95,6 +97,29 @@ export function bodyFinish(mats, noiseMap) {
        float spray=1.-smoothstep(.26,1.03,panel.y+.32*(dirtSample.r-.39)-.155*abs(panel.x));
        float speckle=1.-smoothstep(.17,.53,dirtSample.r*.53+noise*.47);
        float mud=grime*(spray*(.24+.61*speckle)+.18*speckle);
+       ${
+         part === "trim" || part === "paint"
+           ? `
+       // The underside receives little skylight. A change of finish on the
+       // rocker panels makes the surface read differently from the roof.
+       float skyAccess=smoothstep(.09,.98,panel.y);
+       float horizon=dot(normal,mat3(viewMatrix)*vec3(0.,1.,0.));
+       outgoingLight*=mix(.49,1.,skyAccess)*(.85+.19*smoothstep(-.65,.62,horizon));
+       float flecks=smoothstep(.62,.94,dirtSample.r+.22*noise);
+       if(rain>.01){
+          float facing=max(.0,horizon);
+          vec2 beadsUV=vec2(panel.x+.63*panel.z,panel.z*.68+panel.y)*55.;
+          vec2 cell=floor(beadsUV);
+          float size=fract(sin(dot(cell,vec2(17.31,97.13)))*9143.44);
+          vec2 d=fract(beadsUV)-.5;
+          float bead=(1.-smoothstep(.04,.23,length(d)))*smoothstep(.61,.93,size);
+          float fade=1.-smoothstep(.4,1.3,length(fwidth(beadsUV)));
+          outgoingLight*=1.-rain*(.1+.09*flecks);
+          outgoingLight+=vec3(.6,.81,1.)*rain*facing*bead*fade;
+       }
+       `
+           : ""
+       }
        outgoingLight=mix(outgoingLight,vec3(.19,.098,.047)*(.27+.82*noise),mud);
        ${part === "light" ? `if(abs(panel.z)>1.76&&abs(panel.x)>.35)outgoingLight*=1.-.985*smoothstep(9.,29.,lampHits[(panel.z>0.?2:0)+(panel.x>0.?1:0)]);` : ""}
        if(activeMarks>0){
@@ -156,7 +181,8 @@ export function bodyFinish(mats, noiseMap) {
       count.value = next = grime.value = 0;
       glow.fill(0);
     },
-    tick(c, dt, dirt) {
+    tick(c, dt, dirt, wet = false) {
+      rain.value = wet ? 1 : 0;
       if (dirt && !c.dead)
         grime.value = Math.min(1, grime.value + (dt * c.v) / 425);
       for (let i = 0; i < count.value; i++)

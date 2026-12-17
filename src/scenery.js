@@ -141,7 +141,16 @@ export function terrainBatch(track) {
            float cap=smoothstep(.26,.69,ledge+grain*.58+ridge*.08);
            float depth=clamp(.19+diffuseColor.g*2.+.52*noise.b-.16*ridge,.0,1.);
            vec3 ice=mix(vec3(.013,.073,.148),vec3(.22,.6,.76),depth);
-           diffuseColor.rgb=mix(ice,vec3(.52,.74,.91),cap)*(.47+.66*grain+.29*noise.g-.16*ridge);
+           // Irregular deep inclusions along the stress direction of the ice.
+           float stress=rockCoord.x*.813+rockCoord.z*.67+h*.29+sin(h*.83+grain)*.81+noise.r*.94;
+           float crack=abs(sin(stress*1.24));
+           float seam=1.-smoothstep(.012,.055+fwidth(stress),crack);
+           float blue=exp(-2.7*crack)*(.3+.7*ridge);
+           ice=mix(ice,vec3(.016,.126,.212),blue*.81);
+           ice+=vec3(.09,.19,.24)*seam;
+           float snow=smoothstep(.12,.59,ledge+noise.g*.89+grain*.42-.16*blue);
+           diffuseColor.rgb=mix(ice,vec3(.61,.83,.95),max(cap,snow))*(.57+.52*grain+.28*noise.g-.079*ridge);
+           diffuseColor.rgb*=.67+.36*smoothstep(.01,.85,bankHeight);
          }
        `,
         );

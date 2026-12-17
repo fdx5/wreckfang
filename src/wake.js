@@ -74,7 +74,12 @@ export function wake(scene, track) {
   function tyres(c, dt) {
     const frame = track.at(c.s);
     const dirt = frame.dirt || c.off;
-    const load = dirt ? Math.min(1, c.v / 41) : c.scrub;
+    const rain = !dirt && track.id === 2;
+    const load = dirt
+      ? Math.min(1, c.v / 41)
+      : rain
+        ? Math.min(1, c.v / 57)
+        : c.scrub;
     if (c.dead || load < 0.089 || c.v < 7) return;
     accum[c.id] += dt * (c.id ? 16 : 52) * Math.sqrt(load);
     while (accum[c.id] >= 1) {
@@ -93,14 +98,25 @@ export function wake(scene, track) {
         puff(
           pos,
           v,
-          (dirt ? 2.16 : 1.47) + Math.random() * 0.81,
-          load * (dirt ? (track.id === 3 ? 0.29 : 0.43) : 0.49),
+          (rain ? 1.05 : dirt ? 2.16 : 1.47) + Math.random() * 0.81,
+          load *
+            (rain
+              ? c.id
+                ? 0.225
+                : 0.13
+              : dirt
+                ? track.id === 3
+                  ? 0.29
+                  : 0.43
+                : 0.49),
           dirt
             ? [0xc28f64, 0xc28f64, 0xc28f64, 0xe1f5ff, 0x957a53, 0xffe4ac][
                 track.id
               ]
-            : 0xd2d7e1,
-          c.id ? 0.94 : 0.63,
+            : rain
+              ? 0xadc2d4
+              : 0xd2d7e1,
+          rain ? 0.45 : c.id ? 0.94 : 0.63,
         );
       }
     }

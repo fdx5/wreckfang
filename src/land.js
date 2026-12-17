@@ -1,3 +1,4 @@
+import { groundCover } from "./grass.js";
 import { woodland } from "./woodland.js";
 import { horizon, caveStone, grove } from "./detail.js";
 import { textureAsset } from "./assets.js";
@@ -159,6 +160,7 @@ export function buildCircuit(scene, track) {
   scene.add(sky);
   ridges(scene, id);
   const clock = region(scene, track);
+  const grass = groundCover(track, clock);
   const stand = woodland(track, grove, clock);
   const batch = terrainBatch(track);
   const road = roadSurface(track, assets.tar, clock);
@@ -200,6 +202,11 @@ export function buildCircuit(scene, track) {
  diffuseColor.rgb*=clamp(.41+grit*4.5,.41,1.01);
  float vertical=texture2D(grunge,vec2(surfacePos.x+surfacePos.z*.65,surfacePos.y*.13)*.58).r;
  float weather=smoothstep(.16,.48,vertical+.42*grit);
+ vec2 wp=surfacePos.xz+vec2(.15,.72)*surfacePos.y;
+ float pits=texture2D(grunge,wp*.85).r;
+ float abrasion=smoothstep(.23,.47,pits+weather*.16+grit*.47);
+ diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.107,.092,.079),abrasion*.77);
+ diffuseColor.rgb*=clamp(.64+.31*grime+.83*pits,.64,1.08);
  diffuseColor.rgb*=1.-weather*vec3(.18,.27,.31);
  diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.27,.245,.205),.25*smoothstep(.33,.52,grit)*weather);
  `,
@@ -373,6 +380,8 @@ export function buildCircuit(scene, track) {
   }
   function line(race) {
     clock.value = race.t;
+    clock.updateWeather?.(race.player);
+    road.userData.lightRoad(race);
     rotors.forEach((r, j) => {
       r.rotation.z = j + race.t * (0.66 + 0.039 * j);
     });
@@ -662,17 +671,14 @@ export function buildCircuit(scene, track) {
       }
       if (id === 2 && i > 110 && i % 610 < 72 && track.length - i > 90)
         gallery(i, p, slab, quad, plain, tunnelLight, earth);
-      if (id === 4) cavern(i, p, quad, vault, tunnelLight, slab);
+      if (id === 4) cavern(i, p, quad, vault, tunnelLight, slab, rocks);
       if (i < 2)
         for (let a = -9; a < 9; a++)
           strip(plain, a, a + 1, 0.019, (a + i) % 2 ? 0xe8e0c9 : 0x15191e);
-      if (!dirt && i > 2 && i % 9 < 4)
-        strip(plain, -0.075, 0.075, 0.016, 0xe5ddd0);
       for (const side of [-1, 1]) {
         const x = side * 9.3;
         if (!dirt) {
-          strip(plain, side * 8.13, side * 8.29, 0.018, 0xfff0ce);
-          const paint = i % 6 < 3 ? 0xe83113 : 0xeee2d8;
+          const paint = i % 6 < 3 ? 0xb42619 : 0xd2c8b7;
           if (Math.abs(k) > 0.004 && !works) {
             // Sloping, serrated kerbs. The dark end face catches the low sun.
             const a = side * 8.32,
@@ -695,7 +701,31 @@ export function buildCircuit(scene, track) {
               undefined,
               0x544947,
             );
-          } else strip(plain, side * 8.35, x, 0.036, paint);
+          } else {
+            // Concrete run-off and inset drainage channels on straights.
+            strip(
+              plain,
+              side * 8.37,
+              x,
+              0.023,
+              i % 6 === 0 ? 0x555454 : 0x746e65,
+            );
+            strip(plain, side * 8.83, side * 9.07, 0.028, 0x373337);
+            strip(plain, side * 9.03, side * 9.064, 0.032, 0x999891);
+            if (i % 8 === 0)
+              for (let m = 0; m < 7; m++) {
+                const z = i + m * 0.12;
+                quad(
+                  plain,
+                  p(z, side * 8.83, 0.032),
+                  p(z, side * 9.03, 0.032),
+                  p(z + 0.052, side * 9.03, 0.032),
+                  p(z + 0.052, side * 8.83, 0.032),
+                  undefined,
+                  0x14181b,
+                );
+              }
+          }
         }
         if (!onSpan && (id === 5 || id === 3)) {
           const bank = (s, n) => {
@@ -815,7 +845,7 @@ export function buildCircuit(scene, track) {
             dirt ? 0xff9941 : side < 0 ? 0xff5424 : 0xe1e5cb,
           );
         }
-        const wallColor = i % 16 < 8 ? (dirt ? 0xff8b0a : 0xc42810) : 0xdfd4bc;
+        const wallColor = i % 16 < 8 ? (dirt ? 0xe79321 : 0x952b1b) : 0xbab5ab;
         const wall = (bottom, top, offset, col) =>
           quad(
             plain,
@@ -914,8 +944,20 @@ export function buildCircuit(scene, track) {
           Math.abs(track.at(i + 38).k) > 0.013 &&
           Math.abs(k) < 0.008
         ) {
-          const shoulder = side * 8.02;
-          strip(plain, shoulder, shoulder - side * 1.09, 0.027, 0xf0ddac);
+          const a = side * 8.07,
+            b = side * 7.44;
+          for (const offset of [0, 0.26]) {
+            const z = i + offset;
+            quad(
+              plain,
+              p(z, a, 0.016),
+              p(z + 0.35, b, 0.016),
+              p(z + 0.46, b, 0.016),
+              p(z + 0.11, a, 0.016),
+              undefined,
+              0xc6b27c,
+            );
+          }
         }
         if (!dirt && i % 12 < 4)
           strip(plain, side * 4.05, side * 4.125, 0.022, 0xcecdc1);
@@ -1283,6 +1325,7 @@ export function buildCircuit(scene, track) {
     }
     if (id !== 3) verge(track, group, first, end, leaves, quad, slab, !!stand);
     stand?.(group, first, end);
+    grass?.(group, first, end);
     rocks.finish();
     for (const [material, data] of meshes) {
       const geo = new T.BufferGeometry();
@@ -1295,7 +1338,10 @@ export function buildCircuit(scene, track) {
       const mesh = new T.Mesh(geo, material);
       mesh.receiveShadow = true;
       mesh.castShadow =
-        material === plain || material === leaves || material === fronds;
+        material === plain ||
+        material === leaves ||
+        material === fronds ||
+        material === vault;
       group.add(mesh);
     }
     group.updateMatrixWorld(true);

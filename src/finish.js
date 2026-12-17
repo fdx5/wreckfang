@@ -1,7 +1,8 @@
+import { highlights, optics, air, sunlight } from "./optics.js";
 import { builds } from "./race.js";
 import * as T from "three";
 
-// Radial velocity streaks stay near the edges so the sight picture remains crisp.
+// Resolve the HDR frame once, keeping depth and the road reflection mask.
 export function finishPass(gl) {
   const hdr =
     gl.extensions.has("EXT_color_buffer_float") &&
@@ -20,8 +21,24 @@ export function finishPass(gl) {
   });
   const scene = new T.Scene(),
     camera = new T.OrthographicCamera(-1, 1, 1, -1, 0, 1);
+  const glare = highlights(target.texture, hdr);
+  const rays = sunlight(target.depthTexture);
+  const previous = new T.Matrix4();
+  let lastWorld;
   const mat = new T.ShaderMaterial({
     uniforms: {
+      cameraWorld: { value: null },
+      towardSun: { value: null },
+      airTint: { value: null },
+      hazeStrength: { value: 0 },
+      time: { value: 0 },
+      shaftMap: { value: rays.texture },
+      rayDensity: { value: 0 },
+      brightMap: { value: glare.texture },
+      lens: { value: null },
+      invLens: { value: null },
+      motion: { value: new T.Matrix4() },
+      shutter: { value: 0 },
       screen: { value: target.texture },
       depthTex: { value: target.depthTexture },
       concussion: { value: new T.Vector4(0, 0, 0, 1) },
@@ -34,39 +51,52 @@ export function finishPass(gl) {
     fragmentShader: `varying vec2 v;
  uniform sampler2D screen,depthTex;
  float distanceAt(vec2 uv){
- float z=texture2D(depthTex,uv).r;
+ float z=textureLod(depthTex,uv,0.).r;
  return 135./(900.-z*899.85);
  }
  uniform vec4 concussion; uniform vec3 sunUv; uniform float rush,damage;uniform vec2 stepUV;
+ ${optics}
+ ${air}
+ uniform sampler2D shaftMap;
+ uniform float rayDensity;
  void main(){
  vec2 d=v-vec2(.5,.57);
  float radius=length(d);
  float sides=smoothstep(.145,.48,abs(d.x));
  float power=sides*(1.-smoothstep(.61,.94,v.y))+.23*smoothstep(.38,.72,radius);
  power=clamp(power,0.,1.);
- vec3 col=texture2D(screen,v).rgb;
+ vec4 pixel=texture2D(screen,v);
+ vec3 col=pixel.rgb;
  // Limit local sharpening to neighbouring luminance, avoiding bright halos.
  vec3 dx=vec3(stepUV.x,0.,0.),dy=vec3(0.,stepUV.y,0.);
  vec3 a=texture2D(screen,v+dx.xy).rgb,b=texture2D(screen,v-dx.xy).rgb;
  vec3 c=texture2D(screen,v+dy.xy).rgb,e=texture2D(screen,v-dy.xy).rgb;
  vec3 range=max(max(a,b),max(c,e))-min(min(a,b),min(c,e));
- col+=clamp((col-.25*(a+b+c+e))*.43,-.17*range,.17*range);
+ vec3 avg=.25*(a+b+c+e);
+ float edge=dot(range,vec3(.2126,.7152,.0722));
  float z=distanceAt(v);
- float nearFactor=clamp(11./max(4.,z),.1,1.4);
- vec3 sum=vec3(0.);
- for(int i=1;i<=6;i++){
- vec3 tap=texture2D(screen,v-d*(power*rush*.0068*nearFactor*float(i))).rgb;
- sum+=tap;
+ vec3 point=viewAt(v,z);
+ vec3 n=normalize(cross(dFdx(point),dFdy(point)));
+ float wetness=clamp((1.-pixel.a)*1.12,0.,1.);
+ // Use neighbour information to suppress high-contrast jaggies.
+ vec3 along=length(a-b)<length(c-e)?.5*(a+b):.5*(c+e);
+ col=mix(col,along,.22*smoothstep(.105,.34,edge));
+ col+=clamp((col-avg)*.14,-.095*range,.095*range);
+ if(wetness>.07&&z<83.)col=reflectionAt(col,point,n,wetness);
+ col=aerial(col,point);
+ if(rayDensity>0.){
+    vec2 step2=stepUV*1.6;
+    vec2 flux=.25*(texture2D(shaftMap,v+step2).rg+texture2D(shaftMap,v-step2).rg+
+              texture2D(shaftMap,v+vec2(step2.x,-step2.y)).rg+
+              texture2D(shaftMap,v+vec2(-step2.x,step2.y)).rg);
+    float path=clamp(length(point)/43.,0.,1.);
+    float visibility=flux.x*min(1.,path/max(.001,flux.y));
+    float phase=max(0.,dot(towardSun,mat3(cameraWorld)*normalize(point)));
+    col+=vec3(1.,.742,.42)*visibility*rayDensity*(.29+pow(phase,5.));
  }
- col=mix(col,sum/6.,min(.62,power*rush*1.16));
- vec3 glare=vec3(0.);
- for(int i=0;i<6;i++){
- float a=float(i)*1.0472;
- vec2 u=vec2(cos(a),sin(a))*stepUV;
- glare+=max(vec3(0.),texture2D(screen,v+u*6.).rgb-.68);
- glare+=max(vec3(0.),texture2D(screen,v+u*14.).rgb-.7)*.5;
- }
- col+=min(vec3(.21),glare*.018);
+ col=exposeMotion(col,point,power,rush);
+ vec3 bloom=textureLod(brightMap,v,.62).rgb*.099+textureLod(brightMap,v,1.95).rgb*.075+textureLod(brightMap,v,3.37).rgb*.063;
+ col+=bloom;
  // March toward the projected light, with the resolved depth as sky visibility.
  // Ridges, overhead steel and the player's own roof cut off the amber shafts.
  if(sunUv.z>0.){
@@ -96,7 +126,7 @@ export function finishPass(gl) {
  col*=1.-min(.52,occlusion*.107)*(1.-smoothstep(30.,56.,z));
  }
 
- col*=1.-.29*power;
+ col*=1.-.19*power;
  col+=vec3(.53,.023,.006)*damage*power;
  if(concussion.z>0.){
  vec2 delta=v-concussion.xy;
@@ -112,19 +142,26 @@ export function finishPass(gl) {
  col+=intensity*vec3(.97,.44,.095)*(.16*wave+exp(-7.*distance-12.*t));
  }
 
- // Filmic shoulder keeps highlights on metal and clouds from clipping.
- col=max(col*1.18-.006,vec3(0.));
- col=mix(col,vec3(.54)+.46*(1.-exp(-max(col-.54,vec3(0.))*2.174)),step(vec3(.54),col));
- col=pow(col,vec3(1.05,1.056,1.044));
- col=mix(vec3(dot(col,vec3(.2126,.7152,.0722))),col,.944);
- col=mix(col,col*vec3(.93,1.06,1.21),1.-smoothstep(.0,.18,dot(col,vec3(.333))));
- gl_FragColor=vec4(col,1.);
+ gl_FragColor=vec4(grade(col),1.);
  #include <colorspace_fragment>
  }`,
   });
   scene.add(new T.Mesh(new T.PlaneGeometry(2, 2), mat));
-  return (world, cam, rush, damage, enabled, sun, course, shock) => {
+  return (
+    world,
+    cam,
+    rush,
+    damage,
+    enabled,
+    sun,
+    course,
+    shock,
+    dt,
+    keyLight,
+    seconds,
+  ) => {
     if (!enabled) {
+      lastWorld = null;
       gl.render(world, cam);
       return;
     }
@@ -165,6 +202,32 @@ export function finishPass(gl) {
     mat.uniforms.damage.value = damage;
     gl.setRenderTarget(target);
     gl.render(world, cam);
+    mat.uniforms.cameraWorld.value = cam.matrixWorld;
+    mat.uniforms.towardSun.value = sun;
+    mat.uniforms.airTint.value = world.fog.color;
+    mat.uniforms.hazeStrength.value = [0.147, 0.123, 0.122, 0.12, 0.131, 0.08][
+      course
+    ];
+    mat.uniforms.time.value = seconds;
+    if (course === 4)
+      mat.uniforms.hazeStrength.value *= Math.min(1, keyLight.intensity / 2.9);
+    const scatter = [0.081, 0.046, 0, 0, 0.106, 0][course];
+    const shafts =
+      scatter > 0 && keyLight.shadow.map?.depthTexture?.compareFunction != null;
+    mat.uniforms.rayDensity.value = shafts
+      ? scatter * Math.min(1, keyLight.intensity / 2.5)
+      : 0;
+    if (shafts) rays.draw(gl, camera, cam, keyLight, width, height);
+    mat.uniforms.lens.value = cam.projectionMatrix;
+    mat.uniforms.invLens.value = cam.projectionMatrixInverse;
+    mat.uniforms.motion.value.multiplyMatrices(previous, cam.matrixWorld);
+    mat.uniforms.shutter.value =
+      lastWorld === world.id && dt > 0 && dt < 0.1
+        ? Math.min(1.15, 0.0105 / dt)
+        : 0;
+    previous.multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse);
+    lastWorld = world.id;
+    glare.draw(gl, camera, width, height);
     gl.setRenderTarget(null);
     gl.render(scene, camera);
   };

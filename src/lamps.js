@@ -76,7 +76,7 @@ export function lamps(root, kit, player) {
   float d=length(coords*vec2(1.62,1.));
   float lens=exp(-7.*d)+.128*exp(-3.9*d);
   float streak=exp(-abs(coords.y)*92.)*pow(max(0.,1.-abs(coords.x)),3.);
-  vec3 color=mix(beam*1.85,vec3(1.,.027,.003)*(.8+braking*2.4),back);
+  vec3 color=mix(beam*1.85,vec3(1.,.027,.003)*(.43+braking*2.8),back);
   gl_FragColor=vec4(color,angle*on*(lens+.26*streak));
   #include <colorspace_fragment>
  }`,
@@ -96,7 +96,7 @@ export function lamps(root, kit, player) {
     #include <color_fragment>
     if(vColor.g<.09 && vColor.r>.2){
        bool stopOnly=vColor.r<.36;
-       diffuseColor.rgb*=stopOnly?(.22+braking*20.):(1.65+braking*3.2);
+       diffuseColor.rgb*=stopOnly?(.12+braking*18.):(1.65+braking*3.2);
        diffuseColor.gb+=vec2(.052,.012)*braking;
     }else diffuseColor.rgb*=2.04;
     `,
@@ -137,7 +137,7 @@ export function lamps(root, kit, player) {
     if (spill)
       spill.intensity = c.dead
         ? 0
-        : (c.braking ? 10.8 : 1.26) *
+        : (c.braking ? 6.8 : 0.41) *
           (1 - 0.4 * (Number(hits[2] > 29) + Number(hits[3] > 29)));
   };
 }
