@@ -40,3 +40,28 @@ CREATE TABLE IF NOT EXISTS wf_races (
 );
 CREATE INDEX IF NOT EXISTS wf_recent ON wf_races(driver_id,finished_at DESC);
 CREATE INDEX IF NOT EXISTS wf_best ON wf_races(driver_id,course,finish_ms);
+
+CREATE TABLE IF NOT EXISTS wf_accounts (
+  driver_id INTEGER PRIMARY KEY REFERENCES wf_drivers(id) ON DELETE CASCADE,
+  secret TEXT,
+  gold INTEGER NOT NULL DEFAULT 0 CHECK(gold>=0)
+);
+CREATE TABLE IF NOT EXISTS wf_owned (
+  driver_id INTEGER NOT NULL REFERENCES wf_accounts(driver_id) ON DELETE CASCADE,
+  item TEXT NOT NULL,
+  PRIMARY KEY(driver_id,item)
+);
+CREATE TABLE IF NOT EXISTS wf_equipped (
+  driver_id INTEGER NOT NULL,
+  slot TEXT NOT NULL,
+  item TEXT NOT NULL,
+  PRIMARY KEY(driver_id,slot),
+  FOREIGN KEY(driver_id,item) REFERENCES wf_owned(driver_id,item)
+);
+CREATE TABLE IF NOT EXISTS wf_starts (
+  driver_id INTEGER PRIMARY KEY REFERENCES wf_accounts(driver_id) ON DELETE CASCADE,
+  race_id TEXT NOT NULL,
+  course INTEGER NOT NULL,
+  kit INTEGER NOT NULL,
+  started INTEGER NOT NULL DEFAULT (unixepoch())
+);

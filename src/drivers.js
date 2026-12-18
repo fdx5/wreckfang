@@ -19,7 +19,12 @@ async function request(path, body) {
   return response.json();
 }
 export const session = () => request("session");
-export const login = (handle, guest) => request("login", { handle, guest });
+export const login = (handle, guest, credentials) =>
+  request("login", { handle, guest, ...credentials });
+export const trade = (handle, item, action) =>
+  request("shop", { handle, item, action });
+export const startRun = (handle, id, course, kit) =>
+  request("start", { handle, id, course, kit });
 export const logout = () => request("logout", {});
 const pendingKey = (handle) => "wfPending:" + handle;
 let writing = null;
@@ -35,7 +40,9 @@ function indicator(text = "") {
   el.textContent = text;
   el.hidden = !text;
 }
-export function connect(handle) {
+let onReward;
+export function connect(handle, notify) {
+  onReward = notify;
   driver = handle;
   try {
     queue = JSON.parse(localStorage.getItem(pendingKey(driver))) || [];
@@ -57,7 +64,8 @@ export function flush() {
     writing = (async () => {
       try {
         while (queue.length) {
-          await request("save", queue[0]);
+          const result = await request("save", queue[0]);
+          if (queue[0].race) onReward?.(result, queue[0].race.id);
           queue.shift();
           persist();
         }

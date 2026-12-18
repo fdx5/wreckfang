@@ -46,7 +46,10 @@ try {
     await snap("signin");
     if (mobile) await page.tap("#guest");
     else {
+      await page.click("#authMode");
       await page.fill("#handle", "TestDriver");
+      await page.fill("#password", "Test-Sign-In");
+      await page.fill("#confirmPassword", "Test-Sign-In");
       await page.keyboard.press("Enter");
     }
     await page.waitForSelector("nav", { timeout: 35000 });
@@ -78,6 +81,11 @@ try {
           "KeyB",
       );
     await page.reload();
+    if (!mobile) {
+      await page.waitForSelector("#password", { timeout: 35000 });
+      await page.fill("#password", "Test-Sign-In");
+      await page.keyboard.press("Enter");
+    }
     await page.waitForSelector("nav", { timeout: 35000 });
     assert.match(await page.locator(".pitplate").innerText(), /팬텀 RS/);
     await click("garage");
@@ -133,6 +141,9 @@ try {
     if (mobile) {
       await page.tap("[data-key=rocket]");
       await snap("combat");
+      const status = await page.locator("#status").boundingBox();
+      const warning = await page.locator("#warning").boundingBox();
+      if (warning) assert.ok(status.y + status.height < warning.y);
       await page.setViewportSize({ width: 844, height: 390 });
       await snap("wide");
       const cdp = await page.context().newCDPSession(page);
@@ -161,6 +172,11 @@ try {
       );
       steer.x += 56;
       await touch("touchStart", steer);
+      await page.waitForSelector('[data-key="steer"].right');
+      await touch("touchMove", { ...steer, x: steer.x - 112 });
+      await page.waitForSelector('[data-key="steer"].left');
+      await touch("touchMove", steer);
+      await page.waitForSelector('[data-key="steer"].right');
       await touch("touchStart", steer, fire);
       await touch(
         "touchMove",
@@ -178,10 +194,21 @@ try {
       );
       await click("pause");
       await click("guide");
+      await click("buttons");
+      await click("assist");
       await click("automatic");
+      await page.waitForFunction(async () => {
+        const { state } = await (await fetch("/api/session")).json();
+        return (
+          state?.buttons === false &&
+          state.assist === false &&
+          state.automatic === false
+        );
+      });
       await click("back");
       await click("resume");
       await page.waitForSelector("[data-key=gas]");
+      await page.waitForSelector('.touch:not(.arrows) [data-key="steer"] i');
       await page.setViewportSize({ width: 320, height: 568 });
       await snap("manual");
     } else {

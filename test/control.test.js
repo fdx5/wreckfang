@@ -2,6 +2,8 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import {
   Controls,
+  TouchDrive,
+  wheelInput,
   actionFor,
   defaults,
   rebind,
@@ -62,6 +64,87 @@ test("Two thumbs can steer and shoot. Braking overrides boost and auto throttle 
     [-1, 0, 0, 1],
   );
   assert.ok(steerAt(122, box, 70) < steerAt(122, box, 130));
+});
+const touch = { buttons: true, assist: true, automatic: true, steering: 100 };
+test("Thumb zones reverse across the seam and drift only on a deliberate upward swipe", () => {
+  const p = { key: "steer", x: 34, y: 80, box: { left: 10, width: 180 } };
+  assert.deepEqual(wheelInput(34, 80, p, touch), { steer: -1 });
+  assert.deepEqual(wheelInput(111, 53, p, touch), { steer: 1 });
+  assert.deepEqual(wheelInput(155, 34, p, touch), { steer: 1, drift: true });
+  assert.deepEqual(wheelInput(72, 55, p, touch), { steer: -1, drift: true });
+  assert.deepEqual(wheelInput(100, 65, p, touch), { steer: 0 });
+  assert.deepEqual(wheelInput(100, 60, { ...p, key: "drift", x: 100 }, touch), {
+    drift: true,
+  });
+  assert.equal(steerAt(189, p.box, 65), 1);
+  assert.equal(steerAt(11, p.box, 65), -1);
+});
+test("Touch taps survive a skipped render, ramp with time and release on reset", () => {
+  const g = new Race(new Circuit(0));
+  const pad = new TouchDrive();
+  const opts = { ...touch, assist: false };
+  const next = (input = {}) => pad.sample(g, input, opts, 0.01);
+  pad.tapDirection(-1);
+  assert.ok(next().steer < -0.4);
+  for (let i = 0; i < 9; i++) next();
+  assert.equal(next().steer, 0);
+  pad.tapDirection(1);
+  pad.reset();
+  assert.equal(next().steer, 0);
+  const short = next({ steer: 1 }).steer;
+  assert.ok(short > 0 && short < 0.6);
+  for (let i = 0; i < 32; i++) next({ steer: 1 });
+  assert.equal(next({ steer: 1 }).steer, 1);
+  g.player.side = 4;
+  assert.equal(next({ steer: -1 }).steer, -1);
+  assert.equal(
+    pad.sample(g, { steer: 0.27 }, { ...opts, buttons: false }, 0.01).steer,
+    0.27,
+  );
+});
+test("Corner assist brakes only on auto throttle, leaving manual, boost and drift in control", () => {
+  const g = new Race(new Circuit(0));
+  g.t = 10;
+  const pad = new TouchDrive();
+  Object.assign(g.player, { s: g.track.turns[0].s - 16, v: 72 });
+  const input = { gas: true, fire: true };
+  const assisted = pad.sample(g, input, touch, 0.01);
+  assert.equal(assisted.brake, true);
+  assert.equal(assisted.gas, false);
+  assert.equal(assisted.fire, true);
+  assert.equal(assisted.turnIntent, 0);
+  assert.deepEqual(input, { gas: true, fire: true });
+  for (const opts of [
+    { ...touch, automatic: false },
+    { ...touch, assist: false },
+  ])
+    assert.equal(pad.sample(g, input, opts, 0.01).brake, false);
+  for (const override of [{ boost: true }, { drift: true }])
+    assert.equal(
+      pad.sample(g, { ...input, ...override }, touch, 0.01).brake,
+      false,
+    );
+});
+test("All eight cars settle earlier after releasing touch steering and reverse promptly", () => {
+  const circuit = new Circuit(0);
+  for (let kit = 0; kit < 8; kit++) {
+    const run = (mobile, reverse) => {
+      const g = new Race(circuit, kit),
+        p = g.player,
+        pad = new TouchDrive();
+      Object.assign(p, { s: 24, x: 0, v: 32 });
+      g.t = 8;
+      for (let i = 0; i < (reverse ? 42 : 90); i++) {
+        const input = { gas: true, steer: i < 26 ? 1 : reverse ? -1 : 0 };
+        g.advance(p, 0.01, mobile ? pad.sample(g, input, touch, 0.01) : input);
+      }
+      return p;
+    };
+    const normal = run(false, false),
+      assisted = run(true, false);
+    assert.ok(assisted.x > 0.5 && assisted.x < normal.x * 0.8);
+    assert.ok(run(true, true).side < run(false, true).side);
+  }
 });
 test("Only a crossed crate unlocks one alternate weapon and respawn restores the original", () => {
   for (let i = 0; i < 6; i++) {

@@ -15,6 +15,7 @@ import horizons from "./horizons.webp";
 import flora from "./flora.webp";
 import tempest from "./tempest.webp";
 import { ridges } from "./ridges.js";
+import { districts } from "./vistas.js";
 import { foothills, steam } from "./landscape.js";
 import { gallery } from "./gallery.js";
 import { vegetation, verge } from "./verge.js";
@@ -118,7 +119,7 @@ function skyBox(map, haze, id, sun) {
    return;
  }
  float t=.195+asin(d.y)*.78;
- if(band==1.) t=.478+asin(d.y)*1.42;
+ if(band==1.) t=.31+asin(d.y)*1.83;
  float x=.04+fract(u)*.96;
  float y=clamp(t,.005,.995);
  if(band==2.)y=clamp(.213+asin(d.y)*1.21,.009,.989);
@@ -134,7 +135,7 @@ function skyBox(map, haze, id, sun) {
      skyCol=mix(alpine,skyCol,smoothstep(.09,.34,skyCol.b)*.88);
    }
    if(band==5.)skyCol=pow(skyCol,vec3(.94,.74,.82))*vec3(.82,1.18,1.37);
-   float mist=.67*(1.-smoothstep(-.06,.095,d.y));
+   float mist=.51*(1.-smoothstep(-.06,.078,d.y));
    gl_FragColor=vec4(mix(skyCol,haze,mist)+solar(d),1.);
    #include <colorspace_fragment>
    return;
@@ -143,7 +144,7 @@ function skyBox(map, haze, id, sun) {
  if(x>.96)c=mix(c,texture2D(sky,vec2(x-.96,y)).rgb,smoothstep(.96,1.,x));
  if(band<2.5){
  c=mix(haze*.77,c,smoothstep(-.09,.13,d.y));
- if(band==1.)c=mix(haze,c,.35+.49*smoothstep(.016,.29,d.y));
+ if(band==1.)c=mix(haze*.75,c,.31+.59*smoothstep(.016,.32,d.y));
  c=mix(c,vec3(dot(c,vec3(.2126,.7152,.0722))),.17);
  }else c=mix(haze,c,.58+.42*smoothstep(-.05,.2,d.y));
  gl_FragColor=vec4(c+solar(d),1.);
@@ -167,14 +168,15 @@ export function buildCircuit(scene, track, sun) {
   map.needsUpdate = true;
   scene.fog = new T.FogExp2(
     [0xd0a88a, 0xb28a69, 0x9eb6c3, 0xbfdff4, 0x879e93, 0x9adcfa][id],
-    [0.0042, 0.0042, 0.0056, 0.0048, 0.006, 0.0035][id],
+    [0.0038, 0.004, 0.0048, 0.0039, 0.005, 0.0031][id],
   );
   const sky = skyBox(map, scene.fog.color, id, sun);
   scene.add(sky);
   ridges(scene, id, sun);
-  scene.add(foothills(track));
+  scene.add(foothills(track, assets.flora));
   const stacks = [];
   const clock = region(scene, track, sun, horizon);
+  districts(scene, track, clock, stacks, assets.tar);
   const grass = groundCover(track, clock);
   const stand = woodland(track, grove, clock);
   const batch = terrainBatch(track);

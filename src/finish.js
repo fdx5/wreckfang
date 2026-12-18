@@ -99,6 +99,10 @@ export function finishPass(gl) {
  col=exposeMotion(col,point,power,rush);
  vec3 bloom=textureLod(brightMap,v,.62).rgb*.099+textureLod(brightMap,v,1.95).rgb*.075+textureLod(brightMap,v,3.37).rgb*.063;
  col+=bloom;
+ // A short horizontal lens streak on bright lamps and sunlit metal.
+ vec2 streak=vec2(stepUV.x*14.,0.);
+ vec3 hot=textureLod(brightMap,v+streak,1.7).rgb+textureLod(brightMap,v-streak,1.7).rgb;
+ col+=max(hot-vec3(.52),vec3(0.))*.036*vec3(.86,.96,1.08);
  // March toward the projected light, with the resolved depth as sky visibility.
  // Ridges, overhead steel and the player's own roof cut off the amber shafts.
  if(sunUv.z>0.){
@@ -128,7 +132,9 @@ export function finishPass(gl) {
  col*=1.-min(.52,occlusion*.107)*(1.-smoothstep(30.,56.,z));
  }
 
- col*=1.-.19*power;
+ col*=1.-.206*power;
+ float lightness=dot(col,vec3(.2126,.7152,.0722));
+ col*=mix(vec3(.958,1.005,1.056),vec3(1.026,1.003,.982),smoothstep(.04,.72,lightness));
  col+=vec3(.53,.023,.006)*damage*power;
  if(concussion.z>0.){
  vec2 delta=v-concussion.xy;

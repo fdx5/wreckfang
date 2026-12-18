@@ -11,6 +11,8 @@ import { phantom } from "./phantom.js";
 import * as T from "three";
 import { RoundedBoxGeometry } from "three/addons/geometries/RoundedBoxGeometry.js";
 import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
+import { livery, accessories } from "./custom.js";
+import { finishAt } from "./catalog.js";
 import { paint } from "./race.js";
 
 export function texture(w, h, draw) {
@@ -30,13 +32,22 @@ const steel = 0x737982,
   rubber = 0x161517,
   chrome = 0xc2c7cb;
 // Batch rigid faces by material, maintaining independent local pivots for loose panels.
-export function vehicle(kit, id = 0, colorIndex = id, wear = null) {
+export function vehicle(
+  kit,
+  id = 0,
+  colorIndex = id,
+  wear = null,
+  equipped = {},
+) {
   const root = new T.Group(),
     shell = new T.Group(),
     parts = {},
     wheels = [];
   root.add(shell);
-  const body = paint[colorIndex],
+  const body =
+      colorIndex < 8
+        ? paint[colorIndex]
+        : new T.Color(finishAt(colorIndex).base).getHex(),
     accent = id === 0 ? 0xff5309 : 0xffb819,
     stripe = [1, 2, 4, 5].includes(colorIndex) ? carbon : 0xffecd2;
   const mats = {
@@ -825,9 +836,11 @@ export function vehicle(kit, id = 0, colorIndex = id, wear = null) {
   }
   root.userData = { guns, parts, wheels, shell, mats, wear: damage, equip };
   lamps(root, kit, id === 0);
+  if (!id && wear) livery(mats.paint, colorIndex, equipped);
   root.userData.finish = bodyFinish(mats, wear);
   tint(shell, mats, contacts[kit]?.[id ? 1 : 0]);
   equip(spec.weapon);
+  if (!id) accessories(root, spec, equipped);
   return root;
 }
 // Roll the roof edges and tuck the nose and tail inward. Apply in common

@@ -1,0 +1,127 @@
+export const payouts = [0, 1000, 500, 300, 100, 50, 50, 50, 50];
+export const specials = [
+  {
+    id: "avenger",
+    slot: "special",
+    name: "A-10 발칸포",
+    price: 10000,
+    info: "GAU-8/A · 30×173mm 열화우라늄탄 · 분당 3,900발",
+    duration: 5,
+    rate: 65,
+    mult: 3,
+    range: 164,
+  },
+  {
+    id: "swarm",
+    slot: "special",
+    name: "유도 미사일",
+    price: 15000,
+    info: "전방 목표 추적 · 4발 동시 발사",
+    duration: 0,
+    rate: 1,
+    mult: 4,
+    range: 185,
+  },
+  {
+    id: "prism",
+    slot: "special",
+    name: "쌍발 레이저포",
+    price: 15000,
+    info: "가까운 전방 차량 자동 조준 · 쌍발 연속 조사",
+    duration: 7,
+    rate: 10,
+    mult: 3,
+    range: 100,
+  },
+];
+export const groups = {
+  decal: [
+    "데칼",
+    "레이싱 체커|더블 스트라이프|플레임|그리드|사선 절개|벌집|스피드 스타|리플|타이거|피니시 라인",
+    250,
+    75,
+  ],
+  bumper: [
+    "범퍼",
+    "램 바|크로스|앵커|레일|워든|브리처|바스티온|타이탄",
+    500,
+    250,
+    "내구도",
+    6,
+  ],
+  wing: [
+    "윙",
+    "클럽|에어핀|스프린트|GT 윙|팔콘|하이 다운포스",
+    600,
+    350,
+    "접지력",
+    1,
+  ],
+  rim: ["휠", "실버|골드|러스트|블루|크림슨|화이트", 300, 100],
+  neon: ["네온", "아이스|앰버|바이올렛|라임|체리|민트", 450, 100],
+  engine: ["엔진", "스트리트|스포츠|레이스|터보", 1200, 900, "최고 속도", 2],
+  tire: ["타이어", "투어링|세미 슬릭|컴파운드|울트라", 850, 800, "접지력", 3],
+  armor: ["장갑", "알루미늄|티타늄|복합 장갑", 1200, 1200, "내구도", 25],
+  turbo: ["부스터", "인젝터|듀얼 분사|오버차지", 1100, 1100, "니트로 출력", 8],
+};
+export const parts = Object.entries(groups).flatMap(
+  ([slot, [group, names, start, step, stat, boost]]) =>
+    names
+      .split("|")
+      .map((name, n) => ({
+        slot,
+        id: slot + "-" + (n + 1),
+        level: n + 1,
+        name,
+        group,
+        price: start + step * n,
+        info: stat
+          ? stat + " +" + boost * (n + 1) + (stat === "내구도" ? "" : "%")
+          : group + " · 외관 변경",
+      })),
+);
+export const catalog = [...specials, ...parts];
+export const byId = Object.fromEntries(catalog.map((item) => [item.id, item]));
+export function stats(equip) {
+  const amount = (slot) =>
+    (byId[equip[slot]]?.level || 0) * (groups[slot][5] || 0);
+  return {
+    hp: amount("bumper") + amount("armor"),
+    grip: 1 + (amount("wing") + amount("tire")) / 100,
+    speed: 1 + amount("engine") / 100,
+    boost: 1 + amount("turbo") / 100,
+  };
+}
+export const finishes = [
+  "오리지널",
+  "글로스",
+  "그라데이션",
+  "크롬",
+  "펄",
+  "카멜레온",
+];
+export const paintCount = 8 + 5 * 72;
+export function finishAt(i) {
+  const mode = 1 + Math.floor((i - 8) / 72),
+    step = (i - 8) % 72,
+    h = (step % 18) * 20;
+  const l = [27, 43, 56, 72][Math.floor(step / 18)];
+  const tone = (h, l) => "hsl(" + h + ", 84%, " + l + "%)";
+  const base = tone(h, l),
+    end = tone(h + (mode === 5 ? 155 : 68), Math.min(78, l + 10));
+  return {
+    mode,
+    base,
+    end,
+    preview:
+      mode === 1
+        ? base
+        : mode === 3
+          ? "linear-gradient(145deg," +
+            base +
+            ",#fff 45%,#101820 65%," +
+            base +
+            ")"
+          : "linear-gradient(120deg," + base + "," + end + ")",
+  };
+}

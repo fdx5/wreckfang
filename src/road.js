@@ -41,7 +41,7 @@ export function roadSurface(track, macro, clock) {
       })
       .join("\n");
     shader.uniforms.climate = {
-      value: [0, 0.19, 0.66, 0.28, 0.37, 0.08][track.id],
+      value: [0, 0.24, 0.76, 0.28, 0.37, 0.08][track.id],
     };
     shader.uniforms.tailLamps = { value: lamps };
     shader.uniforms.lapMetres = { value: track.length };
@@ -182,6 +182,12 @@ export function roadSurface(track, macro, clock) {
  puddle=max(puddle,climate*.65*sealLine*(1.-dirt));
  if(zone==4.) puddle=max(puddle,.84*smoothstep(.54,.71,.53*field+drainage*1.15+.15*rut+.16*vSurface.w));
  tar=mix(tar,vec3(.49,.47,.405)*(.77+.4*pavement.r),stripe);
+ // Per-wheel fine tracks and wind-blown ripples fade before the pixel footprint exceeds a ridge.
+ float detailMask=1.-smoothstep(.05,.21,fwidth(s));
+ float sandRipple=sin(road.y*17.+x*4.21+2.9*field+sin(x*1.14+.47*s));
+ float trackRibs=sin(road.y*29.+7.*abs(x)+.58*grit);
+ soil*=1.+detailMask*(.134*trackRibs*rut+.091*sandRipple*(zone==5.?1.:.32)*shoulderMix);
+ tar*=.96+.13*detailMask*(pavement.g-.41);
  diffuseColor.rgb=mix(tar,soil,dirt)*(1.-.57*puddle);
  float section=mod(s,610.);
  float roof=step(.52,climate)*smoothstep(604.,615.,s)*(1.-smoothstep(2410.,2440.,s));

@@ -1396,9 +1396,16 @@ body.play {
 .guide section {
   width: min(88vw, max(540px, 69rem));
   left: 6vw;
-  max-height: 96dvh;
-  overflow: auto;
+  max-height: calc(
+    96dvh - env(safe-area-inset-top) - env(safe-area-inset-bottom)
+  );
+  display: flex;
+  flex-direction: column;
   padding: 7px 10px;
+}
+.guideBody {
+  overflow: auto;
+  overscroll-behavior: contain;
   scrollbar-color: #df662b #0b1014;
 }
 .guide section,
@@ -1424,6 +1431,19 @@ body.play {
 .guide .rows button {
   font-size: max(14px, 2rem);
   height: max(44px, 5.2rem);
+}
+.guide .rows button {
+  min-width: 100px;
+  border-left: 3px solid #89939b;
+}
+.guide .rows [aria-pressed="true"],
+.guide .rows [data-go="buttons"] {
+  color: #ffb17c;
+  background: #331e15dc;
+  border-color: var(--accent);
+}
+.guide .rows label {
+  white-space: nowrap;
 }
 .guide output {
   font-size: max(16px, 2.2rem);
@@ -1468,17 +1488,55 @@ body.play {
 }
 .guide section .menu {
   margin-top: 0;
+  flex-shrink: 0;
   min-height: 42px;
   min-width: 140px;
   font-size: max(14px, 2rem);
 }
+@media (pointer: coarse) {
+  .guide section {
+    left: max(4vw, env(safe-area-inset-left));
+    width: min(
+      92vw,
+      620px,
+      calc(
+        100vw - env(safe-area-inset-left) - env(safe-area-inset-right) - 18px
+      )
+    );
+  }
+  .guide section .menu[data-go="back"] {
+    position: absolute;
+    top: 8px;
+    right: 14px;
+    width: 124px;
+    background: #fff2db;
+    color: #141b21;
+    box-shadow: 0 0 15px #050b0f99;
+    min-height: 44px;
+    min-width: 128px;
+    justify-content: center;
+  }
+  .guide input {
+    width: 46%;
+  }
+  .guide section h2 {
+    margin-bottom: 22px;
+  }
+  .guide .tabs button {
+    min-height: 44px;
+  }
+  .guide .rows {
+    padding-bottom: 4px;
+  }
+}
 #hud.touch {
-  --panelY: max(env(safe-area-inset-bottom), 3vh, 12px);
+  --panelY: max(env(safe-area-inset-bottom), 2.2vh, 12px);
   --l: max(env(safe-area-inset-left), 3vw);
   --r: max(env(safe-area-inset-right), 3vw);
-  --h: clamp(46px, 11vh, 62px);
+  --h: clamp(44px, 9vh, 54px);
+  --padHeight: clamp(68px, 16vh, 88px);
   --top: max(env(safe-area-inset-top), 3vh);
-  --edge: calc(var(--panelY) + var(--h) * 2.36 + 13px);
+  --edge: calc(var(--panelY) + var(--h) + var(--padHeight) + 13px);
   font-size: 13px;
   -webkit-touch-callout: none;
 }
@@ -1495,15 +1553,15 @@ body.play {
 .touch .pedals {
   display: grid;
   gap: 5px;
-  grid-template-rows: var(--h) calc(var(--h) * 1.36);
+  grid-template-rows: var(--h) var(--padHeight);
   pointer-events: auto;
 }
 .touch .wheel {
-  width: min(43vw, 210px);
+  width: min(46%, 232px);
   grid-template-columns: 1fr 1.65fr 1fr;
 }
 .touch .pedals {
-  width: min(48vw, 236px);
+  width: min(51%, 242px);
   grid-template-columns: repeat(6, 1fr);
 }
 .touch #pad button,
@@ -1525,14 +1583,47 @@ body.play {
 }
 .touch #pad [data-key="steer"] {
   grid-column: 1/-1;
-  justify-content: space-between;
-  padding: 0 11%;
-  font: 900 20px KR;
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 6px;
   position: relative;
+  border-radius: 14px;
+}
+#hud.touch #pad [data-key="steer"] svg {
+  width: clamp(30px, 5vw, 40px);
+  height: 40px;
+  stroke-width: 4;
+}
+.touch.arrows #pad [data-key="steer"] button {
+  background: linear-gradient(165deg, #293742e8, #07111aeb);
+  border: 1px solid #cde2fe82;
+  border-bottom: 4px solid #96aabd98;
+  border-radius: 14px;
+}
+.touch.arrows #pad .left button:first-child,
+.touch.arrows #pad .right button:last-child {
+  color: #14191e;
+  background: linear-gradient(#ffb550, #ff6526);
+  border-color: #ffd1a0;
+  box-shadow: 0 0 16px #ff6e274d;
+}
+.touch.arrows [data-key="steer"] i {
+  display: none;
+}
+.touch:not(.arrows) [data-key="steer"] {
+  background: #07111ad9;
+  border: 1px solid #cde2fe82;
+}
+.touch:not(.arrows) #pad [data-key="steer"] button {
+  background: transparent;
+  box-shadow: none;
+  border: none;
 }
 .touch [data-key="steer"] i {
   position: absolute;
   left: 50%;
+  align-self: center;
+  pointer-events: none;
   height: 58%;
   width: 22%;
   border-radius: 6px;
@@ -1612,6 +1703,16 @@ body.play {
 .touch #pad [data-key="brake"] {
   border-bottom: 3px solid #ff6145;
 }
+.touch.slowing #pad [data-key="brake"] {
+  background: #b02c10ec;
+  border-color: #ffb288;
+  flex-direction: column;
+  gap: 1px;
+}
+.touch.slowing #pad [data-key="brake"]::before {
+  content: "자동";
+  font-size: 0.84em;
+}
 .touch #pad [data-key="gas"] {
   border-bottom: 3px solid #90f885;
 }
@@ -1621,7 +1722,7 @@ body.play {
 }
 .touch:not(.auto) .pedals {
   grid-template-columns: repeat(12, 1fr);
-  width: min(51vw, 252px);
+  width: min(54%, 252px);
 }
 .touch:not(.auto) #pad .pedals button:nth-child(-n + 4) {
   grid-column: span 3;
@@ -1633,7 +1734,7 @@ body.play {
   grid-column: 9/-1;
 }
 .touch:not(.auto) .wheel {
-  width: min(40vw, 202px);
+  width: min(44%, 232px);
 }
 @media (max-width: 375px) {
   .touch #pad button {
@@ -1698,6 +1799,14 @@ body.play {
   left: var(--l);
   width: min(36vw, 170px);
 }
+.touch #status > div:not(.bar) {
+  margin-top: 4px;
+  height: 17px;
+}
+.touch #status .bar {
+  height: 6px;
+  margin-top: 3px;
+}
 .touch #speed {
   right: var(--r);
 }
@@ -1728,7 +1837,41 @@ body.play {
 .touch #note {
   font-size: 13px;
 }
+@media (orientation: portrait) {
+  .touch #status,
+  .touch #speed {
+    top: calc(var(--top) + 68px);
+    bottom: auto;
+  }
+  .touch #status {
+    font-size: 11px;
+  }
+  .touch #turn {
+    top: calc(var(--top) + 124px);
+  }
+  .touch #start,
+  .touch #note {
+    top: calc(var(--top) + 172px);
+  }
+  .touch #map {
+    bottom: calc(var(--edge) + 56px);
+  }
+  .touch #warning {
+    bottom: auto;
+    left: var(--l);
+    top: calc(var(--top) + 136px);
+    transform: skew(-8deg);
+  }
+}
 @media (orientation: landscape) {
+  .touch .wheel,
+  .touch:not(.auto) .wheel {
+    width: min(33%, 232px);
+  }
+  .touch .pedals,
+  .touch:not(.auto) .pedals {
+    width: min(34%, 242px);
+  }
   .touch #status,
   .touch #speed {
     top: var(--top);
@@ -1790,6 +1933,30 @@ body.play {
   }
 }
 @media (pointer: coarse) and (orientation: landscape) {
+  .garage section {
+    width: 40vw;
+    left: max(4vw, env(safe-area-inset-left));
+  }
+  .garage section > small,
+  .garage section h2,
+  .garage .drag {
+    display: none;
+  }
+  .home nav {
+    top: 42%;
+  }
+  .home nav button {
+    height: 8.35dvh;
+    font-size: clamp(15px, 4.5vh, 24px);
+  }
+  .home aside .tool {
+    width: 44px;
+    height: 44px;
+  }
+  .home aside .tool svg {
+    width: 20px;
+    height: 20px;
+  }
   .pause section .menu,
   .options section .menu,
   .options .rows label {
@@ -1810,5 +1977,46 @@ body.play {
   .pause section .menu,
   .options section .menu {
     min-width: 160px;
+  }
+}
+@media (pointer: coarse) {
+  .garage .roster button {
+    font-size: clamp(12px, 1.7vw, 16px);
+    min-height: clamp(31px, 5.3vh, 44px);
+  }
+  .garage .paints button {
+    min-height: clamp(31px, 5vh, 42px);
+  }
+  .garage .spec {
+    font-size: clamp(11px, 1.45vw, 15px);
+    white-space: normal;
+  }
+  .garage .signature {
+    padding: 6px;
+    font-size: clamp(11px, 1.55vw, 15px);
+  }
+  .garage section .menu[data-go="back"] {
+    min-height: 38px;
+    min-width: 138px;
+    font-size: 14px;
+    margin-top: 1.5rem;
+  }
+}
+@media (pointer: coarse) and (max-height: 365px) {
+  .garage .spec {
+    line-height: 1.25;
+  }
+  .garage .paints {
+    margin: 6px 0;
+  }
+}
+@media (pointer: coarse) and (max-aspect-ratio: 3/4) {
+  .garage section {
+    width: 90vw;
+    left: 5vw;
+    bottom: max(2%, env(safe-area-inset-bottom));
+  }
+  .garage .roster button {
+    font-size: 14px;
   }
 }

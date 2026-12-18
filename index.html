@@ -74,9 +74,19 @@
           <button data-key="look">후방</button>
           <button data-key="drift" id="slide">↑ 드리프트</button>
           <button data-key="center" aria-label="조준점 중앙 복귀">중앙</button>
-          <button data-key="steer" aria-label="좌우 조향">
-            <span>❮</span><i></i><span>❯</span>
-          </button>
+          <div data-key="steer" role="group" aria-label="좌우 조향">
+            <button aria-label="왼쪽으로 조향">
+              <svg viewBox="0 0 32 32" aria-hidden="true">
+                <path d="M20 5 9 16l11 11" />
+              </svg>
+            </button>
+            <i></i>
+            <button aria-label="오른쪽으로 조향">
+              <svg viewBox="0 0 32 32" aria-hidden="true">
+                <path d="M12 5l11 11-11 11" />
+              </svg>
+            </button>
+          </div>
         </div>
         <div class="pedals">
           <button data-key="brake">제동</button>

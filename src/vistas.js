@@ -1,0 +1,297 @@
+import * as T from "three";
+import { scans, reducedRock, stoneMaterial } from "./scenery.js";
+const { sin, cos, PI } = Math;
+const seed = (i) => Math.abs(sin(i * 7.233 + 4.274) * 7832.575) % 1;
+// Fill the industrial valley with a skyline that has real depth. Each type
+// shares a mesh, regardless of the number of districts visible from the road.
+export function districts(scene, track, clock, stacks, noise) {
+  const coast = track.id === 5;
+  if (!coast && track.id !== 1) return;
+  const rows = [[], [], [], []];
+  const placed = [];
+  const material = new T.MeshLambertMaterial();
+  material.onBeforeCompile = (s) => {
+    s.uniforms.weatherMap = { value: noise };
+    s.uniforms.localTime = clock;
+    s.vertexShader =
+      "varying vec3 site; varying vec2 panelSize; varying vec2 tex;\n" +
+      s.vertexShader.replace(
+        "#include <begin_vertex>",
+        `
+  #include <begin_vertex>
+  site=(instanceMatrix*vec4(position,1.)).xyz;
+  panelSize=vec2(length(instanceMatrix[0].xyz),length(instanceMatrix[1].xyz));
+  tex=uv;
+ `,
+      );
+    s.fragmentShader =
+      "varying vec3 site; varying vec2 panelSize; varying vec2 tex;uniform sampler2D weatherMap;uniform float localTime;\n" +
+      s.fragmentShader.replace(
+        "#include <opaque_fragment>",
+        `
+   float rust=texture2D(weatherMap,vec2(dot(site.xz,vec2(.123,.086)),site.y*.033)).r;
+   float vertical=1.-abs(inverseTransformDirection(normal,viewMatrix).y);
+   outgoingLight*=.58+.57*smoothstep(.04,.32,rust)+.28*smoothstep(.1,.83,tex.y);
+   float span=max(fwidth(site.y),.001);
+   if(${coast ? "false" : "true"} && panelSize.x>5. && panelSize.y>5. && vertical>.7){
+      vec2 q=tex*max(vec2(1.),floor(panelSize/vec2(2.28,3.51)));
+      vec2 frame=abs(fract(q)-.5);
+      float intensity=fract(37.23*fract(dot(floor(q),vec2(.31,.156))));
+      float border=max(frame.x,frame.y*1.5);
+      outgoingLight*=.73+.27*smoothstep(.26,.38,border);
+      outgoingLight*=.81+.19*smoothstep(.026,.088,fract(tex.y*panelSize.y*.289));
+      float window=(1.-smoothstep(.265,.315,border))*(1.-smoothstep(.48,1.9,span));
+      outgoingLight=mix(outgoingLight,vec3(.015,.027,.046)+vec3(1.9,.73,.21)*step(.83,intensity),window);
+   }
+   if(panelSize.y>11. && panelSize.x<5.){
+     float seam=abs(fract(site.y*.32)-.5);
+     outgoingLight*=1.-.52*(1.-smoothstep(.018,.052,seam))*(1.-smoothstep(.1,.7,span));
+   }
+   if(vColor.r>.96&&vColor.g<.24)outgoingLight+=vec3(4.,.29,.025)*smoothstep(-.48,.12,sin(localTime*3.9+site.x*.21));
+   #include <opaque_fragment>
+ `,
+      );
+  };
+  const point = new T.Object3D();
+  function prop(type, x, y, z, w, h, d, color, yaw = 0, tilt = 0) {
+    point.position.set(x, y, z);
+    point.rotation.set(0, yaw, tilt, "YXZ");
+    point.scale.set(w, h, d);
+    point.updateMatrix();
+    rows[type].push([point.matrix.clone(), new T.Color(color)]);
+  }
+  const tank = (x, y, z, w, h, color) => prop(1, x, y, z, w, h, w, color);
+  const deck = (x, y, z, w, h, d, color, angle = 0) =>
+    prop(0, x, y, z, w, h, d, color, angle);
+  const metal = 0x4a4d54,
+    steel = 0x948676;
+  for (let i = 0; i < track.length; i += coast ? 47 : 24) {
+    for (const side of [-1, 1]) {
+      const k = i + side * 322;
+      const p = track.roadside(
+        i,
+        side * (coast ? 65 + seed(k) * 96 : 44 + seed(k) * 105),
+      );
+      const { x, z } = p;
+      let nearest = Infinity;
+      for (let j = 0; j < track.length; j += 8) {
+        const q = track.frames[j].p;
+        nearest = Math.min(nearest, (q.x - x) ** 2 + (q.z - z) ** 2);
+      }
+      if (
+        nearest < 38 ** 2 ||
+        placed.some(
+          (q) => (x - q.x) ** 2 + (z - q.z) ** 2 < (coast ? 47 : 25) ** 2,
+        )
+      )
+        continue;
+      placed.push(p);
+      const y = track.at(i).p.y,
+        a = seed(k + 9) * PI;
+      if (coast) {
+        // An archipelago of sea stacks with alternating lookout towers.
+        if (seed(k + 4) < 0.46) continue;
+        const h = 6 + seed(k + 20) * 21;
+        for (let j = 0; j < 7; j++) {
+          const top = h * (1 - j * 0.112),
+            r = 10 + seed(k + j) * 11;
+          prop(
+            3,
+            x + sin(j * 2.4) * j * 2.3,
+            -6,
+            z + cos(j * 2.4) * j * 2.3,
+            r / 2.51,
+            (top + 6) / 1.872,
+            r * 0.41,
+            0xe5dbcb,
+            a + j,
+          );
+        }
+        if (placed.length % 3 === 0) {
+          prop(2, x, h + 3, z, 6, 18, 6, 0xfaf4db);
+          tank(x, h + 8, z, 4.1, 2.1, 0xc63519);
+          tank(x, h + 12, z, 5.4, 0.55, metal);
+          tank(x, h + 13, z, 3.1, 1.6, 0x23374b);
+          prop(2, x, h + 14.5, z, 4.8, 1.5, 4.8, 0xc63519);
+          tank(x, h + 15.7, z, 0.63, 0.55, 0xff4517);
+        }
+        continue;
+      }
+      const h = y + 8 + seed(k + 7) * 21;
+      const patina = [0x69635e, 0x8f5e48, 0x474544, 0x686469][
+        placed.length % 4
+      ];
+      deck(
+        x,
+        h - 4 - (h + 39) * 0.5,
+        z,
+        16 + 5 * seed(k),
+        h + 39,
+        17,
+        patina,
+        a,
+      );
+      deck(x, h - 4, z, 21, 0.56, 18, metal, a);
+      for (let j = -1; j <= 1; j++) {
+        const px = x + cos(a) * j * 6,
+          pz = z - sin(a) * j * 6,
+          top = h + seed(k + j * 9) * 23;
+        tank(px, (h + top) * 0.5 - 2, pz, 2.5, top - h + 4, j ? steel : patina);
+        for (const d of [0, 2.8, 5.6]) tank(px, top - d, pz, 3.26, 0.45, metal);
+        if (!j) {
+          tank(px, top - 1.45, pz, 2.56, 1.96, 0xca4c28);
+          tank(px, top + 0.37, pz, 0.68, 0.49, 0xff3811);
+          if (placed.length % 3 === 1)
+            stacks.push(new T.Vector3(px, top + 0.75, pz));
+        }
+      }
+      for (const side of [-1, 1]) {
+        const dx = side * 11.2 * sin(a),
+          dz = side * 11.2 * cos(a);
+        prop(1, x + dx, h - 7, z + dz, 1.1, 26, 1.1, 0x9f522d, a, PI * 0.5);
+        for (const j of [-1, 1])
+          deck(
+            x + dx + j * 9 * cos(a),
+            h / 2 - 19,
+            z + dz - j * 9 * sin(a),
+            0.6,
+            h + 31,
+            0.62,
+            metal,
+            a,
+          );
+      }
+    }
+  }
+  if (!coast) deck(298, -27, -120, 1970, 2, 1970, 0x6b4b36);
+  const shapes = [
+    new T.BoxGeometry(),
+    new T.CylinderGeometry(0.5, 0.5, 1, 9),
+    new T.CylinderGeometry(0.23, 0.5, 1, 8),
+  ];
+  rows.forEach((list, j) => {
+    if (!list.length) {
+      shapes[j]?.dispose();
+      return;
+    }
+    if (j === 3) shapes[j] = reducedRock("granite", scans.granite);
+    const surface =
+      j === 3 ? stoneMaterial("granite", 0xc2a788, 0.82, 1.35) : material;
+    if (j === 3)
+      surface.onBeforeCompile = (s) => {
+        s.vertexShader =
+          "varying vec3 rockPos;\n" +
+          s.vertexShader.replace(
+            "#include <begin_vertex>",
+            "#include <begin_vertex>\nrockPos=(instanceMatrix*vec4(position,1.)).xyz;",
+          );
+        s.fragmentShader =
+          "varying vec3 rockPos;\n" +
+          s.fragmentShader.replace(
+            "#include <map_fragment>",
+            `
+       #include <map_fragment>
+       vec3 mottling=texture2D(map,rockPos.xz*.131+rockPos.y*.074).rgb;
+       float ledge=inverseTransformDirection(normalize(vNormal),viewMatrix).y;
+       diffuseColor.rgb*=.51+1.63*mottling;
+       diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.026,.12,.037)*(.53+mottling.r*2.),smoothstep(.24,.77,ledge+.41*mottling.r)*smoothstep(-1.,4.,rockPos.y));
+       diffuseColor.rgb*=.41+.59*smoothstep(-2.8,-.84,rockPos.y+mottling.g*.81);
+     `,
+          );
+      };
+    const mesh = new T.InstancedMesh(shapes[j], surface, list.length);
+    list.forEach(([matrix, color], i) => {
+      mesh.setMatrixAt(i, matrix);
+      mesh.setColorAt(i, color);
+    });
+    scene.add(mesh);
+  });
+}
+
+// Scatter foliage in triangle coordinates, so the trunks stay planted even
+// where the crest breaks into small spurs. One cutout draw for the entire valley.
+export function canopy(group, track, positions, indices, map) {
+  const snowy = track.id === 3,
+    coast = track.id === 5;
+  if (track.id < 2) return;
+  const root = [],
+    uv = [],
+    size = [],
+    index = [];
+  const a = new T.Vector3(),
+    b = new T.Vector3(),
+    c = new T.Vector3();
+  for (let i = 0; i < indices.length; i += 3) {
+    if (seed(i + 7) > 0.29) continue;
+    a.fromArray(positions, indices[i] * 3);
+    b.fromArray(positions, indices[i + 1] * 3);
+    c.fromArray(positions, indices[i + 2] * 3);
+    const point = a
+      .clone()
+      .lerp(b, seed(i + 1))
+      .lerp(c, seed(i + 9) * 0.75);
+    if (
+      point.y < (coast ? 0.4 : -5) ||
+      point.y > (snowy ? 42 : coast ? 84 : 106)
+    )
+      continue;
+    const area = b.sub(a).cross(c.sub(a));
+    if (Math.abs(area.y) < 0.46 * area.length() || Math.abs(area.y) < 10)
+      continue;
+    const h = (coast ? 3.2 : 6) * (1 + 1.7 * seed(i + 20));
+    const k = root.length / 3;
+    for (const [x, y] of [
+      [0, 0],
+      [1, 0],
+      [1, 1],
+      [0, 1],
+    ]) {
+      root.push(point.x, point.y - h * 0.135, point.z);
+      const flip = seed(i) > 0.5 ? 1 - x : x;
+      uv.push(
+        (coast ? 830 + flip * 420 : 441 + flip * 349) / 1254,
+        1 - (414 - y * 411) / 1254,
+      );
+      size.push((x - 0.5) * h * (coast ? 1.1 : 0.67), y * h, y, seed(i + 13));
+    }
+    index.push(k, k + 1, k + 2, k, k + 2, k + 3);
+  }
+  const g = new T.BufferGeometry();
+  g.setIndex(index);
+  for (const [key, values, n] of [
+    ["position", root, 3],
+    ["uv", uv, 2],
+    ["offset", size, 4],
+  ])
+    g.setAttribute(key, new T.Float32BufferAttribute(values, n));
+  const mat = new T.MeshBasicMaterial({
+    map,
+    alphaTest: 0.4,
+    alphaToCoverage: true,
+    side: T.DoubleSide,
+  });
+  mat.onBeforeCompile = (s) => {
+    s.vertexShader =
+      "attribute vec4 offset;varying vec2 tones;\n" +
+      s.vertexShader.replace(
+        "#include <begin_vertex>",
+        `
+   vec3 right=normalize(vec3(viewMatrix[0][0],0.,viewMatrix[2][0]));
+   vec3 transformed=position+right*offset.x+vec3(0.,offset.y,0.);
+   tones=offset.zw;
+   `,
+      );
+    s.fragmentShader =
+      "varying vec2 tones;\n" +
+      s.fragmentShader.replace(
+        "#include <map_fragment>",
+        `
+   #include <map_fragment>
+   float top=tones.x;
+   diffuseColor.rgb*=mix(vec3(.12,.18,.29),vec3(.94,1.03,.89),top)*(.63+tones.y*.88);
+   ${snowy ? "diffuseColor.rgb+=vec3(.45,.63,.84)*top*smoothstep(.016,.074,diffuseColor.g);" : ""}
+   `,
+      );
+  };
+  group.add(new T.Mesh(g, mat));
+}

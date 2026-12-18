@@ -115,6 +115,9 @@ export function terrainBatch(track) {
             ? textures.local.map
             : textures.rocks_ground_05.map,
       };
+      shader.uniforms.forestRock = {
+        value: track.id === 2 || track.id === 4 ? 1 : 0,
+      };
       shader.uniforms.strata = { value: track.id === 0 ? 1 : 0.36 };
       shader.uniforms.polarRock = { value: track.id === 3 ? 1 : 0 };
       shader.vertexShader =
@@ -128,7 +131,7 @@ export function terrainBatch(track) {
        `,
         );
       shader.fragmentShader =
-        "uniform sampler2D cliffMap;uniform float strata,polarRock;varying vec3 rockCoord;varying float bankHeight;\n" +
+        "uniform sampler2D cliffMap;uniform float strata,polarRock,forestRock;varying vec3 rockCoord;varying float bankHeight;\n" +
         shader.fragmentShader.replace(
           "#include <map_fragment>",
           `
@@ -143,7 +146,18 @@ export function terrainBatch(track) {
          if(polarRock>.5)noise*=.52;
          float ridge=smoothstep(.65,1.,sin(h*4.+sin(h*1.6)+noise.g*2.));
          float grain=texture2D(cliffMap,p*2.31).r*(polarRock>.5?.52:1.);
-         float layer=.73+.41*smoothstep(-1.,.72,sin(h*1.44+noise.r));
+         // Warp strata across adjacent scans instead of painting parallel lines on each rock.
+         vec2 flow=rockCoord.xz*.034+vec2(h*.006,-h*.003);
+         vec3 fractured=texture2D(cliffMap,flow+noise.rg*.094).rgb;
+         float bed=h+sin(dot(rockCoord.xz,vec2(.32,.175)))+1.15*fractured.g+noise.r*.6;
+         float layer=.71+.54*smoothstep(-.93,.69,sin(bed*1.44+grain*2.));
+         float cavities=smoothstep(.016,.31,noise.g*.83+fractured.r*.49);
+         diffuseColor.rgb*=mix(vec3(.43,.46,.55),vec3(1.26,1.17,1.12),cavities);
+         if(forestRock>.5){
+            float slope=inverseTransformDirection(normalize(vNormal),viewMatrix).y;
+            float moss=smoothstep(.39,.93,.67*slope+noise.g+fractured.r*1.55+.34*grain);
+            diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.033,.077,.024)*(.64+.83*cavities+1.9*grain),moss);
+         }
          diffuseColor.rgb*=mix(vec3(1.),vec3(layer,layer*.89,layer*.84),strata);
          diffuseColor.rgb*=.62+.33*smoothstep(.06,1.58,bankHeight);
          diffuseColor.rgb*=clamp(.54+1.39*noise.r+.49*grain-.16*ridge,.42,1.92);
@@ -153,7 +167,8 @@ export function terrainBatch(track) {
            float depth=clamp(.19+diffuseColor.g*2.+.52*noise.b-.16*ridge,.0,1.);
            vec3 ice=mix(vec3(.013,.073,.148),vec3(.22,.6,.76),depth);
            // Irregular deep inclusions along the stress direction of the ice.
-           float stress=rockCoord.x*.813+rockCoord.z*.67+h*.29+sin(h*.83+grain)*.81+noise.r*.94;
+           float stress=rockCoord.x*.813+rockCoord.z*.67+h*.29+sin(h*.83+grain)*.81+noise.r*.94+fractured.r*3.4;
+           ice*=mix(vec3(.27,.52,.76),vec3(1.15,1.22,1.18),smoothstep(.13,.46,.66*fractured.g+.84*noise.g+grain));
            float crack=abs(sin(stress*1.24));
            float seam=1.-smoothstep(.012,.055+fwidth(stress),crack);
            float blue=exp(-2.7*crack)*(.3+.7*ridge);
@@ -161,10 +176,23 @@ export function terrainBatch(track) {
            ice+=vec3(.09,.19,.24)*seam;
            float snow=smoothstep(.12,.59,ledge+noise.g*.89+grain*.42-.16*blue);
            diffuseColor.rgb=mix(ice,vec3(.61,.83,.95),max(cap,snow))*(.57+.52*grain+.28*noise.g-.079*ridge);
-           diffuseColor.rgb*=.67+.36*smoothstep(.01,.85,bankHeight);
+           diffuseColor.rgb*=.57+.44*smoothstep(.01,.85,bankHeight);
          }
        `,
         );
+      shader.fragmentShader = shader.fragmentShader.replace(
+        "#include <normal_fragment_maps>",
+        `
+        #include <normal_fragment_maps>
+        // A secondary world-scale bump keeps detail on the larger cliff instances.
+        vec3 sx=dFdx(-vViewPosition), sy=dFdy(-vViewPosition);
+        vec3 ax=cross(sy,normal), ay=cross(normal,sx);
+        float det=dot(sx,ax);
+        float fineHeight=(grain*.021+noise.g*.045+fractured.r*.074)*(1.-smoothstep(20.,77.,length(vViewPosition)));
+        vec3 gradient=dFdx(fineHeight)*ax+dFdy(fineHeight)*ay;
+        normal=normalize(normal-sign(det)*gradient/max(1e-5,abs(det)));
+      `,
+      );
     };
   }
   return (group) => {

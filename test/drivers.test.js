@@ -74,7 +74,11 @@ test("Guest allocation, ID sign-in, sessions, replay-safe saves, podium and hist
   ]);
   await call("login", { handle: "ABC" }, "", 400);
   await call("login", { handle: "Guest001" }, "", 400);
-  const member = await call("login", { handle: "서울레이서" });
+  const member = await call("login", {
+    handle: "서울레이서",
+    register: true,
+    password: "pass123!",
+  });
   const state = {
     kit: 1,
     color: 1,
@@ -149,10 +153,24 @@ test("Guest allocation, ID sign-in, sessions, replay-safe saves, podium and hist
   await call("save", { state, handle: member.handle }, guests[0].cookie, 401);
   await call("logout", {}, member.cookie);
   assert.ok(!(await call("session", undefined, member.cookie)).handle);
-  const again = await call("login", { handle: member.handle });
+  const again = await call("login", {
+    handle: member.handle,
+    password: "pass123!",
+  });
   assert.equal(again.state.records[1].race, 180);
   assert.equal(again.state.wins, 4);
   assert.deepEqual(again.state.cup, state.cup);
+  const touchState = { ...state, buttons: false, assist: false };
+  await call("save", { state: touchState, handle: again.handle }, again.cookie);
+  const savedTouch = (await call("session", undefined, again.cookie)).state;
+  assert.equal(savedTouch.buttons, false);
+  assert.equal(savedTouch.assist, false);
+  await call(
+    "save",
+    { state: { ...state, buttons: "yes" }, handle: again.handle },
+    again.cookie,
+    400,
+  );
   for (let course = 3; course <= 5; course++) {
     await call(
       "save",
@@ -171,6 +189,43 @@ test("Guest allocation, ID sign-in, sessions, replay-safe saves, podium and hist
     assert.equal(saved.runs.length, 1);
     assert.equal(saved.runs[0].course, course);
   }
+  const { handle, cookie } = again;
+  assert.equal((await call("session", undefined, cookie)).gold, 0);
+  let total = 0;
+  for (const [index, reward] of [
+    1000, 500, 300, 100, 50, 50, 50, 50,
+  ].entries()) {
+    const r = race(100 + index, 60000);
+    r.color = 367;
+    r.place = index + 1;
+    r.standings.forEach((v, i) => {
+      v.kit = (i + 9 - index) % 8;
+      v.ms = 180000 + 100 * (i - index);
+    });
+    await call(
+      "start",
+      { handle, id: r.id, course: r.course, kit: r.kit },
+      cookie,
+    );
+    await db.execute("UPDATE wf_starts SET started=unixepoch()-181");
+    const body = { handle, state: { ...state, color: 367 }, race: r };
+    const result = await call("save", body, cookie);
+    total += reward;
+    assert.equal(result.gold, total);
+    assert.equal(result.reward, reward);
+    assert.equal((await call("save", body, cookie)).reward, 0);
+  }
+  assert.equal((await call("session", undefined, cookie)).state.color, 367);
+  const early = race(120, 60000);
+  await call(
+    "start",
+    { handle, id: early.id, course: early.course, kit: early.kit },
+    cookie,
+  );
+  assert.equal(
+    (await call("save", { handle, state, race: early }, cookie)).reward,
+    0,
+  );
 });
 test("Finishers keep rolling with fixed times and the rest of the pack can finish", () => {
   for (let track = 0; track < 6; track++) {

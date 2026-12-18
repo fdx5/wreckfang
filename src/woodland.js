@@ -202,33 +202,40 @@ export function woodland(track, pack, clock) {
     m.onBeforeCompile = (s) => {
       s.uniforms.windTime = clock;
       s.vertexShader =
-        "uniform float windTime;\n" +
+        "uniform float windTime;varying vec2 growth;\n" +
         s.vertexShader.replace(
           "#include <begin_vertex>",
           `
        #include <begin_vertex>
+       growth=vec2(fract(dot(instanceMatrix[3].xz,vec2(.193,.337))),clamp(position.y*.057,0.,1.));
        float wave=windTime*1.45+instanceMatrix[3].x*.29+instanceMatrix[3].z*.099;
        transformed.x+=sin(wave+position.z*.38)*position.y*${small ? ".097" : ".0039"};
        transformed.y+=sin(wave*1.57+position.x*.63)*length(position.xz)*.024;
      `,
         );
-      s.fragmentShader = s.fragmentShader
-        .replace(
-          "#include <normal_fragment_begin>",
-          `
+      s.fragmentShader =
+        "varying vec2 growth;\n" +
+        s.fragmentShader
+          .replace(
+            "#include <normal_fragment_begin>",
+            `
        #include <normal_fragment_begin>
        normal=normalize(normal*.46+mat3(viewMatrix)*vec3(0.,.8,0.));
      `,
-        )
-        .replace(
-          "#include <opaque_fragment>",
-          `
-       outgoingLight+=diffuseColor.rgb*vec3(.28,.23,.17);
+          )
+          .replace(
+            "#include <opaque_fragment>",
+            `
+       vec3 palette=mix(vec3(.56,.84,.82),vec3(1.13,1.01,.64),growth.x);
+       outgoingLight*=palette*mix(${small ? ".83" : ".52"},1.19,growth.y);
+       outgoingLight+=diffuseColor.rgb*vec3(.17,.21,.12);
+       float transmission=pow(max(0.,dot(normalize(-vViewPosition),directionalLights[0].direction)),4.);
+       outgoingLight+=diffuseColor.rgb*vec3(1.52,1.34,.49)*transmission;
        float rim=pow(1.-max(dot(normal,normalize(vViewPosition)),0.),3.);
        outgoingLight+=diffuseColor.rgb*rim*vec3(.54,.47,.23);
        #include <opaque_fragment>
      `,
-        );
+          );
     };
     return m;
   }

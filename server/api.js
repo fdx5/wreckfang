@@ -3,14 +3,22 @@ import { createHash, randomBytes } from "node:crypto";
 import { readFileSync, mkdirSync } from "node:fs";
 import { restoreKeys } from "../src/controls.js";
 
+import {
+  requireValid,
+  stmt,
+  signIn,
+  sessionQuery,
+  inventory,
+  walletQueries,
+  trade,
+} from "./accounts.js";
+import { paintCount, payouts } from "../src/catalog.js";
 const schema = readFileSync("server/schema.sql", "utf8");
 const digest = (s) => createHash("sha256").update(s).digest("hex");
 const sessionAge = 60 * 60 * 24 * 30;
-function requireValid(ok, status = 400) {
-  if (!ok) throw Object.assign(new Error("Invalid request"), { status });
-}
+
 const integer = (n, low, high) => Number.isInteger(n) && n >= low && n <= high;
-const stmt = (sql, ...args) => ({ sql, args });
+
 function settings(s) {
   requireValid(s && typeof s === "object");
   const result = { keys: restoreKeys(s.keys) };
@@ -18,7 +26,7 @@ function settings(s) {
     music: 100,
     sfx: 100,
     kit: 7,
-    color: 7,
+    color: paintCount - 1,
     course: 5,
     quality: 3,
     aimSpeed: 160,
@@ -30,6 +38,11 @@ function settings(s) {
     result[k] = s[k];
   }
   for (const k of ["mute", "shake", "automatic"]) {
+    requireValid(typeof s[k] === "boolean");
+    result[k] = s[k];
+  }
+  for (const k of ["buttons", "assist"]) {
+    if (s[k] === undefined) continue;
     requireValid(typeof s[k] === "boolean");
     result[k] = s[k];
   }
@@ -50,7 +63,7 @@ function raceRow(id, r) {
     typeof r.id === "string" &&
       /^[a-f0-9-]{32,36}$/.test(r.id) &&
       integer(r.kit, 0, 7) &&
-      integer(r.color, 0, 7) &&
+      integer(r.color, 0, paintCount - 1) &&
       integer(r.course, 0, 5) &&
       integer(r.place, 1, 8) &&
       typeof r.cup === "boolean" &&
@@ -69,6 +82,10 @@ function raceRow(id, r) {
         (v) => integer(v.kit, 0, 7) && integer(v.ms, 1, 259200000),
       ),
   );
+  requireValid(
+    new Set(r.standings.map((v) => v.kit)).size === 8 &&
+      r.standings.every((v, i) => !i || v.ms >= r.standings[i - 1].ms),
+  );
   const ms = r.laps.reduce((a, b) => a + b, 0);
   requireValid(
     r.standings[r.place - 1].kit === r.kit &&
@@ -81,7 +98,7 @@ function raceRow(id, r) {
     r.id,
     r.course,
     r.kit,
-    r.color,
+    r.color < 8 ? r.color : 0,
     +r.cup,
     r.place,
     r.standings[r.place - 1].ms,
@@ -106,6 +123,12 @@ export async function initializeSchema(db) {
     .split(";")
     .map((v) => v.trim())
     .filter(Boolean);
+  // A wallet is created in the same transaction as every new account. Only
+  // pre-store drivers lack one. The primary key makes redeploys idempotent.
+  statements.push(
+    "INSERT OR IGNORE INTO wf_accounts(driver_id,gold) SELECT id,0 FROM wf_drivers WHERE guest=1",
+    "INSERT OR IGNORE INTO wf_accounts(driver_id,gold) SELECT id,1000 FROM wf_drivers WHERE guest=0",
+  );
   // SQLite cannot widen a CHECK in place. Copy inside one transaction,
   // including rowids used to break ties in the history. An error rolls back.
   const existing = await db.execute(
@@ -115,7 +138,7 @@ export async function initializeSchema(db) {
     const create = statements.find((s) =>
       s.startsWith("CREATE TABLE IF NOT EXISTS wf_races"),
     );
-    await db.batch(
+    const migration = await db.batch(
       [
         "ALTER TABLE wf_races RENAME TO wf_races_pre6",
         create,
@@ -125,11 +148,18 @@ export async function initializeSchema(db) {
       ],
       "write",
     );
-  } else await db.batch(statements, "write");
+    reportGrant(migration);
+  } else reportGrant(await db.batch(statements, "write"));
+}
+function reportGrant(rows) {
+  if (process.env.RENDER)
+    console.log(
+      "Store migration: " +
+        rows.at(-1).rowsAffected +
+        " existing members credited 1000 G each",
+    );
 }
 
-const sessionQuery = `SELECT d.* FROM wf_sessions s JOIN wf_drivers d ON s.driver_id=d.id
- WHERE token_hash=? AND expires_at>unixepoch()`;
 async function records(db, driver, data) {
   requireValid(driver, 401);
   requireValid(
@@ -170,13 +200,14 @@ async function records(db, driver, data) {
   return { runs: result.rows.slice(0, 8), more: result.rows.length > 8 };
 }
 async function profile(db, d) {
-  const [best] = await db.batch(
+  const [best, ...wallet] = await db.batch(
     [
       stmt(
         `SELECT course,min(finish_ms) AS race,min(min(lap1_ms,lap2_ms,lap3_ms)) AS lap,
     sum(place=1) AS wins FROM wf_races WHERE driver_id=? GROUP BY course`,
         d.id,
       ),
+      ...walletQueries(d.id),
     ],
     "read",
   );
@@ -189,6 +220,7 @@ async function profile(db, d) {
   return {
     handle: d.handle,
     guest: !!d.guest,
+    ...inventory(wallet),
     state: {
       ...JSON.parse(d.settings),
       cup: JSON.parse(d.championship),
@@ -253,49 +285,14 @@ export function api(db, secure = false) {
         const limit = attempts.get(ip) || { n: 0, until: now + 60000 };
         attempts.set(ip, limit);
         requireValid(++limit.n <= 40, 429);
-        const guest = data.guest === true;
-        const name =
-          typeof data.handle === "string"
-            ? data.handle.trim().normalize("NFC")
-            : "";
-        if (!guest)
-          requireValid(
-            /^[\p{L}\p{N}_-]{4,24}$/u.test(name) &&
-              !/^guest[0-9]+$/i.test(name),
-          );
         const raw = randomBytes(32).toString("hex");
-        const hash = digest(raw);
-        const queries = [
-          stmt(
-            "DELETE FROM wf_sessions WHERE expires_at<=unixepoch() OR token_hash=?",
-            digest(token || ""),
-          ),
-        ];
-        if (guest)
-          queries.push(
-            "UPDATE wf_sequence SET value=value+1 WHERE name='guest'",
-          );
-        const expression = guest
-          ? "(SELECT printf('Guest%03d',value) FROM wf_sequence WHERE name='guest')"
-          : "?";
-        const args = guest ? [] : [name];
-        queries.push(
-          stmt(
-            `INSERT INTO wf_drivers(handle,guest) VALUES(${expression},?) ON CONFLICT(handle) DO UPDATE SET last_seen=unixepoch()`,
-            ...args,
-            +guest,
-          ),
-          stmt(
-            `INSERT INTO wf_sessions(token_hash,driver_id,expires_at) SELECT ?,id,unixepoch()+? FROM wf_drivers WHERE handle=${expression}`,
-            hash,
-            sessionAge,
-            ...args,
-          ),
-          stmt(sessionQuery, hash),
+        const driver = await signIn(
+          db,
+          data,
+          digest(raw),
+          digest(token || ""),
+          sessionAge,
         );
-        // libSQL write batch is atomic, including guest allocation and the new cookie.
-        const rows = await db.batch(queries, "write");
-        const driver = rows.at(-1).rows[0];
         const value = await profile(db, driver);
         cookie(raw, sessionAge);
         return send(value);
@@ -311,9 +308,32 @@ export function api(db, secure = false) {
       const driver = token
         ? (await db.execute(stmt(sessionQuery, digest(token)))).rows[0]
         : null;
+      if (driver && !driver.guest && !driver.protected) {
+        if (path === "session") return send({ legacy: driver.handle });
+        requireValid(false, 401);
+      }
       if (path === "session")
         return send(driver ? await profile(db, driver) : {});
       requireValid(driver && driver.handle === data.handle, 401);
+      if (path === "shop") return send(await trade(db, driver.id, data));
+      if (path === "start") {
+        requireValid(
+          typeof data.id === "string" &&
+            /^[a-f0-9]{32}$/.test(data.id) &&
+            integer(data.course, 0, 5) &&
+            integer(data.kit, 0, 7),
+        );
+        await db.execute(
+          stmt(
+            "INSERT OR REPLACE INTO wf_starts(driver_id,race_id,course,kit) VALUES(?,?,?,?)",
+            driver.id,
+            data.id,
+            data.course,
+            data.kit,
+          ),
+        );
+        return send({ ok: true });
+      }
       if (path === "records") return send(await records(db, driver, data));
       requireValid(path === "save", 404);
       const queries = [
@@ -324,8 +344,37 @@ export function api(db, secure = false) {
           driver.id,
         ),
       ];
-      if (data.race) queries.push(raceRow(driver.id, data.race));
-      await db.batch(queries, "write");
+      if (data.race) {
+        const r = data.race;
+        queries.push(
+          raceRow(driver.id, r),
+          stmt(
+            `UPDATE wf_accounts SET gold=gold+? WHERE driver_id=? AND changes()=1 AND EXISTS
+          (SELECT 1 FROM wf_starts WHERE driver_id=? AND race_id=? AND course=? AND kit=?
+            AND unixepoch()-started>=? AND unixepoch()-started<86400)`,
+            payouts[r.place],
+            driver.id,
+            driver.id,
+            r.id,
+            r.course,
+            r.kit,
+            Math.max(49, Math.floor(r.laps.reduce((a, b) => a + b) / 1000) - 4),
+          ),
+          stmt(
+            "SELECT gold,changes() AS paid FROM wf_accounts WHERE driver_id=?",
+            driver.id,
+          ),
+        );
+      }
+      const rows = await db.batch(queries, "write");
+      if (data.race) {
+        const { gold, paid } = rows.at(-1).rows[0];
+        return send({
+          ok: true,
+          gold,
+          reward: paid ? payouts[data.race.place] : 0,
+        });
+      }
       send({ ok: true });
     } catch (error) {
       if (!error.status)

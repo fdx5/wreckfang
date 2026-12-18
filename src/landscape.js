@@ -1,4 +1,5 @@
 ﻿import * as T from "three";
+import { canopy } from "./vistas.js";
 import { textures } from "./scenery.js";
 
 const { sin, cos, PI } = Math;
@@ -6,7 +7,7 @@ const random = (n) => Math.abs(sin(n * 47.271 + 2.017) * 27123.456) % 1;
 
 // Fill the gaps between road cuttings and the skyline with geometry fixed in
 // world space. Measure clearance to every leg, including the other side of a hairpin.
-export function foothills(track) {
+export function foothills(track, flora) {
   const group = new T.Group();
   if (track.id === 1) return group;
   const coast = track.id === 5,
@@ -16,7 +17,7 @@ export function foothills(track) {
     index = [],
     tint = [];
   const bands = desert
-    ? [1, 0.93, 0.79, 0.72, 0.57, 0.44, 0.384, 0.373, 0.341, 0.316, 0.309, 0]
+    ? [1, 0.91, 0.77, 0.68, 0.53, 0.42, 0.393, 0.39, 0.358, 0.34, 0.336, 0]
     : [1, 0.95, 0.87, 0.81, 0.69, 0.61, 0.53, 0.47, 0.37, 0.29, 0.14, 0];
   const colors = desert
     ? [0x5c2a18, 0xbe7042]
@@ -38,10 +39,10 @@ export function foothills(track) {
     if (radius < 27) continue;
     const base = coast ? -6 : snow ? -13 : -49;
     const height = coast
-      ? 7 + radius * (0.09 + random(i + 31) * 0.26)
+      ? 7 + radius * (0.13 + random(i + 31) * 0.41)
       : center.y -
         base +
-        radius * (0.21 + random(i + 21) * (desert ? 0.42 : 0.73));
+        radius * (0.21 + random(i + 21) * (desert ? 0.81 : snow ? 1.17 : 0.82));
     const sides = 48;
     const skew = random(i + 18) * PI;
     for (let j = 0; j < bands.length; j++) {
@@ -93,6 +94,10 @@ export function foothills(track) {
   mat.customProgramCacheKey = () => "foothills-" + track.id;
   mat.onBeforeCompile = (s) => {
     s.uniforms.stone = { value: textures.crag.map };
+    s.uniforms.cliff = {
+      value: (snow ? textures.granite : desert ? textures.bluff : textures.crag)
+        .map,
+    };
     s.vertexShader =
       "varying vec3 place;\n" +
       s.vertexShader.replace(
@@ -100,7 +105,7 @@ export function foothills(track) {
         "#include <begin_vertex>\nplace=position;",
       );
     s.fragmentShader =
-      "uniform sampler2D stone; varying vec3 place;\n" +
+      "uniform sampler2D stone,cliff; varying vec3 place;\n" +
       s.fragmentShader.replace(
         "#include <color_fragment>",
         `
@@ -112,12 +117,19 @@ export function foothills(track) {
       float stoneValue=dot(w,vec3(texture2D(stone,p.zy).r,texture2D(stone,p.xz).r,texture2D(stone,p.xy).r));
       float face=texture2D(stone,place.xz*.039+place.y*.042).r;
       float shelf=smoothstep(.28,.72,w.y+.41*stoneValue);
-      diffuseColor.rgb*=.53+stoneValue*1.69+.66*face;
+      vec2 fault=place.xz*.031+place.y*vec2(.0014,.0031);
+      vec2 detail=texture2D(cliff,fault+stoneValue*.047).rg;
+      float vein=texture2D(cliff,vec2(dot(place.xz,vec2(.046,.033)),place.y*.01+detail.g*.095)).r;
+      float relief=smoothstep(.065,.45,detail.r*.5+vein*.71+face*.34);
+      diffuseColor.rgb*=(.53+stoneValue*1.69+.66*face)*(.49+relief*1.06);
+      diffuseColor.rgb+=vec3(.019,.018,.017)*shelf*relief;
       ${
         snow
-          ? `diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.72,.84,.96),smoothstep(.19,.5,w.y+.38*face+.16*stoneValue));`
+          ? `diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.72,.84,.96),smoothstep(.18,.52,w.y+.46*face+.15*stoneValue+.13*relief+.061*sin(place.y*.49+vein*7.)));`
           : desert
-            ? `diffuseColor.rgb*=.57+.15*sin(place.y*.87+face*4.+stoneValue*6.)+.26*shelf;
+            ? `float shale=place.y+.6*sin(place.x*.14)+1.4*sin(place.z*.077)+face*.72;
+      float layer=.5+.25*sin(shale*2.1)+.24*sin(shale*.73);
+      diffuseColor.rgb*=mix(vec3(.46,.29,.21),vec3(1.47,.97,.63),layer)+.26*shelf;
       diffuseColor.rgb+=shelf*vec3(.056,.028,.011);`
             : `diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.029,.095,.038)*(.24+2.3*stoneValue),shelf);
       diffuseColor.rgb*=.69+.77*smoothstep(.09,.31,face);`
@@ -127,6 +139,7 @@ export function foothills(track) {
       );
   };
   group.add(new T.Mesh(geo, mat));
+  canopy(group, track, pos, index, flora);
   return group;
 }
 

@@ -110,7 +110,7 @@ export class World {
     );
     this.ctx.clearRect(0, 0, this.w, this.h);
   }
-  garage(kit, col) {
+  garage(kit, col, equipped = {}) {
     if (!this.inGarage) {
       this.clear();
       this.inGarage = true;
@@ -138,7 +138,7 @@ export class World {
       dispose(this.model);
     }
     this.showKit = kit;
-    this.model = vehicle(kit, 0, col, assets.wearplate);
+    this.model = vehicle(kit, 0, col, assets.wearplate, equipped);
     this.scene.add(this.model);
     this.shadow(this.model);
   }
@@ -190,11 +190,12 @@ export class World {
       k = Math.exp(-t * 2.25);
     if (!home && !this.drag) this.orbit += dt * 0.22;
     const a = home ? 2.36 + 0.238 * sin(t * 0.32) - 0.49 * k : this.orbit;
+    const reserved = home || portrait ? 0 : this.shopEdge || 0.42;
     const d = home
       ? (portrait ? 5.07 : Math.max(7.05, 10.29 / this.cam.aspect)) - 0.42 * k
       : portrait
-        ? 5.13
-        : Math.max(7.22, 10.52 / this.cam.aspect);
+        ? Math.max(5.5, 8.8 * this.cam.aspect)
+        : Math.max(7.22, 7.45 / ((1 - reserved) * this.cam.aspect));
     this.cam.position.set(
       d * sin(a),
       home ? 1.37 + 0.46 * cos(t * 0.45) + 0.6 * k : 0.73 + this.lift * d,
@@ -209,8 +210,11 @@ export class World {
     this.cam.setViewOffset(
       this.w,
       this.h,
-      portrait ? 0 : -this.w * 0.144,
-      portrait ? this.h * (login ? 0.247 : home ? 0.15 : 0.26) : 0,
+      portrait ? 0 : -this.w * (home ? 0.144 : reserved * 0.5),
+      portrait
+        ? this.h *
+            (login ? 0.247 : home ? 0.15 : innerHeight <= 650 ? 0.28 : 0.254)
+        : 0,
       this.w,
       this.h,
     );
@@ -237,6 +241,9 @@ export class World {
       ][track.id],
     ).normalize();
     this.land = buildCircuit(this.scene, track, this.sunVector);
+    // Keep fine guardrail shadows on bright tracks and diffuse them under cloud.
+    this.sun.shadow.radius = [1.28, 1.52, 2.45, 1.86, 1.74, 1.29][track.id];
+    this.sun.shadow.normalBias = 0.019;
     const across = new V()
       .crossVectors(this.sun.up, this.sunVector)
       .normalize();
@@ -283,6 +290,7 @@ export class World {
         c.id,
         c.id ? (col === c.id ? 0 : c.id) : col,
         assets.wearplate,
+        c.id ? {} : race.equipped,
       );
       // Fade only the car blocking the chase camera. One discard pattern across
       // all its surfaces avoids stacking translucent windows, doors and body panels.
@@ -428,6 +436,11 @@ export class World {
       return;
     }
     if (name === "shot") {
+      if (e.special) {
+        this.kickRate = e.rocket ? 13 : e.kind === "gun" ? 2.3 : 4;
+        this.shake = Math.max(this.shake, e.rocket ? 0.16 : 0.035);
+        return;
+      }
       if (!e.rocket) {
         const gun = obj.userData.guns[e.side];
         gun.position.z =
@@ -587,7 +600,10 @@ export class World {
     const c = this.race.player;
     const ray = new T.Raycaster();
     ray.setFromCamera({ x: u * 2 - 1, y: 1 - v * 2 }, this.cam);
-    const muzzle = this.race.muzzle(c, rocket ? 0 : c.barrel);
+    const muzzle =
+      !rocket && c.special?.selected
+        ? this.race.socket(c, 0)
+        : this.race.muzzle(c, rocket ? 0 : c.barrel);
     // Zero the two barrels against the track, without reading any opponent coordinates.
     const r = ray.ray,
       track = this.race.track;
@@ -695,6 +711,7 @@ export class World {
       shell.rotation.z = body.roll;
       shell.rotation.x = body.pitch;
       shell.position.y = body.lift;
+      obj.userData.accessories?.(c, dt);
       if (c.id)
         obj.userData.detail(
           obj.position.distanceTo(pos),

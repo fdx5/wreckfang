@@ -396,7 +396,9 @@ export class Ordnance {
       const t =
         (a.t += dt) / (heavy ? 0.161 : b.kind === "gun" ? 0.088 : 0.121);
       if (t >= 1) return false;
-      const start = this.race.muzzle(b.owner, b.side);
+      const start = b.special
+        ? this.race.socket(b.owner, b.socket)
+        : this.race.muzzle(b.owner, b.side);
       const frame = this.track.at(b.owner.s);
       const blue = ["laser", "rail", "pulse"].includes(b.kind);
       const tint =
@@ -463,7 +465,11 @@ export class Ordnance {
     // Keep short, fading sections of the actual swept path, including the last step into the impact.
     for (const t of this.race.trails) {
       const beam = t.kind === "laser" || t.kind === "rail";
-      const origin = beam ? this.race.muzzle(t.owner, t.side) : t.from;
+      const origin = beam
+        ? t.socket !== undefined
+          ? this.race.socket(t.owner, t.socket)
+          : this.race.muzzle(t.owner, t.side)
+        : t.from;
       const delta = t.to.clone().sub(origin),
         span = delta.length();
       if (span < 0.001 || (beam && delta.dot(t.to.clone().sub(t.from)) <= 0))
@@ -483,7 +489,9 @@ export class Ordnance {
         const color =
           t.kind === "rail"
             ? new T.Color(1.07, 0.034, 2.08)
-            : new T.Color(0.009, 0.376, 1.37);
+            : t.socket !== undefined
+              ? new T.Color(0.02, 1.6, 1.38)
+              : new T.Color(0.009, 0.376, 1.37);
         const mid = origin.clone().lerp(t.to, 0.5);
         stamp(
           this.aura,

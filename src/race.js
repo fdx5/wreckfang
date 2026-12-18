@@ -1,3 +1,12 @@
+import {
+  install,
+  activate,
+  advanceSpecial,
+  guide,
+  muzzle,
+  stopSpecial,
+  targets,
+} from "./special.js";
 import { contactPlane, resolveContact, updateHeading } from "./motion.js";
 import { Vector3 as V, CatmullRomCurve3, Quaternion, Matrix4 } from "three";
 export const caves = [
@@ -528,6 +537,7 @@ export class Race {
     emit = () => {},
     random = Math.random,
     laps = 3,
+    equipped = {},
   ) {
     this.track = course;
     this.emit = emit;
@@ -539,6 +549,8 @@ export class Race {
       driver(i, i === 0 ? kit : i === kit ? 0 : i, random),
     );
     this.player = this.cars[0];
+    this.equipped = equipped;
+    install(this.player, equipped, arsenal[builds[kit].weapon].power);
     this.bullets = [];
     this.trails = [];
     this.results = [];
@@ -574,9 +586,15 @@ export class Race {
     return index >= own ? index + 1 : index;
   }
   switchWeapon(c) {
-    if (c.pickupWeapon === null || c.dead || c.finish || c.jam) return false;
+    if (c.dead || c.finish || c.jam) return false;
     const own = builds[c.kit].weapon;
-    c.weapon = c.weapon === own ? c.pickupWeapon : own;
+    if (c.special?.selected) {
+      stopSpecial(c);
+      c.weapon = c.pickupWeapon ?? own;
+    } else if (c.weapon !== own) c.weapon = own;
+    else if (c.special && !c.special.cool) c.special.selected = true;
+    else if (c.pickupWeapon !== null) c.weapon = c.pickupWeapon;
+    else return false;
     return true;
   }
   get speed() {
@@ -807,6 +825,7 @@ export class Race {
       }
     }
     if (!c.hp) {
+      if (c.special) stopSpecial(c);
       if (source) source.destroyed++;
       c.invalid = true;
       c.dead = 2.25;
@@ -828,7 +847,11 @@ export class Race {
       .addScaledVector(frame.f, 2.35 * cos(c.yaw) - side * offset * sin(c.yaw))
       .addScaledVector(frame.r, side * offset * cos(c.yaw) + 2.35 * sin(c.yaw));
   }
+  socket(c, n) {
+    return muzzle(this, c, n);
+  }
   fire(c, direction, rocket = false) {
+    if (!rocket && c.special?.selected) return activate(this, c, direction);
     if (
       this.t < 0 ||
       (rocket ? c.rocket > 0 : c.gun > 0 || c.hot) ||
@@ -910,6 +933,7 @@ export class Race {
     this.trails = this.trails.filter((t) => (t.age += dt) < t.life);
     for (const b of this.bullets) {
       b.age += dt;
+      if (b.target) guide(this, b, dt);
       // Substep precise beams as well as pellets to avoid tunnelling through a car.
       const beam = b.kind === "laser" || b.kind === "rail";
       const from = b.p.clone();
@@ -937,7 +961,15 @@ export class Race {
           from,
           to: b.p,
           age: 0,
-          life: beam ? 0.218 : b.kind === "scatter" ? 0.058 : 0.074,
+          socket: b.socket,
+          life:
+            b.special === "prism"
+              ? 0.118
+              : beam
+                ? 0.218
+                : b.kind === "scatter"
+                  ? 0.058
+                  : 0.074,
           kind: b.kind,
           player: !b.owner.id,
           owner: b.owner,
@@ -954,7 +986,14 @@ export class Race {
   // changing the firing direction. The same world sweep resolves real shots.
   sight(direction, rocket = false) {
     const c = this.player,
-      weapon = rocket ? missile : arsenal[c.weapon];
+      special = !rocket && c.special?.selected,
+      weapon = rocket
+        ? missile
+        : special
+          ? c.special.weapon
+          : arsenal[c.weapon];
+    if (special && c.special.spec.id !== "avenger")
+      return targets(this, c)[0] || null;
     if (
       c.dead ||
       c.finish ||
@@ -979,7 +1018,7 @@ export class Race {
       ? [originSide, -originSide]
       : [originSide]) {
       const b = {
-        p: this.muzzle(c, side),
+        p: special ? muzzle(this, c, 0) : this.muzzle(c, side),
         s: c.s + 2.35,
         d: direction.clone().normalize(),
         owner: c,
@@ -1246,6 +1285,7 @@ export class Race {
     const track = this.track,
       frame = track.at(c.s);
     c.damage = max(0, c.damage - dt);
+    if (c.special) advanceSpecial(this, c, dt);
     if (c.dead) {
       c.dead = max(0, c.dead - dt);
       c.v *= Math.exp(-dt * 2);
@@ -1308,8 +1348,10 @@ export class Race {
       (dirt ? builds[c.kit].dirt : 1) *
       (c.off ? 0.76 : 1);
     const steering = clamp(steer, -1, 1);
-    c.steer +=
-      (steering - c.steer) * min(1, dt * (steering ? builds[c.kit].steer : 18));
+    let response = steering ? builds[c.kit].steer : 18;
+    if (control.touch)
+      response = steering * c.steer <= 0 ? 32 : response * 1.45;
+    c.steer += (steering - c.steer) * min(1, dt * response);
     c.throttle += (+!!control.gas - c.throttle) * min(1, dt * 10);
     // Allow small speed losses on loose surfaces without hunting between gears.
     const down = c.v < (c.gear - 1) * 13;
@@ -1379,13 +1421,13 @@ export class Race {
     const top =
       pace * c.top * (dirt ? builds[c.kit].pace : 1) +
       (draft ? 4.5 : 0) +
-      (boost ? (surge ? 23 : 19) * c.thrust : 0);
+      (boost ? (surge ? 23 : 19) * c.thrust * (c.boostScale || 1) : 0);
     const accel = c.braking
       ? -34 * grip
       : boost
         ? c.kick > 0
           ? 31
-          : (surge ? 27 : 22) * output
+          : (surge ? 27 : 22) * output * (c.boostScale || 1)
         : control.gas
           ? c.accel * pace * pace * (1 - 0.62 * (c.v / top) ** 2)
           : -5.5;
@@ -1479,6 +1521,7 @@ export class Race {
         if (before < line && c.s >= line)
           c.apex =
             abs(c.x) < 5.6 &&
+            (!control.touch || control.turnIntent === turn.dir) &&
             abs(c.steer) > 0.16 &&
             c.steer * turn.dir > 0 &&
             c.v > turn.speed * 0.57 &&

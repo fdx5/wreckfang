@@ -7,6 +7,9 @@ export class Audio {
   constructor(settings) {
     this.s = settings;
     this.samples = [
+      "avenger",
+      "swarm",
+      "prism",
       "power",
       "coast",
       "coil",
@@ -364,6 +367,16 @@ export class Audio {
     src.start(when);
     return { src, gain: gain.gain };
   }
+  preview(key) {
+    this.sample?.src.stop();
+    this.sample = this.play(key, 0.86);
+    if (this.sample) this.sample.src.stop(this.ac.currentTime + 2.5);
+    this.play(
+      key === "swarm" ? "slug" : key === "avenger" ? "hammer" : "flash",
+      0.48,
+      0.84,
+    );
+  }
   ping(hz, volume = 0.11, delay = 0, duration = 0.12) {
     if (!this.ac) return;
     const t = this.ac.currentTime + delay,
@@ -694,6 +707,18 @@ export class Audio {
     const now = this.ac.currentTime;
     const p = g?.player;
     const rolling = active && !p.dead;
+    const current = rolling && p.special?.active ? p.special.spec.id : null;
+    if (this.specialLoop && this.specialLoop.id !== current) {
+      const { src, gain, id } = this.specialLoop;
+      gain.setTargetAtTime(0, now, 0.043);
+      src.stop(now + 0.22);
+      if (rolling) this.play(id === "avenger" ? "vent" : "coil", 0.36, 0.76);
+      this.specialLoop = null;
+    }
+    if (current && !this.specialLoop && this.buffers[current]) {
+      this.specialLoop = { id: current, ...this.play(current, 0.82, 1, true) };
+      this.play(current === "avenger" ? "hammer" : "flash", 0.6, 0.78);
+    }
     const dirt = rolling && g.track.at(p.s).dirt;
     mixTraffic(this, g, rolling, now);
     const zone = g?.track.id;

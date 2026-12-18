@@ -44,10 +44,10 @@ export function ridges(scene, id, sun) {
         id === 5
           ? Math.max(
               -37,
-              62 * Math.tanh(m * 1.32) - 23 + wave(47) * 5.37 - 9 * spur,
+              83 * Math.tanh(m * 1.5) - 23 + wave(47) * 8.37 - 11 * spur,
             )
           : alpine
-            ? 105 + 46 * m + wave(72) * 6 - 22 * spur
+            ? (id === 3 ? 143 : 113) + 53 * m + wave(72) * 9 - 25 * spur
             : 51 + 51 * Math.tanh(m * 2.6) + wave(29) * 4 - spur * 6;
       const height =
         (high + tier * (id === 5 ? 4 : 32) + wave(187) * 1.75) *
@@ -134,7 +134,12 @@ export function ridges(scene, id, sun) {
     float treeline=1.-smoothstep(24.,126.,world.y+grain*26.);
     face=mix(face,vec3(.035,.125,.074)*(.33+exposure*1.9),treeline*shelf);
   }
-  float distanceFog=smoothstep(113.,749.,d);
+  float mass=texture2D(rock,world.xz*.014+world.y*.008).g;
+  float crags=texture2D(rock,vec2(coord.x*3.4,world.y*.021+cuts.g*.3)).r;
+  float folds=smoothstep(.14,.53,crags*.77+mass*.6+cuts.r*.49);
+  face*=mix(.61,1.44,folds);
+  if(zone==5.)face=mix(face,vec3(.105,.087,.065)*(.61+folds),.83*(1.-smoothstep(.09,.49,shelf+mass*.46)));
+  float distanceFog=smoothstep(139.,798.,d);
   float sunward=pow(max(0.,dot(normalize(world-cameraPosition),lightAxis)),6.);
   float rim=smoothstep(.21,.84,sun+.31*(cuts.x-.32));
   vec3 key=mix(vec3(1.26,1.03,.76),vec3(1.,1.12,1.18),step(1.5,zone));
@@ -144,7 +149,7 @@ export function ridges(scene, id, sun) {
     face=mix(face,vec3(.74,.83,.78),.63*surf);
   }
   float dust=1.-smoothstep(-44.,62.,world.y);
-  float weight=clamp(.18+.17*dust+.41*distanceFog,.14,.79);
+  float weight=clamp(.113+.143*dust+.37*distanceFog,.11,.74);
   vec3 lit=mix(face,haze*(.56+.24*distanceFog),weight*(zone==3.?.84:1.));
   lit+=haze*sunward*(.12+.27*distanceFog);
   lit=mix(lit,haze,smoothstep(600.,877.,d));

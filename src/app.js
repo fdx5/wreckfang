@@ -2,6 +2,7 @@ import { loadDetail } from "./detail.js";
 import {
   session,
   login,
+  startRun,
   logout,
   connect,
   saveDriver,
@@ -21,7 +22,8 @@ import {
   label,
   rebind,
   restoreKeys,
-  steerAt,
+  TouchDrive,
+  wheelInput,
   aimDelta,
 } from "./controls.js";
 import { supplies } from "./salvage.js";
@@ -29,6 +31,9 @@ import "@fontsource/anton/latin-400.css";
 import "@fontsource/barlow-condensed/latin-700.css";
 import "./style.css";
 import "./entry.css";
+import "./shop.css";
+import { store } from "./storefront.js";
+import { payouts } from "./catalog.js";
 import { Audio } from "./audio.js";
 import {
   builds,
@@ -37,7 +42,6 @@ import {
   Circuit,
   tracks,
   kits,
-  paint,
   time,
   clamp,
 } from "./race.js";
@@ -78,6 +82,8 @@ const opts = {
   shake: true,
   quality: 0,
   automatic: true,
+  buttons: true,
+  assist: true,
   steering: 100,
   aimSpeed: 100,
   kit: 0,
@@ -89,19 +95,33 @@ const opts = {
 };
 let driver,
   loginMessage = "",
+  remembered = "",
+  legacy = false,
   raceId;
 opts.keys = restoreKeys();
 function openDriver(account) {
   driver = account;
   Object.assign(opts, account.state);
   opts.keys = restoreKeys(opts.keys);
-  connect(account.handle);
+  connect(account.handle, (result, id) => {
+    driver.gold = result.gold;
+    document
+      .querySelectorAll("[data-gold]")
+      .forEach(
+        (el) => (el.textContent = result.gold.toLocaleString("ko-KR") + " G"),
+      );
+    if (id === raceId && $("#prize"))
+      $("#prize").textContent = result.reward
+        ? "+" + result.reward + " G 지급 완료"
+        : "정산 종료 · 잔액 " + result.gold + " G";
+  });
   audio.apply();
   menu("home");
   resize();
 }
 const keyName = (action) => label(opts.keys[action]);
 const controls = new Controls(),
+  touchDrive = new TouchDrive(),
   held = controls.held;
 let editing = null,
   touchMode = matchMedia("(pointer:coarse)").matches,
@@ -114,6 +134,11 @@ let hitTimer, confirmedTimer, burst;
 function switchWeapon() {
   if (mode !== "play") return;
   if (game.switchWeapon(game.player)) audio.event("select");
+  else if (game.player.special?.cool)
+    game.message(
+      "특수 무기 충전 중 · " + Math.ceil(game.player.special.cool) + "초",
+      1,
+    );
   else if (game.player.pickupWeapon === null)
     game.message("주황색 무기 보급품을 획득하세요", 1.1);
 }
@@ -248,10 +273,41 @@ function menu(next) {
     <div class="entryStrip"><i></i> MOTORSPORT　 /　 COMBAT SERIES</div><h1>WRECK<span>FANG</span></h1>
     <form><label for="handle">드라이버 ID <span>DRIVER　/　01</span></label><div class="idField"><b>27</b>
     <input id="handle" name="handle" autocomplete="username" placeholder="아이디 입력 · 4자 이상" maxlength="24" spellcheck="false" autocapitalize="off"><i></i></div>
-    <p role="status">${loginMessage || "처음 입력한 ID는 자동 가입됩니다."}</p>
-    <button type="submit" class="menu hot">로그인 / 회원가입${icon("next")}</button>
+    <div class="idField"><b>✳</b><input type="password" aria-label="비밀번호" id="password" name="password" placeholder="비밀번호 · 4자 이상" maxlength="128" autocomplete="current-password"><i></i></div>
+    <div class="idField" hidden><b>✓</b><input type="password" aria-label="비밀번호 확인" id="confirmPassword" placeholder="비밀번호 확인" maxlength="128" autocomplete="new-password"><i></i></div>
+    <p role="status"></p>
+    <button type="submit" class="menu hot"></button>
+    <button type="button" id="authMode"></button>
     <button class="menu" type="button" id="guest">${icon("flag")}게스트로 시작</button>
-    <p>비밀번호 없이 ID만으로 접속합니다. 다른 사람도 같은 ID로 접속할 수 있으니 개인정보는 사용하지 마세요. 완주 기록은 전체 공개됩니다.</p></form><a class="makingLink" href="/making-of/" target="_blank" rel="noopener">게임 소개 · 제작 노트 ↗</a></section>`;
+    <p>완주 기록과 ID는 공개됩니다. 게스트는 로그아웃하면 골드와 장비를 복구할 수 없습니다.</p></form><a class="makingLink" href="/making-of/" target="_blank" rel="noopener">게임 소개 · 제작 노트 ↗</a></section>`;
+    $("#handle").value = remembered;
+    let register = false,
+      setup = legacy;
+    function auth() {
+      $("#confirmPassword").parentElement.hidden = !(register || setup);
+      $("#password").autocomplete =
+        register || setup ? "new-password" : "current-password";
+      $("#handle").readOnly = setup;
+      $(".signin .hot").innerHTML =
+        (setup ? "비밀번호 등록" : register ? "회원가입" : "로그인") +
+        icon("next");
+      $("#authMode").textContent =
+        register || setup ? "로그인으로 돌아가기" : "새 ID로 회원가입";
+      $(".signin [role=status]").textContent = setup
+        ? "기존 ID입니다. 새 비밀번호를 두 번 입력하세요."
+        : register
+          ? "ID는 문자·숫자·_·- 4~24자입니다."
+          : loginMessage || "기존 회원은 첫 로그인에서 비밀번호를 등록하세요.";
+    }
+    auth();
+    $("#authMode").onclick = () => {
+      register = !setup && !register;
+      setup = false;
+      $("#confirmPassword").value = $("#password").value = "";
+      if (register) $("#handle").value = "";
+      auth();
+      $("#handle").focus();
+    };
     const enter = async (guest) => {
       const form = $(".signin form");
       const status = $(".signin [role=status]");
@@ -264,18 +320,42 @@ function menu(next) {
           "문자·숫자·_·- 4~24자 · Guest 번호는 전용 ID입니다.";
         return;
       }
+      const password = $("#password").value;
+      if (!guest && [...password.trim()].length < 4) {
+        status.textContent = "비밀번호를 4자 이상 입력하세요.";
+        return;
+      }
+      if (
+        !guest &&
+        (setup || register) &&
+        password !== $("#confirmPassword").value
+      ) {
+        status.textContent = "비밀번호가 일치하지 않습니다.";
+        return;
+      }
       if (form.inert) return;
       form.inert = true;
       status.textContent = "드라이버 확인 중…";
       audio.unlock();
       try {
-        openDriver(await login(name, guest));
+        openDriver(
+          await login(name, guest, guest ? {} : { password, register, setup }),
+        );
       } catch (e) {
-        status.textContent =
-          e.status === 429
-            ? "잠시 후 다시 시도해 주세요."
-            : "로그인 실패 · 서버 연결을 확인해 주세요.";
         form.inert = false;
+        if (e.status === 428) {
+          setup = true;
+          auth();
+          $("#confirmPassword").focus();
+          return;
+        }
+        status.textContent =
+          {
+            401: "ID 또는 비밀번호를 확인하세요.",
+            403: "이전에 로그인했던 기기에서 비밀번호를 설정하세요.",
+            409: "이미 사용 중인 ID입니다.",
+            429: "잠시 후 다시 시도해 주세요.",
+          }[e.status] || "로그인 실패 · 서버 연결을 확인해 주세요.";
       }
     };
     $("form").onsubmit = (e) => {
@@ -300,13 +380,13 @@ function menu(next) {
     );
     showRecords($(".records section"), driver.handle, icon);
   } else if (mode === "home") {
-    view.garage(opts.kit, opts.color);
-    main.innerHTML = `${toggles()}<button data-go="logout" id="driverName"><strong></strong>　로그아웃</button>
+    view.garage(opts.kit, opts.color, driver.equipped);
+    main.innerHTML = `${toggles()}<strong id="gold" data-gold>${driver.gold.toLocaleString("ko-KR")} G</strong><button data-go="logout" id="driverName"><strong></strong>　로그아웃</button>
  <div id="mark"><h1>WRECK<span>FANG<i></i></span></h1></div>
  <nav>${[
    ["select", "레이스 시작"],
    ["cup", opts.cup ? "챔피언십 계속" : "챔피언십"],
-   ["garage", "차고"],
+   ["garage", "상점"],
    ["records", "기록"],
    ["guide", "조작법"],
    ["options", "설정"],
@@ -327,41 +407,8 @@ function menu(next) {
  <div class="pitplate"><b>27</b><div>${kits[opts.kit][0]}<small>통산 우승　${opts.wins}</small></div></div>`;
     $("#driverName strong").textContent = driver.handle;
   } else if (mode === "garage") {
-    view.garage(opts.kit, opts.color);
-    main.innerHTML =
-      page(
-        "GARAGE",
-        "차고",
-        '<div class="roster">' +
-          kits
-            .map(
-              ([name], i) =>
-                '<button class="' +
-                (i === opts.kit ? "equipped" : "") +
-                '" data-go="kit' +
-                i +
-                '"><small>0' +
-                (i + 1) +
-                "</small> " +
-                name +
-                "</button>",
-            )
-            .join("") +
-          "</div>" +
-          '<div class="spec"><b class="chosen">' +
-          kits[opts.kit][0] +
-          "</b>　" +
-          kits[opts.kit][1] +
-          "<br>" +
-          Math.round(kits[opts.kit][2] * 3.6) +
-          " km/h　 HP " +
-          kits[opts.kit][5] +
-          "　조향 " +
-          builds[opts.kit].steer +
-          "</div>" +
-          `<div class="paints">${paint.map((p, i) => '<button aria-label="도색 ' + (i + 1) + '" data-go="color' + i + '" style="background:#' + p.toString(16).padStart(6, "0") + '" class="' + (opts.color === i ? "picked" : "") + '"></button>').join("")}</div>` +
-          `<div class="signature">고유 무기　<strong>${arsenal[builds[opts.kit].weapon].name}</strong>　·　사거리 ${arsenal[builds[opts.kit].weapon].range} m</div>`,
-      ) + '<div class="drag">↔　드래그해서 차량 회전</div>';
+    store(main, view, driver, opts, save, audio);
+    resize();
   } else if (mode === "select") {
     main.innerHTML = page(
       "QUICK RACE　/　8 DRIVERS",
@@ -395,10 +442,13 @@ function menu(next) {
   } else if (mode === "guide") {
     const hints = touchGuide
       ? `<div class="rows">
-      <label>터치 자동 가속<button data-go="automatic">${opts.automatic ? "켜짐" : "꺼짐"}</button></label>
+      <label>좌우 조향<button data-go="buttons">${opts.buttons ? "좌우 버튼" : "슬라이드"}</button></label>
+      <label>코너 보조<button data-go="assist" aria-pressed="${opts.assist}">${opts.assist ? "켜짐" : "꺼짐"}</button></label>
+      <label>터치 자동 가속<button data-go="automatic" aria-pressed="${opts.automatic}">${opts.automatic ? "켜짐" : "꺼짐"}</button></label>
       <label>조향 감도<input type="range" data-volume="steering" min="65" max="145" step="5" value="${opts.steering}"><output>${opts.steering}</output></label>
       <label>조준 감도<input type="range" data-volume="aimSpeed" min="40" max="160" step="5" value="${opts.aimSpeed}"><output>${opts.aimSpeed}</output></label>
-      </div><p>왼쪽 패드를 좌우로 밀어 조향하세요. 위로 밀면 드리프트하고 아래로 돌아오면 풀립니다. 코너에서는 제동을 누르세요.</p>
+      </div><p>${opts.buttons ? "방향 버튼을 짧게 누르면 조금, 길게 누르면 크게 돕니다. 손을 떼지 않고 반대쪽으로 밀어도 됩니다." : "왼쪽 패드 중앙에서 멀어질수록 크게 돕니다."} 조향 중 위로 밀면 드리프트하고 내리면 풀립니다.</p>
+      <p>코너 보조는 손을 뗄 때 쏠림을 줄이고 자동 가속 중 급커브 앞에서 감속합니다. 드리프트 중에는 꺼집니다.</p>
       <p>오른쪽 조준 패드를 밀면 조준점만 움직입니다. 손을 떼도 위치가 유지됩니다. 두 번 탭하면 중앙으로 돌아옵니다. 발사를 누른 채 밀어도 조준할 수 있습니다. 로켓도 같은 조준점을 사용합니다.</p>`
       : `<div class="bindGrid">${Object.entries(bindings)
           .map(
@@ -411,8 +461,8 @@ function menu(next) {
     main.innerHTML = page(
       "RACE SCHOOL",
       "조작법",
-      `<div class="tabs"><button data-go="pcGuide" aria-pressed="${!touchGuide}">PC 키 설정</button><button data-go="touchGuide" aria-pressed="${touchGuide}">터치 설정</button></div>
-      ${hints}<p>앞차 뒤에서 ‘추월 준비’가 뜨면 2.5초 안에 부딪히지 않고 앞질러 보세요. 니트로가 25 충전되고 3초 동안 니트로 가속이 강해집니다.</p><p>주황색 보급품으로 다른 차의 무기를 얻으세요. ${touchGuide ? "무기 이름을 눌러" : keyName("weapon") + " 키로"} 고유 무기와 전환합니다. 파괴되면 획득 무기를 잃습니다.</p>`,
+      `<div class="guideBody"><div class="tabs"><button data-go="pcGuide" aria-pressed="${!touchGuide}">PC 키 설정</button><button data-go="touchGuide" aria-pressed="${touchGuide}">터치 설정</button></div>
+      ${hints}<p>앞차 뒤에서 ‘추월 준비’가 뜨면 2.5초 안에 부딪히지 않고 앞질러 보세요. 니트로가 25 충전되고 3초 동안 니트로 가속이 강해집니다.</p><p>주황색 보급품으로 다른 차의 무기를 얻으세요. ${touchGuide ? "무기 이름을 눌러" : keyName("weapon") + " 키로"} 고유 무기, 상점에서 장착한 특수 무기, 보급 무기 순으로 전환합니다. 특수 무기는 발사 종료 후 30초 동안 충전됩니다. 파괴되면 보급 무기를 잃습니다.</p></div>`,
     );
   } else if (mode === "options")
     main.innerHTML = page(
@@ -460,7 +510,7 @@ function menu(next) {
         ? "CHAMPIONSHIP　 /　 ROUND 0" + (round + 1)
         : "FINISH　 /　 " + tracks[round][1],
       title,
-      `<p>클린 코너 ${game.player.clean}　·　추월 ${game.player.passes}　·　격파 ${game.player.destroyed}<br>${place}위　·　${time(game.player.finish)}　·　BEST LAP　${time(Math.min(...game.player.splits))} ${personBest || lapBest ? " ★" : ""}</p>
+      `<p>클린 코너 ${game.player.clean}　·　추월 ${game.player.passes}　·　격파 ${game.player.destroyed}<br>${place}위　·　<b id="prize">+${payouts[place]} G 정산 중</b>　·　${time(game.player.finish)}　·　BEST LAP　${time(Math.min(...game.player.splits))} ${personBest || lapBest ? " ★" : ""}</p>
  <div class="standings">${leaderboard.map((c, i) => '<div class="' + (c.id ? "" : "mine") + '"><strong>' + (i + 1) + "</strong><span>" + c.name + "</span>" + time(c.finish) + (cupMode ? "　 " + c.points + " PTS" : "") + "</div>").join("")}</div>` +
         (cupMode && round < tracks.length - 1
           ? button("cup", "flag", "다음 경기", true)
@@ -472,6 +522,8 @@ function menu(next) {
 }
 function resize() {
   if (mode === "loading") return;
+  if (mode === "garage")
+    view.shopEdge = $(".shop").getBoundingClientRect().right / innerWidth;
   view?.resize([budget, 884736, 1536000, 8294400][opts.quality]);
   if (view?.race && document.body.classList.contains("road") && !view.inGarage)
     view.draw(0, false);
@@ -522,6 +574,10 @@ function event(name, e) {
   if (name === "shed" && e.source === game.player && car.hp)
     feedback(car.name + "  /  외장 파손", "#ff9a43");
   if (name === "shot") {
+    if (e.special) {
+      if (e.special === "swarm" && !e.socket) audio.preview("swarm");
+      return;
+    }
     if (!e.owner.id) audio.event(e.kind, e);
     else
       audio.play(
@@ -548,7 +604,12 @@ function event(name, e) {
   if (name === "hit") {
     if (!car.id)
       audio.event(e.impact ? "strike" : e.amount < 9 ? "metal" : "damage", e);
-    else if (e.source === game.player && e.impact) {
+    else if (
+      e.source === game.player &&
+      e.impact &&
+      (!game.nextHitSound || game.t >= game.nextHitSound)
+    ) {
+      game.nextHitSound = game.t + 0.055;
       audio.event("strike", {
         ...e,
         distance: e.impact.distanceTo(game.pos(game.player)),
@@ -592,7 +653,21 @@ async function prepareGrid(id, cup) {
   raceId = Array.from(crypto.getRandomValues(new Uint8Array(16)), (n) =>
     n.toString(16).padStart(2, "0"),
   ).join("");
-  game = new Race(courses[id], opts.kit, event);
+  try {
+    if (!(await flush())) throw new Error("sync");
+    await startRun(driver.handle, raceId, id, opts.kit);
+  } catch {
+    main.innerHTML = `<section class="gridLoad"><span>출발 등록 실패 · 연결을 확인해 주세요.</span><button class="menu hot" data-go="start">다시 시도</button><button class="menu" data-go="home">메인 메뉴</button></section>`;
+    return;
+  }
+  game = new Race(
+    courses[id],
+    opts.kit,
+    event,
+    Math.random,
+    3,
+    driver.equipped,
+  );
   burst = null;
   $("#damageReadout")
     .getAnimations()
@@ -640,7 +715,7 @@ function resolveRace() {
     laps: game.player.splits.map((t) => Math.round(t * 1000)),
     standings: game.order.map((c) => ({
       kit: c.kit,
-      ms: Math.round(c.finish * 1000),
+      ms: Math.round((c.finish ?? game.t) * 1000),
     })),
   });
   menu("result");
@@ -671,10 +746,12 @@ async function act(a) {
   else if (a === "pcGuide" || a === "touchGuide") {
     touchGuide = a === "touchGuide";
     menu("guide");
-  } else if (a === "automatic") {
-    opts.automatic = !opts.automatic;
+  } else if (["automatic", "buttons", "assist"].includes(a)) {
+    opts[a] = !opts[a];
     save();
+    const scroll = $(".guideBody").scrollTop;
     menu(mode);
+    $(".guideBody").scrollTop = scroll;
   } else if (a === "resetKeys") {
     opts.keys = defaults();
     save();
@@ -698,10 +775,6 @@ async function act(a) {
     audio.apply();
     save();
     if (mode !== "play") menu(mode);
-  } else if (a.startsWith("kit") || a.startsWith("color")) {
-    opts[a.slice(0, -1)] = Number(a.at(-1));
-    save();
-    menu(mode);
   } else {
     back = mode;
     menu(a);
@@ -743,9 +816,12 @@ const pointers = new Map();
 let wheelTime = -Infinity;
 function setDevice(touch) {
   touchMode = touch;
+  touchDrive.reset();
   const auto = touch && opts.automatic;
   hud.classList.toggle("touch", touch);
   hud.classList.toggle("auto", auto);
+  hud.classList.toggle("arrows", opts.buttons);
+  hud.classList.remove("slowing");
   controls.automatic = auto;
   controls.merge();
 }
@@ -781,6 +857,7 @@ addEventListener("keydown", (e) => {
     return;
   }
   if (e.code === "Escape" && !e.repeat) {
+    if ($(".shop")?.inert) return;
     if (mode === "play") act("pause");
     else if (mode === "pause") act("resume");
     else if (["select", "garage", "guide", "options", "records"].includes(mode))
@@ -837,15 +914,25 @@ function position(x, y) {
   aim.x = clamp(x, 0.01, 0.99);
   aim.y = clamp(y, 0.01, 0.99);
 }
+function showWheel() {
+  const steer = held.steer || 0;
+  wheel.style.setProperty("--travel", steer * 155 + "%");
+  wheel.classList.toggle("left", steer < 0);
+  wheel.classList.toggle("right", steer > 0);
+  wheel.classList.toggle("pressed", held.steer !== undefined);
+  $("#slide").classList.toggle("pressed", !!held.drift);
+}
 function drive(e, p) {
-  const { box } = p;
-  const steer = steerAt(e.clientX, box, opts.steering);
-  const drift = e.clientY < box.top - (p.drift ? -4 : 6);
-  p.drift = drift;
-  controls.press(e.pointerId, drift ? { steer, drift: true } : { steer });
-  wheel.style.setProperty("--travel", steer * box.width * 0.33 + "px");
-  $("#slide").classList.toggle("pressed", drift);
-  wheel.classList.add("pressed");
+  controls.press(e.pointerId, wheelInput(e.clientX, e.clientY, p, opts));
+  if (
+    opts.buttons &&
+    e.type === "pointerdown" &&
+    p.key === "steer" &&
+    game.t >= 0
+  )
+    touchDrive.tapDirection(held.steer);
+  else if (p.drift || held.steer !== touchDrive.tap) touchDrive.tapDirection(0);
+  showWheel();
 }
 let lastAimTap = -Infinity;
 function releasePointer(e) {
@@ -870,20 +957,21 @@ function releasePointer(e) {
   }
   p.button?.classList.remove("pressed");
   if (p.box) {
-    wheel.style.removeProperty("--travel");
-    wheel.classList.remove("pressed");
-    $("#slide").classList.remove("pressed");
+    if (e.type !== "pointerup" || held.steer !== undefined)
+      touchDrive.tapDirection(0);
+    showWheel();
   }
 }
 function clearInputs(keepGas = false) {
   for (const pointerId of pointers.keys()) releasePointer({ pointerId });
   controls.reset(keepGas);
+  touchDrive.reset();
   if (view) view.drag = false;
 }
 addEventListener("pointerdown", (e) => {
   if (e.pointerType === "touch" && !touchMode) setDevice(true);
   if (e.target.closest("[data-go],input")) return;
-  if (mode === "garage" && !e.target.closest("button")) view.drag = true;
+  if (mode === "garage" && !e.target.closest("button,.shop")) view.drag = true;
   if (mode !== "play") return;
   const button = e.target.closest("[data-key]");
   if (!button && e.pointerType === "mouse") return;
@@ -987,6 +1075,9 @@ document.addEventListener("visibilitychange", () => {
   } else audio.ac?.resume();
 });
 addEventListener("resize", resize);
+matchMedia("(orientation: landscape)").addEventListener("change", () => {
+  if (mode === "play" && touchMode) clearInputs();
+});
 $("#pause").innerHTML = icon("pause");
 function updateHud() {
   const g = game,
@@ -1078,12 +1169,13 @@ function updateHud() {
   );
 
   const gasHint = touchMode
-    ? opts.automatic
-      ? "자동 가속　·　왼쪽 패드로 조향"
-      : "오른쪽 아래 가속 버튼"
+    ? (opts.automatic ? "자동 가속" : "가속 버튼 누르기") +
+      (opts.buttons ? "　·　◀ ▶ 길게 눌러 회전" : "　·　좌우로 밀어 조향")
     : "가속　" + keyName("gas") + " / ↑";
-  if (touchMode)
+  if (touchMode) {
+    hud.classList.toggle("slowing", touchDrive.braking);
     set("[data-key=rocket]", c.rocket ? c.rocket.toFixed(1) + " s" : "로켓");
+  }
   if (c.v < 2 && !c.dead) note = gasHint;
   set("#note", g.t > 1 ? note : "");
   set(
@@ -1096,13 +1188,35 @@ function updateHud() {
           ? "RESPAWN　" + c.dead.toFixed(1)
           : "",
   );
+  const special = c.special;
+  $("#weapon").classList.toggle("special", !!special?.selected);
+  const nextGun =
+    arsenal[
+      c.weapon === c.pickupWeapon ? builds[c.kit].weapon : c.pickupWeapon
+    ];
+  const switchKey = touchMode ? "" : `<kbd>${keyName("weapon")}</kbd>`;
+  const normal = arsenal[c.weapon].name;
   set(
     "#weapon",
-    arsenal[c.weapon].name +
-      (c.pickupWeapon === null
-        ? "<small>고유</small>"
-        : `<kbd>${keyName("weapon")}</kbd><small>⇄ ${arsenal[c.weapon === c.pickupWeapon ? builds[c.kit].weapon : c.pickupWeapon].name}</small>`),
+    special?.selected
+      ? special.spec.name +
+          switchKey +
+          "<span>" +
+          (special.active ? special.active.toFixed(1) + "초" : "발사 준비") +
+          "</span>"
+      : normal +
+          (special || nextGun ? switchKey : "<small>고유</small>") +
+          (nextGun ? "<small>⇄ " + nextGun.name + "</small>" : "") +
+          (special
+            ? '<span class="cool">' +
+              special.spec.name +
+              (special.cool
+                ? " · " + Math.ceil(special.cool) + "초"
+                : " · 준비") +
+              "</span>"
+            : ""),
   );
+
   const readout = $("#damageReadout");
   readout.style.left = Math.min(aim.x * 100 + 3.4, 76) + "%";
   readout.style.top = aim.y * 100 - 2.9 + "%";
@@ -1159,12 +1273,15 @@ function loop(now) {
             innerWidth,
         aim.y + (+!!held.aimDown - +!!held.aimUp) * dt * 0.58,
       );
-    if (held.fire && !held.look && !g.player.gun)
+    const gun = g.player.special;
+    if (gun?.active && gun.spec.id === "avenger" && !held.look)
+      gun.aim.copy(view.direction(aim.x, aim.y));
+    if (held.fire && !held.look && !g.player.gun && !gun?.active)
       g.fire(g.player, view.direction(aim.x, aim.y));
     let left = dt;
     while (left > 0 && !g.player.finish) {
       const t = Math.min(left, 1 / 100);
-      g.step(t, held);
+      g.step(t, touchMode ? touchDrive.sample(g, held, opts, t) : held);
       left -= t;
     }
     view.draw(dt, opts.shake, held.look);
@@ -1251,8 +1368,12 @@ const init = async () => {
       document.fonts.load('700 60px "Barlow Condensed"'),
     ]);
     dust();
-    if (account.handle) openDriver(account);
-    else menu("login");
+    if (account.guest && account.handle) openDriver(account);
+    else {
+      remembered = account.legacy || account.handle || "";
+      legacy = !!account.legacy;
+      menu("login");
+    }
     resize();
     requestAnimationFrame(loop);
   } catch (e) {
