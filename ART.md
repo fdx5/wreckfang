@@ -61,3 +61,67 @@ Game asset atlas. Six different separate ISOLATED photoreal objects on transpare
 ## public/tar.webp
 
 Square seamless repeating overhead video game texture map, extremely realistic aged charcoal gray weathered asphalt highway surface with irregular subtle hairline cracks scattered, small faded patches of bitumen repairs, tiny flecks of stones, salt and pepper aggregate in dark worn asphalt, some subtle vertical tire wear. Covers an area of roughly 6 meters wide. Perfectly even light, flat albedo, exact orthographic top down view, full bleed. No lane lines, no painted markings, no road edge, no shadows, no plants, no text. Tileable.
+
+## making-of/share-v8.jpg
+
+Built-in ImageGen · 1200 × 630 JPEG · social link preview only. The screenshots in the article are captured from the game.
+
+Use case: ads-marketing. Create a premium cinematic wide 1.91:1 social link preview for the original Korean browser combat racing game WRECKFANG. The first reference screenshot supplies the exact hero racing car design: low sculpted metallic vermilion-orange #27 GT with black center stripe, carbon wing, silver wheels, narrow white headlamps. Second reference supplies the warm desert sunset canyon, red rock track and mood. Recompose as thrilling ultra detailed photorealistic motorsports key art, low tracking camera by the tarmac, orange car in front three-quarter view drifting toward viewer across lower middle and right, a dark offroad combat racing pickup battling close behind on left, sparks and a burst of flame trailing behind it, wheel blur, dusty orange rim lighting and cool charcoal shadows. Keep the hero car sharp. Prominent very bold condensed forward italic racing wordmark exactly "WRECKFANG" in one line centered in the upper third, WRECK ivory FANG bright orange, spanning about 70 percent of the width with dark sky behind for legibility. Keep title and wheels well inside a central 1.91:1 crop with extra breathing room above and below. Full bleed. No additional text except car number 27, no game UI, no borders, no external brands, no people.
+
+## src/horizons.webp
+
+Built-in ImageGen · final generation prompt
+
+Use case: original game asset atlas. Landscape wide 3:2 image composed of exactly THREE separate continuous ultra-wide photographic environment sky panoramas stacked vertically in three EQUAL horizontal strips, edge to edge without gutters or borders. Each strip is a separate full-width 360-degree environment background, with its own horizon at 78% down that strip. No text, no UI, no roads or buildings, no cars. Upper 2/3 of every strip MUST show beautiful sky. Top third panorama: cold blue arctic glacial fjord, brilliant snowy distant jagged alpine peaks and turquoise glaciers surrounding dark icy water at bottom, cold luminous pale northern sky, high cirrus streaks, daylight. Middle third panorama: layered forest green conifer mountains and wisps of low drifting mist below an expansive warm soft peach morning sky, scattered high cumulus lit by the dawn. Lower third panorama: clear bright saturated azure tropical blue sky, isolated billowing sunlit white cumulus clouds, distant small green volcanic islands, horizon of turquoise ocean at the bottom. Low horizon. Clean rich realistic HDR natural lighting, clear atmospheric perspective and sharp landscape detail. Three horizontal bands equal height.
+
+## src/flora.webp
+
+Built-in ImageGen · final generation prompt
+
+Use case: professional photorealistic foliage texture atlas for an original 3D racing game. TRANSPARENT background, square canvas. Exactly 9 separate high detail studio isolated photographic real individual plants in a regular invisible 3 by 3 grid. Each object CENTERED within its own equal square cell, feet at 94% of the cell height, 6% safe margin left right top bottom within EVERY cell, fully separate without overlapping or clipping. No grid lines, no captions, no shadows on ground, no dirt patches, no pots. Natural foliage with visible intricate small leaves, real irregular branching, wood bark and varying natural greens in soft sunlight with golden edges. Front orthographic full silhouette view, not tilted, no scenery. Top row left to right: (1) a tall mature irregular Scots pine with some open trunk showing and asymmetrical windswept branches, (2) a dense deep green alpine fir tree, (3) a broad leafy deciduous oak tree. Middle row: (4) a feathery spreading green leafy shrub, (5) a wide lush woodland fern clump, (6) a cluster of tall golden dry meadow grass wild seed heads. Bottom row: (7) a tropical palm tree, full single curved brown trunk and large detailed green fronds, (8) a dense desert sagebrush with silver and gold-green leaves, (9) a clump of multiple pointed spiky green desert yucca plants. Make each subject a realistic outdoor photographic cutout with light coming slightly from upper left. No illustration, no cartoon, crisp photographic texture and natural colors.
+
+## src/tempest.webp
+
+Built-in ImageGen · final generation prompt
+
+Create a single extra-wide full bleed continuous seamless 360 degree equirectangular photographic sky panorama for an original racing game environment, 3:1 landscape aspect ratio as wide as possible. The viewer is on a high alpine ridge at dusk in the Cascades during a passing summer storm. The bottom 20% of the image shows layers of majestic misty blue mountains with dark distant evergreen silhouettes and brighter atmospheric haze in the valleys. The top 80% is entirely dramatic sky, detailed flowing dark blue-gray towering storm cumulonimbus clouds, multiple layers, openings with soft bright golden afternoon light spilling in angled rays from behind a bank of clouds toward the right, subtle pale peach and silver linings, dynamic range like a real DSLR photo, dark blue rainy cloud bases but with plenty of light. Desaturated fresh colors, no red sky. No foreground, no buildings, no people, no roads, no race car, no text, no logos or watermarks. Horizon perfectly level at 80% of height.
+
+## Regional detail maps in src/terrain
+
+Poly Haven CC0 photographs, converted from the original tonemapped panoramas and 2K JPEG diffuse and OpenGL normal pairs to WebP. The panoramic textures cover the visible horizon band. The renderer loads one course pack at a time.
+
+| Asset | Credit | Export |
+| --- | --- | --- |
+| [Lago d'Isola](https://polyhaven.com/a/lago_disola) | Andreas Mischok | lago_disola.webp · 6144×1536 |
+| [Fir Tree 01](https://polyhaven.com/a/fir_tree_01) | Rob Tuytel, Rico Cilliers | fir-bark.webp, fir-spray.webp · 1K bark and isolated twig albedo with alpha |
+| [Fern 02](https://polyhaven.com/a/fern_02) | Rob Tuytel, Rico Cilliers | fern.webp · 1K albedo and alpha, src/fern.bin · fern_02_d geometry |
+| [Kloofendal 48d Partly Cloudy](https://polyhaven.com/a/kloofendal_48d_partly_cloudy_puresky) | Greg Zaal, Jarod Guest | kloofendal_48d_partly_cloudy_puresky.webp · 6144×1536 |
+| [Snow 02](https://polyhaven.com/a/snow_02) | Rob Tuytel | snow_02-*.webp |
+| [Coast Sand 01](https://polyhaven.com/a/coast_sand_01) | Rob Tuytel | coast_sand_01-*.webp |
+| [Leaves Forest Ground](https://polyhaven.com/a/leaves_forest_ground) | Dimitrios Savva, Dario Barresi | leaves_forest_ground-*.webp |
+| [Rock Face 03](https://polyhaven.com/a/rock_face_03) | Dario Barresi, Rico Cilliers | rock_face_03-*.webp |
+
+The forest uses a procedural sky. The tree trunk, roots and bent branch surfaces are generated by src/woodland.js. Only individual sprays use the twig texture. The CC0 fern mesh is packed as 565 little-endian float32 position triples, 565 normal triples, 565 UV pairs and 2448 uint16 indices. Coordinates and glTF UV orientation are retained.
+
+## Roadside meshes and surfaces in src/sites
+
+[Poly Haven CC0](https://polyhaven.com/license) assets, converted to indexed mesh packs and 1024px WebP base color and OpenGL normal maps. The architectural kit is modular. The cliff and rock shapes reuse source UVs after simplification. Asset placement, snow coverage and building assembly are original to Wreckfang.
+
+| Source | Credit | Runtime asset |
+| --- | --- | --- |
+| [Namaqualand Boulder 03](https://polyhaven.com/a/namaqualand_boulder_03) | Jenelle van Heerden, Dario Barresi | mesa, 1,549 triangles |
+| [Modular Factory Facade](https://polyhaven.com/a/modular_factory_facade) | James Ray Cock | works, brick, lintel, window, shutter |
+| [Rock Moss Set 01](https://polyhaven.com/a/rock_moss_set_01) | Kless Gyzen | moss, three variants of 928–930 triangles |
+| [Coastal Cliff 02](https://polyhaven.com/a/coastal_cliff_02) | Rob Tuytel | headland, 7,299 triangles |
+| [Concrete Road Barrier 02](https://polyhaven.com/a/concrete_road_barrier_02) | Amal Kumar | block, 369 triangles |
+| [Precast Concrete Wall](https://polyhaven.com/a/precast_concrete_wall) | Dimitrios Savva | cast, pit wall surface |
+
+The binary file starts with a little-endian uint32 JSON byte length, followed by a UTF-8 directory of [part, material slot, vertex count, index count, optional distant index count] entries. The vertex block of each part begins on a four-byte boundary. Each vertex holds eight float32 components (position, normal, UV), followed after the block by uint16 triangle indices. Distant meshes share these vertex attributes and use a second index array. Each index array ends on a four-byte boundary.
+
+## Body shading
+
+The eight vehicle designs are original procedural geometry. After editing the body panels, run `node scripts/bake-body.mjs` and commit the regenerated `src/contact-data.js`. It contains two visibility maps per car, with two 4-bit samples per byte. `npm test` checks their correspondence to the assembled geometry.
+
+## Distant geometry and captures
+
+Run `node scripts/bake-distance.mjs` after changing the crag, bluff or granite source meshes or the factory kit. Meshoptimizer generates smaller triangle lists for the original vertex buffers in `src/rock-indices.js` and `src/sites/works.bin`. The road and vehicle reflection cameras reuse these indices. The surrounding hills and chimney exhaust are generated by `src/landscape.js`. The two 0.13.0 racing images in the development notes are direct captures from `scripts/benchmark.mjs`.

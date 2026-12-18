@@ -1,5 +1,12 @@
 # WRECKFANG audio sources
 
+## Special weapons
+
+* avenger.wav layers a section of [A-10 gatling gun strafe](https://www.dvidshub.net/video/593024/10-gatling-gun-strafe), U.S. Air Force video by Betty Chevalier, 355th Wing, 2018, marked public domain by DVIDS, with filtered CC0 rifle transients and synthesized harmonics. This game has no U.S. Department of Defense endorsement.
+* swarm.wav uses ZapLauncher_03 and GravityBomb_01 from [CoMiGo’s Bleeps and Bloops](https://comigo.itch.io/bleeps-n-bloops) with a synthesized motor layer.
+* prism.wav uses Laser Beam 1–3 from [lentikula’s Sci-Fi Weapon Shots](https://lentikula.itch.io/sci-fi-weapon-shots-sfx-freecc0) with a modulated sustain.
+* The latter two sets were sourced through 150 Combat Sound Effects (s01 and s09), CC0, resampled and layered at 24 kHz.
+
 The following five samples are distributed under [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/). Source recordings were mixed down to mono and resampled to 24 kHz PCM. The engine loop uses a crossfade. One-shots have trimmed leading silence, normalized peaks and tail fades.
 
 | File in public/audio | Original | Author and source |
