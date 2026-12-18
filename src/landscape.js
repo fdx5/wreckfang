@@ -1,5 +1,5 @@
 ﻿import * as T from "three";
-import { canopy } from "./vistas.js";
+import { canopy, valleyFog } from "./vistas.js";
 import { textures } from "./scenery.js";
 
 const { sin, cos, PI } = Math;
@@ -137,6 +137,7 @@ export function foothills(track, flora) {
       ${coast ? `diffuseColor.rgb=mix(vec3(.34,.315,.224),diffuseColor.rgb,smoothstep(-3.,-.19,place.y+stoneValue));` : ""}
     `,
       );
+    valleyFog(s);
   };
   group.add(new T.Mesh(geo, mat));
   canopy(group, track, pos, index, flora);

@@ -208,6 +208,23 @@ export function districts(scene, track, clock, stacks, noise) {
   });
 }
 
+export function valleyFog(s) {
+  // The valley fills with haze first. Avoid flattening high sunlit
+  // ridges into a single fog colour against a darker cloud deck.
+  s.fragmentShader = s.fragmentShader.replace(
+    "#include <fog_fragment>",
+    `
+    #ifdef USE_FOG
+      float altitude=smoothstep(7.,83.,place.y-cameraPosition.y);
+      float opticalDepth=vFogDepth*fogDensity*(.82-.38*altitude);
+      float hazeAmount=(1.-exp(-opticalDepth*opticalDepth))*(.86-.38*altitude);
+      vec3 mistTint=fogColor*mix(vec3(.91,.94,.98),vec3(.37,.45,.53),altitude);
+      gl_FragColor.rgb=mix(gl_FragColor.rgb,mistTint,hazeAmount);
+    #endif
+    `,
+  );
+}
+
 // Scatter foliage in triangle coordinates, so the trunks stay planted even
 // where the crest breaks into small spurs. One cutout draw for the entire valley.
 export function canopy(group, track, positions, indices, map) {
@@ -272,17 +289,17 @@ export function canopy(group, track, positions, indices, map) {
   });
   mat.onBeforeCompile = (s) => {
     s.vertexShader =
-      "attribute vec4 offset;varying vec2 tones;\n" +
+      "attribute vec4 offset;varying vec2 tones;varying vec3 place;\n" +
       s.vertexShader.replace(
         "#include <begin_vertex>",
         `
    vec3 right=normalize(vec3(viewMatrix[0][0],0.,viewMatrix[2][0]));
    vec3 transformed=position+right*offset.x+vec3(0.,offset.y,0.);
-   tones=offset.zw;
+   tones=offset.zw;place=transformed;
    `,
       );
     s.fragmentShader =
-      "varying vec2 tones;\n" +
+      "varying vec2 tones;varying vec3 place;\n" +
       s.fragmentShader.replace(
         "#include <map_fragment>",
         `
@@ -292,6 +309,7 @@ export function canopy(group, track, positions, indices, map) {
    ${snowy ? "diffuseColor.rgb+=vec3(.45,.63,.84)*top*smoothstep(.016,.074,diffuseColor.g);" : ""}
    `,
       );
+    valleyFog(s);
   };
   group.add(new T.Mesh(g, mat));
 }

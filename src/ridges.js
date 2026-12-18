@@ -152,7 +152,14 @@ export function ridges(scene, id, sun) {
   float weight=clamp(.113+.143*dust+.37*distanceFog,.11,.74);
   vec3 lit=mix(face,haze*(.56+.24*distanceFog),weight*(zone==3.?.84:1.));
   lit+=haze*sunward*(.12+.27*distanceFog);
-  lit=mix(lit,haze,smoothstep(600.,877.,d));
+  float altitude=smoothstep(4.,97.,world.y-cameraPosition.y);
+  vec3 lowerHaze=haze*mix(vec3(.93,.94,.98),vec3(.39,.47,.57),altitude);
+  if(zone==2.) {
+     float deck=smoothstep(.05,.22,normalize(world-cameraPosition).y);
+     lowerHaze*=mix(vec3(.88,.92,.97),vec3(.24,.33,.45),deck);
+     lit=mix(lit,face*vec3(.64,.82,1.1)+lowerHaze*.26,.65*deck);
+  }
+  lit=mix(lit,lowerHaze,smoothstep(559.,888.,d)*(.93-.28*altitude));
   gl_FragColor=vec4(lit,1.);
   #include <colorspace_fragment>
  }`,

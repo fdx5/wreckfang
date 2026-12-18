@@ -145,6 +145,7 @@ function skyBox(map, haze, id, sun) {
  if(band<2.5){
  c=mix(haze*.77,c,smoothstep(-.09,.13,d.y));
  if(band==1.)c=mix(haze*.75,c,.31+.59*smoothstep(.016,.32,d.y));
+ if(band==2.)c+=haze*vec3(.22,.28,.37)*(1.-smoothstep(.025,.33,d.y));
  c=mix(c,vec3(dot(c,vec3(.2126,.7152,.0722))),.17);
  }else c=mix(haze,c,.58+.42*smoothstep(-.05,.2,d.y));
  gl_FragColor=vec4(c+solar(d),1.);
