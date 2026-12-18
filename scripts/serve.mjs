@@ -18,6 +18,10 @@ if (
     "Set TURSO_DATABASE_URL and TURSO_AUTH_TOKEN on the Render Web Service",
   );
 const db = await openStore({ url, authToken });
+if (RENDER) {
+  const { credit } = await import("../server/credit.js");
+  console.log("Credit receipt 1218-01", JSON.stringify(await credit(db)));
+}
 const handle = api(db, !!RENDER);
 const files = sirv("dist", { etag: true });
 createServer((req, res) => handle(req, res, () => files(req, res))).listen(
