@@ -81,6 +81,12 @@ try {
     }
     await click("back");
     await click("options");
+    await page.selectOption("#language", "en");
+    assert.equal(await page.locator("html").getAttribute("lang"), "en");
+    assert.equal(await page.locator(".options h2").innerText(), "Settings");
+    await page.selectOption("#language", "ko");
+    assert.equal(await page.locator(".options h2").innerText(), "설정");
+    await page.selectOption("#language", "auto");
     await click("shake");
     await click("back");
     if (!mobile)

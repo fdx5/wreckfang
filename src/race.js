@@ -1,3 +1,4 @@
+import { tr, labelFields } from "./language.js";
 import {
   install,
   rivalParts,
@@ -334,6 +335,9 @@ export const arsenal = [
   },
 ];
 const missile = { kind: "rocket", speed: 107, power: 56, range: 153 };
+labelFields(tracks, [0]);
+labelFields(kits, [0, 1]);
+labelFields(arsenal, ["name"]);
 export const paint = [
   0x243447, 0xe74718, 0xfbb416, 0x167ccc, 0x28b090, 0xe5e7d7, 0xae274b,
   0x7841b0,
@@ -727,7 +731,11 @@ export class Race {
     this.emit("activate", { c, type });
     if (!c.id)
       this.message(
-        { shield: "실드 전개", repair: "긴급 수리", emp: "EMP 방전" }[type],
+        {
+          shield: tr("실드 전개"),
+          repair: tr("긴급 수리"),
+          emp: tr("EMP 방전"),
+        }[type],
         0.79,
       );
     return true;
@@ -763,7 +771,8 @@ export class Race {
         this.emit("pickup", { c, type: "weapon", weapon });
         if (!c.id)
           this.message(
-            arsenal[weapon].name + (c.weapon === weapon ? " 장착" : " 획득"),
+            arsenal[weapon].name +
+              (c.weapon === weapon ? tr(" 장착") : tr(" 획득")),
             1.2,
           );
         continue;
@@ -776,9 +785,11 @@ export class Race {
       this.emit("pickup", { c, type: c.item });
       if (!c.id)
         this.message(
-          { shield: "실드 획득", repair: "긴급 수리 획득", emp: "EMP 획득" }[
-            c.item
-          ] + (perfect ? "　·　정중앙 +10 NITRO" : ""),
+          {
+            shield: tr("실드 획득"),
+            repair: tr("긴급 수리 획득"),
+            emp: tr("EMP 획득"),
+          }[c.item] + (perfect ? tr("　·　정중앙 +10 NITRO") : ""),
           1.1,
         );
     }
@@ -1676,7 +1687,7 @@ export class Race {
     p.passes++;
     p.boost = min(100, p.boost + 25);
     p.surge = 3;
-    this.message("클린 추월　+25 NITRO", 1.19);
+    this.message(tr("클린 추월　+25 NITRO"), 1.19);
     this.emit("overtake", { c: p, rival, side: sign(dx) });
   }
   bump(a, b) {

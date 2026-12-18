@@ -1,0 +1,297 @@
+.options section,
+.result section {
+  max-width: 88vw;
+  max-height: 94dvh;
+  overflow: auto;
+  padding: 4px 1.4rem 1rem;
+  scrollbar-width: thin;
+}
+.options section,
+.options section *,
+.result section,
+.result section * {
+  touch-action: pan-y;
+}
+.options .rows button,
+#language {
+  width: max(16rem, 108px);
+  min-width: 0;
+  height: clamp(35px, 4.6rem, 52px);
+  flex: none;
+  font:
+    700 clamp(13px, 1.95rem, 22px) KR,
+    sans-serif;
+  white-space: nowrap;
+}
+#language {
+  cursor: pointer;
+  text-align: center;
+  color: #ffb77e;
+  background: #30231d;
+  border: 1px solid #ff9f596b;
+  padding: 0 0.4em;
+  border-radius: 0;
+}
+#language option {
+  background: #10171d;
+  color: #fff;
+}
+.options .rows label {
+  min-height: 42px;
+  white-space: nowrap;
+}
+.options .rows input {
+  max-width: 55%;
+  min-width: 0;
+}
+.options section .menu,
+.result section .menu,
+.cup section .menu {
+  max-width: 95%;
+  margin-left: 1rem;
+}
+:lang(en) .menu {
+  gap: 1.1rem;
+  padding-inline: 2rem;
+}
+:lang(en) .home nav button {
+  white-space: nowrap;
+  gap: 1.4rem;
+}
+:lang(en) .home nav svg {
+  margin-left: 1.5rem;
+}
+:lang(en) .shop .cars button,
+:lang(en) .shop .wares button {
+  white-space: normal;
+  overflow-wrap: anywhere;
+  min-width: 0;
+}
+:lang(en) .shop .wares button b {
+  white-space: nowrap;
+}
+:lang(en) .shop .swatches button,
+:lang(en) .shop nav button {
+  font-size: 0.88em;
+  padding-inline: 3px;
+}
+:lang(en) .shop .performance {
+  white-space: nowrap;
+  gap: 2px;
+}
+:lang(en) .shop .performance span {
+  font-size: 0.94em;
+}
+:lang(en) .recordCourses button {
+  padding-inline: 2px;
+}
+:lang(en) .recordCourses .mini {
+  flex: none;
+}
+:lang(en) .bindGrid button {
+  padding-inline: 4%;
+}
+:lang(en) .bindGrid kbd {
+  padding-inline: 0.45em;
+}
+:lang(en) .guide .rows label {
+  gap: 4px;
+}
+:lang(en) .guide .rows input {
+  min-width: 0;
+}
+:lang(en) .cup .menu.hot {
+  width: max-content;
+}
+:lang(en) .result h2 {
+  font-size: clamp(25px, 5.4rem, 64px);
+}
+@media (max-aspect-ratio: 1/1) {
+  .options section,
+  .result section {
+    left: 4%;
+    width: 92%;
+    max-width: 92%;
+  }
+  .options section .rows label {
+    font-size: max(14px, 2.1rem);
+  }
+  .options section .menu,
+  .result section .menu,
+  .cup section .menu {
+    min-width: 156px;
+    width: fit-content;
+    padding-right: 3rem;
+  }
+  :lang(en) .home nav button {
+    font-size: min(7.7vw, 3.85vh);
+  }
+  :lang(en) .recordCourses .mini {
+    width: 1.35em;
+  }
+  :lang(en) .recordCourses button {
+    font-size: 0.78em;
+  }
+  :lang(en) .records .recordBest {
+    font-size: 0.71em;
+  }
+  :lang(en) .inspect {
+    font-size: 12px;
+  }
+}
+@media (max-height: 540px) and (orientation: landscape) {
+  .options section {
+    width: min(64vw, 470px);
+    padding-top: 2px;
+  }
+  .options section > small {
+    display: none;
+  }
+  .options section h2 {
+    margin: 0 0 1rem;
+    font-size: clamp(20px, 5dvh, 29px);
+  }
+  .options .rows label {
+    min-height: 36px;
+    height: 9dvh;
+    font-size: 14px;
+  }
+  .options section .menu,
+  .options section .menu[data-go="back"] {
+    display: inline-flex;
+    width: auto;
+    min-width: 115px;
+    margin: 6px 5px;
+    min-height: 34px;
+    padding: 0 12px;
+    vertical-align: middle;
+  }
+  .options section {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+  }
+  .options section .rows,
+  .options section h2 {
+    flex-basis: 100%;
+  }
+  .options section .makingLink {
+    order: 3;
+    flex-basis: 100%;
+    margin: 0 5px;
+    font-size: 12px;
+  }
+  .options section .menu,
+  .options section .menu[data-go="back"] {
+    min-height: 34px;
+    max-height: 37px;
+    margin: 4px;
+  }
+  .result section {
+    width: min(76vw, 475px);
+  }
+  .result section p {
+    font-size: clamp(10px, 2.8vh, 13px);
+    margin: 0.45em 0;
+  }
+  .result section .standings div {
+    font-size: clamp(12px, 3.5vh, 16px);
+    padding-block: 1px;
+  }
+  .result section .menu {
+    display: inline-flex;
+    width: max-content;
+    height: 34px;
+    font-size: 13px;
+    margin-right: 3px;
+    vertical-align: middle;
+  }
+  .login .signin form {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    column-gap: 10px;
+  }
+  .login .signin form > * {
+    grid-column: 1/-1;
+  }
+  .login .signin form .menu {
+    grid-column: auto;
+    padding-inline: 7px;
+    justify-content: center;
+    gap: 6px;
+    font-size: 13px;
+  }
+  .login .signin form #guest {
+    grid-column: 2;
+    grid-row: 6;
+  }
+  .login .signin form .hot {
+    grid-column: 1;
+    grid-row: 6;
+  }
+  .login .signin form #authMode {
+    min-height: 32px;
+  }
+  .login .signin form .idField {
+    height: 36px;
+  }
+  .login .signin form p {
+    font-size: 11px;
+  }
+  .login .signin form .idField input {
+    touch-action: manipulation;
+  }
+  .login .signin h1 {
+    margin: 3px 0;
+  }
+  .login .signin form .menu svg {
+    width: 13px;
+    height: 13px;
+  }
+  .options section .rows button,
+  #language {
+    height: 32px;
+  }
+  :lang(en) .shop .wares button {
+    padding: 4px;
+  }
+  :lang(en) .shop .wares button em {
+    font-size: 0.79em;
+  }
+  :lang(en) .recordCourses button {
+    font-size: 0.8em;
+  }
+}
+.options .makingLink {
+  font-size: max(12px, 1.58rem);
+}
+.guideBody {
+  padding-bottom: 6px;
+}
+.guide .bindingHelp button {
+  white-space: nowrap;
+  padding: 0 6px;
+}
+@media (max-width: 600px) {
+  .signin .idField i {
+    display: none;
+  }
+  .signin .idField {
+    gap: 8px;
+    padding: 0 0.7em;
+  }
+}
+@media (max-width: 380px) {
+  :lang(en) .recordCourses .mini {
+    display: none;
+  }
+  :lang(en) .touch #pad button {
+    font-size: 11px;
+  }
+  :lang(en) .recordBest {
+    flex-basis: auto;
+  }
+  :lang(en) .shop .cars button {
+    padding: 6px 3px;
+  }
+}

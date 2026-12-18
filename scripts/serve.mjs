@@ -1,5 +1,6 @@
 import { createServer } from "node:http";
-import { accessSync } from "node:fs";
+import { accessSync, readFileSync } from "node:fs";
+import { regionLanguage } from "../server/region.js";
 import { api, openStore } from "../server/api.js";
 import sirv from "sirv";
 
@@ -20,10 +21,27 @@ if (
 const db = await openStore({ url, authToken });
 const handle = api(db, !!RENDER);
 const files = sirv("dist", { etag: true });
-createServer((req, res) => handle(req, res, () => files(req, res))).listen(
-  port,
-  "0.0.0.0",
-  () => {
-    console.log("WRECKFANG listening on port " + port);
-  },
-);
+const entry = readFileSync("dist/index.html", "utf8");
+const pages = {
+  ko: entry,
+  en: entry.replace('<html lang="ko">', '<html lang="en">'),
+};
+createServer((req, res) => {
+  const path = req.url.split("?")[0];
+  if (
+    (req.method === "GET" || req.method === "HEAD") &&
+    (path === "/" || path === "/index.html")
+  ) {
+    const lang = regionLanguage(req.headers);
+    res.writeHead(200, {
+      "Content-Type": "text/html; charset=utf-8",
+      "Content-Language": lang,
+      "Cache-Control": "private, no-store",
+    });
+    res.end(pages[lang]);
+    return;
+  }
+  handle(req, res, () => files(req, res));
+}).listen(port, "0.0.0.0", () => {
+  console.log("WRECKFANG listening on port " + port);
+});

@@ -1,3 +1,4 @@
+import { tr, placeLabel, onLanguage } from "./language.js";
 import { kits, tracks } from "./race.js";
 
 async function request(path, body) {
@@ -35,7 +36,14 @@ function persist() {
     localStorage.setItem(pendingKey(driver), JSON.stringify(queue));
   } catch {}
 }
-function indicator(text = "") {
+let syncStatus;
+function indicator(status = 0) {
+  syncStatus = status;
+  const text = !status
+    ? ""
+    : status === 401
+      ? tr("세션 만료 · 새로고침")
+      : tr("저장 대기 · 재시도");
   const el = document.querySelector("#sync");
   el.textContent = text;
   el.hidden = !text;
@@ -87,17 +95,16 @@ export function flush() {
         indicator();
         return true;
       } catch (e) {
-        indicator(
-          e.status === 401 ? "세션 만료 · 새로고침" : "저장 대기 · 재시도",
-        );
+        indicator(e.status || 500);
         return false;
       }
     })().finally(() => (writing = null));
   return writing;
 }
 export function bindSync() {
-  document.querySelector("#sync").onclick = async (e) => {
-    if (e.currentTarget.textContent.includes("세션")) location.reload();
+  onLanguage(() => indicator(syncStatus));
+  document.querySelector("#sync").onclick = async () => {
+    if (syncStatus === 401) location.reload();
     else await flush();
   };
   addEventListener("online", () => flush());
@@ -118,20 +125,20 @@ export function showRecords(section, handle, icon, course, records) {
   const load = async () => {
     const query = ++version;
     previous.disabled = next.disabled = true;
-    body.textContent = "기록을 불러오는 중…";
+    body.textContent = tr("기록을 불러오는 중…");
     page.textContent = filter.page + 1;
     for (const b of section.querySelectorAll("[data-course]"))
       b.setAttribute("aria-pressed", +b.dataset.course === filter.course);
     const best = records[filter.course];
     section.querySelector(".recordBest").textContent =
       filter.course < 0
-        ? "전체 서킷"
+        ? tr("전체 서킷")
         : best
-          ? "내 최고 " +
+          ? tr("내 최고 ") +
             stamp(Math.round(best.race * 1000)) +
             "　/　LAP " +
             stamp(Math.round(best.lap * 1000))
-          : "개인 기록 없음";
+          : tr("개인 기록 없음");
     for (const b of section.querySelectorAll(
       "[data-list=all],[data-list=mine]",
     ))
@@ -145,17 +152,24 @@ export function showRecords(section, handle, icon, course, records) {
       if (query !== version) return;
       section.scrollTop = 0;
       page.textContent =
-        filter.page + 1 + " / " + result.pages + "　·　" + result.total + "건";
+        filter.page +
+        1 +
+        " / " +
+        result.pages +
+        "　·　" +
+        result.total +
+        tr("건");
       previous.disabled = !filter.page;
       body.scrollTop = 0;
       next.disabled = !result.more;
       body.textContent = "";
-      if (!result.runs.length) body.textContent = "아직 완주 기록이 없습니다.";
+      if (!result.runs.length)
+        body.textContent = tr("아직 완주 기록이 없습니다.");
       for (const r of result.runs) {
         const row = document.createElement("div");
         row.className = "timing" + (r.handle === handle ? " self" : "");
         const medal = !filter.mine && r.position > 0 && r.position <= 3;
-        row.innerHTML = `<span class="rank">${medal ? icon("cup") : ""}${filter.mine ? r.place + "위" : (r.position ?? "—")}</span>
+        row.innerHTML = `<span class="rank">${medal ? icon("cup") : ""}${filter.mine ? placeLabel(r.place) : (r.position ?? "—")}</span>
        <strong></strong><span>${kits[r.kit][0]}</span>
        <span>${tracks[r.course][0]}</span><time>${new Date(r.finished_at * 1000).toLocaleString("sv-SE").slice(2, 16)}</time>
        <b>${stamp(r.finish_ms)}</b><b>${stamp(r.best_lap)}</b>`;
@@ -166,7 +180,9 @@ export function showRecords(section, handle, icon, course, records) {
       }
     } catch {
       if (query === version)
-        body.textContent = "기록을 불러오지 못했습니다. 다시 선택해 주세요.";
+        body.textContent = tr(
+          "기록을 불러오지 못했습니다. 다시 선택해 주세요.",
+        );
     }
   };
   for (const button of section.querySelectorAll("[data-course]"))
@@ -192,8 +208,8 @@ export function showRecords(section, handle, icon, course, records) {
           ? "latest"
           : "fast";
         section.querySelector(".rankNote").textContent = filter.mine
-          ? "왼쪽 순위는 해당 경기의 최종 순위입니다."
-          : "코스별 개인 최고 기록에 순위를 표시합니다.";
+          ? tr("왼쪽 순위는 해당 경기의 최종 순위입니다.")
+          : tr("코스별 개인 최고 기록에 순위를 표시합니다.");
       }
       load();
     };

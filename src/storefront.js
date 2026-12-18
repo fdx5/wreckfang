@@ -1,3 +1,4 @@
+import { tr } from "./language.js";
 import {
   carPrices,
   carId,
@@ -34,13 +35,13 @@ export function store(main, view, driver, opts, save, audio) {
     choice,
     busy = false;
   const tabs = {
-    kit: "차량",
-    color: "도색",
-    style: "외관",
-    tune: "성능",
-    special: "특수 무기",
+    kit: tr("차량"),
+    color: tr("도색"),
+    style: tr("외관"),
+    tune: tr("성능"),
+    special: tr("특수 무기"),
   };
-  main.innerHTML = `<section class="shop"><header><h2>상점</h2><strong data-gold></strong><button data-go="back">나가기 ↗</button></header><nav></nav><div class="shelf"></div><footer></footer></section><div class="inspect"><b></b><span>드래그하여 회전</span></div>`;
+  main.innerHTML = `<section class="shop"><header><h2>${tr("상점")}</h2><strong data-gold></strong><button data-go="back">${tr("나가기 ↗")}</button></header><nav></nav><div class="shelf"></div><footer></footer></section><div class="inspect"><b></b><span>${tr("드래그하여 회전")}</span></div>`;
   const panel = main.querySelector(".shop"),
     nav = panel.querySelector("nav"),
     shelf = panel.querySelector(".shelf"),
@@ -67,7 +68,7 @@ export function store(main, view, driver, opts, save, audio) {
     main.querySelector(".inspect b").textContent =
       index !== opts.kit ||
       (choice && !removed && driver.equipped[choice.slot] !== choice.id)
-        ? "미리보기"
+        ? tr("미리보기")
         : kit[0];
     panel.querySelector("[data-gold]").textContent = gold(driver.gold);
     nav.innerHTML = Object.entries(tabs)
@@ -83,16 +84,16 @@ export function store(main, view, driver, opts, save, audio) {
     if (tab === "kit") {
       const count = kits.filter((_, k) => owns(k)).length;
       content =
-        `<div class="swatches"><button data-filter="all"${selected(mine, false)}>전체 차량</button><button data-filter="mine"${selected(mine, true)}>내 차량 · ${count}</button></div><div class="cars">` +
+        `<div class="swatches"><button data-filter="all"${selected(mine, false)}>${tr("전체 차량")}</button><button data-filter="mine"${selected(mine, true)}>${tr("내 차량 ·")} ${count}</button></div><div class="cars">` +
         kits
           .map(([n], i) => {
             if (mine && !owns(i)) return "";
             const label = owns(i)
               ? i === opts.kit
-                ? "선택 중"
+                ? tr("선택 중")
                 : i < 2
-                  ? "기본 · 불러오기"
-                  : "보유 · 불러오기"
+                  ? tr("기본 · 불러오기")
+                  : tr("보유 · 불러오기")
               : gold(carPrices[i]);
             return `<button data-go="kit${i}" data-car="${i}"${selected(index, i)}><small>0${i + 1}</small>${n}<em class="${owns(i) ? "saved" : "price"}">${label}</em></button>`;
           })
@@ -102,21 +103,21 @@ export function store(main, view, driver, opts, save, audio) {
       meta =
         arsenal[builds[index].weapon].name +
         "　/　" +
-        (byId[equip.special]?.name || "특수 무기 미장착");
+        (byId[equip.special]?.name || tr("특수 무기 미장착"));
       if (!owns(index)) {
-        action = `<div class="checkout"><button data-action="buy" ${driver.gold < price ? "disabled" : ""}>${driver.gold < price ? gold(price - driver.gold) + " 부족" : gold(price) + " 구매 · 탑승"}</button></div>`;
+        action = `<div class="checkout"><button data-action="buy" ${driver.gold < price ? "disabled" : ""}>${driver.gold < price ? gold(price - driver.gold) + tr(" 부족") : gold(price) + tr(" 구매 · 탑승")}</button></div>`;
       } else if (mine) {
         info =
           finishes[data.color < 8 ? 0 : finishAt(data.color).mode] +
           " " +
           (data.color < 8 ? data.color + 1 : ((data.color - 8) % 72) + 1) +
-          " · 장착 " +
+          tr(" · 장착 ") +
           Object.keys(equip).length +
-          "종 · 자동 저장";
+          tr("종 · 자동 저장");
       }
     } else if (tab === "color") {
       title = finishes[finish];
-      info = "도색 무료 · 선택 즉시 적용";
+      info = tr("도색 무료 · 선택 즉시 적용");
       content =
         '<div class="swatches">' +
         finishes
@@ -158,16 +159,16 @@ export function store(main, view, driver, opts, save, audio) {
           .map((a, i) => {
             const owned = driver.owned.includes(a.id),
               using = driver.equipped[slot] === a.id;
-            return `<button data-choice="${a.id}"${selected(choice.id, a.id)}><small>0${i + 1}</small><span>${a.name}<em>${a.duration !== undefined ? (a.duration ? a.duration + "초 연속" : "4발 동시") + " · 위력 ×" + a.mult + " · 대기 30초" : a.info}</em></span><b>${using ? "장착 중" : owned ? "보유" : gold(a.price)}</b></button>`;
+            return `<button data-choice="${a.id}"${selected(choice.id, a.id)}><small>0${i + 1}</small><span>${a.name}<em>${a.duration !== undefined ? (a.duration ? a.duration + tr("초 연속") : tr("4발 동시")) + tr(" · 위력 ×") + a.mult + tr(" · 대기 30초") : a.info}</em></span><b>${using ? tr("장착 중") : owned ? tr("보유") : gold(a.price)}</b></button>`;
           })
           .join("") +
         "</div>";
       title = choice.name;
-      info = choice.info + (tab === "special" ? " · 반동 감속 30%" : "");
+      info = choice.info + (tab === "special" ? tr(" · 반동 감속 30%") : "");
       const owned = driver.owned.includes(choice.id),
         using = driver.equipped[slot] === choice.id;
       const actionId = using ? "remove" : owned ? "equip" : "buy";
-      action = `<div class="checkout">${tab === "special" ? "<button data-listen>소리 듣기</button>" : ""}<button data-action="${actionId}" ${!owned && driver.gold < choice.price ? "disabled" : ""}>${using ? "장착 해제" : owned ? "장착하기" : driver.gold < choice.price ? gold(choice.price - driver.gold) + " 부족" : gold(choice.price) + " 구매 · 장착"}</button></div>`;
+      action = `<div class="checkout">${tab === "special" ? tr("<button data-listen>소리 듣기</button>") : ""}<button data-action="${actionId}" ${!owned && driver.gold < choice.price ? "disabled" : ""}>${using ? tr("장착 해제") : owned ? tr("장착하기") : driver.gold < choice.price ? gold(choice.price - driver.gold) + tr(" 부족") : gold(choice.price) + tr(" 구매 · 장착")}</button></div>`;
     }
     shelf.innerHTML = content;
     shelf.scrollTop = scroll;
@@ -175,7 +176,7 @@ export function store(main, view, driver, opts, save, audio) {
       shelf
         .querySelector("[aria-pressed=true][data-choice]")
         ?.scrollIntoView({ block: "nearest" });
-    footer.innerHTML = `<b class="chosen">${title}</b><p role="status">${info}</p>${meta ? "<p>" + meta + "</p>" : ""}<div class="performance"><span>${Math.round(kit[2] * 3.6 * diff.speed)} km/h</span><span>HP ${kit[5] + diff.hp}</span><span>접지 +${Math.round((diff.grip - 1) * 100)}%</span><span>니트로 +${Math.round((diff.boost - 1) * 100)}%</span></div>${action}`;
+    footer.innerHTML = `<b class="chosen">${title}</b><p role="status">${info}</p>${meta ? "<p>" + meta + "</p>" : ""}<div class="performance"><span>${Math.round(kit[2] * 3.6 * diff.speed)} km/h</span><span>HP ${kit[5] + diff.hp}</span><span>${tr("접지 +")}${Math.round((diff.grip - 1) * 100)}%</span><span>${tr("니트로 +")}${Math.round((diff.boost - 1) * 100)}%</span></div>${action}`;
   }
   function category(next) {
     tab = next;
@@ -241,8 +242,8 @@ export function store(main, view, driver, opts, save, audio) {
       } catch (error) {
         footer.querySelector("p").textContent =
           error.status === 402
-            ? "골드가 부족합니다."
-            : "저장에 실패했습니다. 연결을 확인하세요.";
+            ? tr("골드가 부족합니다.")
+            : tr("저장에 실패했습니다. 연결을 확인하세요.");
         return;
       } finally {
         busy = false;

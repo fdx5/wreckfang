@@ -1,5 +1,9 @@
+import { tr, onLanguage, labelFields } from "./language.js";
 export const payouts = [0, 1000, 500, 300, 100, 50, 50, 50, 50];
-export const difficulties = ["쉬움", "중간", "어려움", "최고난이도"];
+export let difficulties;
+onLanguage(() => {
+  difficulties = [tr("쉬움"), tr("중간"), tr("어려움"), tr("최고난이도")];
+});
 export const rates = [100, 150, 200, 300];
 export const rewardFor = (place, level) =>
   (payouts[place] * rates[level]) / 100;
@@ -42,53 +46,97 @@ export const specials = [
     range: 100,
   },
 ];
-export const groups = {
-  decal: [
-    "데칼",
-    "레이싱 체커|더블 스트라이프|플레임|그리드|사선 절개|벌집|스피드 스타|리플|타이거|피니시 라인",
-    250,
-    75,
-  ],
-  bumper: [
-    "범퍼",
-    "램 바|크로스|앵커|레일|워든|브리처|바스티온|타이탄",
-    500,
-    250,
-    "내구도",
-    6,
-  ],
-  wing: [
-    "윙",
-    "클럽|에어핀|스프린트|GT 윙|팔콘|하이 다운포스",
-    600,
-    350,
-    "접지력",
-    1,
-  ],
-  rim: ["휠", "실버|골드|러스트|블루|크림슨|화이트", 300, 100],
-  neon: ["네온", "아이스|앰버|바이올렛|라임|체리|민트", 450, 100],
-  engine: ["엔진", "스트리트|스포츠|레이스|터보", 1200, 900, "최고 속도", 2],
-  tire: ["타이어", "투어링|세미 슬릭|컴파운드|울트라", 850, 800, "접지력", 3],
-  armor: ["장갑", "알루미늄|티타늄|복합 장갑", 1200, 1200, "내구도", 25],
-  spring: ["스프링", "스포츠|레이스|프로 코일오버", 700, 700, "조향 응답", 4],
-  turbo: ["부스터", "인젝터|듀얼 분사|오버차지", 1100, 1100, "니트로 출력", 8],
-};
-export const parts = Object.entries(groups).flatMap(
-  ([slot, [group, names, start, step, stat, boost]]) =>
-    names.split("|").map((name, n) => ({
-      slot,
-      id: slot + "-" + (n + 1),
-      level: n + 1,
-      name,
-      group,
-      price: start + step * n,
-      info: stat
-        ? stat + " +" + boost * (n + 1) + (stat === "내구도" ? "" : "%")
-        : group + " · 외관 변경",
-    })),
-);
-export const catalog = [...specials, ...parts];
-export const byId = Object.fromEntries(catalog.map((item) => [item.id, item]));
+labelFields(specials, ["name", "info"]);
+export let groups, parts, catalog, byId;
+onLanguage(() => {
+  groups = {
+    decal: [
+      tr("데칼"),
+      tr(
+        "레이싱 체커|더블 스트라이프|플레임|그리드|사선 절개|벌집|스피드 스타|리플|타이거|피니시 라인",
+      ),
+      250,
+      75,
+    ],
+    bumper: [
+      tr("범퍼"),
+      tr("램 바|크로스|앵커|레일|워든|브리처|바스티온|타이탄"),
+      500,
+      250,
+      tr("내구도"),
+      6,
+    ],
+    wing: [
+      tr("윙"),
+      tr("클럽|에어핀|스프린트|GT 윙|팔콘|하이 다운포스"),
+      600,
+      350,
+      tr("접지력"),
+      1,
+    ],
+    rim: [tr("휠"), tr("실버|골드|러스트|블루|크림슨|화이트"), 300, 100],
+    neon: [tr("네온"), tr("아이스|앰버|바이올렛|라임|체리|민트"), 450, 100],
+    engine: [
+      tr("엔진"),
+      tr("스트리트|스포츠|레이스|터보"),
+      1200,
+      900,
+      tr("최고 속도"),
+      2,
+    ],
+    tire: [
+      tr("타이어"),
+      tr("투어링|세미 슬릭|컴파운드|울트라"),
+      850,
+      800,
+      tr("접지력"),
+      3,
+    ],
+    armor: [
+      tr("장갑"),
+      tr("알루미늄|티타늄|복합 장갑"),
+      1200,
+      1200,
+      tr("내구도"),
+      25,
+    ],
+    spring: [
+      tr("스프링"),
+      tr("스포츠|레이스|프로 코일오버"),
+      700,
+      700,
+      tr("조향 응답"),
+      4,
+    ],
+    turbo: [
+      tr("부스터"),
+      tr("인젝터|듀얼 분사|오버차지"),
+      1100,
+      1100,
+      tr("니트로 출력"),
+      8,
+    ],
+  };
+  parts = Object.entries(groups).flatMap(
+    ([slot, [group, names, start, step, stat, boost]]) =>
+      names.split("|").map((name, n) => ({
+        slot,
+        id: slot + "-" + (n + 1),
+        level: n + 1,
+        name,
+        group,
+        price: start + step * n,
+        info: stat
+          ? stat +
+            " +" +
+            boost * (n + 1) +
+            (slot === "armor" || slot === "bumper" ? "" : "%")
+          : group + tr(" · 외관 변경"),
+      })),
+  );
+  catalog = [...specials, ...parts];
+  byId = Object.fromEntries(catalog.map((item) => [item.id, item]));
+});
 export function stats(equip) {
   const amount = (slot) =>
     (byId[equip[slot]]?.level || 0) * (groups[slot][5] || 0);
@@ -100,14 +148,17 @@ export function stats(equip) {
     boost: 1 + amount("turbo") / 100,
   };
 }
-export const finishes = [
-  "오리지널",
-  "글로스",
-  "그라데이션",
-  "크롬",
-  "펄",
-  "카멜레온",
-];
+export let finishes;
+onLanguage(() => {
+  finishes = [
+    tr("오리지널"),
+    tr("글로스"),
+    tr("그라데이션"),
+    tr("크롬"),
+    tr("펄"),
+    tr("카멜레온"),
+  ];
+});
 export const paintCount = 8 + 5 * 72;
 export function finishAt(i) {
   const mode = 1 + Math.floor((i - 8) / 72),

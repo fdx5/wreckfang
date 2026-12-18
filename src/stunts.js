@@ -1,3 +1,4 @@
+import { tr } from "./language.js";
 import { Vector3 } from "three";
 const up = new Vector3(0, 1, 0);
 const ease = (t) => t * t * (3 - 2 * t);
@@ -114,7 +115,7 @@ function fly(g, c, dt, input) {
       f.miss = true;
       f.stop = distance < t.stunt.gap ? f.lip + t.stunt.gap - 1 : c.s + 6;
       c.ghost = 2;
-      if (!c.id) g.message("착지 실패 · 진입 구간으로 복귀", 1.4);
+      if (!c.id) g.message(tr("착지 실패 · 진입 구간으로 복귀"), 1.4);
     } else {
       reset(c);
       c.impactTime = 0.4;
@@ -122,7 +123,10 @@ function fly(g, c, dt, input) {
       c.boost = Math.min(100, c.boost + 15);
       g.emit("land", { c, distance });
       if (!c.id)
-        g.message("착지 " + Math.round(distance) + " m　·　니트로 +15", 1.45);
+        g.message(
+          tr("착지 ") + Math.round(distance) + tr(" m　·　니트로 +15"),
+          1.45,
+        );
       return;
     }
   }
@@ -160,7 +164,7 @@ export function stuntDrive(g, c, dt, input) {
     c.v = Math.max(36, c.v);
   } else if (c.inLoop) {
     c.inLoop = false;
-    if (!c.id) g.message("360° 루프 통과", 1.3);
+    if (!c.id) g.message(tr("360° 루프 통과"), 1.3);
   }
   return false;
 }
@@ -174,6 +178,10 @@ export function stuntHint(track, c) {
     return "LOOP　" + Math.floor((360 * d) / st.span) + "°";
   if (d >= 0 || d < -129) return "";
   return (
-    st.name + "　" + Math.ceil(-d) + " m" + (st.gap ? "　·　140 km/h 권장" : "")
+    tr(st.name) +
+    "　" +
+    Math.ceil(-d) +
+    " m" +
+    (st.gap ? tr("　·　140 km/h 권장") : "")
   );
 }

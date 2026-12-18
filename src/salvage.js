@@ -1,3 +1,4 @@
+import { labelFields } from "./language.js";
 import * as T from "three";
 import { texture } from "./car.js";
 import { arsenal, wrap } from "./race.js";
@@ -7,6 +8,7 @@ export const supplies = {
   repair: ["수리", 0x65ffa0],
   emp: ["EMP", 0xc58aff],
 };
+labelFields(supplies, [0]);
 function label(type) {
   const ink = "#" + supplies[type][1].toString(16);
   return texture(176, 176, (c) => {
@@ -126,7 +128,7 @@ export function suppliesFX(scene, g, models) {
     const approach = new T.Mesh(guide, base.material);
     group.add(dock, base, halo, approach);
     if (p.type === "weapon") {
-      const map = texture(320, 88 * g.laps, (ctx) => {
+      const paintLabel = (ctx) => {
         ctx.fillStyle = "#140e08fa";
         ctx.fillRect(0, 0, 320, 88 * g.laps);
         ctx.fillStyle = "#ffc465";
@@ -139,7 +141,12 @@ export function suppliesFX(scene, g, models) {
             88 * i + 63,
             304,
           );
-      });
+      };
+      const map = texture(320, 88 * g.laps, paintLabel);
+      group.userData.refreshLabel = () => {
+        paintLabel(map.image.getContext("2d"));
+        map.needsUpdate = true;
+      };
       map.repeat.y = 1 / g.laps;
       const plate = new T.Mesh(
         new T.PlaneGeometry(3.5, 0.96),
@@ -193,6 +200,9 @@ export function suppliesFX(scene, g, models) {
     return { bubble, wave, life: 0 };
   });
   return {
+    refreshLabels() {
+      for (const { group } of pads) group.userData.refreshLabel?.();
+    },
     activate(c, type) {
       const fx = shields[c.id];
       fx.life = type === "emp" ? 0.48 : 0.32;

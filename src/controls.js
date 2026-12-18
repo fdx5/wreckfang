@@ -1,3 +1,4 @@
+import { labelFields } from "./language.js";
 // Each physical key or pointer owns its input until that source is released.
 export const bindings = {
   gas: ["가속", "KeyW"],
@@ -17,6 +18,7 @@ export const bindings = {
   aimUp: ["조준 ↑", "KeyI"],
   aimDown: ["조준 ↓", "KeyK"],
 };
+labelFields(bindings, [0]);
 const arrows = {
   ArrowLeft: "left",
   ArrowRight: "right",

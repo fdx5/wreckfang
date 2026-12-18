@@ -1709,6 +1709,7 @@ body.play {
   flex-direction: column;
   gap: 1px;
 }
+:lang(en).touch.slowing #pad [data-key="brake"]::before {content:"Auto"}
 .touch.slowing #pad [data-key="brake"]::before {
   content: "자동";
   font-size: 0.84em;

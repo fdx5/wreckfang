@@ -1,3 +1,11 @@
+import {
+  tr,
+  language,
+  placeLabel,
+  preference,
+  setLanguage,
+  bindStaticLabels,
+} from "./language.js";
 import { stuntHint } from "./stunts.js";
 import { loadDetail } from "./detail.js";
 import {
@@ -33,6 +41,7 @@ import "@fontsource/barlow-condensed/latin-700.css";
 import "./style.css";
 import "./entry.css";
 import "./shop.css";
+import "./language.css";
 import { store } from "./storefront.js";
 import { difficulties, rates, rewardFor } from "./catalog.js";
 import { Audio } from "./audio.js";
@@ -115,8 +124,8 @@ function openDriver(account) {
       );
     if (id === raceId && $("#prize"))
       $("#prize").textContent = result.reward
-        ? "+" + result.reward + " G 지급 완료"
-        : "정산 종료 · 잔액 " + result.gold + " G";
+        ? "+" + result.reward + tr(" G 지급 완료")
+        : tr("정산 종료 · 잔액 ") + result.gold + " G";
   });
   audio.apply();
   menu("home");
@@ -139,11 +148,13 @@ function switchWeapon() {
   if (game.switchWeapon(game.player)) audio.event("select");
   else if (game.player.special?.cool)
     game.message(
-      "특수 무기 충전 중 · " + Math.ceil(game.player.special.cool) + "초",
+      tr("특수 무기 충전 중 · ") +
+        Math.ceil(game.player.special.cool) +
+        tr("초"),
       1,
     );
   else if (game.player.pickupWeapon === null)
-    game.message("주황색 무기 보급품을 획득하세요", 1.1);
+    game.message(tr("주황색 무기 보급품을 획득하세요"), 1.1);
 }
 function confirmHit(e) {
   const now = game.t;
@@ -156,7 +167,7 @@ function confirmHit(e) {
   const critical = e.breach || !e.c.hp;
   el.style.color = critical ? "#ff6232" : "#fff3ca";
   el.textContent =
-    (e.breach ? "관통  " : "") +
+    (e.breach ? tr("관통  ") : "") +
     "−" +
     burst.sum +
     (burst.count > 1 ? "  ×" + burst.count : "");
@@ -199,14 +210,14 @@ const button = (action, symbol, text, primary = false) =>
 const tool = (a, s, label) =>
   `<button class="tool" data-go="${a}" aria-label="${label}" title="${label}">${icon(s)}</button>`;
 const toggles = () =>
-  `<aside>${tool("mute", opts.mute ? "mute" : "sound", opts.mute ? "소리 켜기" : "음소거")}${tool("full", "full", "전체 화면")}</aside>`;
+  `<aside>${tool("mute", opts.mute ? "mute" : "sound", opts.mute ? tr("소리 켜기") : tr("음소거"))}${tool("full", "full", tr("전체 화면"))}</aside>`;
 const page = (eng, kor, body, exit = true) =>
-  `<section><small>${eng}</small><h2>${kor}</h2>${body}${exit ? button("back", "back", "돌아가기") : ""}</section>`;
+  `<section><small>${eng}</small><h2>${kor}</h2>${body}${exit ? button("back", "back", tr("돌아가기")) : ""}</section>`;
 const cards = (items, prefix) =>
   items
     .map(
       ([a, b], i) =>
-        `<button class="choice ${prefix === "kit" && i === opts.kit ? "chosen" : ""}" data-go="${prefix + i}"><strong>0${i + 1}</strong><span>${a}<em>${b}</em></span>${prefix === "kit" && i === opts.kit ? "장착 중" : icon("next")}</button>`,
+        `<button class="choice ${prefix === "kit" && i === opts.kit ? "chosen" : ""}" data-go="${prefix + i}"><strong>0${i + 1}</strong><span>${a}<em>${b}</em></span>${prefix === "kit" && i === opts.kit ? tr("장착 중") : icon("next")}</button>`,
     )
     .join("");
 
@@ -253,9 +264,10 @@ function mini(track, cars = []) {
     })
     .join("")}</svg>`;
 }
-const rateLabel = (i) => (driver.guest ? "게스트" : "골드 " + rates[i] + "%");
+const rateLabel = (i) =>
+  driver.guest ? tr("게스트") : tr("골드 ") + rates[i] + "%";
 function difficultyPicker() {
-  return `<div class="difficulty" role="group" aria-label="CPU 난이도와 골드 지급률">${difficulties.map((name, i) => `<button data-go="level${i}" aria-pressed="${opts.difficulty === i}">${name}${driver.guest ? "" : `<b>${rateLabel(i)}</b>`}</button>`).join("")}</div>`;
+  return `<div class="difficulty" role="group" aria-label="${tr("CPU 난이도와 골드 지급률")}">${difficulties.map((name, i) => `<button data-go="level${i}" aria-pressed="${opts.difficulty === i}">${name}${driver.guest ? "" : `<b>${rateLabel(i)}</b>`}</button>`).join("")}</div>`;
 }
 function menu(next) {
   clearInputs(mode === "staging" && next === "play");
@@ -278,15 +290,15 @@ function menu(next) {
     view.garage(opts.kit, opts.color);
     main.innerHTML = `<section class="signin">
     <div class="entryStrip"><i></i> MOTORSPORT　 /　 COMBAT SERIES</div><h1>WRECK<span>FANG</span></h1>
-    <form><label for="handle">드라이버 ID <span>DRIVER　/　01</span></label><div class="idField"><b>27</b>
-    <input id="handle" name="handle" autocomplete="username" placeholder="아이디 입력 · 4자 이상" maxlength="24" spellcheck="false" autocapitalize="off"><i></i></div>
-    <div class="idField"><b>✳</b><input type="password" aria-label="비밀번호" id="password" name="password" placeholder="비밀번호 · 4자 이상" maxlength="128" autocomplete="current-password"><i></i></div>
-    <div class="idField" hidden><b>✓</b><input type="password" aria-label="비밀번호 확인" id="confirmPassword" placeholder="비밀번호 확인" maxlength="128" autocomplete="new-password"><i></i></div>
+    <form><label for="handle">${tr("드라이버 ID")} <span>DRIVER　/　01</span></label><div class="idField"><b>27</b>
+    <input id="handle" name="handle" autocomplete="username" placeholder="${tr("아이디 입력 · 4자 이상")}" maxlength="24" spellcheck="false" autocapitalize="off"><i></i></div>
+    <div class="idField"><b>✳</b><input type="password" aria-label="${tr("비밀번호")}" id="password" name="password" placeholder="${tr("비밀번호 · 4자 이상")}" maxlength="128" autocomplete="current-password"><i></i></div>
+    <div class="idField" hidden><b>✓</b><input type="password" aria-label="${tr("비밀번호 확인")}" id="confirmPassword" placeholder="${tr("비밀번호 확인")}" maxlength="128" autocomplete="new-password"><i></i></div>
     <p role="status"></p>
     <button type="submit" class="menu hot"></button>
     <button type="button" id="authMode"></button>
-    <button class="menu" type="button" id="guest">${icon("flag")}게스트로 시작</button>
-    <p>완주 기록과 ID는 공개됩니다. 골드 획득과 상점 이용은 회원 전용입니다.</p></form><a class="makingLink" href="/making-of/" target="_blank" rel="noopener">게임 소개 · 제작 노트 ↗</a></section>`;
+    <button class="menu" type="button" id="guest">${icon("flag")}${tr("게스트로 시작")}</button>
+    <p>${tr("완주 기록과 ID는 공개됩니다. 골드 획득과 상점 이용은 회원 전용입니다.")}</p></form><a class="makingLink" href="/making-of/" target="_blank" rel="noopener">${tr("게임 소개 · 제작 노트 ↗")}</a></section>`;
     $("#handle").value = remembered;
     let register = false,
       setup = legacy;
@@ -296,15 +308,19 @@ function menu(next) {
         register || setup ? "new-password" : "current-password";
       $("#handle").readOnly = setup;
       $(".signin .hot").innerHTML =
-        (setup ? "비밀번호 등록" : register ? "회원가입" : "로그인") +
-        icon("next");
+        (setup
+          ? tr("비밀번호 등록")
+          : register
+            ? tr("회원가입")
+            : tr("로그인")) + icon("next");
       $("#authMode").textContent =
-        register || setup ? "로그인으로 돌아가기" : "새 ID로 회원가입";
+        register || setup ? tr("로그인으로 돌아가기") : tr("새 ID로 회원가입");
       $(".signin [role=status]").textContent = setup
-        ? "기존 ID입니다. 새 비밀번호를 두 번 입력하세요."
+        ? tr("기존 ID입니다. 새 비밀번호를 두 번 입력하세요.")
         : register
-          ? "ID는 문자·숫자·_·- 4~24자입니다."
-          : loginMessage || "기존 회원은 첫 로그인에서 비밀번호를 등록하세요.";
+          ? tr("ID는 문자·숫자·_·- 4~24자입니다.")
+          : loginMessage ||
+            tr("기존 회원은 첫 로그인에서 비밀번호를 등록하세요.");
     }
     auth();
     $("#authMode").onclick = () => {
@@ -323,13 +339,14 @@ function menu(next) {
         !guest &&
         (!/^[\p{L}\p{N}_-]{4,24}$/u.test(name) || /^guest[0-9]+$/i.test(name))
       ) {
-        status.textContent =
-          "문자·숫자·_·- 4~24자 · Guest 번호는 전용 ID입니다.";
+        status.textContent = tr(
+          "문자·숫자·_·- 4~24자 · Guest 번호는 전용 ID입니다.",
+        );
         return;
       }
       const password = $("#password").value;
       if (!guest && [...password.trim()].length < 4) {
-        status.textContent = "비밀번호를 4자 이상 입력하세요.";
+        status.textContent = tr("비밀번호를 4자 이상 입력하세요.");
         return;
       }
       if (
@@ -337,12 +354,12 @@ function menu(next) {
         (setup || register) &&
         password !== $("#confirmPassword").value
       ) {
-        status.textContent = "비밀번호가 일치하지 않습니다.";
+        status.textContent = tr("비밀번호가 일치하지 않습니다.");
         return;
       }
       if (form.inert) return;
       form.inert = true;
-      status.textContent = "드라이버 확인 중…";
+      status.textContent = tr("드라이버 확인 중…");
       audio.unlock();
       try {
         openDriver(
@@ -358,11 +375,11 @@ function menu(next) {
         }
         status.textContent =
           {
-            401: "ID 또는 비밀번호를 확인하세요.",
-            403: "이전에 로그인했던 기기에서 비밀번호를 설정하세요.",
-            409: "이미 사용 중인 ID입니다.",
-            429: "잠시 후 다시 시도해 주세요.",
-          }[e.status] || "로그인 실패 · 서버 연결을 확인해 주세요.";
+            401: tr("ID 또는 비밀번호를 확인하세요."),
+            403: tr("이전에 로그인했던 기기에서 비밀번호를 설정하세요."),
+            409: tr("이미 사용 중인 ID입니다."),
+            429: tr("잠시 후 다시 시도해 주세요."),
+          }[e.status] || tr("로그인 실패 · 서버 연결을 확인해 주세요.");
       }
     };
     $("form").onsubmit = (e) => {
@@ -373,18 +390,18 @@ function menu(next) {
   } else if (mode === "records") {
     main.innerHTML = page(
       "TIMING　/　03",
-      "기록",
+      tr("기록"),
       `
-      <div class="recordCourses" role="group" aria-label="서킷별 기록"><button data-course="-1">전체</button>${tracks.map(([name], i) => `<button data-course="${i}">${mini(courses[i])}<span>${name}</span></button>`).join("")}</div>
+      <div class="recordCourses" role="group" aria-label="${tr("서킷별 기록")}"><button data-course="-1">${tr("전체")}</button>${tracks.map(([name], i) => `<button data-course="${i}">${mini(courses[i])}<span>${name}</span></button>`).join("")}</div>
       <div class="listTools">
-        <div class="tabs"><button data-list="all">전체 기록</button><button data-list="mine">내 이력</button></div>
+        <div class="tabs"><button data-list="all">${tr("전체 기록")}</button><button data-list="mine">${tr("내 이력")}</button></div>
         <div class="recordBest"></div>
-        <select name="order" aria-label="정렬"><option value="fast">빠른 기록순</option><option value="latest">최신순</option></select>
+        <select name="order" aria-label="${tr("정렬")}"><option value="fast">${tr("빠른 기록순")}</option><option value="latest">${tr("최신순")}</option></select>
       </div>
-      <div class="rankNote">코스별 개인 최고 기록에 순위를 표시합니다.</div>
-      <div class="timing timingHead"><span>순위</span><span>드라이버</span><span>차량</span><span>서킷</span><span>완주 일시</span><span>완주 기록</span><span>베스트 랩</span></div>
+      <div class="rankNote">${tr("코스별 개인 최고 기록에 순위를 표시합니다.")}</div>
+      <div class="timing timingHead"><span>${tr("순위")}</span><span>${tr("드라이버")}</span><span>${tr("차종")}</span><span>${tr("서킷")}</span><span>${tr("완주 일시")}</span><span>${tr("완주 기록")}</span><span>${tr("베스트 랩")}</span></div>
       <div class="timings" aria-live="polite"></div>
-      <div class="pager"><button data-list="prev">‹ 이전</button><span class="pageNumber">1</span><button data-list="next">다음 ›</button></div>
+      <div class="pager"><button data-list="prev">${tr("‹ 이전")}</button><span class="pageNumber">1</span><button data-list="next">${tr("다음 ›")}</button></div>
     `,
     );
     showRecords(
@@ -396,15 +413,15 @@ function menu(next) {
     );
   } else if (mode === "home") {
     view.garage(opts.kit, opts.color, driver.equipped);
-    main.innerHTML = `${toggles()}${driver.guest ? "" : `<strong id="gold" data-gold>${driver.gold.toLocaleString("ko-KR")} G</strong>`}<button data-go="logout" id="driverName"><strong></strong>　로그아웃</button>
+    main.innerHTML = `${toggles()}${driver.guest ? "" : `<strong id="gold" data-gold>${driver.gold.toLocaleString("ko-KR")} G</strong>`}<button data-go="logout" id="driverName"><strong></strong>　${tr("로그아웃")}</button>
  <div id="mark"><h1>WRECK<span>FANG<i></i></span></h1></div>
  <nav>${[
-   ["select", "레이스 시작"],
-   ["cup", opts.cup ? "챔피언십 계속" : "챔피언십"],
-   driver.guest ? ["swapCar", "차량 변경"] : ["garage", "상점"],
-   ["records", "기록"],
-   ["guide", "조작법"],
-   ["options", "설정"],
+   ["select", tr("레이스 시작")],
+   ["cup", opts.cup ? tr("챔피언십 계속") : tr("챔피언십")],
+   driver.guest ? ["swapCar", tr("차량 변경")] : ["garage", tr("상점")],
+   ["records", tr("기록")],
+   ["guide", tr("조작법")],
+   ["options", tr("설정")],
  ]
    .map(
      ([a, b], i) =>
@@ -419,7 +436,7 @@ function menu(next) {
        "</button>",
    )
    .join("")}</nav>
- <div class="pitplate"><b>27</b><div>${kits[opts.kit][0]}<small>통산 우승　${opts.wins}</small></div></div>`;
+ <div class="pitplate"><b>27</b><div>${kits[opts.kit][0]}<small>${tr("통산 우승")}　${opts.wins}</small></div></div>`;
     $("#driverName strong").textContent = driver.handle;
   } else if (mode === "garage") {
     store(main, view, driver, opts, save, audio);
@@ -428,14 +445,14 @@ function menu(next) {
     const i = opts.cup?.round || 0;
     main.innerHTML = page(
       "CHAMPIONSHIP　/　ROUND 0" + (i + 1),
-      "챔피언십",
+      tr("챔피언십"),
       difficultyPicker() +
-        button("cupStart", "flag", tracks[i][0] + " 출발", true),
+        button("cupStart", "flag", tracks[i][0] + tr(" 출발"), true),
     );
   } else if (mode === "select") {
     main.innerHTML = page(
       "QUICK RACE　/　8 DRIVERS",
-      "서킷 선택",
+      tr("서킷 선택"),
       difficultyPicker() +
         '<div class="routes">' +
         tracks
@@ -451,14 +468,14 @@ function menu(next) {
                     ? woodlandPreview
                     : horizons;
             const surface = [
-              "비포장",
-              "비포장",
-              "비포장",
-              "빙판",
-              "숲길",
-              "모래",
+              tr("비포장"),
+              tr("비포장"),
+              tr("비포장"),
+              tr("빙판"),
+              tr("숲길"),
+              tr("모래"),
             ][i];
-            return `<button data-go="track${i}" class="circuit" style="--image:url(${image});--strip:${[72, 72, 72, 0, 50, 100][i]}%;--tint:${["#ff7434", "#ffc04b", "#e9aaba", "#7ae4ff", "#a6eb80", "#5ceade"][i]}"><span><small>0${i + 1}　 /　 ${eng}${track.stunt ? "　·　" + track.stunt.name : ""}</small><strong>${name}</strong>${(track.length / 1000).toFixed(2)} km　·　3 LAPS　·　${surface} ${Math.round((track.frames.filter((f) => f.dirt).length / track.length) * 100)}%<br>베스트 랩　${time(pb?.lap)}</span>${mini(track)}</button>`;
+            return `<button data-go="track${i}" class="circuit" style="--image:url(${image});--strip:${[72, 72, 72, 0, 50, 100][i]}%;--tint:${["#ff7434", "#ffc04b", "#e9aaba", "#7ae4ff", "#a6eb80", "#5ceade"][i]}"><span><small>0${i + 1}　 /　 ${language === "en" && track.stunt ? tr(track.stunt.name) : eng + (track.stunt ? "　·　" + tr(track.stunt.name) : "")}</small><strong>${name}</strong>${(track.length / 1000).toFixed(2)} km · 3 LAPS · ${surface} ${Math.round((track.frames.filter((f) => f.dirt).length / track.length) * 100)}%<br>${tr("베스트 랩")}　${time(pb?.lap)}</span>${mini(track)}</button>`;
           })
           .join("") +
         "</div>",
@@ -466,80 +483,95 @@ function menu(next) {
   } else if (mode === "guide") {
     const hints = touchGuide
       ? `<div class="rows">
-      <label>좌우 조향<button data-go="buttons">${opts.buttons ? "좌우 버튼" : "슬라이드"}</button></label>
-      <label>코너 보조<button data-go="assist" aria-pressed="${opts.assist}">${opts.assist ? "켜짐" : "꺼짐"}</button></label>
-      <label>터치 자동 가속<button data-go="automatic" aria-pressed="${opts.automatic}">${opts.automatic ? "켜짐" : "꺼짐"}</button></label>
-      <label>조향 감도<input type="range" data-volume="steering" min="65" max="145" step="5" value="${opts.steering}"><output>${opts.steering}</output></label>
-      <label>조준 감도<input type="range" data-volume="aimSpeed" min="40" max="160" step="5" value="${opts.aimSpeed}"><output>${opts.aimSpeed}</output></label>
-      </div><p>${opts.buttons ? "방향 버튼을 짧게 누르면 조금, 길게 누르면 크게 돕니다. 손을 떼지 않고 반대쪽으로 밀어도 됩니다." : "왼쪽 패드 중앙에서 멀어질수록 크게 돕니다."} 조향 중 위로 밀면 드리프트하고 내리면 풀립니다.</p>
-      <p>코너 보조는 손을 뗄 때 쏠림을 줄이고 자동 가속 중 급커브 앞에서 감속합니다. 드리프트 중에는 꺼집니다.</p>
-      <p>오른쪽 조준 패드를 밀면 조준점만 움직입니다. 손을 떼도 위치가 유지됩니다. 두 번 탭하면 중앙으로 돌아옵니다. 발사를 누른 채 밀어도 조준할 수 있습니다. 로켓도 같은 조준점을 사용합니다.</p>`
+      <label>${tr("좌우 조향")}<button data-go="buttons">${opts.buttons ? tr("좌우 버튼") : tr("슬라이드")}</button></label>
+      <label>${tr("코너 보조")}<button data-go="assist" aria-pressed="${opts.assist}">${opts.assist ? tr("켜짐") : tr("꺼짐")}</button></label>
+      <label>${tr("터치 자동 가속")}<button data-go="automatic" aria-pressed="${opts.automatic}">${opts.automatic ? tr("켜짐") : tr("꺼짐")}</button></label>
+      <label>${tr("조향 감도")}<input type="range" data-volume="steering" min="65" max="145" step="5" value="${opts.steering}"><output>${opts.steering}</output></label>
+      <label>${tr("조준 감도")}<input type="range" data-volume="aimSpeed" min="40" max="160" step="5" value="${opts.aimSpeed}"><output>${opts.aimSpeed}</output></label>
+      </div><p>${opts.buttons ? tr("방향 버튼을 짧게 누르면 조금, 길게 누르면 크게 돕니다. 손을 떼지 않고 반대쪽으로 밀어도 됩니다.") : tr("왼쪽 패드 중앙에서 멀어질수록 크게 돕니다.")} ${tr("조향 중 위로 밀면 드리프트하고 내리면 풀립니다.")}</p>
+      <p>${tr("코너 보조는 손을 뗄 때 쏠림을 줄이고 자동 가속 중 급커브 앞에서 감속합니다. 드리프트 중에는 꺼집니다.")}</p>
+      <p>${tr("오른쪽 조준 패드를 밀면 조준점만 움직입니다. 손을 떼도 위치가 유지됩니다. 두 번 탭하면 중앙으로 돌아옵니다. 발사를 누른 채 밀어도 조준할 수 있습니다. 로켓도 같은 조준점을 사용합니다.")}</p>`
       : `<div class="bindGrid">${Object.entries(bindings)
           .map(
             ([k, [name]]) =>
-              `<button data-bind="${k}" class="${editing === k ? "listening" : ""}">${name}<kbd>${editing === k ? "입력…" : keyName(k)}</kbd></button>`,
+              `<button data-bind="${k}" class="${editing === k ? "listening" : ""}">${name}<kbd>${editing === k ? tr("입력…") : keyName(k)}</kbd></button>`,
           )
           .join("")}</div>
-      <div class="bindingHelp"><span role="status">${editing ? "원하는 키를 누르세요 · ESC 취소" : "키를 눌러 변경 · 중복 시 서로 교환"}</span><button data-go="resetKeys">기본값 복원</button></div>
-      <p>방향키로도 운전할 수 있습니다. 마우스로 조준하고 왼쪽 버튼으로 발사합니다. 우클릭은 로켓, 휠은 무기 전환, 휠 클릭은 조준 초기화입니다. ESC로 일시정지합니다.</p>`;
+      <div class="bindingHelp"><span role="status">${editing ? tr("원하는 키를 누르세요 · ESC 취소") : tr("키를 눌러 변경 · 중복 시 서로 교환")}</span><button data-go="resetKeys">${tr("기본값 복원")}</button></div>
+      <p>${tr("방향키로도 운전할 수 있습니다. 마우스로 조준하고 왼쪽 버튼으로 발사합니다. 우클릭은 로켓, 휠은 무기 전환, 휠 클릭은 조준 초기화입니다. ESC로 일시정지합니다.")}</p>`;
     main.innerHTML = page(
       "RACE SCHOOL",
-      "조작법",
-      `<div class="guideBody"><div class="tabs"><button data-go="pcGuide" aria-pressed="${!touchGuide}">PC 키 설정</button><button data-go="touchGuide" aria-pressed="${touchGuide}">터치 설정</button></div>
-      ${hints}<p>앞차 뒤에서 ‘추월 준비’가 뜨면 2.5초 안에 부딪히지 않고 앞질러 보세요. 니트로가 25 충전되고 3초 동안 니트로 가속이 강해집니다.</p><p>주황색 보급품으로 다른 차의 무기를 얻으세요. ${touchGuide ? "무기 이름을 눌러" : keyName("weapon") + " 키로"} 고유 무기, 상점에서 장착한 특수 무기, 보급 무기 순으로 전환합니다. 특수 무기는 발사 종료 후 30초 동안 충전됩니다. 파괴되면 보급 무기를 잃습니다.</p><p>레드록 패스와 아주르 코스트에서 경사로를 밟아 점프하세요. 교량은 시속 140km 이상을 권장합니다. 착지하면 니트로 15를 받습니다. 아이언 밸리의 360° 루프에서는 가속을 유지하세요.</p></div>`,
+      tr("조작법"),
+      `<div class="guideBody"><div class="tabs"><button data-go="pcGuide" aria-pressed="${!touchGuide}">${tr("PC 키 설정")}</button><button data-go="touchGuide" aria-pressed="${touchGuide}">${tr("터치 설정")}</button></div>
+      ${hints}<p>${tr("앞차 뒤에서 ‘추월 준비’가 뜨면 2.5초 안에 부딪히지 않고 앞질러 보세요. 니트로가 25 충전되고 3초 동안 니트로 가속이 강해집니다.")}</p><p>${tr("주황색 보급품으로 다른 차의 무기를 얻으세요.")} ${touchGuide ? tr("무기 이름을 눌러") : language === "en" ? "Press " + keyName("weapon") : keyName("weapon") + " 키로"} ${tr("고유 무기, 상점에서 장착한 특수 무기, 보급 무기 순으로 전환합니다. 특수 무기는 발사 종료 후 30초 동안 충전됩니다. 파괴되면 보급 무기를 잃습니다.")}</p><p>${tr("레드록 패스와 아주르 코스트에서 경사로를 밟아 점프하세요. 교량은 시속 140km 이상을 권장합니다. 착지하면 니트로 15를 받습니다. 아이언 밸리의 360° 루프에서는 가속을 유지하세요.")}</p></div>`,
     );
   } else if (mode === "options")
     main.innerHTML = page(
       "SETTINGS",
-      "설정",
+      tr("설정"),
       `<div class="rows">
  ${[
-   ["music", "음악"],
-   ["sfx", "효과음"],
+   ["music", tr("음악")],
+   ["sfx", tr("효과음")],
  ]
    .map(
      ([k, v]) =>
        `<label>${v}<input type="range" data-volume="${k}" value="${opts[k]}"><output>${opts[k]}</output></label>`,
    )
    .join("")}
- <label>소리<button data-go="mute">${opts.mute ? "꺼짐" : "켜짐"}</button></label>
- <label>화면 흔들림<button data-go="shake">${opts.shake ? "켜짐" : "꺼짐"}</button></label>
- <label>그래픽 품질<button data-go="quality">‹　${["자동", "성능", "균형", "고화질"][opts.quality]}　›</button></label></div>` +
-        button("guide", "keys", "조작 설정") +
-        '<a class="makingLink" href="/making-of/" target="_blank" rel="noopener">게임 소개 · 제작 노트 ↗</a>',
+ <label>${tr("소리")}<button data-go="mute">${opts.mute ? tr("꺼짐") : tr("켜짐")}</button></label>
+ <label>${tr("화면 흔들림")}<button data-go="shake">${opts.shake ? tr("켜짐") : tr("꺼짐")}</button></label>
+ <label>${tr("그래픽 품질")}<button data-go="quality">‹　${[tr("자동"), language === "en" ? "Low" : tr("성능"), tr("균형"), tr("고화질")][opts.quality]}　›</button></label>
+ <label>${tr("언어")}<select id="language">${[
+   [
+     "auto",
+     tr("자동") + (preference === "auto" ? " · " + language.toUpperCase() : ""),
+   ],
+   ["ko", tr("한국어")],
+   ["en", "English"],
+ ]
+   .map(
+     ([value, text]) =>
+       `<option value="${value}" ${preference === value ? "selected" : ""}>${text}</option>`,
+   )
+   .join("")}</select></label></div>` +
+        button("guide", "keys", tr("조작 설정")) +
+        tr(
+          '<a class="makingLink" href="/making-of/" target="_blank" rel="noopener">게임 소개 · 제작 노트 ↗</a>',
+        ),
     );
   else if (mode === "pause")
     main.innerHTML = page(
       "PAUSED",
-      "일시정지",
-      button("resume", "next", "계속하기", true) +
-        button("start", "retry", "다시 시작") +
-        button("guide", "keys", "조작 설정") +
-        button("options", "gear", "설정") +
-        button("home", "home", "메인 메뉴"),
+      tr("일시정지"),
+      button("resume", "next", tr("계속하기"), true) +
+        button("start", "retry", tr("다시 시작")) +
+        button("guide", "keys", tr("조작 설정")) +
+        button("options", "gear", tr("설정")) +
+        button("home", "home", tr("메인 메뉴")),
       false,
     );
   else if (mode === "result") {
     const title = cupMode
       ? round === tracks.length - 1
         ? champion
-          ? "챔피언 등극"
-          : "최종 순위"
-        : "라운드 결과"
+          ? tr("챔피언 등극")
+          : tr("최종 순위")
+        : tr("라운드 결과")
       : place === 1
-        ? "우승"
-        : "레이스 완주";
+        ? tr("우승")
+        : tr("레이스 완주");
     main.innerHTML = page(
       cupMode
         ? "CHAMPIONSHIP　 /　 ROUND 0" + (round + 1)
         : "FINISH　 /　 " + tracks[round][1],
       title,
-      `<p>${difficulties[game.difficulty]} · ${rateLabel(game.difficulty)}　/　클린 코너 ${game.player.clean}　·　추월 ${game.player.passes}　·　격파 ${game.player.destroyed}<br>${place}위　·　${driver.guest ? "골드 보상은 회원 전용입니다" : `<b id="prize">+${rewardFor(place, game.difficulty)} G 정산 중</b>`}　·　${time(game.player.finish)}　·　BEST LAP　${time(Math.min(...game.player.splits))} ${personBest || lapBest ? " ★" : ""}</p>
+      `<p>${difficulties[game.difficulty]} · ${rateLabel(game.difficulty)}　${tr("/　클린 코너")} ${game.player.clean}　${tr("·　추월")} ${game.player.passes}　${tr("·　격파")} ${game.player.destroyed}<br>${placeLabel(place)}　·　${driver.guest ? tr("골드 보상은 회원 전용입니다") : `<b id="prize">+${rewardFor(place, game.difficulty)} ${tr("G 정산 중")}</b>`}　·　${time(game.player.finish)}　·　BEST LAP　${time(Math.min(...game.player.splits))} ${personBest || lapBest ? " ★" : ""}</p>
  <div class="standings">${leaderboard.map((c, i) => '<div class="' + (c.id ? "" : "mine") + '"><strong>' + (i + 1) + "</strong><span>" + c.name + "</span>" + time(c.finish) + (cupMode ? "　 " + c.points + " PTS" : "") + "</div>").join("")}</div>` +
         (cupMode && round < tracks.length - 1
-          ? button("cup", "flag", "다음 경기", true)
-          : button("start", "retry", "다시 달리기", true)) +
-        button("home", "home", "메인 메뉴"),
+          ? button("cup", "flag", tr("다음 경기"), true)
+          : button("start", "retry", tr("다시 달리기"), true)) +
+        button("home", "home", tr("메인 메뉴")),
       false,
     );
   }
@@ -607,7 +639,7 @@ function event(name, e) {
   )
     audio.event("shed", e);
   if (name === "shed" && e.source === game.player && car.hp)
-    feedback(car.name + "  /  외장 파손", "#ff9a43");
+    feedback(car.name + tr("  /  외장 파손"), "#ff9a43");
   if (name === "shot") {
     if (e.special) {
       if (e.owner.id) {
@@ -686,7 +718,7 @@ function start(id, cup) {
   document.body.className = "staging";
   hud.hidden = true;
   main.hidden = false;
-  main.innerHTML = `<section class="gridLoad"><small>0${id + 1}　/　${tracks[id][1]}</small><strong>${tracks[id][0]}</strong><i></i><span>${difficulties[opts.difficulty]}　·　${rateLabel(opts.difficulty)}　/　출발 준비 중</span></section>`;
+  main.innerHTML = `<section class="gridLoad"><small>0${id + 1}　/　${tracks[id][1]}</small><strong>${tracks[id][0]}</strong><i></i><span>${difficulties[opts.difficulty]}　·　${rateLabel(opts.difficulty)}　${tr("/　출발 준비 중")}</span></section>`;
   requestAnimationFrame(() =>
     requestAnimationFrame(() => prepareGrid(id, cup)),
   );
@@ -706,7 +738,7 @@ async function prepareGrid(id, cup) {
     if (!(await flush())) throw new Error("sync");
     await startRun(driver.handle, raceId, id, opts.kit, opts.difficulty);
   } catch {
-    main.innerHTML = `<section class="gridLoad"><span>출발 등록 실패 · 연결을 확인해 주세요.</span><button class="menu hot" data-go="start">다시 시도</button><button class="menu" data-go="home">메인 메뉴</button></section>`;
+    main.innerHTML = `<section class="gridLoad"><span>${tr("출발 등록 실패 · 연결을 확인해 주세요.")}</span><button class="menu hot" data-go="start">${tr("다시 시도")}</button><button class="menu" data-go="home">${tr("메인 메뉴")}</button></section>`;
     return;
   }
   game = new Race(
@@ -784,7 +816,9 @@ async function act(a) {
     if (
       driver.guest &&
       !confirm(
-        "로그아웃하면 이 게스트로 다시 접속할 수 없습니다. 공개 기록은 남습니다. 로그아웃할까요?",
+        tr(
+          "로그아웃하면 이 게스트로 다시 접속할 수 없습니다. 공개 기록은 남습니다. 로그아웃할까요?",
+        ),
       )
     )
       return;
@@ -793,7 +827,7 @@ async function act(a) {
       await logout();
       location.reload();
     } catch {
-      alert("로그아웃하지 못했습니다. 다시 시도해 주세요.");
+      alert(tr("로그아웃하지 못했습니다. 다시 시도해 주세요."));
     }
   } else if (a === "guide") {
     guideBack = mode;
@@ -854,15 +888,29 @@ document.addEventListener("click", (e) => {
     for (const b of document.querySelectorAll("[data-bind]")) {
       b.classList.toggle("listening", b.dataset.bind === editing);
       b.querySelector("kbd").textContent =
-        b.dataset.bind === editing ? "입력…" : keyName(b.dataset.bind);
+        b.dataset.bind === editing ? tr("입력…") : keyName(b.dataset.bind);
     }
     $(".bindingHelp span").textContent = editing
-      ? "원하는 키를 누르세요 · ESC 취소"
-      : "키를 눌러 변경 · 중복 시 서로 교환";
+      ? tr("원하는 키를 누르세요 · ESC 취소")
+      : tr("키를 눌러 변경 · 중복 시 서로 교환");
     return;
   }
   const a = e.target.closest("[data-go]")?.dataset.go;
   if (a) act(a);
+});
+document.addEventListener("change", (e) => {
+  if (e.target.id !== "language" || mode !== "options") return;
+  const scroll = e.target.closest("section").scrollTop;
+  setLanguage(e.target.value);
+  if (back === "pause") {
+    view.items?.refreshLabels();
+    game.toast = 0;
+    $("#feedback").textContent = "";
+    updateHud();
+  }
+  menu("options");
+  $("#language").closest("section").scrollTop = scroll;
+  $("#language").focus({ preventScroll: true });
 });
 document.addEventListener("input", (e) => {
   const k = e.target.dataset.volume;
@@ -875,7 +923,7 @@ document.addEventListener("input", (e) => {
   audio.apply();
   save();
   const btn = $("[data-go=mute]");
-  if (btn) btn.textContent = "켜짐";
+  if (btn) btn.textContent = tr("켜짐");
 });
 
 const wheel = $("#pad [data-key=steer]");
@@ -914,8 +962,9 @@ addEventListener("keydown", (e) => {
     e.preventDefault();
     if (e.code !== "Escape") {
       if (!rebind(opts.keys, editing, e.code)) {
-        $(".bindingHelp span").textContent =
-          "문자 키를 선택하세요 · M은 음소거 전용";
+        $(".bindingHelp span").textContent = tr(
+          "문자 키를 선택하세요 · M은 음소거 전용",
+        );
         return;
       }
       save();
@@ -951,7 +1000,7 @@ addEventListener("keydown", (e) => {
       return;
     }
   }
-  if (e.target.matches("input") || e.repeat) return;
+  if (e.target.matches("input,select") || e.repeat) return;
   if (mode === "home" && e.code === "Enter" && !e.target.matches("button"))
     act("select");
   if (e.code === "KeyM" && ["home", "play", "pause"].includes(mode))
@@ -1171,7 +1220,7 @@ function updateHud() {
   );
   set(
     "#status",
-    `<div>${icon("shield")} HP <b>${c.hp} / ${c.maxHP}</b></div>${bar(c.hp / c.maxHP, c.hp > c.maxHP * 0.28 ? "#fff1dc" : "#ff4122")}<div>${icon("bolt")} ${c.surge > 0 ? "SURGE " + c.surge.toFixed(1) : g.tow?.ready ? "추월 " + g.tow.remaining.toFixed(1) : c.turbo && c.boost < 1 ? "지속 분사" : "NITRO"} <kbd>${keyName("boost")}</kbd></div>${bar(c.boost / 100, c.surge > 0 ? "#a9ff56" : g.tow?.ready ? "#ffb343" : "#75e4ff")}`,
+    `<div>${icon("shield")} HP <b>${c.hp} / ${c.maxHP}</b></div>${bar(c.hp / c.maxHP, c.hp > c.maxHP * 0.28 ? "#fff1dc" : "#ff4122")}<div>${icon("bolt")} ${c.surge > 0 ? "SURGE " + c.surge.toFixed(1) : g.tow?.ready ? tr("추월 ") + g.tow.remaining.toFixed(1) : c.turbo && c.boost < 1 ? tr("지속 분사") : "NITRO"} <kbd>${keyName("boost")}</kbd></div>${bar(c.boost / 100, c.surge > 0 ? "#a9ff56" : g.tow?.ready ? "#ffb343" : "#75e4ff")}`,
   );
   set(
     "#speed",
@@ -1180,15 +1229,17 @@ function updateHud() {
   let note = g.toast
     ? g.notice
     : c.ghost
-      ? "복귀 보호　" + c.ghost.toFixed(1)
+      ? tr("복귀 보호　") + c.ghost.toFixed(1)
       : c.hot
-        ? "주무기 과열"
+        ? tr("주무기 과열")
         : c.drift
           ? "DRIFT " + Math.round(c.charge * 100) + "%"
           : c.surge > 0
-            ? (c.turbo ? "SURGE " : "니트로 강화 ") + c.surge.toFixed(1) + " s"
+            ? (c.turbo ? "SURGE " : tr("니트로 강화 ")) +
+              c.surge.toFixed(1) +
+              " s"
             : g.tow?.ready
-              ? "추월 준비　" + g.tow.remaining.toFixed(1)
+              ? tr("추월 준비　") + g.tow.remaining.toFixed(1)
               : c.turbo
                 ? "NITRO"
                 : c.draft
@@ -1200,7 +1251,7 @@ function updateHud() {
                     : "";
 
   const ahead = g.corner(c);
-  const item = c.item ? supplies[c.item] : ["빈 슬롯", 0xa0aab4];
+  const item = c.item ? supplies[c.item] : [tr("빈 슬롯"), 0xa0aab4];
   const slot = $("#item");
   slot.style.color = "#" + item[1].toString(16);
   set(
@@ -1215,7 +1266,7 @@ function updateHud() {
   set(
     "#turn",
     ahead && ahead.distance < Math.max(83, c.v * 2.34) && g.t > 0 && !c.dead
-      ? `<span class="${ahead.brake ? "braking" : ""}">${ahead.dir < 0 ? "❮❮ " : ""}${ahead.brake ? "제동" : "코너"}　${Math.round(ahead.speed * 3.6)} <small>km/h</small> ${ahead.dir > 0 ? " ❯❯" : ""}</span> <em>${Math.max(0, Math.round(ahead.distance))} m</em>`
+      ? `<span class="${ahead.brake ? "braking" : ""}">${ahead.dir < 0 ? "❮❮ " : ""}${ahead.brake ? tr("제동") : tr("코너")}　${Math.round(ahead.speed * 3.6)} <small>km/h</small> ${ahead.dir > 0 ? " ❯❯" : ""}</span> <em>${Math.max(0, Math.round(ahead.distance))} m</em>`
       : "",
   );
   set(
@@ -1223,27 +1274,32 @@ function updateHud() {
     c.dead
       ? ""
       : c.off
-        ? "코스 이탈"
+        ? tr("코스 이탈")
         : c.jam
           ? "EMP　" + c.jam.toFixed(1)
           : c.slide > 0.24
-            ? "접지력 상실"
+            ? tr("접지력 상실")
             : c.shield
-              ? "실드 " + c.shield + "　" + c.guard.toFixed(1) + "s"
+              ? tr("실드 ") + c.shield + "　" + c.guard.toFixed(1) + "s"
               : c.burn
-                ? "엔진 화재"
+                ? tr("엔진 화재")
                 : c.charge > 0.52
-                  ? "드리프트 가속 준비"
+                  ? tr("드리프트 가속 준비")
                   : "",
   );
 
   const gasHint = touchMode
-    ? (opts.automatic ? "자동 가속" : "가속 버튼 누르기") +
-      (opts.buttons ? "　·　◀ ▶ 길게 눌러 회전" : "　·　좌우로 밀어 조향")
-    : "가속　" + keyName("gas") + " / ↑";
+    ? (opts.automatic ? tr("자동 가속") : tr("가속 버튼 누르기")) +
+      (opts.buttons
+        ? tr("　·　◀ ▶ 길게 눌러 회전")
+        : tr("　·　좌우로 밀어 조향"))
+    : tr("가속　") + keyName("gas") + " / ↑";
   if (touchMode) {
     hud.classList.toggle("slowing", touchDrive.braking);
-    set("[data-key=rocket]", c.rocket ? c.rocket.toFixed(1) + " s" : "로켓");
+    set(
+      "[data-key=rocket]",
+      c.rocket ? c.rocket.toFixed(1) + " s" : tr("로켓"),
+    );
   }
   if (c.v < 2 && !c.dead) note = gasHint;
   else note = stuntHint(g.track, c) || note;
@@ -1260,7 +1316,7 @@ function updateHud() {
   );
   const special = c.special;
   const recoil = special?.recoil
-    ? " · 반동 −" +
+    ? tr(" · 반동 −") +
       Math.round((30 * special.recoil.elapsed) / special.recoil.duration) +
       "%"
     : "";
@@ -1278,18 +1334,18 @@ function updateHud() {
           switchKey +
           "<span>" +
           (special.active
-            ? special.active.toFixed(1) + "초" + recoil
-            : "발사 준비") +
+            ? special.active.toFixed(1) + tr("초") + recoil
+            : tr("발사 준비")) +
           "</span>"
       : normal +
-          (special || nextGun ? switchKey : "<small>고유</small>") +
+          (special || nextGun ? switchKey : tr("<small>고유</small>")) +
           (nextGun ? "<small>⇄ " + nextGun.name + "</small>" : "") +
           (special
             ? '<span class="cool">' +
               special.spec.name +
               (special.cool
-                ? " · " + Math.ceil(special.cool) + "초" + recoil
-                : " · 준비") +
+                ? " · " + Math.ceil(special.cool) + tr("초") + recoil
+                : tr(" · 준비")) +
               "</span>"
             : ""),
   );
@@ -1365,7 +1421,7 @@ function loop(now) {
     if (g.player.finish) {
       menu("ending");
       $("#shade").dataset.result =
-        game.rank + "위　 /　 " + time(game.player.finish);
+        placeLabel(game.rank) + "　 /　 " + time(game.player.finish);
       $("#shade").style.setProperty("--fade", 0);
     } else if (now - ui > 32) {
       updateHud();
@@ -1431,13 +1487,14 @@ function dust() {
   }
 }
 
+bindStaticLabels();
 const init = async () => {
   try {
     view = new World();
     bindSync();
     const [account] = await Promise.all([
       session().catch(() => {
-        loginMessage = "서버 연결을 확인하고 다시 시도해 주세요.";
+        loginMessage = tr("서버 연결을 확인하고 다시 시도해 주세요.");
         return {};
       }),
       view.init(),
@@ -1455,8 +1512,9 @@ const init = async () => {
     requestAnimationFrame(loop);
   } catch (e) {
     console.error(e);
-    main.textContent =
-      "게임을 불러오지 못했습니다. 인터넷 연결과 브라우저 하드웨어 가속을 확인한 뒤 다시 시도해 주세요.";
+    main.textContent = tr(
+      "게임을 불러오지 못했습니다. 인터넷 연결과 브라우저 하드웨어 가속을 확인한 뒤 다시 시도해 주세요.",
+    );
   }
 };
 init();

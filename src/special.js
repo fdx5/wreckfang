@@ -1,3 +1,4 @@
+import { tr } from "./language.js";
 import { byId, stats } from "./catalog.js";
 
 // Local coordinates in the same shell frame as the sockets on the model.
@@ -60,7 +61,7 @@ export function rivalFire(game, c, lead, gap, dt) {
     s.mark = lead.id;
     s.lock = expert ? 0.72 : 1.1;
     if (!lead.id)
-      game.message(c.name + " · " + s.spec.name + " 조준 중", s.lock);
+      game.message(c.name + " · " + s.spec.name + tr(" 조준 중"), s.lock);
   }
   s.lock -= dt;
   if (s.lock > 0) return true;
