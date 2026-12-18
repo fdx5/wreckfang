@@ -82,6 +82,7 @@ export function groundCover(track, clock) {
   return (group, start, end) => {
     const placements = [];
     for (let i = start; i < end; i++) {
+      if (track.at(i).deck || track.at(i).gap) continue;
       if (
         i < 89 ||
         i > track.length - 90 ||

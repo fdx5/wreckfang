@@ -343,6 +343,7 @@ export const time = (t) =>
       ((Math.round(t * 100) % 6000) / 100).toFixed(2).padStart(5, "0")
     : "--:--.--";
 const up = new V(0, 1, 0);
+import { stuntPath, stuntFrame, stuntDrive, launch } from "./stunts.js";
 export class Circuit {
   constructor(id) {
     this.id = id;
@@ -351,8 +352,9 @@ export class Circuit {
       true,
     );
     line.arcLengthDivisions = 4096;
-    const n = (this.length = Math.round(line.getLength()));
-    const pts = line.getSpacedPoints(n);
+    const pts = line.getSpacedPoints(Math.round(line.getLength()));
+    this.stunt = stuntPath(id, pts);
+    const n = (this.length = pts.length - 1);
     const sample = (s) => pts[wrap(s, n)];
     const tangent = (s) =>
       new V().subVectors(sample(s + 2), sample(s - 2)).normalize();
@@ -363,7 +365,12 @@ export class Circuit {
         tangent(i + 6)
           .sub(tangent(i - 6))
           .dot(r) / 12;
-      const dirt = tracks[id][3].some(([a, b]) => i / n > a && i / n < b);
+      const feature = stuntFrame(this.stunt, i, f, r);
+      if (feature.loop) k = 0;
+      const dirt =
+        !feature.deck &&
+        !feature.ramp &&
+        tracks[id][3].some(([a, b]) => i / n > a && i / n < b);
       // Temporary barriers taper across the shoulder. Signed metres taken
       // from the right (+) or left (-) side of the course.
       const workStart = [1092, 624, 852, 534, 1410, 1770][id],
@@ -384,7 +391,7 @@ export class Circuit {
           1.64,
         );
       const bank = clamp(-k * 8, -0.145, 0.145);
-      r.y = bank;
+      if (!feature.loop) r.y = bank;
       r.normalize();
       const u = r.clone().cross(f).normalize();
       return {
@@ -394,6 +401,7 @@ export class Circuit {
         f,
         k,
         dirt,
+        ...feature,
         traction: id === 3 ? (dirt ? 0.81 : 0.93) : 1,
         cave: id === 4 && caves.some(([a, b]) => i >= a && i < b),
         works,
@@ -482,6 +490,10 @@ function driver(i, kit, random) {
     shift: 0,
     hitSide: 0,
     hitForce: 0,
+    air: 0,
+    flight: null,
+    impactTime: 0,
+    inLoop: false,
     wounds: {},
     burn: 0,
     weapon: builds[kit].weapon,
@@ -569,6 +581,9 @@ export class Race {
         ready: 0,
       })),
     ).flat();
+    for (const pad of this.pads)
+      if (course.at(pad.s).gap || course.at(pad.s).ramp)
+        pad.s = course.stunt.start - 52;
     // Separate lines from utility pickups. Each driver can take a crate once per lap.
     for (let i = 0; i < 3; i++) {
       this.pads.push({
@@ -621,7 +636,9 @@ export class Race {
     this.toast = duration;
   }
   pos(c, h = 0.84) {
-    return this.track.point(c.s, c.x, h);
+    const p = this.track.point(c.s, c.x, h);
+    p.y += c.air;
+    return p;
   }
   corner(c) {
     const turn =
@@ -1071,6 +1088,7 @@ export class Race {
         continue;
       const frame = this.track.at(s),
         center = this.track.point(s, c.x + eta * c.side, (c.height + 0.08) / 2);
+      center.y += c.air;
       if (b.p.distanceToSquared(center) > 20) continue;
       const delta = b.p.clone().sub(center),
         start = before.clone().sub(center);
@@ -1313,6 +1331,12 @@ export class Race {
         c.ghost = 2.7;
         c.gun = 1;
         c.v = 24;
+        if (c.flight) {
+          c.s = c.flight.lip - 54;
+          c.air = 0;
+          c.flight = null;
+          c.v = 36;
+        }
         c.x = clamp(c.x, -5, 5);
         c.tail = c.tailRate = c.scrub = c.yaw = c.side = c.steer = 0;
         this.emit("respawn", { c });
@@ -1340,6 +1364,7 @@ export class Race {
     c.heat = max(0, c.heat - dt * (c.hot ? 0.48 : 0.27));
     if (c.heat < 0.14) c.hot = false;
     const control = c.id ? this.brain(c, dt) : input;
+    if (stuntDrive(this, c, dt, control)) return;
     const steer = control.steer ?? +!!control.right - +!!control.left;
     const dirt = frame.dirt;
     const grip =
@@ -1512,7 +1537,8 @@ export class Race {
     // of the velocity vector must not charge a second steering penalty.
     const pathAngle = Math.atan2(c.side, max(16, c.v));
     c.s += (dt * c.v * cos(pathAngle)) / clamp(1 - frame.k * c.x, 0.8, 1.2);
-    this.collect(c, before);
+    launch(this, c, before);
+    if (!c.flight) this.collect(c, before);
     if (!c.id) {
       const turn = this.corner(c);
       if (turn) {
@@ -1622,6 +1648,7 @@ export class Race {
     this.emit("overtake", { c: p, rival, side: sign(dx) });
   }
   bump(a, b) {
+    if (abs(a.air - b.air) > 1.46) return;
     if (a.finish || b.finish || a.ghost || b.ghost || a.dead || b.dead) return;
     const dz = this.gap(a, b),
       dx = b.x - a.x;

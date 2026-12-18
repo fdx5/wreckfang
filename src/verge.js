@@ -114,6 +114,8 @@ export function verge(
       i < 87 ||
       i > track.length - 88 ||
       track.at(i).cave ||
+      track.at(i).deck ||
+      track.at(i).gap ||
       spans[track.id].some(([a, b]) => i >= a && i < b)
     )
       continue;
@@ -189,6 +191,7 @@ export function verge(
     tints = [],
     dummy = new T.Object3D();
   for (let i = first; i < end; i++) {
+    if (track.at(i).deck || track.at(i).gap) continue;
     const dirt = track.at(i).dirt;
     if (!dirt && i % 3 !== 0) continue;
     for (let j = 0; j < (dirt ? 11 : 2); j++) {

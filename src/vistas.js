@@ -67,6 +67,7 @@ export function districts(scene, track, clock, stacks, noise) {
     steel = 0x948676;
   for (let i = 0; i < track.length; i += coast ? 47 : 24) {
     for (const side of [-1, 1]) {
+      if (track.at(i).deck) continue;
       const k = i + side * 322;
       const p = track.roadside(
         i,

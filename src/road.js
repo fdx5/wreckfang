@@ -336,7 +336,7 @@ export function roadMesh(track, mat, first, end) {
       );
       surface.push(dirt, apex, load, a.cave ? 1 : 0);
       uv.push(x, i);
-      if (i > first && j > 0)
+      if (i > first && j > 0 && !track.at(i - 1).gap)
         idx.push(
           k - columns - 2,
           k - columns - 1,

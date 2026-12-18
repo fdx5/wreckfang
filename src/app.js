@@ -1,3 +1,4 @@
+import { stuntHint } from "./stunts.js";
 import { loadDetail } from "./detail.js";
 import {
   session,
@@ -434,7 +435,7 @@ function menu(next) {
               "숲길",
               "모래",
             ][i];
-            return `<button data-go="track${i}" class="circuit" style="--image:url(${image});--strip:${[72, 72, 72, 0, 50, 100][i]}%;--tint:${["#ff7434", "#ffc04b", "#e9aaba", "#7ae4ff", "#a6eb80", "#5ceade"][i]}"><span><small>0${i + 1}　 /　 ${eng}</small><strong>${name}</strong>${(track.length / 1000).toFixed(2)} km　·　3 LAPS　·　${surface} ${Math.round((track.frames.filter((f) => f.dirt).length / track.length) * 100)}%<br>베스트 랩　${time(pb?.lap)}</span>${mini(track)}</button>`;
+            return `<button data-go="track${i}" class="circuit" style="--image:url(${image});--strip:${[72, 72, 72, 0, 50, 100][i]}%;--tint:${["#ff7434", "#ffc04b", "#e9aaba", "#7ae4ff", "#a6eb80", "#5ceade"][i]}"><span><small>0${i + 1}　 /　 ${eng}${track.stunt ? "　·　" + track.stunt.name : ""}</small><strong>${name}</strong>${(track.length / 1000).toFixed(2)} km　·　3 LAPS　·　${surface} ${Math.round((track.frames.filter((f) => f.dirt).length / track.length) * 100)}%<br>베스트 랩　${time(pb?.lap)}</span>${mini(track)}</button>`;
           })
           .join("") +
         "</div>",
@@ -462,7 +463,7 @@ function menu(next) {
       "RACE SCHOOL",
       "조작법",
       `<div class="guideBody"><div class="tabs"><button data-go="pcGuide" aria-pressed="${!touchGuide}">PC 키 설정</button><button data-go="touchGuide" aria-pressed="${touchGuide}">터치 설정</button></div>
-      ${hints}<p>앞차 뒤에서 ‘추월 준비’가 뜨면 2.5초 안에 부딪히지 않고 앞질러 보세요. 니트로가 25 충전되고 3초 동안 니트로 가속이 강해집니다.</p><p>주황색 보급품으로 다른 차의 무기를 얻으세요. ${touchGuide ? "무기 이름을 눌러" : keyName("weapon") + " 키로"} 고유 무기, 상점에서 장착한 특수 무기, 보급 무기 순으로 전환합니다. 특수 무기는 발사 종료 후 30초 동안 충전됩니다. 파괴되면 보급 무기를 잃습니다.</p></div>`,
+      ${hints}<p>앞차 뒤에서 ‘추월 준비’가 뜨면 2.5초 안에 부딪히지 않고 앞질러 보세요. 니트로가 25 충전되고 3초 동안 니트로 가속이 강해집니다.</p><p>주황색 보급품으로 다른 차의 무기를 얻으세요. ${touchGuide ? "무기 이름을 눌러" : keyName("weapon") + " 키로"} 고유 무기, 상점에서 장착한 특수 무기, 보급 무기 순으로 전환합니다. 특수 무기는 발사 종료 후 30초 동안 충전됩니다. 파괴되면 보급 무기를 잃습니다.</p><p>레드록 패스와 아주르 코스트에서 경사로를 밟아 점프하세요. 교량은 시속 140km 이상을 권장합니다. 착지하면 니트로 15를 받습니다. 아이언 밸리의 360° 루프에서는 가속을 유지하세요.</p></div>`,
     );
   } else if (mode === "options")
     main.innerHTML = page(
@@ -539,6 +540,17 @@ function event(name, e) {
   }
   if (name === "lap") {
     audio.event("repair");
+    return;
+  }
+  if (["land", "loop", "recover", "launch"].includes(name)) {
+    if (!e.c.id) {
+      if (name === "land") {
+        view.shake = Math.max(view.shake, 0.23);
+        audio.play("smash", 0.5, 0.74);
+        audio.play("sub", 0.53, 0.96);
+      } else if (name === "recover") audio.event("repair");
+      else audio.play("jet", 0.4, name === "loop" ? 1.55 : 1.12);
+    }
     return;
   }
   if (name === "finish") {
@@ -1177,6 +1189,7 @@ function updateHud() {
     set("[data-key=rocket]", c.rocket ? c.rocket.toFixed(1) + " s" : "로켓");
   }
   if (c.v < 2 && !c.dead) note = gasHint;
+  else note = stuntHint(g.track, c) || note;
   set("#note", g.t > 1 ? note : "");
   set(
     "#start",

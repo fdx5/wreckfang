@@ -574,6 +574,8 @@ export function buildCircuit(scene, track, sun) {
       for (let y = 0.2; y < top; y += 0.49) rail(-0.37, 0.37, y, y + 0.06);
     }
     for (let i = first; i < end; i++) {
+      const feature = track.at(i);
+      if (feature.gap) continue;
       const onSpan = spans[id].some(([a, b]) => i >= a && i < b);
       const { dirt, k, works } = track.at(i);
       const strip = (mat, l, r, y = 0, color = 0xffffff, scale = 8) =>
@@ -587,6 +589,57 @@ export function buildCircuit(scene, track, sun) {
           color,
         );
 
+      if (feature.deck || feature.ramp || feature.landing) {
+        const accent = feature.landing
+          ? 0x4effc3
+          : feature.deck
+            ? 0x39caff
+            : 0xff7021;
+        for (const side of [-1, 1]) {
+          const line = (s, y) => p(s, side * 8.98, y);
+          strip(tunnelLight, side * 8.26, side * 8.45, 0.045, accent);
+          if ((feature.ramp || feature.loop) && i % 7 === 0) {
+            for (let lane = -5; lane <= 5; lane += 5) {
+              quad(
+                tunnelLight,
+                p(i, lane + side * 1.72, 0.085),
+                p(i + 1, lane + side * 1.72, 0.085),
+                p(i + 2.13, lane, 0.085),
+                p(i + 1.13, lane, 0.085),
+                undefined,
+                accent,
+              );
+            }
+          }
+          if (feature.deck) {
+            quad(
+              plain,
+              line(i, -1.32),
+              line(i, 0.94),
+              line(i + 1, 0.94),
+              line(i + 1, -1.32),
+              undefined,
+              i % 6 < 3 ? 0xcf461c : 0x333e47,
+            );
+            quad(
+              tunnelLight,
+              line(i, 0.94),
+              line(i, 1.05),
+              line(i + 1, 1.05),
+              line(i + 1, 0.94),
+              undefined,
+              accent,
+            );
+            if (i % 4 === 0)
+              slab(i, side * 9, -1.6, 0.48, 2.86, 0.31, 0x2c3339);
+          }
+        }
+        if (feature.deck) {
+          strip(plain, -9.1, 9.1, -0.91, 0x28303a);
+          if (i % 6 === 0) slab(i, 0, -1.6, 18.32, 0.56, 0.37, 0xd04c18);
+          continue;
+        }
+      }
       if (works) {
         const side = Math.sign(works),
           wall = 9.3 * side - works,

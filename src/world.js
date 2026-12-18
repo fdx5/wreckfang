@@ -181,6 +181,7 @@ export class World {
     };
     shadow.rotation.x = -Math.PI / 2;
     shadow.position.y = 0.057;
+    obj.userData.contactShadow = shadow;
     obj.add(shadow);
   }
   showroom(dt, home = false, login = false) {
@@ -637,6 +638,13 @@ export class World {
       obj.quaternion
         .copy(a.q)
         .slerp(track.at(c.s + 1).q, c.s - Math.floor(c.s));
+      if (c.flight) obj.rotateX(c.flight.angle - Math.asin(a.f.y));
+      obj.userData.contactShadow.visible = !c.flight;
+      if (c.impactTime > 0)
+        obj.position.addScaledVector(
+          a.u,
+          -0.096 * Math.sin(c.impactTime * 15.708),
+        );
       obj.rotateY(-c.yaw);
       const gap = g.gap(p, c);
       obj.visible = (!c.finish || c.runout < 9) && (!c.id || abs(gap) < 200);
@@ -773,7 +781,8 @@ export class World {
       if (c.dead && Math.random() < dt * 30)
         this.spark(g.pos(c, 1.2), new V(0, 3, 0), "smoke", 1.5, 3.4);
 
-      if (obj.position.distanceToSquared(pos) < 6400) this.wake.tyres(c, dt);
+      if (!c.flight && obj.position.distanceToSquared(pos) < 6400)
+        this.wake.tyres(c, dt);
     }
     this.items.update(dt);
     this.land.line(g);
@@ -845,6 +854,36 @@ export class World {
       p.x * 0.965 + p.side * 0.044 - arc * 0.33,
       0.39 - 0.21 * speed,
     );
+    // Shorten lookahead on the inside of the loop to keep the car in frame.
+    const loop = track.stunt?.span
+      ? clamp(
+          Math.min(
+            (wrap(p.s, track.length) - track.stunt.start + 21) / 23,
+            (track.stunt.start +
+              track.stunt.span +
+              21 -
+              wrap(p.s, track.length)) /
+              23,
+          ),
+        )
+      : 0;
+    if (loop) {
+      const followTarget = pos
+        .clone()
+        .addScaledVector(f.f, back * 9)
+        .addScaledVector(f.u, 0.84);
+      target.lerp(followTarget, loop);
+    }
+    if (p.flight) {
+      const t = clamp((p.s - p.flight.lip) / 8);
+      const lift = clamp(p.air / 2.6);
+      origin.y += (pos.y + head + 0.7 - origin.y) * t * lift;
+      target.y += (pos.y - 1.53 - target.y) * t * lift;
+      if (p.flight.miss) {
+        origin.y = Math.max(origin.y, pos.y + 4);
+        target.y = pos.y;
+      }
+    }
     origin.addScaledVector(f.r, -intro * 4.38);
     const slide = p.finish ? this.runoutCamera(origin, target, f) : 0;
     camera.position
@@ -858,7 +897,7 @@ export class World {
         shakeSize * (0.34 * sin(g.t * 79) + 0.21 * sin(g.t * 121)) +
           (shake ? this.bodies[p.id].lift * 0.27 : 0),
       );
-    camera.up.lerp(f.u, clamp(dt * 7 + 0.01));
+    camera.up.lerp(f.u, Math.max(loop, clamp(dt * 7 + 0.01))).normalize();
     camera.lookAt(target);
     this.recoilYaw *= Math.exp(-dt * 18);
     if (shake) {
@@ -909,6 +948,12 @@ export class World {
       const d =
         wrap(first - p.s + track.length / 2, track.length) - track.length / 2;
       group.visible = look ? d > -520 && d < 90 : d > -156 && d < 490;
+      if (
+        track.stunt?.span &&
+        (track.at(first).deck || track.at(first + 83).deck) &&
+        abs(d) < 510
+      )
+        group.visible = true;
       if (group.visible)
         for (const child of group.children)
           if (

@@ -175,6 +175,7 @@ export function roadworks(track) {
   const noise = (x) => Math.abs(Math.sin(x * 357.41) * 56114) % 1;
   function chunk(group, start, end, quad) {
     for (let i = start; i < end; i++) {
+      if (track.at(i).deck || track.at(i).gap) continue;
       const f = track.at(i);
       if (f.cave || spans[track.id].some(([l, r]) => i >= l && i < r)) continue;
       if (f.works && i % 2 === 0) {
