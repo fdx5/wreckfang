@@ -1,4 +1,12 @@
 export const payouts = [0, 1000, 500, 300, 100, 50, 50, 50, 50];
+export const difficulties = ["쉬움", "중간", "어려움", "최고난이도"];
+export const rates = [100, 150, 200, 300];
+export const rewardFor = (place, level) =>
+  (payouts[place] * rates[level]) / 100;
+export const carPrices = [0, 0, 6000, 12000, 4000, 8000, 10000, 5000];
+export const carId = (kit) => "car-" + kit;
+export const ownsCar = (owned, kit) =>
+  carPrices[kit] === 0 || owned.includes(carId(kit));
 export const specials = [
   {
     id: "avenger",
@@ -62,23 +70,22 @@ export const groups = {
   engine: ["엔진", "스트리트|스포츠|레이스|터보", 1200, 900, "최고 속도", 2],
   tire: ["타이어", "투어링|세미 슬릭|컴파운드|울트라", 850, 800, "접지력", 3],
   armor: ["장갑", "알루미늄|티타늄|복합 장갑", 1200, 1200, "내구도", 25],
+  spring: ["스프링", "스포츠|레이스|프로 코일오버", 700, 700, "조향 응답", 4],
   turbo: ["부스터", "인젝터|듀얼 분사|오버차지", 1100, 1100, "니트로 출력", 8],
 };
 export const parts = Object.entries(groups).flatMap(
   ([slot, [group, names, start, step, stat, boost]]) =>
-    names
-      .split("|")
-      .map((name, n) => ({
-        slot,
-        id: slot + "-" + (n + 1),
-        level: n + 1,
-        name,
-        group,
-        price: start + step * n,
-        info: stat
-          ? stat + " +" + boost * (n + 1) + (stat === "내구도" ? "" : "%")
-          : group + " · 외관 변경",
-      })),
+    names.split("|").map((name, n) => ({
+      slot,
+      id: slot + "-" + (n + 1),
+      level: n + 1,
+      name,
+      group,
+      price: start + step * n,
+      info: stat
+        ? stat + " +" + boost * (n + 1) + (stat === "내구도" ? "" : "%")
+        : group + " · 외관 변경",
+    })),
 );
 export const catalog = [...specials, ...parts];
 export const byId = Object.fromEntries(catalog.map((item) => [item.id, item]));
@@ -89,6 +96,7 @@ export function stats(equip) {
     hp: amount("bumper") + amount("armor"),
     grip: 1 + (amount("wing") + amount("tire")) / 100,
     speed: 1 + amount("engine") / 100,
+    response: 1 + amount("spring") / 100,
     boost: 1 + amount("turbo") / 100,
   };
 }

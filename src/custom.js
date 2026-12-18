@@ -56,7 +56,209 @@ export function livery(mat, index, kit) {
   };
 }
 
-export function accessories(root, spec, equip) {
+// Shared by the shop and the live player car. Static upgrades use the same
+// batched meshes as the rest of the kit. Only the coilovers need moving pivots.
+function performanceParts(
+  root,
+  spec,
+  kit,
+  level,
+  { box, cylinder, piece, bake },
+) {
+  const { wheels, shell } = root.userData;
+  const spring = level("spring"),
+    engine = level("engine"),
+    armor = level("armor"),
+    turbo = level("turbo");
+  const black = 0x111820,
+    alloy = 0x9daab6,
+    steel = 0x4d5d68;
+  if (spring) {
+    const coils = [];
+    const enamel = [0, 0xffbb0c, 0xfa3432, 0x16deff][spring];
+    root.userData.damping = 1 - spring * 0.11;
+    const axis = new T.Vector3(0, 1, 0),
+      delta = new T.Vector3();
+    for (const wheel of wheels) {
+      const { x, y, z } = wheel.position,
+        side = Math.sign(x);
+      const middle = kit === 6 && z === 0.56;
+      const edge =
+        side *
+        Math.max(
+          Math.abs(x) + 0.115,
+          [1.083, 1.11, 1.09, 0.94, 0.93, 0.93, 1.04, 1.09][kit],
+        );
+      const inward = middle ? -1 : -Math.sign(z);
+      const reach = kit === 6 && z > 1 ? 0.58 : y + 0.1;
+      const foot = new T.Vector3(edge, y * 0.64, z + inward * reach);
+      const head = new T.Vector3(
+        edge - 0.076 * side,
+        y * 1.8 + 0.086,
+        z + inward * (reach + 0.17),
+      );
+      const length = head.distanceTo(foot);
+      // Tie the lower perch to the hub and the upper clevis to the sill.
+      box(edge - side * 0.245, head.y, head.z, 0.57, 0.1, 0.17, black);
+      box(edge, head.y, head.z, 0.055, 0.074, 0.095, alloy);
+      const unit = new T.Group();
+      unit.name = "coilover";
+      box(-0.16 * side, 0.032, 0, 0.39, 0.072, 0.11, steel);
+      box(-0.32 * side, 0.036, -inward * 0.115, 0.082, 0.075, 0.32, black);
+      const tube = (r, h, y, color) =>
+        piece(new T.CylinderGeometry(r, r, h, 12), 0, y, 0, color);
+      tube(0.041, length * 0.92, length * 0.5, alloy);
+      tube(0.058, length * 0.4, length * 0.24, steel);
+      for (const t of [0.055, 0.22, 0.83, 0.95])
+        tube(0.083, 0.036, length * t, t === 0.22 ? enamel : black);
+      const turns = 5 + spring,
+        points = [];
+      for (let j = 0; j <= turns * 10; j++) {
+        const a = (j * Math.PI) / 5;
+        points.push(
+          new T.Vector3(
+            0.068 * Math.cos(a),
+            length * (0.24 + (0.57 * j) / (turns * 10)),
+            0.068 * Math.sin(a),
+          ),
+        );
+      }
+      piece(
+        new T.TubeGeometry(
+          new T.CatmullRomCurve3(points),
+          turns * 10,
+          0.014 + spring * 0.001,
+          6,
+          false,
+        ),
+        0,
+        0,
+        0,
+        enamel,
+      );
+      bake(unit);
+      root.add(unit);
+      coils.push({ unit, wheel, head, foot, length, y });
+    }
+    root.userData.updateSprings = (dead) => {
+      for (const { unit, wheel, head, foot, length, y } of coils) {
+        unit.visible = !dead && wheel.visible;
+        unit.position.copy(foot);
+        unit.position.y += wheel.position.y - y;
+        delta
+          .copy(head)
+          .applyQuaternion(shell.quaternion)
+          .add(shell.position)
+          .sub(unit.position);
+        unit.scale.y = delta.length() / length;
+        unit.quaternion.setFromUnitVectors(axis, delta.normalize());
+      }
+    };
+    root.userData.updateSprings(false);
+  }
+  if (engine) {
+    const h = [0.972, 1.29, 0.737, 0.559, 0.83, 1.265, 2.709, 1.02][kit];
+    const width = kit === 3 ? 0.35 : 0.45 + engine * 0.087;
+    const rise = 0.07 + engine * 0.047;
+    const color = [0, alloy, 0xe78f20, 0xda2825, 0x3685ef][engine];
+    // The cab-over truck uses a roof intake in place of a bonnet scoop.
+    box(0, h - 0.043, -1.6, width + 0.055, 0.18, 0.62, black);
+    box(0, h + rise * 0.5, -1.58, width, rise, 0.51, steel);
+    box(0, h + rise, -1.58, width + 0.035, 0.04, 0.55, color);
+    box(0, h + rise * 0.55, -1.842, width - 0.03, rise * 0.73, 0.025, 0x04070b);
+    for (let j = 0; j < engine + 1; j++)
+      box(
+        0,
+        h + rise + 0.026,
+        -1.385 - j * 0.09,
+        width * 0.82,
+        0.026,
+        0.038,
+        black,
+      );
+    for (const side of [-1, 1]) {
+      box(
+        side * width * 0.46,
+        h + rise * 0.51,
+        -1.856,
+        0.022,
+        rise,
+        0.032,
+        alloy,
+      );
+      if (engine >= 3) {
+        const x = side * width * 0.237;
+        cylinder(x, h + rise * 0.53, -1.861, width * 0.115, 0.077, alloy);
+        cylinder(x, h + rise * 0.53, -1.902, width * 0.089, 0.014, black);
+      }
+    }
+  }
+  for (const side of [-1, 1]) {
+    if (armor) {
+      const x = side * [1, 1.034, 1, 0.755, 0.731, 0.811, 0.884, 0.981][kit];
+      const y = [0.6, 0.765, 0.546, 0.464, 0.52, 0.611, 0.714, 0.62][kit];
+      const d =
+        kit === 6 ? 1.16 : Math.min(1.48, 2 * (spec.axle - spec.rim - 0.38));
+      const z = kit === 6 ? -0.54 : 0;
+      const panel = [0, 0xabbac2, 0x546675, 0x292e38][armor];
+      box(x - side * 0.12, y, z, 0.35, 0.3, d, black);
+      for (let i = 0; i < armor; i++) {
+        const at = z - d / 2 + ((i + 0.5) * d) / armor;
+        box(
+          x + side * 0.066,
+          y,
+          at,
+          0.083,
+          0.28 + 0.04 * armor,
+          d / armor - 0.027,
+          panel,
+        );
+        box(
+          x + side * 0.11,
+          y - 0.075,
+          at,
+          0.018,
+          0.029,
+          d / armor - 0.077,
+          0xf89521,
+        );
+        for (const sign of [-1, 1])
+          box(
+            x + side * 0.114,
+            y + 0.09,
+            at + sign * ((d / armor) * 0.5 - 0.058),
+            0.026,
+            0.037,
+            0.037,
+            alloy,
+          );
+      }
+    }
+    if (turbo) {
+      const [offset, y] = spec.exhaust,
+        x = side * offset;
+      const r = Math.min(offset * 0.94, 0.119 + 0.016 * turbo),
+        z = 2.5 + 0.055 * turbo;
+      root.userData.nozzle = z + 0.012;
+      const color = [0, 0xff8816, 0x2dbeff, 0x8f58ff][turbo];
+      cylinder(x, y, (2.19 + z) / 2, r, z - 2.19, black);
+      for (let i = 0; i <= turbo; i++)
+        cylinder(
+          x,
+          y,
+          z - 0.084 - i * 0.055,
+          r * 1.06,
+          0.025,
+          i % 2 ? steel : alloy,
+        );
+      cylinder(x, y, z - 0.026, r * 1.08, 0.052, alloy);
+      cylinder(x, y, z + 0.002, r * 0.89, 0.008, color, true);
+      cylinder(x, y, z + 0.009, r * 0.69, 0.006, 0x040710);
+    }
+  }
+}
+
+export function accessories(root, spec, equip, kit) {
   const { shell, wheels } = root.userData;
   const level = (slot) => byId[equip[slot]]?.level || 0;
   const batch = new Map(),
@@ -102,6 +304,7 @@ export function accessories(root, spec, equip) {
     }
     batch.clear();
   }
+  performanceParts(root, spec, kit, level, { box, cylinder, piece, bake });
   const bumper = level("bumper"),
     wing = level("wing"),
     rim = level("rim"),
@@ -185,7 +388,7 @@ export function accessories(root, spec, equip) {
           }),
         );
         hoop.rotation.y = Math.PI / 2;
-        hoop.position.x = 0.191 * side;
+        hoop.position.x = 0.224 * side;
         w.add(hoop);
       }
       if (level("tire")) w.scale.x *= 1 + 0.035 * level("tire");

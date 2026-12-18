@@ -5,6 +5,7 @@ import { restoreKeys } from "../src/controls.js";
 
 import {
   requireValid,
+  requireCar,
   stmt,
   signIn,
   sessionQuery,
@@ -12,7 +13,7 @@ import {
   walletQueries,
   trade,
 } from "./accounts.js";
-import { paintCount, payouts } from "../src/catalog.js";
+import { ownsCar, paintCount, rates, rewardFor } from "../src/catalog.js";
 const schema = readFileSync("server/schema.sql", "utf8");
 const digest = (s) => createHash("sha256").update(s).digest("hex");
 const sessionAge = 60 * 60 * 24 * 30;
@@ -21,7 +22,9 @@ const integer = (n, low, high) => Number.isInteger(n) && n >= low && n <= high;
 
 function settings(s) {
   requireValid(s && typeof s === "object");
-  const result = { keys: restoreKeys(s.keys) };
+  const difficulty = s.difficulty === undefined ? 0 : s.difficulty;
+  requireValid(integer(difficulty, 0, 3));
+  const result = { keys: restoreKeys(s.keys), difficulty };
   for (const [k, max] of Object.entries({
     music: 100,
     sfx: 100,
@@ -123,6 +126,24 @@ export async function initializeSchema(db) {
     .split(";")
     .map((v) => v.trim())
     .filter(Boolean);
+  const starts = await db.execute("PRAGMA table_info(wf_starts)");
+  if (starts.rows.length && !starts.rows.some((c) => c.name === "difficulty"))
+    statements.push(
+      "ALTER TABLE wf_starts ADD COLUMN difficulty INTEGER NOT NULL DEFAULT 0 CHECK(difficulty BETWEEN 0 AND 3)",
+    );
+  // Seed the last selected car once. Keep locked builds until purchased.
+  statements.push(
+    `INSERT OR IGNORE INTO wf_paints(driver_id,kit,color)
+     SELECT d.id,json_extract(settings,'$.kit'),json_extract(settings,'$.color')
+     FROM wf_drivers d JOIN wf_accounts a ON a.driver_id=d.id
+     WHERE json_extract(settings,'$.kit') BETWEEN 0 AND 7 AND json_extract(settings,'$.color') BETWEEN 0 AND ${paintCount - 1}
+     AND NOT EXISTS(SELECT 1 FROM wf_sequence WHERE name='garage-v1')`,
+    `INSERT OR IGNORE INTO wf_fittings(driver_id,kit,slot,item)
+     SELECT d.id,coalesce(json_extract(settings,'$.kit'),0),e.slot,e.item
+     FROM wf_equipped e JOIN wf_drivers d ON e.driver_id=d.id
+     WHERE NOT EXISTS(SELECT 1 FROM wf_sequence WHERE name='garage-v1')`,
+    "INSERT OR IGNORE INTO wf_sequence(name,value) VALUES('garage-v1',1)",
+  );
   // A wallet is created in the same transaction as every new account. Only
   // pre-store drivers lack one. The primary key makes redeploys idempotent.
   statements.push(
@@ -168,6 +189,7 @@ async function records(db, driver, data) {
       integer(data.page, 0, 1000000) &&
       ["fast", "latest"].includes(data.order),
   );
+  const pageSize = 20;
   const order =
     data.order === "fast"
       ? "finish_ms ASC,finished_at ASC,a.seq ASC"
@@ -185,19 +207,27 @@ async function records(db, driver, data) {
     SELECT seq,rank() OVER (PARTITION BY course ORDER BY finish_ms) AS position
     FROM attempts WHERE personal=1
   )
-  SELECT d.handle,a.course,a.kit,a.place,a.finish_ms,a.finished_at,a.best_lap,p.position
+  SELECT d.handle,a.course,a.kit,a.place,a.finish_ms,a.finished_at,a.best_lap,p.position,count(*) OVER () AS total
   FROM attempts a JOIN wf_drivers d ON d.id=a.driver_id
   LEFT JOIN podium p ON p.seq=a.seq
   WHERE (?=0 OR a.driver_id=?)
-  ORDER BY ${order} LIMIT 9 OFFSET ?`,
+  ORDER BY ${order} LIMIT ? OFFSET ?`,
       data.course,
       data.course,
       +data.mine,
       driver.id,
-      data.page * 8,
+      pageSize,
+      data.page * pageSize,
     ),
   );
-  return { runs: result.rows.slice(0, 8), more: result.rows.length > 8 };
+  const total = result.rows[0]?.total ?? 0;
+  const pages = Math.max(1, Math.ceil(total / pageSize));
+  return {
+    runs: result.rows.map(({ total, ...run }) => run),
+    total,
+    pages,
+    more: data.page + 1 < pages,
+  };
 }
 async function profile(db, d) {
   const [best, ...wallet] = await db.batch(
@@ -217,12 +247,26 @@ async function profile(db, d) {
     records[row.course] = { race: row.race / 1000, lap: row.lap / 1000 };
     wins += row.wins;
   }
+  const state = JSON.parse(d.settings);
+  const cars = inventory(wallet);
+  if (d.guest) {
+    cars.gold = 0;
+    cars.owned = [];
+    cars.garage = [
+      { color: 1, equipped: {} },
+      { color: 1, equipped: {} },
+    ];
+  }
+  if (!ownsCar(cars.owned, state.kit)) state.kit = 0;
+  const active = cars.garage[state.kit];
   return {
     handle: d.handle,
     guest: !!d.guest,
-    ...inventory(wallet),
+    ...cars,
+    equipped: active.equipped,
     state: {
-      ...JSON.parse(d.settings),
+      ...state,
+      color: active.color,
       cup: JSON.parse(d.championship),
       records,
       wins,
@@ -315,7 +359,10 @@ export function api(db, secure = false) {
       if (path === "session")
         return send(driver ? await profile(db, driver) : {});
       requireValid(driver && driver.handle === data.handle, 401);
-      if (path === "shop") return send(await trade(db, driver.id, data));
+      if (path === "shop") {
+        requireValid(!driver.guest, 403);
+        return send(await trade(db, driver.id, data));
+      }
       if (path === "start") {
         requireValid(
           typeof data.id === "string" &&
@@ -323,36 +370,64 @@ export function api(db, secure = false) {
             integer(data.course, 0, 5) &&
             integer(data.kit, 0, 7),
         );
+        const difficulty = data.difficulty === undefined ? 0 : data.difficulty;
+        requireValid(integer(difficulty, 0, 3));
+        if (driver.guest) requireValid(data.kit < 2, 403);
+        await requireCar(db, driver.id, data.kit);
         await db.execute(
           stmt(
-            "INSERT OR REPLACE INTO wf_starts(driver_id,race_id,course,kit) VALUES(?,?,?,?)",
+            `INSERT INTO wf_starts(driver_id,race_id,course,kit,difficulty) VALUES(?,?,?,?,?)
+             ON CONFLICT(driver_id) DO UPDATE SET race_id=excluded.race_id,
+             course=excluded.course,kit=excluded.kit,difficulty=excluded.difficulty,started=excluded.started
+             WHERE wf_starts.race_id<>excluded.race_id`,
             driver.id,
             data.id,
             data.course,
             data.kit,
+            difficulty,
           ),
         );
         return send({ ok: true });
       }
       if (path === "records") return send(await records(db, driver, data));
       requireValid(path === "save", 404);
+      const saved = settings(data.state);
+      if (driver.guest)
+        requireValid(
+          data.state.kit < 2 && (!data.race || data.race.kit < 2),
+          403,
+        );
+      await requireCar(db, driver.id, data.state.kit);
+      if (data.race && data.race.kit !== data.state.kit)
+        await requireCar(db, driver.id, data.race.kit);
       const queries = [
         stmt(
+          "INSERT OR REPLACE INTO wf_paints(driver_id,kit,color) VALUES(?,?,?)",
+          driver.id,
+          data.state.kit,
+          data.state.color,
+        ),
+        stmt(
           "UPDATE wf_drivers SET settings=?,championship=?,last_seen=unixepoch() WHERE id=?",
-          settings(data.state),
+          saved,
           championship(data.state.cup),
           driver.id,
         ),
       ];
+      if (driver.guest) {
+        if (data.race) queries.push(raceRow(driver.id, data.race));
+        await db.batch(queries, "write");
+        return send({ ok: true, gold: 0, reward: 0 });
+      }
       if (data.race) {
         const r = data.race;
         queries.push(
           raceRow(driver.id, r),
           stmt(
-            `UPDATE wf_accounts SET gold=gold+? WHERE driver_id=? AND changes()=1 AND EXISTS
+            `UPDATE wf_accounts SET gold=gold+(SELECT json_extract(?, '$['||difficulty||']') FROM wf_starts WHERE driver_id=wf_accounts.driver_id) WHERE driver_id=? AND changes()=1 AND EXISTS
           (SELECT 1 FROM wf_starts WHERE driver_id=? AND race_id=? AND course=? AND kit=?
             AND unixepoch()-started>=? AND unixepoch()-started<86400)`,
-            payouts[r.place],
+            JSON.stringify(rates.map((_, i) => rewardFor(r.place, i))),
             driver.id,
             driver.id,
             r.id,
@@ -361,18 +436,18 @@ export function api(db, secure = false) {
             Math.max(49, Math.floor(r.laps.reduce((a, b) => a + b) / 1000) - 4),
           ),
           stmt(
-            "SELECT gold,changes() AS paid FROM wf_accounts WHERE driver_id=?",
+            "SELECT gold,changes() AS paid,(SELECT difficulty FROM wf_starts WHERE driver_id=wf_accounts.driver_id) AS difficulty FROM wf_accounts WHERE driver_id=?",
             driver.id,
           ),
         );
       }
       const rows = await db.batch(queries, "write");
       if (data.race) {
-        const { gold, paid } = rows.at(-1).rows[0];
+        const { gold, paid, difficulty } = rows.at(-1).rows[0];
         return send({
           ok: true,
           gold,
-          reward: paid ? payouts[data.race.place] : 0,
+          reward: paid ? rewardFor(data.race.place, difficulty) : 0,
         });
       }
       send({ ok: true });

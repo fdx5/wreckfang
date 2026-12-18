@@ -1,7 +1,10 @@
 import {
   install,
+  rivalParts,
+  rivalFire,
   activate,
   advanceSpecial,
+  applyRecoil,
   guide,
   muzzle,
   stopSpecial,
@@ -550,7 +553,9 @@ export class Race {
     random = Math.random,
     laps = 3,
     equipped = {},
+    difficulty = 0,
   ) {
+    this.difficulty = difficulty;
     this.track = course;
     this.emit = emit;
     this.random = random;
@@ -561,6 +566,17 @@ export class Race {
       driver(i, i === 0 ? kit : i === kit ? 0 : i, random),
     );
     this.player = this.cars[0];
+    this.nextSalvo = 0;
+    if (difficulty >= 2)
+      for (const c of this.cars.slice(1)) {
+        c.equipped = rivalParts(c.id, difficulty);
+        // Use the existing CPU machine gun damage for the rotary cannon.
+        const base =
+          c.equipped.special === "avenger"
+            ? 4
+            : arsenal[builds[c.kit].weapon].power;
+        install(c, c.equipped, base);
+      }
     this.equipped = equipped;
     install(this.player, equipped, arsenal[builds[kit].weapon].power);
     this.bullets = [];
@@ -1130,7 +1146,7 @@ export class Race {
         const guarded = c.shield > 0;
         this.hit(
           c,
-          b.owner.id && b.kind === "gun" ? 4 : b.weapon.power,
+          b.owner.id && b.kind === "gun" && !b.special ? 4 : b.weapon.power,
           part,
           b.owner,
           b.p.clone(),
@@ -1156,6 +1172,8 @@ export class Race {
     }
   }
   brain(c, dt) {
+    const level = this.difficulty;
+    const spread = 1 - level * 0.17;
     const frame = this.track.at(c.s);
     let lead = null,
       gap = 100;
@@ -1176,11 +1194,12 @@ export class Race {
       this.tryItem(c);
     c.decision -= dt;
     if (c.decision <= 0) {
-      c.decision = 0.55 + this.random() * 0.62;
+      c.decision = (0.55 + this.random() * 0.62) * (1 - level * 0.15);
       const corner = this.track.at(c.s + 35).k;
       let lane =
-        clamp(corner * 310, -4.8, 4.8) + sin(c.id * 4 + c.s * 0.011) * 2.7;
-      if (lead && gap < 21)
+        clamp(corner * 310, -4.8, 4.8) +
+        sin(c.id * 4 + c.s * 0.011) * (2.7 - level * 0.34);
+      if (lead && gap < 21 + level * 2)
         lane = lead.x + (lead.x > 0 ? -1 : 1) * (2.5 + this.random() * 1.7);
       const pad =
         !c.item &&
@@ -1193,14 +1212,22 @@ export class Race {
         );
       c.lane = pad && gap > 14 ? pad.x : clamp(lane, -6.6, 6.6);
     }
-    if (lead && gap < 67 && !c.gun && gap > 5 && abs(lead.x - c.x) < 3.8) {
+    const special = c.special && rivalFire(this, c, lead, gap, dt);
+    if (
+      !special &&
+      lead &&
+      gap < 67 &&
+      !c.gun &&
+      gap > 5 &&
+      abs(lead.x - c.x) < 3.8
+    ) {
       const flight = gap / (188 + c.v * 0.7 - lead.v);
       const aim = this.track.point(
         lead.s + lead.v * flight,
         lead.x +
           lead.side * flight +
-          (this.random() - 0.5) * (0.8 + gap * 0.076),
-        0.74 + (this.random() - 0.5) * 0.82,
+          (this.random() - 0.5) * (0.8 + gap * 0.076) * spread,
+        0.74 + (this.random() - 0.5) * 0.82 * spread,
       );
       if (!c.burst) c.burst = 3 + Math.floor(this.random() * 4);
       const heavy =
@@ -1213,7 +1240,7 @@ export class Race {
         this.fire(c, aim.sub(this.muzzle(c, 0)), true);
         c.rocket = 13;
       } else this.fire(c, aim.sub(this.muzzle(c, c.barrel)));
-      if (!--c.burst) c.gun = 3.25 + this.random() * 4.9;
+      if (!--c.burst) c.gun = (3.25 + this.random() * 4.9) * (1 - level * 0.12);
     }
     const curve = max(
       abs(frame.k),
@@ -1221,7 +1248,8 @@ export class Race {
       abs(this.track.at(c.s + 50).k) * 0.85,
     );
     const chase = clamp((min(this.goal, this.player.s) - c.s) / 98, -1, 1);
-    const pace = c.skill + 0.065 + chase * 0.11;
+    const pace =
+      c.skill + 0.065 + chase * 0.11 + level * (0.027 - 0.02 * chase);
     const turn = this.corner(c);
     const limit =
       turn && turn.distance < 145
@@ -1260,7 +1288,7 @@ export class Race {
         curve < 0.007 &&
         !turn?.brake &&
         this.t > 3 + c.id * 0.65 &&
-        c.boost > (c.turbo ? 5 : chase > 0.2 ? 30 : 68) &&
+        c.boost > (c.turbo ? 5 : chase > 0.2 ? 30 : 68 - level * 11) &&
         (!frame.dirt || chase > 0.45),
     };
   }
@@ -1364,6 +1392,7 @@ export class Race {
     c.heat = max(0, c.heat - dt * (c.hot ? 0.48 : 0.27));
     if (c.heat < 0.14) c.hot = false;
     const control = c.id ? this.brain(c, dt) : input;
+    if (c.flight) applyRecoil(c, dt);
     if (stuntDrive(this, c, dt, control)) return;
     const steer = control.steer ?? +!!control.right - +!!control.left;
     const dirt = frame.dirt;
@@ -1373,7 +1402,8 @@ export class Race {
       (dirt ? builds[c.kit].dirt : 1) *
       (c.off ? 0.76 : 1);
     const steering = clamp(steer, -1, 1);
-    let response = steering ? builds[c.kit].steer : 18;
+    let response =
+      (steering ? builds[c.kit].steer : 18) * (c.steeringResponse ?? 1);
     if (control.touch)
       response = steering * c.steer <= 0 ? 32 : response * 1.45;
     c.steer += (steering - c.steer) * min(1, dt * response);
@@ -1467,6 +1497,7 @@ export class Race {
       0,
       max(top, c.v - 7 * dt),
     );
+    applyRecoil(c, dt);
     const force = frame.k * c.v * c.v;
     // Lateral acceleration in track coordinates. Grip limits turn-in while v²/R keeps increasing.
     const gripLimit = 50 * grip * min(1, c.v / 14) * (c.drift ? 1.075 : 1);
@@ -1567,6 +1598,7 @@ export class Race {
       c.splits.push(t - c.split);
       c.split = t;
       if (c.lap >= this.laps) {
+        if (c.special) stopSpecial(c);
         c.finish = t;
         c.finishLane = c.x;
         c.runout = 0;

@@ -34,7 +34,7 @@ import "./style.css";
 import "./entry.css";
 import "./shop.css";
 import { store } from "./storefront.js";
-import { payouts } from "./catalog.js";
+import { difficulties, rates, rewardFor } from "./catalog.js";
 import { Audio } from "./audio.js";
 import {
   builds,
@@ -82,6 +82,7 @@ const opts = {
   mute: false,
   shake: true,
   quality: 0,
+  difficulty: 0,
   automatic: true,
   buttons: true,
   assist: true,
@@ -105,6 +106,7 @@ function openDriver(account) {
   Object.assign(opts, account.state);
   opts.keys = restoreKeys(opts.keys);
   connect(account.handle, (result, id) => {
+    if (driver.guest) return;
     driver.gold = result.gold;
     document
       .querySelectorAll("[data-gold]")
@@ -251,6 +253,10 @@ function mini(track, cars = []) {
     })
     .join("")}</svg>`;
 }
+const rateLabel = (i) => (driver.guest ? "게스트" : "골드 " + rates[i] + "%");
+function difficultyPicker() {
+  return `<div class="difficulty" role="group" aria-label="CPU 난이도와 골드 지급률">${difficulties.map((name, i) => `<button data-go="level${i}" aria-pressed="${opts.difficulty === i}">${name}${driver.guest ? "" : `<b>${rateLabel(i)}</b>`}</button>`).join("")}</div>`;
+}
 function menu(next) {
   clearInputs(mode === "staging" && next === "play");
   editing = null;
@@ -280,7 +286,7 @@ function menu(next) {
     <button type="submit" class="menu hot"></button>
     <button type="button" id="authMode"></button>
     <button class="menu" type="button" id="guest">${icon("flag")}게스트로 시작</button>
-    <p>완주 기록과 ID는 공개됩니다. 게스트는 로그아웃하면 골드와 장비를 복구할 수 없습니다.</p></form><a class="makingLink" href="/making-of/" target="_blank" rel="noopener">게임 소개 · 제작 노트 ↗</a></section>`;
+    <p>완주 기록과 ID는 공개됩니다. 골드 획득과 상점 이용은 회원 전용입니다.</p></form><a class="makingLink" href="/making-of/" target="_blank" rel="noopener">게임 소개 · 제작 노트 ↗</a></section>`;
     $("#handle").value = remembered;
     let register = false,
       setup = legacy;
@@ -369,25 +375,33 @@ function menu(next) {
       "TIMING　/　03",
       "기록",
       `
+      <div class="recordCourses" role="group" aria-label="서킷별 기록"><button data-course="-1">전체</button>${tracks.map(([name], i) => `<button data-course="${i}">${mini(courses[i])}<span>${name}</span></button>`).join("")}</div>
       <div class="listTools">
         <div class="tabs"><button data-list="all">전체 기록</button><button data-list="mine">내 이력</button></div>
-        <select name="course" aria-label="코스"><option value="-1">전체 코스</option>${tracks.map(([name], i) => '<option value="' + i + '">' + name + "</option>").join("")}</select>
+        <div class="recordBest"></div>
         <select name="order" aria-label="정렬"><option value="fast">빠른 기록순</option><option value="latest">최신순</option></select>
       </div>
       <div class="rankNote">코스별 개인 최고 기록에 순위를 표시합니다.</div>
+      <div class="timing timingHead"><span>순위</span><span>드라이버</span><span>차량</span><span>서킷</span><span>완주 일시</span><span>완주 기록</span><span>베스트 랩</span></div>
       <div class="timings" aria-live="polite"></div>
       <div class="pager"><button data-list="prev">‹ 이전</button><span class="pageNumber">1</span><button data-list="next">다음 ›</button></div>
     `,
     );
-    showRecords($(".records section"), driver.handle, icon);
+    showRecords(
+      $(".records section"),
+      driver.handle,
+      icon,
+      opts.course,
+      opts.records,
+    );
   } else if (mode === "home") {
     view.garage(opts.kit, opts.color, driver.equipped);
-    main.innerHTML = `${toggles()}<strong id="gold" data-gold>${driver.gold.toLocaleString("ko-KR")} G</strong><button data-go="logout" id="driverName"><strong></strong>　로그아웃</button>
+    main.innerHTML = `${toggles()}${driver.guest ? "" : `<strong id="gold" data-gold>${driver.gold.toLocaleString("ko-KR")} G</strong>`}<button data-go="logout" id="driverName"><strong></strong>　로그아웃</button>
  <div id="mark"><h1>WRECK<span>FANG<i></i></span></h1></div>
  <nav>${[
    ["select", "레이스 시작"],
    ["cup", opts.cup ? "챔피언십 계속" : "챔피언십"],
-   ["garage", "상점"],
+   driver.guest ? ["swapCar", "차량 변경"] : ["garage", "상점"],
    ["records", "기록"],
    ["guide", "조작법"],
    ["options", "설정"],
@@ -410,11 +424,20 @@ function menu(next) {
   } else if (mode === "garage") {
     store(main, view, driver, opts, save, audio);
     resize();
+  } else if (mode === "cup") {
+    const i = opts.cup?.round || 0;
+    main.innerHTML = page(
+      "CHAMPIONSHIP　/　ROUND 0" + (i + 1),
+      "챔피언십",
+      difficultyPicker() +
+        button("cupStart", "flag", tracks[i][0] + " 출발", true),
+    );
   } else if (mode === "select") {
     main.innerHTML = page(
       "QUICK RACE　/　8 DRIVERS",
       "서킷 선택",
-      '<div class="routes">' +
+      difficultyPicker() +
+        '<div class="routes">' +
         tracks
           .map(([name, eng], i) => {
             const track = courses[i],
@@ -511,7 +534,7 @@ function menu(next) {
         ? "CHAMPIONSHIP　 /　 ROUND 0" + (round + 1)
         : "FINISH　 /　 " + tracks[round][1],
       title,
-      `<p>클린 코너 ${game.player.clean}　·　추월 ${game.player.passes}　·　격파 ${game.player.destroyed}<br>${place}위　·　<b id="prize">+${payouts[place]} G 정산 중</b>　·　${time(game.player.finish)}　·　BEST LAP　${time(Math.min(...game.player.splits))} ${personBest || lapBest ? " ★" : ""}</p>
+      `<p>${difficulties[game.difficulty]} · ${rateLabel(game.difficulty)}　/　클린 코너 ${game.player.clean}　·　추월 ${game.player.passes}　·　격파 ${game.player.destroyed}<br>${place}위　·　${driver.guest ? "골드 보상은 회원 전용입니다" : `<b id="prize">+${rewardFor(place, game.difficulty)} G 정산 중</b>`}　·　${time(game.player.finish)}　·　BEST LAP　${time(Math.min(...game.player.splits))} ${personBest || lapBest ? " ★" : ""}</p>
  <div class="standings">${leaderboard.map((c, i) => '<div class="' + (c.id ? "" : "mine") + '"><strong>' + (i + 1) + "</strong><span>" + c.name + "</span>" + time(c.finish) + (cupMode ? "　 " + c.points + " PTS" : "") + "</div>").join("")}</div>` +
         (cupMode && round < tracks.length - 1
           ? button("cup", "flag", "다음 경기", true)
@@ -587,7 +610,21 @@ function event(name, e) {
     feedback(car.name + "  /  외장 파손", "#ff9a43");
   if (name === "shot") {
     if (e.special) {
-      if (e.special === "swarm" && !e.socket) audio.preview("swarm");
+      if (e.owner.id) {
+        if (!e.socket && e.owner.special.shots === 1) {
+          const distance = Math.abs(game.gap(game.player, e.owner));
+          const sound = audio.play(
+            e.special,
+            0.33 / (1 + distance * 0.04),
+            0.93,
+            false,
+            0,
+            audio.fx,
+            clamp((e.owner.x - game.player.x) * 0.11, -0.8, 0.8),
+          );
+          if (sound) sound.src.stop(audio.ac.currentTime + 1.25);
+        }
+      } else if (e.special === "swarm" && !e.socket) audio.preview("swarm");
       return;
     }
     if (!e.owner.id) audio.event(e.kind, e);
@@ -649,7 +686,7 @@ function start(id, cup) {
   document.body.className = "staging";
   hud.hidden = true;
   main.hidden = false;
-  main.innerHTML = `<section class="gridLoad"><small>0${id + 1}　/　${tracks[id][1]}</small><strong>${tracks[id][0]}</strong><i></i><span>출발 그리드 준비 중</span></section>`;
+  main.innerHTML = `<section class="gridLoad"><small>0${id + 1}　/　${tracks[id][1]}</small><strong>${tracks[id][0]}</strong><i></i><span>${difficulties[opts.difficulty]}　·　${rateLabel(opts.difficulty)}　/　출발 준비 중</span></section>`;
   requestAnimationFrame(() =>
     requestAnimationFrame(() => prepareGrid(id, cup)),
   );
@@ -667,7 +704,7 @@ async function prepareGrid(id, cup) {
   ).join("");
   try {
     if (!(await flush())) throw new Error("sync");
-    await startRun(driver.handle, raceId, id, opts.kit);
+    await startRun(driver.handle, raceId, id, opts.kit, opts.difficulty);
   } catch {
     main.innerHTML = `<section class="gridLoad"><span>출발 등록 실패 · 연결을 확인해 주세요.</span><button class="menu hot" data-go="start">다시 시도</button><button class="menu" data-go="home">메인 메뉴</button></section>`;
     return;
@@ -679,6 +716,7 @@ async function prepareGrid(id, cup) {
     Math.random,
     3,
     driver.equipped,
+    opts.difficulty,
   );
   burst = null;
   $("#damageReadout")
@@ -733,6 +771,13 @@ function resolveRace() {
   menu("result");
 }
 async function act(a) {
+  if (a === "garage" && driver?.guest) return;
+  if (a === "swapCar" && driver?.guest) {
+    opts.kit = opts.kit === 0 ? 1 : 0;
+    save();
+    menu("home");
+    return;
+  }
   audio.unlock();
   if (a !== "mute") audio.event("select");
   if (a === "logout") {
@@ -770,7 +815,17 @@ async function act(a) {
     menu(mode);
   } else if (a === "start") start(round, cupMode && !!opts.cup);
   else if (a.startsWith("track")) start(Number(a[5]), false);
-  else if (a === "cup") {
+  else if (a.startsWith("level")) {
+    opts.difficulty = Number(a[5]);
+    for (const [i, b] of document
+      .querySelectorAll(".difficulty button")
+      .entries())
+      b.setAttribute("aria-pressed", i === opts.difficulty);
+    save();
+  } else if (a === "cup") {
+    back = "home";
+    menu("cup");
+  } else if (a === "cupStart") {
     opts.cup ??= { round: 0, points: Array(8).fill(0) };
     start(opts.cup.round, true);
   } else if (a === "full") {
@@ -872,7 +927,9 @@ addEventListener("keydown", (e) => {
     if ($(".shop")?.inert) return;
     if (mode === "play") act("pause");
     else if (mode === "pause") act("resume");
-    else if (["select", "garage", "guide", "options", "records"].includes(mode))
+    else if (
+      ["select", "cup", "garage", "guide", "options", "records"].includes(mode)
+    )
       act("back");
     return;
   }
@@ -1202,6 +1259,11 @@ function updateHud() {
           : "",
   );
   const special = c.special;
+  const recoil = special?.recoil
+    ? " · 반동 −" +
+      Math.round((30 * special.recoil.elapsed) / special.recoil.duration) +
+      "%"
+    : "";
   $("#weapon").classList.toggle("special", !!special?.selected);
   const nextGun =
     arsenal[
@@ -1215,7 +1277,9 @@ function updateHud() {
       ? special.spec.name +
           switchKey +
           "<span>" +
-          (special.active ? special.active.toFixed(1) + "초" : "발사 준비") +
+          (special.active
+            ? special.active.toFixed(1) + "초" + recoil
+            : "발사 준비") +
           "</span>"
       : normal +
           (special || nextGun ? switchKey : "<small>고유</small>") +
@@ -1224,7 +1288,7 @@ function updateHud() {
             ? '<span class="cool">' +
               special.spec.name +
               (special.cool
-                ? " · " + Math.ceil(special.cool) + "초"
+                ? " · " + Math.ceil(special.cool) + "초" + recoil
                 : " · 준비") +
               "</span>"
             : ""),

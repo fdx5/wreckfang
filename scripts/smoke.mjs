@@ -59,10 +59,19 @@ try {
     await click("back");
     await page.evaluate(() => document.fonts.ready);
     await snap("menu");
-    await click("garage");
-    await click("kit2");
-    await snap("garage");
-    await click("back");
+    if (mobile) {
+      assert.equal(await page.locator("[data-go=garage],#gold").count(), 0);
+      await click("swapCar");
+    } else {
+      await click("garage");
+      await click("kit2");
+      assert.ok(await page.locator("[data-action=buy]").isDisabled());
+      await page.click("[data-filter=mine]");
+      assert.equal(await page.locator("[data-car]").count(), 2);
+      await click("kit1");
+      await snap("garage");
+      await click("back");
+    }
     await click("guide");
     await snap("guide");
     if (!mobile) {
@@ -87,23 +96,30 @@ try {
       await page.keyboard.press("Enter");
     }
     await page.waitForSelector("nav", { timeout: 35000 });
-    assert.match(await page.locator(".pitplate").innerText(), /팬텀 RS/);
-    await click("garage");
-    assert.match(await page.locator(".chosen").innerText(), /팬텀/);
-    await click("back");
+    assert.match(await page.locator(".pitplate").innerText(), /바하 V8/);
+    if (!mobile) {
+      await click("garage");
+      assert.match(await page.locator(".chosen").innerText(), /바하/);
+      await click("back");
+    }
     await click("select");
     assert.equal(await page.locator(".circuit").count(), 6);
+    await click("level2");
+    assert.match(
+      await page.locator(".difficulty [aria-pressed=true]").innerText(),
+      mobile ? /어려움$/ : /200%/,
+    );
     await snap("tracks");
     await click(mobile ? "track5" : "track0");
     if (!mobile) await page.keyboard.down("w");
     await page.waitForSelector(".play #hud", { timeout: 30000 });
     await page.waitForSelector("#sight:not([hidden])", { timeout: 30000 });
     await page.waitForTimeout(420);
-    assert.match(await page.locator("#weapon").textContent(), /레이저포/);
+    assert.match(await page.locator("#weapon").textContent(), /샷건/);
     if (!mobile) {
       await page.keyboard.press("1");
       await page.keyboard.press("r");
-      assert.match(await page.locator("#weapon").textContent(), /레이저포/);
+      assert.match(await page.locator("#weapon").textContent(), /샷건/);
       await page.keyboard.press("h");
       await page.waitForFunction(
         () => parseFloat(document.querySelector("#sight").style.left) === 50,

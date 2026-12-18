@@ -134,10 +134,11 @@ test("Guest allocation, ID sign-in, sessions, replay-safe saves, podium and hist
     result.runs.slice(0, 3).map((r) => r.position),
     [1, 2, 3],
   );
-  assert.ok(result.more);
+  assert.equal(result.more, false);
+  assert.equal(result.total, 10);
   assert.equal(
     (await call("records", { ...query, page: 1 }, member.cookie)).runs.length,
-    2,
+    0,
   );
   assert.equal(
     (await call("records", { ...query, course: 0 }, member.cookie)).runs.length,
@@ -216,6 +217,114 @@ test("Guest allocation, ID sign-in, sessions, replay-safe saves, podium and hist
     assert.equal((await call("save", body, cookie)).reward, 0);
   }
   assert.equal((await call("session", undefined, cookie)).state.color, 367);
+  // A finish cannot select a better rate than the registered start.
+  const start = { handle, id: race(130, 60000).id, course: 1, kit: 1 };
+  await call("start", { ...start, difficulty: 4 }, cookie, 400);
+  await call("start", { ...start, kit: 2 }, cookie, 403);
+  await call("save", { handle, state: { ...state, kit: 2 } }, cookie, 403);
+  await call(
+    "shop",
+    { handle, kit: 2, item: "car-2", action: "buy", price: 0 },
+    cookie,
+    402,
+  );
+  for (const [difficulty, rate] of [1, 1.5, 2, 3].entries()) {
+    for (const [rank, base] of [
+      1000, 500, 300, 100, 50, 50, 50, 50,
+    ].entries()) {
+      const r = race(131 + 8 * difficulty + rank, 60000);
+      r.place = rank + 1;
+      r.difficulty = 3;
+      r.standings.forEach((v, i) => {
+        v.kit = (i + 9 - rank) % 8;
+        v.ms = 180000 + (i - rank) * 100;
+      });
+      await call("start", { ...start, id: r.id, difficulty }, cookie);
+      await call("start", { ...start, id: r.id, difficulty: 3 }, cookie);
+      await db.execute("UPDATE wf_starts SET started=unixepoch()-181");
+      const body = { handle, state: { ...state, difficulty: 3 }, race: r };
+      const paid = await call("save", body, cookie);
+      assert.equal(paid.reward, base * rate);
+      total += base * rate;
+      assert.equal(paid.gold, total);
+      assert.equal((await call("save", body, cookie)).reward, 0);
+    }
+  }
+  const firstPage = await call(
+    "records",
+    { ...query, course: 1, mine: true },
+    cookie,
+  );
+  const nextPage = await call(
+    "records",
+    { ...query, course: 1, mine: true, page: 1 },
+    cookie,
+  );
+  assert.equal(firstPage.runs.length, 20);
+  assert.equal(firstPage.total, 44);
+  assert.equal(firstPage.pages, 3);
+  assert.equal(firstPage.more, true);
+  assert.equal(nextPage.runs.length, 20);
+  assert.ok(nextPage.runs.every((r) => r.course === 1));
+  const last = await call(
+    "records",
+    { ...query, course: 1, mine: true, page: 2 },
+    cookie,
+  );
+  assert.equal(last.runs.length, 4);
+  assert.equal(last.more, false);
+  const buy = { handle, kit: 2, item: "car-2", action: "buy" };
+  await Promise.all([call("shop", buy, cookie), call("shop", buy, cookie)]);
+  assert.equal((await call("session", undefined, cookie)).gold, total - 6000);
+  await call("start", { ...start, kit: 2 }, cookie);
+  await call("shop", { ...buy, item: "spring-2" }, cookie);
+  await call(
+    "save",
+    { handle, state: { ...state, kit: 2, color: 267 } },
+    cookie,
+  );
+  await call("save", { handle, state: { ...state, kit: 1, color: 3 } }, cookie);
+  const loaded = await call("session", undefined, cookie);
+  assert.equal(loaded.state.kit, 1);
+  assert.deepEqual(loaded.garage[1], { equipped: {}, color: 3 });
+  assert.deepEqual(loaded.garage[2], {
+    equipped: { spring: "spring-2" },
+    color: 267,
+  });
+  const g = guests[0],
+    guestRun = race(301, 60000);
+  await call(
+    "shop",
+    { handle: g.handle, kit: 1, action: "buy", item: "spring-1" },
+    g.cookie,
+    403,
+  );
+  await call(
+    "start",
+    { ...start, handle: g.handle, id: guestRun.id, difficulty: 3 },
+    g.cookie,
+  );
+  await db.execute("UPDATE wf_starts SET started=unixepoch()-181");
+  const guestFinish = await call(
+    "save",
+    { handle: g.handle, state, race: guestRun },
+    g.cookie,
+  );
+  assert.equal(guestFinish.reward, 0);
+  assert.equal(
+    (
+      await db.execute(
+        "SELECT sum(gold) AS total FROM wf_accounts a JOIN wf_drivers d ON a.driver_id=d.id WHERE d.guest=1",
+      )
+    ).rows[0].total,
+    0,
+  );
+  const guestHistory = await call(
+    "records",
+    { ...query, mine: true, handle: g.handle },
+    g.cookie,
+  );
+  assert.equal(guestHistory.total, 2);
   const early = race(120, 60000);
   await call(
     "start",

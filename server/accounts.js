@@ -1,6 +1,6 @@
 import { randomBytes, scrypt, timingSafeEqual } from "node:crypto";
 import { promisify } from "node:util";
-import { byId } from "../src/catalog.js";
+import { byId, carId, carPrices } from "../src/catalog.js";
 const derive = promisify(scrypt);
 export function requireValid(ok, status = 400) {
   if (!ok) throw Object.assign(new Error("Invalid request"), { status });
@@ -116,23 +116,48 @@ export async function signIn(db, data, hash, previous, age) {
 export const walletQueries = (id) => [
   stmt("SELECT gold FROM wf_accounts WHERE driver_id=?", id),
   stmt("SELECT item FROM wf_owned WHERE driver_id=?", id),
-  stmt("SELECT slot,item FROM wf_equipped WHERE driver_id=?", id),
+  stmt("SELECT kit,slot,item FROM wf_fittings WHERE driver_id=?", id),
+  stmt("SELECT kit,color FROM wf_paints WHERE driver_id=?", id),
 ];
-export function inventory([wallet, owned, equipped]) {
+export function inventory([wallet, owned, fitted, paints], kit = 0) {
+  const garage = carPrices.map(() => ({ color: 1, equipped: {} }));
+  for (const r of paints.rows) garage[r.kit].color = r.color;
+  for (const r of fitted.rows) garage[r.kit].equipped[r.slot] = r.item;
   return {
     gold: wallet.rows[0].gold,
     owned: owned.rows.map((r) => r.item),
-    equipped: Object.fromEntries(equipped.rows.map((r) => [r.slot, r.item])),
+    garage,
+    equipped: garage[kit].equipped,
   };
 }
+export async function requireCar(db, id, kit) {
+  requireValid(Number.isInteger(kit) && kit >= 0 && kit < carPrices.length);
+  if (carPrices[kit])
+    requireValid(
+      (
+        await db.execute(
+          stmt(
+            "SELECT 1 FROM wf_owned WHERE driver_id=? AND item=?",
+            id,
+            carId(kit),
+          ),
+        )
+      ).rows.length,
+      403,
+    );
+}
 export async function trade(db, id, data) {
-  const { item, action } = data;
+  const { item, action, kit = 0 } = data;
+  const car = carPrices.findIndex((price, k) => price && carId(k) === item);
   requireValid(
     typeof item === "string" &&
-      Object.hasOwn(byId, item) &&
-      ["buy", "equip", "remove"].includes(action),
+      (car >= 0
+        ? action === "buy" && kit === car
+        : Object.hasOwn(byId, item) &&
+          ["buy", "equip", "remove"].includes(action)),
   );
-  const { slot, price } = byId[item],
+  if (car < 0) await requireCar(db, id, kit);
+  const { slot, price } = car >= 0 ? { price: carPrices[car] } : byId[item],
     queries = [];
   if (action === "buy") {
     queries.push(
@@ -150,27 +175,31 @@ export async function trade(db, id, data) {
       ),
     );
   }
-  if (action === "remove")
-    queries.push(
-      stmt(
-        "DELETE FROM wf_equipped WHERE driver_id=? AND slot=? AND item=?",
-        id,
-        slot,
-        item,
-      ),
-    );
-  else
-    queries.push(
-      stmt(
-        `INSERT OR REPLACE INTO wf_equipped(driver_id,slot,item)
-  SELECT driver_id,?,item FROM wf_owned WHERE driver_id=? AND item=?`,
-        slot,
-        id,
-        item,
-      ),
-    );
+  if (car < 0) {
+    if (action === "remove")
+      queries.push(
+        stmt(
+          "DELETE FROM wf_fittings WHERE driver_id=? AND kit=? AND slot=? AND item=?",
+          id,
+          kit,
+          slot,
+          item,
+        ),
+      );
+    else
+      queries.push(
+        stmt(
+          `INSERT OR REPLACE INTO wf_fittings(driver_id,kit,slot,item)
+      SELECT driver_id,?,?,item FROM wf_owned WHERE driver_id=? AND item=?`,
+          kit,
+          slot,
+          id,
+          item,
+        ),
+      );
+  }
   const results = await db.batch([...queries, ...walletQueries(id)], "write");
-  const value = inventory(results.slice(-3));
+  const value = inventory(results.slice(-4), kit);
   requireValid(value.owned.includes(item), action === "buy" ? 402 : 403);
   return value;
 }

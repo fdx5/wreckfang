@@ -21,10 +21,10 @@ async function request(path, body) {
 export const session = () => request("session");
 export const login = (handle, guest, credentials) =>
   request("login", { handle, guest, ...credentials });
-export const trade = (handle, item, action) =>
-  request("shop", { handle, item, action });
-export const startRun = (handle, id, course, kit) =>
-  request("start", { handle, id, course, kit });
+export const trade = (handle, item, action, kit) =>
+  request("shop", { handle, item, action, kit });
+export const startRun = (handle, id, course, kit, difficulty) =>
+  request("start", { handle, id, course, kit, difficulty });
 export const logout = () => request("logout", {});
 const pendingKey = (handle) => "wfPending:" + handle;
 let writing = null;
@@ -53,7 +53,12 @@ export function connect(handle, notify) {
 }
 export function saveDriver(state, race) {
   if (!driver) return;
-  if (queue.length > 1 && !queue.at(-1).race) queue.pop();
+  if (
+    queue.length > 1 &&
+    !queue.at(-1).race &&
+    queue.at(-1).state.kit === state.kit
+  )
+    queue.pop();
   const { wins, records, ...settings } = state;
   queue.push({ handle: driver, state: structuredClone(settings), race });
   persist();
@@ -64,7 +69,17 @@ export function flush() {
     writing = (async () => {
       try {
         while (queue.length) {
-          const result = await request("save", queue[0]);
+          let result;
+          try {
+            result = await request("save", queue[0]);
+          } catch (e) {
+            // A pre-ownership save for a now locked car mustn't block newer saves.
+            if (e.status !== 403 || queue[0].state?.difficulty !== undefined)
+              throw e;
+            queue.shift();
+            persist();
+            continue;
+          }
           if (queue[0].race) onReward?.(result, queue[0].race.id);
           queue.shift();
           persist();
@@ -93,8 +108,8 @@ const stamp = (ms) =>
   String(Math.floor(ms / 1000) % 60).padStart(2, "0") +
   "." +
   String(ms % 1000).padStart(3, "0");
-export function showRecords(section, handle, icon) {
-  const filter = { mine: false, course: -1, order: "fast", page: 0 };
+export function showRecords(section, handle, icon, course, records) {
+  const filter = { mine: false, course, order: "fast", page: 0 };
   const body = section.querySelector(".timings");
   const page = section.querySelector(".pageNumber");
   const previous = section.querySelector("[data-list=prev]"),
@@ -105,6 +120,18 @@ export function showRecords(section, handle, icon) {
     previous.disabled = next.disabled = true;
     body.textContent = "기록을 불러오는 중…";
     page.textContent = filter.page + 1;
+    for (const b of section.querySelectorAll("[data-course]"))
+      b.setAttribute("aria-pressed", +b.dataset.course === filter.course);
+    const best = records[filter.course];
+    section.querySelector(".recordBest").textContent =
+      filter.course < 0
+        ? "전체 서킷"
+        : best
+          ? "내 최고 " +
+            stamp(Math.round(best.race * 1000)) +
+            "　/　LAP " +
+            stamp(Math.round(best.lap * 1000))
+          : "개인 기록 없음";
     for (const b of section.querySelectorAll(
       "[data-list=all],[data-list=mine]",
     ))
@@ -116,7 +143,11 @@ export function showRecords(section, handle, icon) {
       await flush();
       const result = await request("records", { ...filter, handle });
       if (query !== version) return;
+      section.scrollTop = 0;
+      page.textContent =
+        filter.page + 1 + " / " + result.pages + "　·　" + result.total + "건";
       previous.disabled = !filter.page;
+      body.scrollTop = 0;
       next.disabled = !result.more;
       body.textContent = "";
       if (!result.runs.length) body.textContent = "아직 완주 기록이 없습니다.";
@@ -125,9 +156,9 @@ export function showRecords(section, handle, icon) {
         row.className = "timing" + (r.handle === handle ? " self" : "");
         const medal = !filter.mine && r.position > 0 && r.position <= 3;
         row.innerHTML = `<span class="rank">${medal ? icon("cup") : ""}${filter.mine ? r.place + "위" : (r.position ?? "—")}</span>
-       <div><strong></strong><em>${kits[r.kit][0]}</em></div>
-       <div>${tracks[r.course][0]}<em>${new Date(r.finished_at * 1000).toLocaleString("sv-SE").slice(2, 16)}</em></div>
-       <b>${stamp(r.finish_ms)}<em>LAP ${stamp(r.best_lap)}</em></b>`;
+       <strong></strong><span>${kits[r.kit][0]}</span>
+       <span>${tracks[r.course][0]}</span><time>${new Date(r.finished_at * 1000).toLocaleString("sv-SE").slice(2, 16)}</time>
+       <b>${stamp(r.finish_ms)}</b><b>${stamp(r.best_lap)}</b>`;
         if (medal) row.firstChild.classList.add("trophy" + r.position);
         row.querySelector("strong").textContent = r.handle;
         row.querySelector("strong").title = r.handle;
@@ -138,11 +169,12 @@ export function showRecords(section, handle, icon) {
         body.textContent = "기록을 불러오지 못했습니다. 다시 선택해 주세요.";
     }
   };
-  section.querySelector("[name=course]").onchange = (e) => {
-    filter.course = Number(e.target.value);
-    filter.page = 0;
-    load();
-  };
+  for (const button of section.querySelectorAll("[data-course]"))
+    button.onclick = () => {
+      filter.course = Number(button.dataset.course);
+      filter.page = 0;
+      load();
+    };
   section.querySelector("[name=order]").onchange = (e) => {
     filter.order = e.target.value;
     filter.page = 0;

@@ -1,4 +1,7 @@
 import {
+  carPrices,
+  carId,
+  ownsCar,
   specials,
   parts,
   byId,
@@ -11,7 +14,20 @@ import { kits, paint, arsenal, builds } from "./race.js";
 import { trade, flush } from "./drivers.js";
 const gold = (n) => n.toLocaleString("ko-KR") + " G";
 export function store(main, view, driver, opts, save, audio) {
-  let shown = "";
+  let shown = "",
+    previewCar = opts.kit,
+    mine = false;
+  const owns = (k) => ownsCar(driver.owned, k);
+  function loadCar(kit) {
+    previewCar = kit;
+    if (!owns(kit)) return;
+    opts.kit = kit;
+    opts.color = driver.garage[kit].color;
+    finish = opts.color < 8 ? 0 : finishAt(opts.color).mode;
+    driver.equipped = driver.garage[kit].equipped;
+    save();
+  }
+  let removed = false;
   let tab = "kit",
     finish = opts.color < 8 ? 0 : finishAt(opts.color).mode,
     slot = "decal",
@@ -33,20 +49,24 @@ export function store(main, view, driver, opts, save, audio) {
     a === b ? ' aria-pressed="true"' : ' aria-pressed="false"';
   function pick(id) {
     choice = byId[id] || null;
+    removed = false;
   }
   function draw(reset = false) {
     const scroll = reset ? 0 : shelf.scrollTop;
-    const equip = { ...driver.equipped };
-    if (choice) equip[choice.slot] = choice.id;
+    const index = tab === "kit" ? previewCar : opts.kit;
+    const data = driver.garage[index];
+    const equip = { ...data.equipped };
+    if (choice && !removed) equip[choice.slot] = choice.id;
     const diff = stats(equip),
-      kit = kits[opts.kit];
-    const key = JSON.stringify([opts.kit, opts.color, equip]);
+      kit = kits[index];
+    const key = JSON.stringify([index, data.color, equip]);
     if (shown !== key) {
-      view.garage(opts.kit, opts.color, equip);
+      view.garage(index, data.color, equip);
       shown = key;
     }
     main.querySelector(".inspect b").textContent =
-      choice && driver.equipped[choice.slot] !== choice.id
+      index !== opts.kit ||
+      (choice && !removed && driver.equipped[choice.slot] !== choice.id)
         ? "미리보기"
         : kit[0];
     panel.querySelector("[data-gold]").textContent = gold(driver.gold);
@@ -61,19 +81,39 @@ export function store(main, view, driver, opts, save, audio) {
       info = kit[1],
       meta = "";
     if (tab === "kit") {
+      const count = kits.filter((_, k) => owns(k)).length;
       content =
-        '<div class="cars">' +
+        `<div class="swatches"><button data-filter="all"${selected(mine, false)}>전체 차량</button><button data-filter="mine"${selected(mine, true)}>내 차량 · ${count}</button></div><div class="cars">` +
         kits
-          .map(
-            ([n, desc], i) =>
-              `<button data-go="kit${i}" data-car="${i}"${selected(opts.kit, i)}><small>0${i + 1}</small>${n}<em>${desc.split("•")[0]}</em></button>`,
-          )
+          .map(([n], i) => {
+            if (mine && !owns(i)) return "";
+            const label = owns(i)
+              ? i === opts.kit
+                ? "선택 중"
+                : i < 2
+                  ? "기본 · 불러오기"
+                  : "보유 · 불러오기"
+              : gold(carPrices[i]);
+            return `<button data-go="kit${i}" data-car="${i}"${selected(index, i)}><small>0${i + 1}</small>${n}<em class="${owns(i) ? "saved" : "price"}">${label}</em></button>`;
+          })
           .join("") +
         "</div>";
+      const price = carPrices[index];
       meta =
-        arsenal[builds[opts.kit].weapon].name +
+        arsenal[builds[index].weapon].name +
         "　/　" +
         (byId[equip.special]?.name || "특수 무기 미장착");
+      if (!owns(index)) {
+        action = `<div class="checkout"><button data-action="buy" ${driver.gold < price ? "disabled" : ""}>${driver.gold < price ? gold(price - driver.gold) + " 부족" : gold(price) + " 구매 · 탑승"}</button></div>`;
+      } else if (mine) {
+        info =
+          finishes[data.color < 8 ? 0 : finishAt(data.color).mode] +
+          " " +
+          (data.color < 8 ? data.color + 1 : ((data.color - 8) % 72) + 1) +
+          " · 장착 " +
+          Object.keys(equip).length +
+          "종 · 자동 저장";
+      }
     } else if (tab === "color") {
       title = finishes[finish];
       info = "도색 무료 · 선택 즉시 적용";
@@ -123,7 +163,7 @@ export function store(main, view, driver, opts, save, audio) {
           .join("") +
         "</div>";
       title = choice.name;
-      info = choice.info;
+      info = choice.info + (tab === "special" ? " · 반동 감속 30%" : "");
       const owned = driver.owned.includes(choice.id),
         using = driver.equipped[slot] === choice.id;
       const actionId = using ? "remove" : owned ? "equip" : "buy";
@@ -139,6 +179,7 @@ export function store(main, view, driver, opts, save, audio) {
   }
   function category(next) {
     tab = next;
+    previewCar = opts.kit;
     slot = tab === "style" ? "decal" : tab === "tune" ? "engine" : "special";
     pick(
       tab === "kit" || tab === "color"
@@ -164,21 +205,38 @@ export function store(main, view, driver, opts, save, audio) {
     }
     audio.event("select");
     if (d.tab) category(d.tab);
-    else if (d.slot) {
+    else if (d.filter) {
+      mine = d.filter === "mine";
+      previewCar = opts.kit;
+    } else if (d.slot) {
       slot = d.slot;
       pick(driver.equipped[slot] || parts.find((p) => p.slot === slot).id);
     } else if (d.choice) pick(d.choice);
     else if (d.mode) finish = +d.mode;
     else if (d.car || d.color) {
-      if (d.car) opts.kit = +d.car;
-      else opts.color = +d.color;
-      save();
+      if (d.car) loadCar(+d.car);
+      else {
+        driver.garage[opts.kit].color = opts.color = +d.color;
+        save();
+      }
     } else if (d.action) {
       busy = true;
       panel.inert = true;
       try {
         if (!(await flush())) throw new Error("sync");
-        Object.assign(driver, await trade(driver.handle, choice.id, d.action));
+        const buyingCar = tab === "kit";
+        const kit = buyingCar ? previewCar : opts.kit;
+        Object.assign(
+          driver,
+          await trade(
+            driver.handle,
+            buyingCar ? carId(kit) : choice.id,
+            d.action,
+            kit,
+          ),
+        );
+        if (buyingCar) loadCar(kit);
+        removed = d.action === "remove";
         audio.event("repair");
       } catch (error) {
         footer.querySelector("p").textContent =
@@ -191,7 +249,26 @@ export function store(main, view, driver, opts, save, audio) {
         panel.inert = false;
       }
     }
-    if (panel.isConnected) draw(!!(d.tab || d.slot || d.mode));
+    if (panel.isConnected) {
+      draw(!!(d.tab || d.slot || d.mode || d.filter));
+      if (d.slot || d.tab || d.choice) {
+        const target = {
+          engine: 2.51,
+          tire: 1.26,
+          spring: 1.7,
+          armor: 1.62,
+          turbo: 0.48,
+          wing: 0.67,
+          rim: 1.43,
+          bumper: 2.74,
+        }[slot];
+        if (target !== undefined && choice) {
+          view.orbit = target;
+          view.lift = slot === "engine" ? 0.26 : 0.12;
+          view.inspectTime = 2.3;
+        }
+      }
+    }
   };
   draw();
 }

@@ -12,7 +12,7 @@ import * as T from "three";
 import { RoundedBoxGeometry } from "three/addons/geometries/RoundedBoxGeometry.js";
 import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
 import { livery, accessories } from "./custom.js";
-import { finishAt } from "./catalog.js";
+import { finishAt, byId } from "./catalog.js";
 import { paint } from "./race.js";
 
 export function texture(w, h, draw) {
@@ -302,6 +302,8 @@ export function vehicle(
     gun.userData.home = gun.position.z;
     shell.add(gun);
   }
+  const tire = byId[equipped.tire]?.level || 0;
+  const tireColor = [0xefe7c8, 0x65ddfa, 0xffc427, 0xff4840, 0xb994ff][tire];
   // Independent wheels, drilled rotors, recessed rims and spoke faces.
   for (let x of [-0.945, 0.945])
     for (let z of kit === 6
@@ -335,7 +337,7 @@ export function vehicle(
         half,
         "tire",
       );
-      if (!id)
+      if (!id && !tire)
         for (let i = 0; i < 4; i++)
           cyl(0x08090b, -0.124 + i * 0.081, 0, 0, 0.44, 0.01, "x", "tire", 36);
       cyl(0x434346, 0.181 * s, 0, 0, 0.334, 0.019);
@@ -475,7 +477,35 @@ export function vehicle(
             "trim",
             6,
           );
-      if (offroad)
+      if (tire) {
+        // Raised shoulder stripe and rotating sidewall compound marks.
+        add(
+          new T.TorusGeometry(0.392, 0.011, 6, 56),
+          tireColor,
+          s * 0.178,
+          0,
+          0,
+          0,
+          half,
+        );
+        for (let j = 0; j < 2; j++)
+          for (let i = 0; i < tire; i++) {
+            const a = j * Math.PI + 1.33 + i * 0.115;
+            box(
+              tireColor,
+              s * 0.183,
+              0.363 * Math.cos(a),
+              0.363 * Math.sin(a),
+              0.006,
+              0.03,
+              0.022,
+              0,
+              "trim",
+              a,
+            );
+          }
+      }
+      if (offroad && !tire)
         for (let i = 0; i < 24; i++) {
           const a = (i * Math.PI) / 12;
           box(
@@ -523,10 +553,19 @@ export function vehicle(
       if (!id) {
         const sidewall = texture(384, 384, (c) => {
           c.translate(192, 192);
-          c.fillStyle = "#efe7c8";
+          c.fillStyle = "#" + tireColor.toString(16).padStart(6, "0");
           c.font = "bold 22px Arial";
           c.textAlign = "center";
-          for (const word of ["W R E C K F A N G", "R A C I N G   /   R S"]) {
+          for (const word of [
+            "W R E C K F A N G",
+            [
+              "R A C I N G   /   R S",
+              "T O U R I N G",
+              "S E M I   S L I C K",
+              "C O M P O U N D",
+              "U L T R A",
+            ][tire],
+          ]) {
             c.save();
             for (let i = 0; i < word.length; i++) {
               c.save();
@@ -550,6 +589,7 @@ export function vehicle(
       wheels.push(w);
     }
   mats.tire.onBeforeCompile = (s) => {
+    s.uniforms.compound = { value: tire };
     s.vertexShader =
       "varying vec3 tyre;\n" +
       s.vertexShader.replace(
@@ -557,7 +597,7 @@ export function vehicle(
         "#include <begin_vertex>\n tyre=position;",
       );
     s.fragmentShader =
-      "varying vec3 tyre;\n" +
+      "uniform int compound; varying vec3 tyre;\n" +
       s.fragmentShader.replace(
         "#include <color_fragment>",
         `
@@ -566,6 +606,10 @@ export function vehicle(
      float tile=atan(tyre.y,tyre.z)*10.186+abs(tyre.x)*3.8;
      float groove=1.-smoothstep(.021,.115,abs(fract(tile)-.5));
      float line=1.-smoothstep(.023,.094,abs(fract(tyre.x*14.)-.5));
+     if(compound==1) groove=max(groove,1.-smoothstep(.055,.12,abs(fract(tile*2.)-.5)));
+     if(compound==2){line=1.-smoothstep(.005,.014,abs(abs(tyre.x)-.078));groove*=smoothstep(.08,.12,abs(tyre.x));}
+     if(compound==3){line=1.-smoothstep(.012,.021,abs(tyre.x));groove*=.35;}
+     if(compound==4){line=1.-smoothstep(.003,.009,abs(abs(tyre.x)-.113));groove=0.;}
      diffuseColor.rgb*=1.4-.89*max(line,groove)*tread;
     `,
       );
@@ -840,7 +884,8 @@ export function vehicle(
   root.userData.finish = bodyFinish(mats, wear);
   tint(shell, mats, contacts[kit]?.[id ? 1 : 0]);
   equip(spec.weapon);
-  if (!id) accessories(root, spec, equipped);
+  if (!id || Object.keys(equipped).length)
+    accessories(root, spec, equipped, kit);
   return root;
 }
 // Roll the roof edges and tuck the nose and tail inward. Apply in common

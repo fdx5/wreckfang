@@ -1,3 +1,51 @@
+.shop .cars .price {
+  color: #ffca65;
+}
+.shop .cars .saved {
+  color: #92ddd7;
+}
+.difficulty {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: clamp(3px, 1vw, 12px);
+  margin: 0 0 1.6rem;
+}
+.difficulty button {
+  background: #13202ce8;
+  color: white;
+  font: 700 clamp(12px, 1.8rem, 20px) KR;
+  min-height: 44px;
+  padding: 0.8rem 0;
+  border: 1px solid #a8c5db69;
+}
+.difficulty b {
+  display: block;
+  color: #ffce77;
+  font: 700 0.86em KR;
+  margin-top: 0.2em;
+}
+.difficulty button[aria-pressed="true"] {
+  background: #ff762e;
+  border-color: #ffa473;
+  color: #170c04;
+}
+.difficulty button[aria-pressed="true"] b {
+  color: #411a05;
+}
+.difficulty button:hover {
+  border-color: #ff762e;
+}
+.cup section {
+  width: min(90vw, 78rem);
+  left: 50%;
+  transform: translate(-50%, -50%);
+  max-height: 96dvh;
+  overflow: auto;
+  touch-action: pan-y;
+}
+.cup section * {
+  touch-action: pan-y;
+}
 .garage .shop {
   --orange: #ff762e;
   display: grid;
@@ -72,7 +120,7 @@
 }
 .shop nav [aria-pressed="true"],
 .shop .swatches [aria-pressed="true"],
-.checkout [data-action] {
+.shop .checkout [data-action]:not(:disabled) {
   background: var(--orange);
   color: #100f0d;
   font-weight: 900;
@@ -173,7 +221,7 @@
 .checkout {
   margin-top: 11px;
 }
-.checkout button:disabled {
+.shop .checkout button:disabled {
   background: #38434b;
   color: #d4d6dd;
 }

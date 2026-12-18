@@ -208,9 +208,46 @@ body.login #shade {
 .login p {
   touch-action: pan-y;
 }
+.recordCourses {
+  display: grid;
+  grid-template-columns: 0.65fr repeat(6, 1fr);
+  gap: 4px;
+  margin-bottom: 0.64em;
+}
+.recordCourses button {
+  display: flex;
+  gap: 0.2em;
+  align-items: center;
+  justify-content: center;
+  background: #101d29eb;
+  color: white;
+  border: 1px solid #98b4c84f;
+  font: 700 0.75em KR;
+  padding: 3px 0;
+  min-height: 37px;
+}
+.recordCourses button[aria-pressed="true"] {
+  background: #ac441a;
+  border-color: #ff8848;
+}
+.recordCourses button:hover {
+  border-color: #ffbc72;
+}
+.recordCourses .mini {
+  width: 1.8em;
+  height: 1.8em;
+  position: static;
+  transform: none;
+}
+.recordBest {
+  align-self: center;
+  color: #ffbe78;
+  font-size: 0.82em;
+  font-weight: 700;
+}
 .records h2 {
-  margin: 0.25em 0 0.58em;
-  font-size: 2.5em;
+  margin: 0.15em 0 0.32em;
+  font-size: 1.8em;
 }
 .listTools {
   display: flex;
@@ -231,43 +268,48 @@ body.login #shade {
 }
 .rankNote {
   color: #d3d8dd;
-  margin: 1.1em 0 0.66em;
+  margin: 0.58em 0 0.46em;
   font-size: 0.91em;
 }
 .timing {
+  font-size: 50%;
   display: grid;
-  grid-template-columns: 9% 1fr 28% 22%;
+  grid-template-columns: 7% 19% 14% 15% 17% 14% 14%;
   align-items: center;
-  padding: 0.54em 0.88em;
+  padding: 0 0.9em;
+  height: clamp(16px, 2.58dvh, 3.1em);
   background: #0c141df2;
   border-bottom: 1px solid #dce6f127;
+  font-variant-numeric: tabular-nums;
+}
+.timing:nth-child(even) {
+  background: #172330ed;
+}
+.timing.timingHead {
+  background: #283542;
+  font-weight: 700;
+  color: #bfced8;
 }
 .timing.self {
   background: #452116ed;
   box-shadow: inset 3px 0 #ff6e29;
 }
-.timing > div {
+.timing > * {
   min-width: 0;
-}
-.timing strong {
-  display: block;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-.timing b {
+.timing > :nth-last-child(-n + 2) {
   text-align: right;
+}
+.timing time {
+  color: #b8c5d0;
+}
+.timing b {
   font: 700 1.31em var(--digit);
-  font-variant-numeric: tabular-nums;
 }
-.timing em {
-  display: block;
-  font: normal 0.8em KR;
-  color: #b9c4ca;
-  margin-top: 3px;
-}
-.timing b em {
-  font: 700 0.7em var(--digit);
+.timing b:last-child {
   color: #ffbd83;
 }
 .rank {
@@ -352,14 +394,35 @@ body.login #shade {
     flex: 1;
   }
   .timing {
-    grid-template-columns: 11% 33% 31% 25%;
-    padding: 0.69em 0.44em;
+    grid-template-columns: 8% 19% 14% 15% 16% 14% 14%;
+    padding: 0 0.4em;
   }
   .timing b {
     font-size: 1.14em;
   }
-  .timing em {
-    font-size: 0.73em;
+  .recordCourses {
+    grid-template-columns: repeat(3, 1fr);
+  }
+  .recordCourses button {
+    font-size: 0.87em;
+    min-height: 32px;
+  }
+  .recordCourses button:first-child {
+    grid-column: 1/-1;
+  }
+  .recordBest {
+    flex: 1 0 52%;
+  }
+  .timing time {
+    white-space: normal;
+    line-height: 1.05;
+  }
+  .pager {
+    gap: 4px;
+    font-size: 0.85em;
+  }
+  .pager button {
+    padding: 4px 7px;
   }
   .rank {
     font-size: 1.09em;
@@ -407,5 +470,100 @@ body.login #shade {
   }
   .home #driverName {
     top: 16%;
+  }
+}
+.records .menu[data-go="back"] {
+  padding: 0 0.9em;
+  white-space: nowrap;
+  gap: 0.45em;
+}
+.recordBest {
+  white-space: nowrap;
+}
+@media (max-height: 700px) {
+  .records section > small {
+    display: none;
+  }
+  .records section {
+    max-height: 98dvh;
+    padding: 2px;
+  }
+  .records h2 {
+    font-size: 1.4em;
+    margin: 0.2em 0;
+  }
+  .recordCourses {
+    margin-bottom: 4px;
+  }
+  .timing {
+    height: clamp(13px, 2.35dvh, 16px);
+  }
+  .timing time {
+    white-space: nowrap;
+  }
+  .rankNote {
+    margin: 4px 0;
+  }
+  .records .pager,
+  .records .menu[data-go="back"] {
+    margin-top: 5px;
+  }
+  .records .tabs button,
+  .records select,
+  .records .menu[data-go="back"],
+  .records .pager button {
+    min-height: 30px;
+    height: 32px;
+    padding: 3px 6px;
+  }
+}
+@media (max-height: 500px) and (orientation: landscape) {
+  .records section {
+    font-size: 12px;
+    width: 96%;
+    left: 2%;
+  }
+  .records h2,
+  .records .rankNote,
+  .recordCourses .mini {
+    display: none;
+  }
+  .recordCourses {
+    grid-template-columns: 0.65fr repeat(6, 1fr);
+  }
+  .recordCourses button:first-child {
+    grid-column: auto;
+  }
+  .recordCourses button {
+    min-height: 28px;
+  }
+  .records .listTools {
+    flex-wrap: nowrap;
+    align-items: center;
+    margin-bottom: 3px;
+  }
+  .records .listTools .tabs {
+    flex: 1;
+  }
+  .records .recordBest {
+    flex: 0 0 auto;
+  }
+  .records .timing {
+    height: clamp(9px, calc((98dvh - 110px) / 21), 15px);
+  }
+}
+@media (max-width: 360px) {
+  .records .pager {
+    font-size: 0.78em;
+    gap: 3px;
+  }
+  .records .menu[data-go="back"] {
+    width: 7.6em;
+  }
+  .recordBest {
+    font-size: 0.76em;
+  }
+  .records .timing {
+    grid-template-columns: 8% 18% 14% 14% 18% 14% 14%;
   }
 }

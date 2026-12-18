@@ -189,7 +189,8 @@ export class World {
     const portrait = this.cam.aspect < 1;
     const t = this.intro,
       k = Math.exp(-t * 2.25);
-    if (!home && !this.drag) this.orbit += dt * 0.22;
+    this.inspectTime = Math.max(0, (this.inspectTime || 0) - dt);
+    if (!home && !this.drag && !this.inspectTime) this.orbit += dt * 0.22;
     const a = home ? 2.36 + 0.238 * sin(t * 0.32) - 0.49 * k : this.orbit;
     const reserved = home || portrait ? 0 : this.shopEdge || 0.42;
     const d = home
@@ -220,6 +221,7 @@ export class World {
       this.h,
     );
     this.model.userData.shell.position.y = 0.002 * sin(t * 31);
+    this.model.userData.updateSprings?.(false);
     this.cam.updateProjectionMatrix();
     this.gl.render(this.scene, this.cam);
     const ctx = this.ctx;
@@ -291,7 +293,7 @@ export class World {
         c.id,
         c.id ? (col === c.id ? 0 : c.id) : col,
         assets.wearplate,
-        c.id ? {} : race.equipped,
+        c.id ? c.equipped : race.equipped,
       );
       // Fade only the car blocking the chase camera. One discard pattern across
       // all its surfaces avoids stacking translucent windows, doors and body panels.
@@ -438,6 +440,7 @@ export class World {
     }
     if (name === "shot") {
       if (e.special) {
+        if (e.owner.id) return;
         this.kickRate = e.rocket ? 13 : e.kind === "gun" ? 2.3 : 4;
         this.shake = Math.max(this.shake, e.rocket ? 0.16 : 0.035);
         return;
@@ -671,7 +674,14 @@ export class World {
       }
       const dirt = a.dirt;
       const body = this.bodies[c.id];
-      settleBody(body, c, a, builds[c.kit].travel, dt, track.id === 3);
+      settleBody(
+        body,
+        c,
+        a,
+        builds[c.kit].travel * (obj.userData.damping ?? 1),
+        dt,
+        track.id === 3,
+      );
       if (c.dead) {
         const t = 2.25 - c.dead,
           h = clamp(t / 1.18),
@@ -778,6 +788,7 @@ export class World {
           );
         }
       }
+      obj.userData.updateSprings?.(c.dead);
       if (c.dead && Math.random() < dt * 30)
         this.spark(g.pos(c, 1.2), new V(0, 3, 0), "smoke", 1.5, 3.4);
 

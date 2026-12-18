@@ -157,17 +157,22 @@ export function combustion(scene, race, wake) {
       if (c.turbo) {
         for (const s of [-1, 1]) {
           const [offset, y] = spec.exhaust;
-          const x = offset * spec.breadth;
-          const start = new V(x * s, y, 2.405)
-            .applyQuaternion(obj.quaternion)
-            .add(obj.position);
+          const nozzle = obj.userData.nozzle;
+          const x = nozzle ? offset : offset * spec.breadth;
+          const z = nozzle || 2.405;
+          const start = new V(x * s, y, z);
           const end = new V(
             x * s,
             y + 0.056,
-            2.405 + (0.81 + Math.random() * 0.58) * c.thrust,
-          )
-            .applyQuaternion(obj.quaternion)
-            .add(obj.position);
+            z + (0.81 + Math.random() * 0.58) * c.thrust,
+          );
+          if (nozzle) {
+            obj.userData.shell.localToWorld(start);
+            obj.userData.shell.localToWorld(end);
+          } else {
+            start.applyQuaternion(obj.quaternion).add(obj.position);
+            end.applyQuaternion(obj.quaternion).add(obj.position);
+          }
           jet(start, end, 0.147, 1, 0.449, 0.97, time + s);
           jet(start, start.clone().lerp(end, 0.59), 0.103, 1, 0.91, 1, s);
           if (!c.id) {

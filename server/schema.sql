@@ -58,10 +58,25 @@ CREATE TABLE IF NOT EXISTS wf_equipped (
   PRIMARY KEY(driver_id,slot),
   FOREIGN KEY(driver_id,item) REFERENCES wf_owned(driver_id,item)
 );
+CREATE TABLE IF NOT EXISTS wf_paints (
+  driver_id INTEGER NOT NULL REFERENCES wf_accounts(driver_id) ON DELETE CASCADE,
+  kit INTEGER NOT NULL CHECK(kit BETWEEN 0 AND 7),
+  color INTEGER NOT NULL,
+  PRIMARY KEY(driver_id,kit)
+);
+CREATE TABLE IF NOT EXISTS wf_fittings (
+  driver_id INTEGER NOT NULL,
+  kit INTEGER NOT NULL CHECK(kit BETWEEN 0 AND 7),
+  slot TEXT NOT NULL,
+  item TEXT NOT NULL,
+  PRIMARY KEY(driver_id,kit,slot),
+  FOREIGN KEY(driver_id,item) REFERENCES wf_owned(driver_id,item)
+);
 CREATE TABLE IF NOT EXISTS wf_starts (
   driver_id INTEGER PRIMARY KEY REFERENCES wf_accounts(driver_id) ON DELETE CASCADE,
   race_id TEXT NOT NULL,
   course INTEGER NOT NULL,
   kit INTEGER NOT NULL,
+  difficulty INTEGER NOT NULL DEFAULT 0 CHECK(difficulty BETWEEN 0 AND 3),
   started INTEGER NOT NULL DEFAULT (unixepoch())
 );
