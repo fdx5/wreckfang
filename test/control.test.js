@@ -10,7 +10,49 @@ import {
   restoreKeys,
   steerAt,
   aimDelta,
+  touchLayout,
+  pedalAt,
 } from "../src/controls.js";
+test("Device-specific thumb layout is bounded and ignores invalid storage", () => {
+  assert.deepEqual(touchLayout(null), {
+    size: 100,
+    lift: 0,
+    right: false,
+    dragFire: false,
+  });
+  assert.deepEqual(
+    touchLayout({ size: 5, lift: Infinity, right: true, dragFire: "yes" }),
+    { size: 85, lift: 0, right: true, dragFire: false },
+  );
+  assert.deepEqual(
+    touchLayout({ size: 400, lift: 120, right: false, dragFire: true }),
+    { size: 125, lift: 100, right: false, dragFire: true },
+  );
+});
+test("A sliding thumb changes pedals only inside the next button", () => {
+  const row = ["brake", "gas", "boost"].map((key, i) => ({
+    key,
+    box: { left: i * 60, right: i * 60 + 55, top: 20, bottom: 70 },
+  }));
+  assert.equal(pedalAt(25, 23, row).key, "brake");
+  assert.equal(pedalAt(62, 40, row), undefined);
+  assert.equal(pedalAt(72, 40, row).key, "gas");
+  assert.equal(pedalAt(130, 68, row).key, "boost");
+  assert.equal(pedalAt(130, 92, row), undefined);
+});
+test("Large touch pads resist jitter across the centre seam and scale drift travel", () => {
+  const p = {
+    key: "steer",
+    x: 70,
+    y: 120,
+    box: { left: 0, width: 300, height: 124 },
+  };
+  const options = { buttons: true };
+  assert.deepEqual(wheelInput(70, 120, p, options), { steer: -1 });
+  assert.deepEqual(wheelInput(154, 75, p, options), { steer: 0 });
+  assert.deepEqual(wheelInput(161, 67, p, options), { steer: 1, drift: true });
+  assert.deepEqual(wheelInput(175, 100, p, options), { steer: 1 });
+});
 test("Fine aim and flicks scale with pointer velocity, not pixel ratio", () => {
   const slow = aimDelta(2, -1, 32, 390, 844, 100);
   const fast = aimDelta(20, -10, 16, 390, 844, 100);

@@ -1,9 +1,11 @@
 import * as T from "three";
+import { wheelTraces } from "./traces.js";
 import { stoneMaterial, textures } from "./scenery.js";
 
 // Coordinates are metres from the centreline and metres around the lap.
 // Use one continuous mesh so normals and masks interpolate across surface changes.
-export function roadSurface(track, macro, clock) {
+export function roadSurface(track, macro, clock, maxTextureSize) {
+  const traces = wheelTraces(track, maxTextureSize);
   const mat = stoneMaterial("race", 0xffffff, 0.82, 1);
   if (textures.paving) Object.assign(mat, textures.paving);
   mat.aoMap = null;
@@ -14,7 +16,9 @@ export function roadSurface(track, macro, clock) {
   const lamps = Array.from({ length: 8 }, () => new T.Vector4(0, 0, 0, 0));
   const traffic = Array.from({ length: 4 }, () => new T.Vector4());
   const jets = new Float32Array(lamps.length);
+  mat.addEventListener("dispose", () => traces.map.dispose());
   mat.userData.lightRoad = (race) => {
+    traces.update(race);
     let count = 0;
     for (const c of race.traffic) {
       if (c.dead || c.ghost || Math.abs(race.gap(race.player, c)) > 83)
@@ -50,6 +54,7 @@ export function roadSurface(track, macro, clock) {
   };
   mat.onBeforeCompile = (shader) => {
     const maps = {
+      traceMap: traces.map,
       macro,
       binder: textures.race.aoMap,
       worn: textures.wear || textures.race.map,
@@ -114,7 +119,11 @@ export function roadSurface(track, macro, clock) {
  float lane2=x-3.73+.69*sin(.074*s-.8)+.19*sin(.156*s);
  float lane3=x+3.82+.48*sin(.116*s+1.7)+.29*cos(.063*s);
  float trackWeight=max(stripWear(lane1,.63),max(stripWear(lane2,.52)*.76,stripWear(lane3,.51)*.81));
- float groove=min(pairTrack(lane1),min(pairTrack(lane2),pairTrack(lane3)));
+ // Signed lateral distance to the nearest tyre, in track metres.
+ float contact=pairTrack(lane1)<pairTrack(lane2)?lane1:lane2;
+ contact=pairTrack(contact)<pairTrack(lane3)?contact:lane3;
+ float offsetTyre=contact-(contact<0.?-1.01:1.01);
+ float groove=abs(offsetTyre);
  float rut=1.-smoothstep(.081,.32,groove+stones*.27);
  float drainage=texture2D(macro,road*.052+vec2(.415,.17)).r;
  float water=smoothstep(.46,.69,drainage*2.14+field*.25+vSurface.z*.15+rut*.095);
@@ -240,10 +249,36 @@ export function roadSurface(track, macro, clock) {
  // Per-wheel fine tracks and wind-blown ripples fade before the pixel footprint exceeds a ridge.
  float detailMask=1.-smoothstep(.05,.21,fwidth(s));
  float sandRipple=sin(road.y*17.+x*4.21+2.9*field+sin(x*1.14+.47*s));
- float trackRibs=sin(road.y*29.+7.*abs(x)+.58*grit);
- soil*=1.+detailMask*(.134*trackRibs*rut+.091*sandRipple*(zone==5.?1.:.32)*shoulderMix);
+ // Paired herringbone blocks, longitudinal land and displaced lips.
+ // Fade the pattern before its pitch falls below a pixel on the horizon.
+ float printAA=1.-smoothstep(.038,.115,fwidth(s)+bandWidth*.54);
+ float bedEdge=groove+grit*.047;
+ float contactBed=(1.-smoothstep(.084,.17,bedEdge))*closeUp;
+ float lip=1.-smoothstep(.0,.078,abs(bedEdge-.184));
+ float tooth=abs(fract(5.38*s+groove*3.14+.36*offsetTyre+.12*grit)-.5);
+ float imprint=printAA*contactBed*smoothstep(.013,.034,groove)*(1.-smoothstep(.11,.245,tooth));
+ float gritLip=lip*closeUp*(.45+.55*field);
+ soil*=1.+.18*gritLip-.31*imprint-.125*contactBed+.096*detailMask*sandRipple*(zone==5.?1.:.32)*shoulderMix;
+ // Debris collects outside the swept line and along the painted shoulder.
+ float marbles=closeUp*smoothstep(5.58,8.4,abs(x)+field*.88)*smoothstep(.12,.32,grit+.27*stones);
+ tar*=1.-.46*marbles-.17*contactBed*(.35+.65*braking);
+ tar*=1.-.12*imprint*braking;
  tar*=.96+.13*detailMask*(pavement.g-.41);
  diffuseColor.rgb=mix(tar,soil,dirt)*(1.-.57*puddle);
+ // Rubber laid on tarmac, compression and displaced grit in loose ground.
+ // Read the same tyre history in the main camera and vehicle reflections.
+ vec4 prints=texture2D(traceMap,vec2(.5+laneX/24.,s/lapMetres));
+ float trackFade=(1.-smoothstep(23.,72.,length(vViewPosition)))*(1.-smoothstep(.12,.54,bandWidth));
+ float softRoad=zone==3.?max(dirt,.76):dirt;
+ float printDepth=prints.r*trackFade*softRoad;
+ float printRim=prints.g*trackFade*softRoad;
+ float printSlip=prints.b*trackFade;
+ float crossGroove=prints.a*2.-1.;
+ float lug=abs(fract(5.95*s+.57*abs(crossGroove)+.13*grit)-.5);
+ float treadShadow=(1.-smoothstep(.095,.245,lug))*printAA;
+ float wheelWear=printDepth*(.34+.45*treadShadow);
+ diffuseColor.rgb*=1.-.53*printSlip*(1.-softRoad)-wheelWear*(.87+.26*grit)+.26*printRim;
+ if(zone==3.)diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.053,.13,.21),.35*printDepth);
  float section=mod(s,610.);
  float roof=step(.52,climate)*smoothstep(604.,615.,s)*(1.-smoothstep(2410.,2440.,s));
  float shade=roof*smoothstep(0.,9.,section)*(1.-smoothstep(63.,72.,section));
@@ -257,7 +292,9 @@ export function roadSurface(track, macro, clock) {
  float roughnessFactor=mix(asphaltRough,.94-.28*erosion,dirt);
  roughnessFactor=mix(roughnessFactor,.38+.16*grit,max(stripe,median));
  if(zone==3.)roughnessFactor=mix(.55,.23+.65*frost,dirt);
+ roughnessFactor=clamp(roughnessFactor+.08*marbles*(1.-dirt)-.082*contactBed+.054*gritLip*dirt,.19,.98);
  roughnessFactor=mix(roughnessFactor,.125,puddle);
+ roughnessFactor=clamp(roughnessFactor-.17*printDepth+.096*printRim+.117*printSlip,.095,.97);
  `,
         )
         .replace(
@@ -275,6 +312,9 @@ export function roadSurface(track, macro, clock) {
    detailN.x+=.17*sign(x)*ridge;
    mixedN=mix(mixedN,detailN,dirt*(zone==4.?.34+.53*shoulderMix:.91));
  }
+ // Face the inward slope into the rut and turn it back at its raised lip.
+ mixedN.x+=dirt*closeUp*sign(offsetTyre)*(.19*lip*sign(bedEdge-.184)-.205*smoothstep(.055,.127,groove)*(1.-smoothstep(.126,.18,groove)));
+ mixedN.y+=dirt*.16*imprint*(tooth*8.-.8);
  mixedN.xy*=mix(.82,1.55,closeUp)*(1.-.965*puddle);
  // Expanding, staggered ringlets break up highlights in shallow pools.
  if(zone==2. && puddle>.32 && closeUp>.02 && shade<.1){
@@ -290,6 +330,8 @@ export function roadSurface(track, macro, clock) {
    mixedN.xy+=delta*(.83*amplitude)*(1.-smoothstep(.009,.055,ring));
  }
  mixedN.x+=.053*x/8.-.037*shoulder*sign(x);
+ mixedN.x-=crossGroove*printDepth*.69;
+ mixedN.y+=treadShadow*printDepth*(lug-.11)*1.47;
  normal=normalize(tbn*mixedN);
  `,
         )

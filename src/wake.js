@@ -1,5 +1,5 @@
 import * as T from "three";
-import { footprint } from "./finish.js";
+import { footprint } from "./traces.js";
 
 // Dust, burnt rubber and exhaust share one depth-tested draw. Project each puff
 // in view space, keeping the point of emission and the advected trail in 3D.

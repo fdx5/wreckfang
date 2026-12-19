@@ -106,7 +106,13 @@ function skyBox(map, haze, id, sun) {
     vec3 light=band<1.5?vec3(1.,.59,.24):vec3(1.,.93,.78);
     return light*cloud*(.25*pow(f,36.)+.91*pow(f,640.)+7.5*disc);
  }
- void main(){vec3 d=normalize(v);float u=atan(d.x,-d.z)*.15915494+.538;
+ #ifdef COURSE_LIGHT
+ uniform vec3 earthTint;
+ uniform float skyGain;
+ #endif
+ void main(){
+ vec3 d=normalize(v);
+ vec3 skyLight=haze;
  if(photo>.5 && band<3.){
    float sunAz=atan(axis.x,-axis.z);
    float az=(atan(d.x,-d.z)-sunAz)*.15915494+(band==2.?.554:band==1.?.641:.606);
@@ -117,11 +123,8 @@ function skyBox(map, haze, id, sun) {
    vec3 skyTint=band==2.?vec3(.46,.59,.74):band==1.?vec3(.86,.68,.69):vec3(1.12,.92,.85);
    radiance*=skyTint*(1.09+directional*.38);
    radiance=mix(haze*.85,radiance,smoothstep(-.11,.12,d.y));
-   gl_FragColor=vec4(radiance+solar(d),1.);
-   #include <colorspace_fragment>
-   return;
- }
- if(band==4. && photo<.5){
+   skyLight=radiance+solar(d);
+ }else if(band==4. && photo<.5){
    vec3 sun=normalize(vec3(.46,.41,-.813));
    float glare=clamp(dot(d,sun),0.,1.);
    vec3 zenith=mix(vec3(.93,.84,.58),vec3(.10,.36,.62),smoothstep(-.06,.66,d.y));
@@ -129,17 +132,8 @@ function skyBox(map, haze, id, sun) {
    vec2 cloudUV=d.xz/(.36+max(0.,d.y));
    float vapor=texture2D(sky,cloudUV*.21).r+.56*texture2D(sky,cloudUV*.51).r;
    air=mix(air,vec3(1.26,1.11,.84),.48*smoothstep(.145,.38,vapor));
-   gl_FragColor=vec4(air+vec3(1.,.76,.39)*(.78*pow(glare,21.)+6.*pow(glare,1640.)),1.);
-   #include <colorspace_fragment>
-   return;
- }
- float t=.195+asin(d.y)*.78;
- if(band==1.) t=.31+asin(d.y)*1.83;
- float x=.04+fract(u)*.96;
- float y=clamp(t,.005,.995);
- if(band==2.)y=clamp(.213+asin(d.y)*1.21,.009,.989);
- if(band>2.5)y=(5.-band+clamp(.161+asin(d.y)*1.16,.019,.98))/3.;
- if(photo>.5){
+   skyLight=air+vec3(1.,.76,.39)*(.78*pow(glare,21.)+6.*pow(glare,1640.));
+ }else if(photo>.5){
    float az=(atan(d.x,-d.z)-atan(axis.x,-axis.z))*.15915494+(band==3.?.639:.596);
    float el=asin(clamp(d.y,-1.,1.));
    vec2 viewUV=vec2(az,clamp(.2+el*.63662+(band==5.?.028:band==3.?.063:0.),.002,.998));
@@ -152,10 +146,15 @@ function skyBox(map, haze, id, sun) {
    float forward=pow(max(dot(d,axis),0.),8.);
    skyCol+=vec3(1.,.83,.58)*forward*.19;
    float mist=.51*(1.-smoothstep(-.06,.078,d.y));
-   gl_FragColor=vec4(mix(skyCol,haze,mist)+solar(d),1.);
-   #include <colorspace_fragment>
-   return;
- }
+   skyLight=mix(skyCol,haze,mist)+solar(d);
+ }else{
+ float u=atan(d.x,-d.z)*.15915494+.538;
+ float t=.195+asin(d.y)*.78;
+ if(band==1.) t=.31+asin(d.y)*1.83;
+ float x=.04+fract(u)*.96;
+ float y=clamp(t,.005,.995);
+ if(band==2.)y=clamp(.213+asin(d.y)*1.21,.009,.989);
+ if(band>2.5)y=(5.-band+clamp(.161+asin(d.y)*1.16,.019,.98))/3.;
  vec3 c=texture2D(sky,vec2(x,y)).rgb;
  if(x>.96)c=mix(c,texture2D(sky,vec2(x-.96,y)).rgb,smoothstep(.96,1.,x));
  if(band<2.5){
@@ -164,7 +163,13 @@ function skyBox(map, haze, id, sun) {
  if(band==2.)c+=haze*vec3(.22,.28,.37)*(1.-smoothstep(.025,.33,d.y));
  c=mix(c,vec3(dot(c,vec3(.2126,.7152,.0722))),.17);
  }else c=mix(haze,c,.58+.42*smoothstep(-.05,.2,d.y));
- gl_FragColor=vec4(c+solar(d),1.);
+ skyLight=c+solar(d);
+ }
+ #ifdef COURSE_LIGHT
+   vec3 bounce=earthTint*(.22+.30*smoothstep(-1.,-.1,d.y));
+   skyLight=mix(bounce,min(vec3(9.),skyLight*skyGain),smoothstep(-.065,.15,d.y));
+ #endif
+ gl_FragColor=vec4(skyLight,1.);
  #include <colorspace_fragment>
  }`,
   });
@@ -173,7 +178,7 @@ function skyBox(map, haze, id, sun) {
   sphere.renderOrder = 10;
   return sphere;
 }
-export function buildCircuit(scene, track, sun) {
+export function buildCircuit(scene, track, sun, maxTextureSize) {
   const id = track.id,
     map =
       horizon ||
@@ -201,7 +206,7 @@ export function buildCircuit(scene, track, sun) {
   const stand = woodland(track, grove, clock);
   const batch = terrainBatch(track);
   const sites = roadworks(track);
-  const road = roadSurface(track, assets.tar, clock);
+  const road = roadSurface(track, assets.tar, clock, maxTextureSize);
   const earth = cutting(id, false);
   const fronds = id === 5 ? palmLeaves(clock) : null;
   const vault = id === 4 ? caveStone() : null;
@@ -423,6 +428,30 @@ export function buildCircuit(scene, track, sun) {
     roughness: 0.126,
     side: T.DoubleSide,
   });
+  // Interior shading behind the reflective pane. Keep reflections continuous
+  // across the mullions and darken the returns just inside each frame.
+  glazing.onBeforeCompile = (shader) => {
+    shader.vertexShader =
+      "varying vec2 pane;\n" +
+      shader.vertexShader.replace(
+        "#include <begin_vertex>",
+        "#include <begin_vertex>\npane=uv;",
+      );
+    shader.fragmentShader =
+      "varying vec2 pane;\n" +
+      shader.fragmentShader.replace(
+        "#include <opaque_fragment>",
+        `
+      vec2 frame=min(pane,1.-pane);
+      float cavity=smoothstep(.005,.11,min(frame.x,frame.y));
+      vec3 ray=normalize(vViewPosition);
+      float blinds=1.-smoothstep(.02,.085,abs(fract(pane.y*5.-ray.y*1.7)-.5));
+      float interior=(1.-smoothstep(.705,.78,pane.y+ray.y*.31));
+      outgoingLight=outgoingLight*(.52+.48*cavity)+cavity*vec3(.095,.128,.165)*(.28+.61*interior-.18*blinds);
+      #include <opaque_fragment>
+    `,
+      );
+  };
   const screen = new T.MeshBasicMaterial({
     color: 0x3b4041,
     side: T.DoubleSide,
@@ -1355,14 +1384,114 @@ export function buildCircuit(scene, track, sun) {
               Math.floor((i < 88 ? i : i - track.length) / 12);
             const u = (bay % 4) / 4,
               v = 1 - Math.floor(bay / 4) / 8;
-            slab(i, side * 16.3, -2.3, 4.83, 10.68, 12.01, 0x292933);
+            // Recess the service bays behind the shutters. The canopy,
+            // tool carts and wheels share the existing pit material batches.
+            const open = bay % 3 === 1;
+            const lift = open ? 2.97 : 0;
+            if (!open) slab(i, side * 16.3, -2.3, 4.83, 10.68, 12.01, 0x292933);
+            else {
+              const box = (z, x, y, w, h, d, col) =>
+                slab(i + z, side * x, y, w, h, d, col);
+              box(0, 18.61, -0.48, 0.27, 8.91, 11.99, 0x252c31);
+              box(0, 16.18, -0.33, 4.75, 0.47, 11.99, 0x64676b);
+              box(0, 16.18, 4.86, 4.75, 3.53, 11.99, 0x272934);
+              for (const edge of [-1, 1]) {
+                box(edge * 5.86, 16.1, -0.11, 4.81, 5.23, 0.24, 0x35393b);
+                const at = (z, x, y) => p(i + z, side * x, y);
+                for (const h of [1.82, 2.08]) {
+                  box(edge * 2.84, 18.41, h, 0.17, 0.11, 5.49, 0xb53519);
+                }
+                quad(
+                  tunnelLight,
+                  at(edge * 2.9 - 0.064, 14.36, 4.82),
+                  at(edge * 2.9 + 0.064, 14.36, 4.82),
+                  at(edge * 2.9 + 0.064, 17.97, 4.82),
+                  at(edge * 2.9 - 0.064, 17.97, 4.82),
+                  undefined,
+                  0xffe4be,
+                );
+                const cart = edge * 3.63;
+                box(
+                  cart,
+                  15.24,
+                  0.22,
+                  0.74,
+                  1.32,
+                  1.59,
+                  bay % 2 ? 0x93311a : 0x27496c,
+                );
+                box(cart, 15.24, 1.54, 0.8, 0.086, 1.66, 0x7c827e);
+                for (let k = 0; k < 5; k++)
+                  box(
+                    cart,
+                    14.85,
+                    0.45 + 0.226 * k,
+                    0.07,
+                    0.05,
+                    1.39,
+                    0x33363c,
+                  );
+                box(cart, 16.72, 0.15, 0.91, 2.66, 1.81, 0x2f343b);
+              }
+              // Stack of slicks with a stepped sidewall and an open hub.
+              const tyre = (j, r, h) =>
+                p(
+                  i - 1.53 + r * cos((j * Math.PI) / 6),
+                  side * (14.62 + r * sin((j * Math.PI) / 6)),
+                  h,
+                );
+              const section = [
+                [0.392, 0],
+                [0.446, 0.049],
+                [0.446, 0.234],
+                [0.391, 0.284],
+                [0.23, 0.284],
+                [0.23, 0],
+              ];
+              for (let k = 0; k < 4; k++)
+                for (let j = 0; j < 12; j++) {
+                  const ring = (m, t) =>
+                    tyre(
+                      j + t,
+                      section[m][0],
+                      0.141 + 0.284 * k + section[m][1],
+                    );
+                  for (let m = 1; m < section.length; m++)
+                    quad(
+                      plain,
+                      ring(m - 1, 0),
+                      ring(m - 1, 1),
+                      ring(m, 1),
+                      ring(m, 0),
+                      undefined,
+                      [0, 0x101114, 0x232527, 0x313237, 0x191c21, 0x090a0c][m],
+                    );
+                }
+            }
+            // Deep lintel, guide rails and the shutter bottom seal.
+            for (const z of [-5.63, 5.63])
+              slab(i + z, side * 13.56, 0, 0.47, 5.09, 0.2, 0x4e535a);
+            slab(i, side * 13.6, 0.12 + lift, 0.39, 0.128, 11.21, 0x1b2124);
+            slab(i, side * 13.26, 4.86, 1.23, 0.25, 11.54, 0x292e36);
+            for (const dz of [-3.06, 3.06]) {
+              const lamp = (z, x) => p(i + dz + z, side * x, 4.827);
+              quad(
+                tunnelLight,
+                lamp(-1.84, 12.83),
+                lamp(1.84, 12.83),
+                lamp(1.84, 13.1),
+                lamp(-1.84, 13.1),
+                undefined,
+                0xffe8cb,
+              );
+            }
             quad(
               pitWall,
-              face(-5.83 * side, 0.16),
-              face(5.83 * side, 0.16),
+              face(-5.83 * side, 0.16 + lift),
+              face(5.83 * side, 0.16 + lift),
               face(5.83 * side, 5.02),
               face(-5.83 * side, 5.02),
-              [u + 0.249, v - 0.124, u + 0.001, v - 0.001],
+              [u + 0.249, v - 0.124 + lift * 0.0253, u + 0.001, v - 0.001],
             );
             if (sites?.concrete) {
               quad(
@@ -1426,6 +1555,21 @@ export function buildCircuit(scene, track, sun) {
             slab(i, side * 18.8, 1, 0.32, 9, 0.33, 0x3c393a);
             slab(i, side * 15, 9.3, 9, 0.29, 11.98, 0x2c323a);
             slab(i, side * 10.5, 8.95, 0.19, 0.38, 11.98, 0xc7330c);
+            // Exposed cantilevers and a deep aluminium drip edge.
+            for (const z of [-5.66, -2.82, 0, 2.82, 5.66]) {
+              const brace = (x, y) => p(i + z, side * x, y);
+              quad(
+                plain,
+                brace(13.52, 7.68),
+                brace(10.68, 9.04),
+                brace(10.68, 9.25),
+                brace(13.52, 8.14),
+                undefined,
+                0x4a5055,
+              );
+              slab(i + z, side * 12.04, 9.13, 3.04, 0.15, 0.14, 0x64696e);
+            }
+            slab(i, side * 10.44, 9.33, 0.19, 0.085, 11.99, 0x949b9f);
             for (let n = -3; n <= 3; n++)
               slab(
                 i + n * 1.41,
@@ -1813,7 +1957,8 @@ export function buildCircuit(scene, track, sun) {
         }
       }
     }
-    if (id !== 3) verge(track, group, first, end, leaves, quad, slab, !!stand);
+    if (id !== 3)
+      verge(track, group, first, end, leaves, quad, slab, !!stand, plain);
     // Shorter vegetation batches avoid submitting a whole bend of needles
     // and ground cover when only its nearest few metres enter the frustum.
     for (let s = first; s < end; s += 42) {

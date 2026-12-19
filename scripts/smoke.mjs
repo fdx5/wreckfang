@@ -239,6 +239,59 @@ try {
       await page.waitForSelector('.touch:not(.arrows) [data-key="steer"] i');
       await page.setViewportSize({ width: 320, height: 568 });
       await snap("manual");
+      await page.setViewportSize({ width: 1024, height: 768 });
+      await click("pause");
+      await click("guide");
+      await click("right");
+      await click("dragFire");
+      await page.locator('[data-layout="size"]').press("End");
+      await page.locator('[data-layout="lift"]').press("End");
+      await snap("tablet-guide");
+      await click("back");
+      await click("resume");
+      const rightWheel = await at("steer", 1),
+        leftAim = await at("aim", 2);
+      assert.ok(rightWheel.x > leftAim.x);
+      assert.ok(rightWheel.y < 625);
+      await snap("tablet");
+      rightWheel.x += 64;
+      await touch("touchStart", rightWheel);
+      await touch("touchStart", rightWheel, leftAim);
+      await touch("touchMove", rightWheel, { ...leftAim, x: leftAim.x + 6 });
+      assert.equal(await page.locator(".shooting").count(), 0);
+      await touch(
+        "touchMove",
+        { ...rightWheel, y: rightWheel.y - 70 },
+        { ...leftAim, x: leftAim.x + 43 },
+      );
+      await page.waitForSelector("#slide.pressed");
+      await page.waitForSelector('[data-key="aim"].shooting');
+      await touch("touchCancel");
+      await page.waitForFunction(
+        () => !document.querySelector("#pad .pressed,#pad .shooting"),
+      );
+      await touch("touchStart", await at("gas", 1));
+      await touch("touchMove", await at("brake", 1));
+      await page.waitForSelector('[data-key="brake"].pressed');
+      await touch("touchMove", await at("boost", 1));
+      await page.waitForSelector('[data-key="boost"].pressed');
+      await touch("touchEnd");
+      await page.setViewportSize({ width: 768, height: 1024 });
+      await snap("tablet-portrait");
+      await click("pause");
+      await click("guide");
+      await click("resetLayout");
+      assert.equal(
+        await page.locator('[data-layout="size"]').inputValue(),
+        "100",
+      );
+      assert.equal(
+        await page.locator('[data-layout="lift"]').inputValue(),
+        "0",
+      );
+      await click("back");
+      await click("resume");
+      assert.ok((await at("steer", 1)).x < (await at("aim", 2)).x);
     } else {
       await page.mouse.move(890, 465);
       await page.mouse.down();

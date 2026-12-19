@@ -1,5 +1,37 @@
 import * as T from "three";
 
+// Convolve the actual race sky once, including a tinted lower hemisphere.
+// The dome, solar axis and textures belong to the circuit and remain shared.
+export function bakeCourseLight(gl, sky, id) {
+  if (!gl.extensions.has("EXT_color_buffer_float")) return null;
+  const source = sky.material;
+  const mat = new T.ShaderMaterial({
+    defines: { COURSE_LIGHT: 1 },
+    side: T.BackSide,
+    depthWrite: false,
+    vertexShader: source.vertexShader,
+    fragmentShader: source.fragmentShader,
+    uniforms: {
+      ...source.uniforms,
+      earthTint: {
+        value: new T.Color(
+          [0xb06742, 0x955031, 0x435256, 0xb1d1ed, 0x466039, 0xc7a877][id],
+        ),
+      },
+      skyGain: { value: [1.76, 1.95, 1.92, 1.47, 1.72, 1.62][id] },
+    },
+  });
+  const scene = new T.Scene();
+  scene.add(new T.Mesh(sky.geometry, mat));
+  const filter = new T.PMREMGenerator(gl);
+  try {
+    return filter.fromScene(scene, 0, 0.1, 900, { size: 256 });
+  } finally {
+    filter.dispose();
+    mat.dispose();
+  }
+}
+
 // Local specular reflection, separate from the prefiltered HDR light used for
 // diffuse illumination. Only track geometry is in layer 2. No car reflects
 // itself or samples the render target currently being written.
@@ -37,11 +69,13 @@ export function trackProbe(gl, scene, land, models) {
         original(shader, renderer);
         shader.uniforms.localMap = { value: target.texture };
         shader.uniforms.localMix = weight;
+        shader.uniforms.localOrigin = { value: probe.position };
         shader.fragmentShader =
-          "uniform samplerCube localMap;uniform float localMix;\n" +
+          "uniform samplerCube localMap;uniform float localMix;uniform vec3 localOrigin;\n" +
           shader.fragmentShader.replace(
             "#include <opaque_fragment>",
             `
+         if(localMix>0.){
          vec3 coatN=normal;
          #ifdef USE_CLEARCOAT
             coatN=clearcoatNormal;
@@ -49,18 +83,32 @@ export function trackProbe(gl, scene, land, models) {
          vec3 eyeVector=normalize(vViewPosition);
          vec3 screenRay=reflect(-eyeVector,coatN);
          vec3 directionWorld=inverseTransformDirection(screenRay,viewMatrix);
-         float fr=pow(1.-clamp(dot(coatN,eyeVector),0.,1.),3.);
-         float level=${material === glass ? ".18+1.7*wearGlass" : ".51+2.1*damage+1.6*mud"};
-         vec3 probeColor=textureLod(localMap,directionWorld,level).rgb;
+         // Project the shell onto a finite roadside enclosure. Nearby posts
+         // move across the glass with the viewer. Sky rays stay at infinity.
+         vec3 relative=cameraPosition-localOrigin-transpose(mat3(viewMatrix))*vViewPosition;
+         float dist2=dot(relative,relative);
+         float nearCar=1.-smoothstep(10.,96.,dist2);
+         float horizonWeight=1.-smoothstep(.12,.79,directionWorld.y);
+         float radius=mix(38.,13.,horizonWeight);
+         float along=dot(relative,directionWorld);
+         float reach=sqrt(max(.01,radius*radius-dist2+along*along))-along;
+         vec3 corrected=normalize(relative+max(reach,.01)*directionWorld);
+         directionWorld=normalize(mix(directionWorld,corrected,nearCar*horizonWeight));
+         float fr=pow(1.-clamp(dot(coatN,eyeVector),0.,1.),4.);
+         float blend=localMix*(.66+.34*nearCar);
+         float level=${material === glass ? ".16+1.7*wearGlass" : ".34+2.1*damage+1.6*mud"};
+         vec3 probeColor=textureLod(localMap,directionWorld,level+1.08*(1.-nearCar)).rgb;
          probeColor=min(vec3(4.),probeColor*(.86+.34*smoothstep(.035,.43,probeColor.g)));
          ${
            material === glass
              ? `float clarity=(1.-.32*band)*(1.-.65*cracks);
                 // Soft film tint deepens toward the roof seal.
                 vec3 film=mix(vec3(.63,.81,.91),vec3(.35,.57,.68),smoothstep(.69,.98,height));
-                outgoingLight=mix(outgoingLight,outgoingLight*.59+probeColor*film*(.39+fr*.69)*clarity,localMix);`
-             : `float coat=(.106+fr*.77+.044*rain)*(1.-damage*.78)*(1.-.91*mud);
-                outgoingLight=mix(outgoingLight,outgoingLight*(.95-.56*coat)+probeColor*coat,localMix);`
+                outgoingLight=mix(outgoingLight,outgoingLight*.47+probeColor*film*(.46+fr*.82)*clarity,blend);`
+             : `float coat=(.175+fr*.68+.071*rain)*(1.-damage*.78)*(1.-.91*mud);
+                float edgeLight=smoothstep(.14,.86,directionWorld.y);
+                outgoingLight=mix(outgoingLight,outgoingLight*(.92-.82*coat)+probeColor*coat*(.88+.25*edgeLight),blend);`
+         }
          }
          #include <opaque_fragment>
        `,

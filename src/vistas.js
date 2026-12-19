@@ -175,11 +175,63 @@ export function districts(scene, track, clock, stacks, noise) {
         }
         if (placed.length % 3 === 0) {
           prop(2, x, h + 3, z, 6, 18, 6, 0xfaf4db);
+          // Tapered masonry, narrow inset windows and a lantern gallery.
+          tank(x, h - 2.3, z, 6.12, 0.92, 0x82786b);
+          tank(x, h - 1.72, z, 5.95, 0.32, 0xbcb098);
+          for (let storey = 0; storey < 4; storey++) {
+            const level = 0.12 + storey * 3.42;
+            const radius = 3 - (1.62 * (level + 6)) / 18;
+            for (let face = 0; face < 4; face++) {
+              const yaw = (face * PI) / 2;
+              const offset = radius - 0.054;
+              deck(
+                x + offset * sin(yaw),
+                h + level,
+                z + offset * cos(yaw),
+                0.55,
+                1.32,
+                0.26,
+                0x20303b,
+                yaw,
+              );
+              deck(
+                x + offset * sin(yaw),
+                h + level - 0.67,
+                z + offset * cos(yaw),
+                0.81,
+                0.14,
+                0.52,
+                0xc6c0ac,
+                yaw,
+              );
+            }
+          }
           tank(x, h + 8, z, 4.1, 2.1, 0xc63519);
+          tank(x, h + 11.46, z, 3.94, 0.55, 0xfaf4db);
+          for (let j = 0; j < 12; j++) {
+            const yaw = (j * PI) / 6;
+            const at = (r, y, w, height, col, a = yaw) =>
+              deck(
+                x + r * sin(a),
+                h + y,
+                z + r * cos(a),
+                w,
+                height,
+                0.095,
+                col,
+                a,
+              );
+            at(1.55, 13.08, 0.107, 1.86, metal);
+            at(2.53, 12.86, 0.091, 1.26, metal);
+            for (const level of [12.85, 13.48])
+              at(2.45, level, 1.34, 0.068, metal, yaw + PI / 12);
+          }
           tank(x, h + 12, z, 5.4, 0.55, metal);
           tank(x, h + 13, z, 3.1, 1.6, 0x23374b);
           prop(2, x, h + 14.5, z, 4.8, 1.5, 4.8, 0xc63519);
-          tank(x, h + 15.7, z, 0.63, 0.55, 0xff4517);
+          tank(x, h + 15.46, z, 0.62, 0.42, metal);
+          tank(x, h + 15.78, z, 0.48, 0.38, 0xff4517);
+          tank(x, h + 16.81, z, 0.083, 1.72, metal);
         }
         continue;
       }

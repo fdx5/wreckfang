@@ -1,5 +1,5 @@
 import { highlights, optics, air, sunlight, cloudMap } from "./optics.js";
-import { builds } from "./race.js";
+
 import * as T from "three";
 
 // Resolve the HDR frame once, keeping depth and the road reflection mask.
@@ -28,6 +28,8 @@ export function finishPass(gl) {
   const mat = new T.ShaderMaterial({
     uniforms: {
       cameraWorld: { value: null },
+      localScene: { value: null },
+      probeWeight: { value: 0 },
       towardSun: { value: null },
       airTint: { value: null },
       hazeStrength: { value: 0 },
@@ -89,7 +91,7 @@ export function finishPass(gl) {
  col=mix(col,along,.22*smoothstep(.105,.34,edge));
  float sharpen=.15+.19*smoothstep(.004,.064,edge)*(1.-smoothstep(.13,.53,edge));
  col+=clamp((col-avg)*sharpen,-.124*range,.124*range);
- if(wetness>.07&&z<83.)col=reflectionAt(col,point,n,wetness);
+ if(wetness>.07&&z<83.)col=reflectionAt(col,point,n,wetness,mat3(cameraWorld));
  col=aerial(col,point);
  if(rayDensity>0.){
     vec2 step2=stepUV*1.6;
@@ -131,10 +133,14 @@ export function finishPass(gl) {
  float a=float(i)*.5236+.21;
  vec2 offset=vec2(cos(a),sin(a))*stepUV*projected*(.24+float(i)*.123);
  float s=z-distanceAt(v+offset),t=z-distanceAt(v-offset);
- float variation=abs(s+t);
- occlusion+=smoothstep(.016,.34,s+t)*max(0.,1.-variation*.54);
+ // Opposing samples cancel first-order depth slope on a bank. Reject
+ // foreground silhouettes so a passing car cannot darken the far hill.
+ float deltaZ=s+t;
+ float radius=.065+.038*float(i);
+ float valid=1.-smoothstep(radius*2.4,radius*6.4,max(abs(s),abs(t)));
+ occlusion+=smoothstep(.009,radius,deltaZ)*valid;
  }
- col*=1.-min(.52,occlusion*.107)*(1.-smoothstep(30.,56.,z));
+ col*=vec3(1.)-vec3(1.,.959,.876)*min(.51,occlusion*.104)*(1.-smoothstep(30.,56.,z));
  }
 
  col*=1.-.206*power;
@@ -173,6 +179,7 @@ export function finishPass(gl) {
     keyLight,
     seconds,
     skylight,
+    probe,
   ) => {
     if (!enabled) {
       lastWorld = null;
@@ -217,6 +224,8 @@ export function finishPass(gl) {
     gl.setRenderTarget(target);
     gl.render(world, cam);
     mat.uniforms.cameraWorld.value = cam.matrixWorld;
+    mat.uniforms.localScene.value = probe?.texture ?? null;
+    mat.uniforms.probeWeight.value = probe?.weight.value ?? 0;
     mat.uniforms.towardSun.value = sun;
     mat.uniforms.airTint.value = world.fog.color;
     mat.uniforms.terrainHeight.value = skylight?.height ?? null;
@@ -254,71 +263,5 @@ export function finishPass(gl) {
     glare.draw(gl, camera, width, height);
     gl.setRenderTarget(null);
     gl.render(scene, camera);
-  };
-}
-
-// Rear contact points rotated with the body. Smoke and rubber use the same anchors.
-export function footprint(c, side) {
-  const x = side * builds[c.kit].width,
-    axle = builds[c.kit].axle;
-  return [
-    c.s - axle * Math.cos(c.yaw) - x * Math.sin(c.yaw),
-    c.x + x * Math.cos(c.yaw) - axle * Math.sin(c.yaw),
-  ];
-}
-export function tyreMarks(scene, track) {
-  const max = 1250,
-    points = new Float32Array(max * 18);
-  const geo = new T.BufferGeometry();
-  const attr = new T.BufferAttribute(points, 3).setUsage(T.DynamicDrawUsage);
-  geo.setAttribute("position", attr);
-  const mesh = new T.Mesh(
-    geo,
-    new T.MeshBasicMaterial({
-      color: 0x160f0e,
-      transparent: true,
-      opacity: 0.39,
-      depthWrite: false,
-      side: T.DoubleSide,
-      polygonOffset: true,
-      polygonOffsetFactor: -2,
-    }),
-  );
-  mesh.frustumCulled = false;
-  scene.add(mesh);
-  const prev = Array(16).fill(null);
-  let i = 0;
-  return (c) => {
-    for (const side of [-1, 1]) {
-      const index = c.id * 2 + (side === 1 ? 1 : 0);
-      if (c.scrub < 0.135 || c.dead || track.at(c.s).dirt) {
-        prev[index] = null;
-        continue;
-      }
-      const [s, x] = footprint(c, side);
-      const radius = 0.048 + c.scrub * 0.113;
-      const ends = [
-        track.point(s, x - radius, 0.034),
-        track.point(s, x + radius, 0.034),
-      ];
-      const last = prev[index];
-      if (last && last[0].distanceToSquared(ends[0]) < 39) {
-        let n = 18 * i;
-        for (const p of [
-          last[0],
-          last[1],
-          ends[0],
-          ends[0],
-          last[1],
-          ends[1],
-        ]) {
-          p.toArray(points, n);
-          n += 3;
-        }
-        i = (i + 1) % max;
-        attr.needsUpdate = true;
-      }
-      prev[index] = ends;
-    }
   };
 }

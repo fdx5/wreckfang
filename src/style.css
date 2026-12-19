@@ -1530,11 +1530,13 @@ body.play {
   }
 }
 #hud.touch {
-  --panelY: max(env(safe-area-inset-bottom), 2.2vh, 12px);
+  --liftRoom: clamp(0px, min(13vh, 42vh - 139px), 136px);
+  --panelY: calc(max(env(safe-area-inset-bottom), 2.2vh, 12px) + var(--liftRoom) * var(--pad-lift, 0));
   --l: max(env(safe-area-inset-left), 3vw);
   --r: max(env(safe-area-inset-right), 3vw);
-  --h: clamp(44px, 9vh, 54px);
-  --padHeight: clamp(68px, 16vh, 88px);
+  --h: clamp(44px, calc(clamp(46px, 8vh, 60px) * var(--pad-scale, 1)), max(46px, 10vh));
+  --padHeight: clamp(66px, calc(clamp(72px, 16vh, 98px) * var(--pad-scale, 1)), max(72px, 18vh));
+  --reach: calc(clamp(228px, 30vw, 284px) * var(--pad-scale, 1));
   --top: max(env(safe-area-inset-top), 3vh);
   --edge: calc(var(--panelY) + var(--h) + var(--padHeight) + 13px);
   font-size: 13px;
@@ -1549,6 +1551,9 @@ body.play {
   right: var(--r);
   pointer-events: none;
 }
+.touch.steerRight #pad {
+  flex-direction: row-reverse;
+}
 .touch .wheel,
 .touch .pedals {
   display: grid;
@@ -1557,11 +1562,11 @@ body.play {
   pointer-events: auto;
 }
 .touch .wheel {
-  width: min(46%, 232px);
+  width: min(46%, var(--reach));
   grid-template-columns: 1fr 1.65fr 1fr;
 }
 .touch .pedals {
-  width: min(51%, 242px);
+  width: min(51%, calc(var(--reach) * 1.06));
   grid-template-columns: repeat(6, 1fr);
 }
 .touch #pad button,
@@ -1635,14 +1640,14 @@ body.play {
   background: #ff7e36;
 }
 .touch #pad [data-key="fire"] {
-  grid-column: 5/-1;
+  grid-column: 4/-1;
   grid-row: 2;
   flex-direction: column;
   border: 1px solid #ff9861;
   background: linear-gradient(#db501cf2, #7f250cde);
 }
 .touch #pad [data-key="aim"] {
-  grid-column: 1/5;
+  grid-column: 1/4;
   grid-row: 2;
   position: relative;
   background:
@@ -1681,6 +1686,11 @@ body.play {
 }
 .touch #pad [data-key="aim"].pressed span {
   visibility: hidden;
+}
+.touch #pad [data-key="aim"].shooting {
+  background: #8a2712db;
+  box-shadow: inset 0 0 0 2px #ff944a;
+  color: #fff5de;
 }
 .touch[data-contact="hit"] #pad [data-key="fire"] {
   box-shadow:
@@ -1723,19 +1733,41 @@ body.play {
 }
 .touch:not(.auto) .pedals {
   grid-template-columns: repeat(12, 1fr);
-  width: min(54%, 252px);
+  width: min(54%, calc(var(--reach) * 1.08));
 }
 .touch:not(.auto) #pad .pedals button:nth-child(-n + 4) {
   grid-column: span 3;
 }
 .touch:not(.auto) #pad [data-key="aim"] {
-  grid-column: 1/9;
+  grid-column: 1/7;
 }
 .touch:not(.auto) #pad [data-key="fire"] {
-  grid-column: 9/-1;
+  grid-column: 7/-1;
 }
 .touch:not(.auto) .wheel {
-  width: min(44%, 232px);
+  width: min(44%, var(--reach));
+}
+@media (max-width: 412px), (orientation: landscape) and (max-width: 675px) {
+  .touch:not(.auto) #pad [data-key="rocket"] {
+    position: absolute;
+    right: 0;
+    bottom: calc(100% + 8px);
+    height: 44px;
+    width: 61px;
+  }
+  .touch:not(.auto):not(.steerRight) #weapon {
+    right: calc(var(--r) + 67px);
+  }
+  .touch.steerRight:not(.auto) #pad [data-key="rocket"] {
+    right: auto;
+    left: 0;
+  }
+  .touch.steerRight:not(.auto) #item {
+    left: calc(var(--l) + 67px);
+  }
+  .touch:not(.auto) #pad .pedals button:nth-child(-n + 4) {
+    grid-column: span 4;
+  }
 }
 @media (max-width: 375px) {
   .touch #pad button {
@@ -1867,11 +1899,11 @@ body.play {
 @media (orientation: landscape) {
   .touch .wheel,
   .touch:not(.auto) .wheel {
-    width: min(33%, 232px);
+    width: min(35%, var(--reach));
   }
   .touch .pedals,
   .touch:not(.auto) .pedals {
-    width: min(34%, 242px);
+    width: min(36%, calc(var(--reach) * 1.06));
   }
   .touch #status,
   .touch #speed {

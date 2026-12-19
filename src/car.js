@@ -598,9 +598,10 @@ export function vehicle(
       );
     s.fragmentShader =
       "uniform int compound; varying vec3 tyre;\n" +
-      s.fragmentShader.replace(
-        "#include <color_fragment>",
-        `
+      s.fragmentShader
+        .replace(
+          "#include <color_fragment>",
+          `
      #include <color_fragment>
      float tread=smoothstep(.391,.423,length(tyre.yz));
      float tile=atan(tyre.y,tyre.z)*10.186+abs(tyre.x)*3.8;
@@ -610,9 +611,32 @@ export function vehicle(
      if(compound==2){line=1.-smoothstep(.005,.014,abs(abs(tyre.x)-.078));groove*=smoothstep(.08,.12,abs(tyre.x));}
      if(compound==3){line=1.-smoothstep(.012,.021,abs(tyre.x));groove*=.35;}
      if(compound==4){line=1.-smoothstep(.003,.009,abs(abs(tyre.x)-.113));groove=0.;}
-     diffuseColor.rgb*=1.4-.89*max(line,groove)*tread;
+     float treadMask=1.-smoothstep(.16,.65,fwidth(tile));
+     float sipes=mix(.12,groove,treadMask);
+     float channels=max(line,sipes)*tread;
+     float sideRing=length(tyre.yz);
+     float rib=1.-smoothstep(.001,.004+fwidth(sideRing),abs(sideRing-.383));
+     diffuseColor.rgb*=(1.17+.39*tread-1.04*channels+.22*rib);
     `,
-      );
+        )
+        .replace(
+          "#include <roughnessmap_fragment>",
+          `
+      #include <roughnessmap_fragment>
+      roughnessFactor=clamp(.72+.17*channels-.11*rib+.06*tread,.49,.94);
+      `,
+        )
+        .replace(
+          "#include <normal_fragment_maps>",
+          `
+      #include <normal_fragment_maps>
+      vec3 tx=dFdx(-vViewPosition),ty=dFdy(-vViewPosition);
+      vec3 aRubber=cross(ty,normal),bRubber=cross(normal,tx);
+      float relief=.0016*rib-.0048*channels*treadMask;
+      float detRubber=dot(tx,aRubber);
+      normal=normalize(normal-sign(detRubber)*(dFdx(relief)*aRubber+dFdy(relief)*bRubber)/max(abs(detRubber),1.e-7));
+      `,
+        );
   };
   if (kit === 6) sculptCab(shell);
   // Keep the load-bearing frame attached when the outer bumper and hatch tear away.
@@ -831,7 +855,11 @@ export function vehicle(
           "#include <begin_vertex>",
           `
       #include <begin_vertex>
-      vWorldCurve=mat3(modelMatrix)*vec3(position.x*.115,.018*sin(position.x*5.),position.z*.042);`,
+      // The common shell coordinates keep reflections continuous across
+      // panels with different local pivots. Round the painted shoulder.
+      float roll=smoothstep(.58,1.08,abs(skin.x));
+      float belt=smoothstep(.64,.98,skin.y)*(1.-smoothstep(1.04,1.27,skin.y));
+      vWorldCurve=mat3(modelMatrix)*vec3(skin.x*(.069+.117*roll*belt),.033*roll*belt,skin.z*.034);`,
         );
       shader.fragmentShader =
         "varying vec3 vWorldCurve;\n" + shader.fragmentShader;
@@ -862,7 +890,8 @@ export function vehicle(
           "#include <roughnessmap_fragment>",
           `
         #include <roughnessmap_fragment>
-        roughnessFactor=clamp(roughnessFactor+.48*exposed+.09*(flake-.5)*detailFade,.1,.93);
+        float polishBand=smoothstep(.25,.88,panel.y);
+        roughnessFactor=clamp(roughnessFactor+.48*exposed+.09*(flake-.5)*detailFade+.07-.118*polishBand-.044*rain,.115,.93);
       `,
         )
         .replace(
@@ -878,7 +907,9 @@ export function vehicle(
         // at flake scale only inside the camera's sampling limit.
         float grazingCoat=pow(1.-clamp(dot(normal,normalize(vViewPosition)),0.,1.),2.);
         float intactCoat=1.-max(exposed,ash);
-        diffuseColor.rgb*=mix(vec3(1.),vec3(.81,.99,1.26),grazingCoat*intactCoat);
+        // Dark pigment at face-on angles, cooler reflected light on the shoulder.
+        diffuseColor.rgb*=mix(vec3(.92,.92,.93),vec3(.84,1.06,1.36),grazingCoat*intactCoat);
+        diffuseColor.rgb*=1.+.085*polishBand-.16*(1.-polishBand);
         float sparkle=smoothstep(.92,1.,flake)*detailFade*intactCoat;
         normal=normalize(normal+vec3(peel*vec2(.13,-.16),.04)*sparkle);
         #endif

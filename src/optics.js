@@ -88,11 +88,22 @@ export const optics = `
     vec4 clip=lens*vec4(view,1.);
     return .5+.5*clip.xy/max(.001,clip.w);
  }
- vec3 reflectionAt(vec3 color,vec3 pos,vec3 surface,float film){
+ uniform samplerCube localScene;
+ uniform float probeWeight;
+ vec3 reflectionAt(vec3 color,vec3 pos,vec3 surface,float film,mat3 toWorld){
    vec3 eye=normalize(pos);
    float cosine=abs(dot(surface,eye));
    vec3 ray=reflect(eye,surface);
    if(ray.z>-.09||cosine<.041||cosine>.84)return color;
+   // Fade reflections leaving the screen into the same environment as the paint.
+   vec3 worldRay=toWorld*ray;
+   float fresnel=.075+.925*pow(1.-cosine,4.);
+   float specular=probeWeight*film*(.08+.52*fresnel)*smoothstep(.015,.12,worldRay.y);
+   vec3 fallback=color;
+   if(probeWeight>0.){
+     vec3 local=textureLod(localScene,worldRay,1.35+2.6*(1.-film)).rgb;
+     fallback=mix(color,min(local,vec3(2.)),specular);
+   }
    float low=.08;
    float stride=clamp(-pos.z*.027,.17,1.1);
    float travel=stride;
@@ -120,14 +131,13 @@ export const optics = `
          .15*(textureLod(screen,uv+blur,0.).rgb+textureLod(screen,uv-blur,0.).rgb+
             textureLod(screen,uv+vec2(blur.x,-blur.y),0.).rgb+
             textureLod(screen,uv+vec2(-blur.x,blur.y),0.).rgb);
-       float fresnel=.075+.925*pow(1.-cosine,4.);
-       return mix(color,min(bounce,vec3(3.)),fade*film*(.19+.73*fresnel));
+       return mix(fallback,min(bounce,vec3(3.)),fade*film*(.27+.69*fresnel));
      }
      low=travel;
      stride*=1.23;
      travel+=stride;
    }
-   return color;
+   return fallback;
  }
  // Reproject the static world to the last camera pose. The central car
  // travels with the camera and is excluded from the scenery smear.
@@ -180,7 +190,12 @@ export const air = `
     float ridge=textureLod(terrainHeight,uv,4.4).r*191.25-48.;
     float canopy=smoothstep(.35,8.,nearHill-surface.y);
     float valley=smoothstep(.6,13.,ridge-surface.y);
-    float occlusion=(.27*canopy+.23*valley)*envelope;
+    float occlusion=(.29*canopy+.26*valley)*envelope;
+    // A lateral sample separates the skyline-facing slopes from sheltered
+    // cuts. Warm rock light bounces into the base of the cut.
+    vec2 toward=vec2(towardSun.x,-towardSun.z);
+    float shoulder=textureLod(terrainHeight,uv+toward*.012,3.5).r*191.25-48.;
+    float pocket=smoothstep(.8,12.,shoulder-surface.y-10.*towardSun.y)*envelope;
     // Crossfade outside the moving 64m shadow frustum. Use hardware
     // depth comparisons on the static map, with a metre-scale bias.
     vec3 light=(terrainLight*vec4(surface,1.)).xyz*.5+.5;
@@ -196,7 +211,9 @@ export const air = `
       shade=reach*(1.-sun);
     }
     vec3 direct=mix(vec3(1.07,1.045,1.02),vec3(.48,.59,.73),shade);
-    return direct*(1.-occlusion*vec3(1.,.93,.83));
+    vec3 sky=mix(vec3(1.04,1.015,.995),vec3(.72,.82,.94),pocket);
+    vec3 bounce=vec3(.16,.089,.044)*pocket*valley;
+    return (sky*direct+bounce)*(1.-occlusion*vec3(1.,.93,.83));
  }
  vec3 aerial(vec3 col,vec3 pos){
     float distanceToCamera=length(pos);
@@ -219,12 +236,16 @@ export const air = `
     col*=mix(vec3(1.),direct,strength);
     if(distanceToCamera<18.)return col;
     vec3 posWorld=cameraWorld[3].xyz+dir*min(distanceToCamera,205.)*.72;
-    float low=exp(-max(.0,dir.y*min(distanceToCamera,164.)+1.)*.072);
+    float low=exp(-max(.0,dir.y*min(distanceToCamera,164.)+1.)*.059);
     vec2 drift=posWorld.xz*vec2(.047,.073)+vec2(time*.047,time*.036);
     float mist=.41+1.11*textureLod(clouds,drift*.074,0.).r;
     float facing=max(.0,dot(towardSun,dir));
     float shafts=pow(facing,11.);
     float weight=low*mist*hazeStrength*(1.-exp(-max(0.,distanceToCamera-18.)*.012));
+    // Cool distant ridges recede even where a valley opens below them.
+    float skyline=smoothstep(56.,295.,distanceToCamera)*(1.-smoothstep(430.,765.,distanceToCamera));
+    float veil=skyline*hazeStrength*(.38+.48*mist);
+    col=mix(col,airTint*vec3(.72,.87,1.07),veil*(1.-shafts));
     vec3 light=mix(airTint,vec3(.96,.72,.48),shafts*.73);
     col=mix(col,light,weight*(1.-smoothstep(390.,720.,distanceToCamera)));
     return col+shafts*weight*light;

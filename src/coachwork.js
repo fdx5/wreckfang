@@ -311,6 +311,29 @@ export function coachwork(kit, id, tools) {
         stripe,
       );
   }
+  if (!truck) {
+    // Rear cooling outlets follow the double curvature of the deck.
+    for (const s of sides) {
+      const vent = (u, v, r = 0) =>
+        deck(s * (0.323 + u * (0.24 - 0.038 * v)), mix(d + 0.092, 2.188, v), r);
+      patch(8, 8, (u, v) => vent(u, v, 0.009), black, "trim");
+      for (let j = 0; j < 5; j++) {
+        patch(
+          6,
+          2,
+          (u, v) =>
+            vent(
+              u,
+              (j + 0.08 + 0.78 * v) / 5,
+              0.014 + 0.024 * v * (0.72 + 0.28 * sin(u * PI)),
+            ),
+          carbon,
+          "trim",
+        );
+      }
+      line((t) => vent(t, 0.991, 0.018), 0.007, alloy, "trim", 8);
+    }
+  }
   if (hatch) {
     box(body, 0, 1.676, 0.13, 0.72, 0.115, 0.549, 0.055, "paint");
     box(black, 0, 1.672, -0.149, 0.621, 0.067, 0.047, 0.019);
@@ -588,19 +611,29 @@ export function coachwork(kit, id, tools) {
       for (const side of sides)
         box(black, side * 0.953, H, 2.268, 0.038, 0.221, 0.079, 0.018);
 
-      for (let j = -4; j <= 4; j++)
-        box(
-          black,
-          j * 0.116,
-          floor + 0.07,
-          2.267,
-          0.024,
-          0.211,
-          0.248,
-          0.011,
-          "trim",
-          -0.255,
-        );
+      // Diffuser rises behind the rear axle and flares towards the pipes.
+      // A rolled rim and tapered fences replace the rectangular comb.
+      const ramp = (u, v) => [
+        u * (0.381 + 0.147 * v),
+        floor - 0.029 + 0.151 * v * v + 0.027 * u * u,
+        2.04 + 0.38 * v,
+      ];
+      patch(18, 8, (u, v) => ramp(2 * u - 1, v), carbon, "trim");
+      line((t) => ramp(2 * t - 1, 1), 0.012, 0x53565a, "trim", 16);
+      for (let j = -3; j <= 3; j++) {
+        const fence = (u, v, side) => {
+          const [x, y, z] = ramp(j / 3, u);
+          return [
+            x + side * 0.009,
+            y - (0.052 + 0.124 * u * u) * v,
+            z - 0.034 * v,
+          ];
+        };
+        for (const side of sides)
+          patch(8, 1, (u, v) => fence(u, v, side), black, "trim");
+        patch(8, 1, (u, v) => fence(u, 1, 2 * v - 1), carbon, "trim");
+        patch(1, 1, (u, v) => fence(1, v, 2 * u - 1), 0x535863, "trim");
+      }
       if (!truck)
         box(0xff1508, 0, H + 0.055, 2.348, 1.373, 0.016, 0.012, 0, "light");
     }
@@ -714,16 +747,63 @@ export function coachwork(kit, id, tools) {
       );
     box(carbon, s * 1.007, h, z, 0.033, 0.153, 0.343, 0.013, "trim", -0.14);
   }
-  patch(
-    22,
-    8,
-    (u, v) => [
-      2.012 * (u - 0.5),
-      h + 0.038 * v - 0.019 * sin(PI * v) + 0.034 * (2 * u - 1) ** 2,
-      z + 0.293 * (v - 0.5),
-    ],
-    truck ? body : carbon,
-  );
+  // Closed wing profile with a round leading edge and a thin trailing edge.
+  const foil = (t, v, side) => {
+    const x = t * 2 - 1;
+    const chord = 0.293 - 0.039 * x * x * (1 - v);
+    const thickness = 0.054 * sqrt(v) * (1 - v);
+    return [
+      x * 1.006,
+      h + 0.038 * v - 0.019 * sin(PI * v) + 0.034 * x * x + side * thickness,
+      z + 0.146 - chord * (1 - v),
+    ];
+  };
+  for (const side of sides)
+    patch(
+      22,
+      10,
+      (t, v) => foil(t, v * v, side),
+      truck ? body : carbon,
+      truck ? "paint" : "trim",
+    );
+  if (!truck)
+    for (const side of sides) {
+      const foot = crown(0.57, z);
+      patch(
+        7,
+        3,
+        (u, v) => [
+          side * (0.655 + 0.019 * v),
+          mix(foot, h, v),
+          z - 0.126 + 0.212 * v + u * (0.155 - 0.061 * v) - 0.042 * sin(v * PI),
+        ],
+        carbon,
+        "trim",
+      );
+      box(
+        carbon,
+        side * 0.657,
+        foot + 0.012,
+        z - 0.045,
+        0.122,
+        0.033,
+        0.227,
+        0.012,
+      );
+      if (!id)
+        for (const dz of [-0.113, 0.021])
+          cyl(
+            alloy,
+            side * 0.657,
+            foot + 0.034,
+            z + dz,
+            0.013,
+            0.012,
+            "y",
+            "trim",
+            6,
+          );
+    }
   line(
     (t) => [2.012 * (t - 0.5), h + 0.038 + 0.034 * (2 * t - 1) ** 2, z + 0.146],
     0.016,

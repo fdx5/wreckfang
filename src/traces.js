@@ -1,0 +1,132 @@
+import * as T from "three";
+import { builds } from "./race.js";
+
+// Rear contact points rotated with the body. Smoke and rubber use the same anchors.
+export function footprint(c, side, out = []) {
+  const x = side * builds[c.kit].width,
+    axle = builds[c.kit].axle;
+  const cos = Math.cos(c.yaw),
+    sin = Math.sin(c.yaw);
+  out[0] = c.s - axle * cos - x * sin;
+  out[1] = c.x + x * cos - axle * sin;
+  return out;
+}
+// The atlas is parameterized by road distance, not world coordinates.
+// This keeps the two levels of a loop separate and prevents floating decals.
+// RGBA holds compression, displaced soil, rubber and the signed tread offset.
+export function wheelTraces(track, maxTextureSize = 4096) {
+  const height = Math.min(
+    maxTextureSize,
+    track.length * (track.length * 2 <= maxTextureSize ? 2 : 1),
+  );
+  const density = height / track.length;
+  const width = 336,
+    perMetre = width / 24;
+  const pixels = new Uint8Array(width * height * 4);
+  const map = new T.DataTexture(pixels, width, height);
+  map.name = "circuit-wheel-traces";
+  map.wrapT = T.RepeatWrapping;
+  map.magFilter = map.minFilter = T.LinearFilter;
+  map.needsUpdate = true;
+  // Reuse rear contact coordinates, and coalesce both wheels into one
+  // upload per dirty row. Keep the upload within the row for WebGL.
+  const previous = [];
+  const dirty = new Map();
+  function stamp(y, x, loose, stress) {
+    const row = ((y % height) + height) % height;
+    const mid = width * 0.5 + x * perMetre - 0.5;
+    const radius = 0.127 + 0.058 * stress;
+    const first = Math.max(0, Math.floor(mid - 5)),
+      end = Math.min(width, Math.ceil(mid + 6));
+    if (first >= end) return;
+    let changed = false;
+    for (let j = first; j < end; j++) {
+      const k = 4 * (row * width + j);
+      const u = (j - mid) / perMetre;
+      const d = Math.abs(u);
+      const core = 1 - T.MathUtils.smoothstep(d, radius * 0.48, radius + 0.039);
+      const pressure = loose ? Math.round(core * (165 + 90 * stress)) : 0;
+      const lip = loose
+        ? Math.round(
+            230 *
+              (1 -
+                T.MathUtils.smoothstep(
+                  Math.abs(d - radius - 0.038),
+                  0.005,
+                  0.085,
+                )),
+          )
+        : 0;
+      const rubber = Math.round(255 * core * stress);
+      if (
+        pressure > pixels[k] ||
+        lip > pixels[k + 1] ||
+        rubber > pixels[k + 2]
+      ) {
+        if (pressure > pixels[k])
+          pixels[k + 3] = Math.round(
+            127.5 + Math.max(-1, Math.min(1, u / 0.22)) * 127.5,
+          );
+        pixels[k] = Math.max(pixels[k], pressure);
+        pixels[k + 1] = Math.max(pixels[k + 1], lip);
+        pixels[k + 2] = Math.max(pixels[k + 2], rubber);
+        changed = true;
+      }
+    }
+    if (!changed) return;
+    const range = dirty.get(row);
+    if (range) {
+      range.first = Math.min(first, range.first);
+      range.end = Math.max(end, range.end);
+    } else dirty.set(row, { first, end });
+  }
+  function update(race) {
+    dirty.clear();
+    for (const c of race.cars) {
+      const f = track.at(c.s);
+      const stress = Math.max(
+        T.MathUtils.smoothstep(c.scrub, 0.11, 0.82),
+        c.braking ? 0.21 : 0,
+      );
+      const loose = f.dirt || track.id === 3;
+      const rolling =
+        !(c.flight || c.dead || c.ghost || f.gap) && Math.abs(c.v) > 1;
+      for (let side = -1; side <= 1; side += 2) {
+        const key = c.id * 2 + (side === 1 ? 1 : 0);
+        if (!rolling) {
+          previous[key] = null;
+          continue;
+        }
+        const prev = previous[key];
+        if (!prev) {
+          previous[key] = footprint(c, side);
+          continue;
+        }
+        const oldS = prev[0],
+          oldX = prev[1];
+        const [s, x] = footprint(c, side, prev);
+        if (!loose && !stress) continue;
+        let ds = s - oldS;
+        ds -= Math.round(ds / track.length) * track.length;
+        if (!ds || Math.abs(ds) > 6 || Math.abs(x - oldX) > 2.4) continue;
+        const start = (s - ds) * density;
+        const dir = Math.sign(ds);
+        // Sample each row centre once, independently of frame rate.
+        for (
+          let y = Math.floor(start * dir + 0.5);
+          y + 0.5 <= s * density * dir;
+          y++
+        ) {
+          const t = ((y + 0.5) * dir - start) / (ds * density);
+          stamp(dir === 1 ? y : -1 - y, oldX + t * (x - oldX), loose, stress);
+        }
+      }
+    }
+    if (dirty.size) {
+      for (const [row, { first, end }] of dirty)
+        map.addUpdateRange(4 * (row * width + first), 4 * (end - first));
+      map.needsUpdate = true;
+    }
+  }
+  return { map, update };
+}

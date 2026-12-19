@@ -1,6 +1,6 @@
 import { suspension, strike, settleBody, wheelAngle } from "./motion.js";
 import { sunlight } from "./range-layout.js";
-import { trackProbe } from "./reflections.js";
+import { bakeCourseLight, trackProbe } from "./reflections.js";
 import { trafficBody } from "./traffic.js";
 import { motorPool } from "./motorpool.js";
 import { builds } from "./race.js";
@@ -20,7 +20,7 @@ import { vehicle } from "./car.js";
 import { assets, buildCircuit, preload } from "./land.js";
 import { clamp, wrap } from "./race.js";
 import { Ordnance } from "./ordnance.js";
-import { finishPass, tyreMarks } from "./finish.js";
+import { finishPass } from "./finish.js";
 import { bakeSkylight } from "./skylight.js";
 const V = T.Vector3,
   rand = Math.random,
@@ -88,6 +88,8 @@ export class World {
     this.skylight?.dispose();
     this.skylight = null;
     this.traffic = null;
+    this.courseLight?.dispose();
+    this.courseLight = null;
     this.reflection?.dispose();
     this.reflection = null;
     this.probe?.dispose();
@@ -252,7 +254,14 @@ export class World {
     this.race = race;
     const track = race.track;
     this.sunVector = new V(...sunlight[track.id]).normalize();
-    this.land = buildCircuit(this.scene, track, this.sunVector);
+    this.land = buildCircuit(
+      this.scene,
+      track,
+      this.sunVector,
+      this.gl.capabilities.maxTextureSize,
+    );
+    this.courseLight = bakeCourseLight(this.gl, this.land.sky, track.id);
+    if (this.courseLight) this.scene.environment = this.courseLight.texture;
     if (this.gl.shadowMap.enabled && largeSurfaces(this.gl))
       this.skylight = bakeSkylight(this.gl, this.scene, this.sunVector);
     if (this.land.coastline && this.skylight)
@@ -267,7 +276,6 @@ export class World {
     this.scene.environmentIntensity = 0.59;
     this.sun.intensity = 3.98;
     this.sun.color.set(0xffc893);
-    this.skids = tyreMarks(this.scene, track);
     if (track.id > 0) {
       this.scene.environmentIntensity = track.id === 2 ? 0.51 : 0.46;
       this.sun.color.set(track.id === 2 ? 0xdce8ff : 0xffb36b);
@@ -747,7 +755,6 @@ export class World {
             0.13 + rand() * 0.26,
           );
       }
-      this.skids(c);
       shell.rotation.z = body.roll;
       shell.rotation.x = body.pitch;
       shell.position.y = body.lift;
@@ -1077,6 +1084,7 @@ export class World {
       this.sun,
       g.t,
       this.skylight,
+      this.reflection,
     );
     if (this.shock) this.shock.age += dt;
     this.effects(dt, look);

@@ -34,6 +34,10 @@ import {
   TouchDrive,
   wheelInput,
   aimDelta,
+  readTouchLayout,
+  writeTouchLayout,
+  touchLayout,
+  pedalAt,
 } from "./controls.js";
 import { supplies } from "./salvage.js";
 import "@fontsource/anton/latin-400.css";
@@ -85,6 +89,7 @@ function icon(n) {
     '"/></svg>'
   );
 }
+const layout = readTouchLayout();
 const opts = {
   music: 39,
   sfx: 82,
@@ -486,11 +491,17 @@ function menu(next) {
       <label>${tr("좌우 조향")}<button data-go="buttons">${opts.buttons ? tr("좌우 버튼") : tr("슬라이드")}</button></label>
       <label>${tr("코너 보조")}<button data-go="assist" aria-pressed="${opts.assist}">${opts.assist ? tr("켜짐") : tr("꺼짐")}</button></label>
       <label>${tr("터치 자동 가속")}<button data-go="automatic" aria-pressed="${opts.automatic}">${opts.automatic ? tr("켜짐") : tr("꺼짐")}</button></label>
+      <label>${tr("조향 패드 위치")}<button data-go="right">${layout.right ? tr("오른쪽") : tr("왼쪽")}</button></label>
+      <label>${tr("조준하며 발사")}<button data-go="dragFire" aria-pressed="${layout.dragFire}">${layout.dragFire ? tr("켜짐") : tr("꺼짐")}</button></label>
+      <label>${tr("버튼 크기")}<input type="range" data-layout="size" min="85" max="125" step="5" value="${layout.size}"><output>${layout.size}%</output></label>
+      <label>${tr("버튼 높이")}<input type="range" data-layout="lift" min="0" max="100" step="5" value="${layout.lift}"><output>${layout.lift}%</output></label>
+      <label>${tr("이 기기에서만 저장")}<button data-go="resetLayout">${tr("배치 초기화")}</button></label>
       <label>${tr("조향 감도")}<input type="range" data-volume="steering" min="65" max="145" step="5" value="${opts.steering}"><output>${opts.steering}</output></label>
       <label>${tr("조준 감도")}<input type="range" data-volume="aimSpeed" min="40" max="160" step="5" value="${opts.aimSpeed}"><output>${opts.aimSpeed}</output></label>
-      </div><p>${opts.buttons ? tr("방향 버튼을 짧게 누르면 조금, 길게 누르면 크게 돕니다. 손을 떼지 않고 반대쪽으로 밀어도 됩니다.") : tr("왼쪽 패드 중앙에서 멀어질수록 크게 돕니다.")} ${tr("조향 중 위로 밀면 드리프트하고 내리면 풀립니다.")}</p>
+      </div><p>${opts.buttons ? tr("방향 버튼을 짧게 누르면 조금, 길게 누르면 크게 돕니다. 손을 떼지 않고 반대쪽으로 밀어도 됩니다.") : tr("조향 패드 중앙에서 멀어질수록 크게 돕니다.")} ${tr("조향 중 위로 밀면 드리프트하고 내리면 풀립니다.")}</p>
       <p>${tr("코너 보조는 손을 뗄 때 쏠림을 줄이고 자동 가속 중 급커브 앞에서 감속합니다. 드리프트 중에는 꺼집니다.")}</p>
-      <p>${tr("오른쪽 조준 패드를 밀면 조준점만 움직입니다. 손을 떼도 위치가 유지됩니다. 두 번 탭하면 중앙으로 돌아옵니다. 발사를 누른 채 밀어도 조준할 수 있습니다. 로켓도 같은 조준점을 사용합니다.")}</p>`
+      <p>${tr("조준하며 발사를 켜면 조준 패드를 밀면서 주무기를 쏩니다. 손을 떼면 사격이 멈추고 조준점은 유지됩니다. 두 번 탭하면 중앙으로 돌아옵니다.")}</p>
+      <p>${tr("발사를 누른 채 밀어도 조준할 수 있습니다. 제동과 가속, 니트로 사이를 손을 떼지 않고 이동할 수 있습니다.")}</p>`
       : `<div class="bindGrid">${Object.entries(bindings)
           .map(
             ([k, [name]]) =>
@@ -841,6 +852,13 @@ async function act(a) {
   else if (a === "pcGuide" || a === "touchGuide") {
     touchGuide = a === "touchGuide";
     menu("guide");
+  } else if (["right", "dragFire", "resetLayout"].includes(a)) {
+    if (a === "resetLayout") Object.assign(layout, touchLayout());
+    else layout[a] = !layout[a];
+    writeTouchLayout(layout);
+    const scroll = $(".guideBody").scrollTop;
+    menu(mode);
+    $(".guideBody").scrollTop = scroll;
   } else if (["automatic", "buttons", "assist"].includes(a)) {
     opts[a] = !opts[a];
     save();
@@ -917,6 +935,13 @@ document.addEventListener("change", (e) => {
   $("#language").focus({ preventScroll: true });
 });
 document.addEventListener("input", (e) => {
+  const setting = e.target.dataset.layout;
+  if (setting === "size" || setting === "lift") {
+    layout[setting] = e.target.valueAsNumber;
+    e.target.nextElementSibling.value = layout[setting] + "%";
+    writeTouchLayout(layout);
+    return;
+  }
   const k = e.target.dataset.volume;
   if (!k) return;
   audio.unlock();
@@ -940,6 +965,19 @@ function setDevice(touch) {
   hud.classList.toggle("touch", touch);
   hud.classList.toggle("auto", auto);
   hud.classList.toggle("arrows", opts.buttons);
+  hud.classList.toggle("steerRight", layout.right);
+  hud.style.setProperty("--pad-scale", layout.size / 100);
+  hud.style.setProperty("--pad-lift", layout.lift / 100);
+  const aimPad = $("#pad [data-key=aim]");
+  aimPad.querySelector("span").textContent = layout.dragFire
+    ? tr("밀어서 발사")
+    : tr("밀어서 조준");
+  aimPad.setAttribute(
+    "aria-label",
+    layout.dragFire
+      ? tr("밀어서 조준하며 발사, 두 번 탭하면 중앙으로")
+      : tr("밀어서 조준, 두 번 탭하면 중앙으로"),
+  );
   hud.classList.remove("slowing");
   controls.automatic = auto;
   controls.merge();
@@ -1057,12 +1095,27 @@ function drive(e, p) {
   showWheel();
 }
 let lastAimTap = -Infinity;
+function showPedals() {
+  for (const b of pedalButtons) {
+    const key = b.dataset.key;
+    b.classList.toggle(
+      "pressed",
+      !!held[key] && (key !== "gas" || !controls.automatic),
+    );
+  }
+}
+const pedalButtons = [
+  ...document.querySelectorAll(
+    '#pad [data-key="gas"], #pad [data-key="boost"], #pad [data-key="brake"]',
+  ),
+];
 function releasePointer(e) {
   const p = pointers.get(e.pointerId);
   if (!p) return;
   pointers.delete(e.pointerId);
   controls.release(e.pointerId);
   if (p.key === "aim") {
+    p.button?.classList.remove("shooting");
     p.button?.style.removeProperty("--dx");
     p.button?.style.removeProperty("--dy");
     if (
@@ -1077,7 +1130,11 @@ function releasePointer(e) {
       } else lastAimTap = e.timeStamp;
     } else lastAimTap = -Infinity;
   }
-  p.button?.classList.remove("pressed");
+  p.button?.classList.toggle(
+    "pressed",
+    Array.from(pointers.values()).some((other) => other.button === p.button),
+  );
+  if (p.pedals) showPedals();
   if (p.box) {
     if (e.type !== "pointerup" || held.steer !== undefined)
       touchDrive.tapDirection(0);
@@ -1085,6 +1142,7 @@ function releasePointer(e) {
   }
 }
 function clearInputs(keepGas = false) {
+  lastAimTap = -Infinity;
   for (const pointerId of pointers.keys()) releasePointer({ pointerId });
   controls.reset(keepGas);
   touchDrive.reset();
@@ -1095,7 +1153,25 @@ addEventListener("pointerdown", (e) => {
   if (e.target.closest("[data-go],input")) return;
   if (mode === "garage" && !e.target.closest("button,.shop")) view.drag = true;
   if (mode !== "play") return;
-  const button = e.target.closest("[data-key]");
+  let button = e.target.closest("[data-key]");
+  // Treat the narrow gutters between buttons as part of the nearest target.
+  if (!button && e.target.closest("#pad") && e.pointerType !== "mouse") {
+    let best = 9;
+    for (const candidate of e.target
+      .closest("#pad")
+      .querySelectorAll("[data-key]")) {
+      const r = candidate.getBoundingClientRect();
+      if (!r.width) continue;
+      const d = Math.hypot(
+        Math.max(0, r.left - e.clientX, e.clientX - r.right),
+        Math.max(0, r.top - e.clientY, e.clientY - r.bottom),
+      );
+      if (d < best) {
+        best = d;
+        button = candidate;
+      }
+    }
+  }
   if (!button && e.pointerType === "mouse") return;
   e.preventDefault();
   const key = button?.dataset.key || "aim";
@@ -1103,6 +1179,11 @@ addEventListener("pointerdown", (e) => {
   const owner = button || hud;
   owner.setPointerCapture(e.pointerId);
   pointers.set(e.pointerId, p);
+  if (pedalButtons.includes(button)) {
+    p.pedals = pedalButtons
+      .map((b) => ({ key: b.dataset.key, box: b.getBoundingClientRect() }))
+      .filter((row) => row.box.width);
+  }
   if (key === "steer" || key === "drift") {
     p.box = wheel.getBoundingClientRect();
     drive(e, p);
@@ -1116,6 +1197,7 @@ addEventListener("pointerdown", (e) => {
     if (key === "aim") return;
   }
   controls.press(e.pointerId, { [key]: true });
+  if (p.pedals) showPedals();
   trigger(key);
 });
 addEventListener("mousedown", (e) => {
@@ -1145,6 +1227,15 @@ addEventListener("pointermove", (e) => {
   if (mode !== "play") return;
   const p = pointers.get(e.pointerId);
   if (p?.box) return drive(e, p);
+  if (p?.pedals) {
+    const next = pedalAt(e.clientX, e.clientY, p.pedals);
+    if (next && next.key !== p.key) {
+      p.key = next.key;
+      controls.press(e.pointerId, { [p.key]: true });
+      showPedals();
+    }
+    return;
+  }
   if (p?.key === "fire" || p?.key === "aim") {
     const dx = e.clientX - p.originX,
       dy = e.clientY - p.originY;
@@ -1164,6 +1255,12 @@ addEventListener("pointermove", (e) => {
       clamp(aim.y + motion.y, 0.13, 0.76),
     );
     if (p.key === "aim" && p.button) {
+      if (layout.dragFire && !p.shooting && Math.hypot(dx, dy) >= 11) {
+        p.shooting = true;
+        p.button.classList.add("shooting");
+        controls.press(e.pointerId, { fire: true });
+        shoot();
+      }
       p.button.style.setProperty("--dx", clamp(dx, -32, 32) + "px");
       p.button.style.setProperty("--dy", clamp(dy, -17, 17) + "px");
     }

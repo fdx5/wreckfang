@@ -66,6 +66,7 @@ export function verge(
   quad,
   slab,
   modeled = false,
+  solid,
 ) {
   const pine = track.id === 2 || track.id === 4;
   const seed = track.id * 9871;
@@ -109,6 +110,45 @@ export function verge(
       }
     }
   }
+  // Succulent rosettes use folded leaves with a pale waxy lip and an
+  // irregular ring of ochre outer blades. Share the roadside solid batch.
+  function agave(i, x, n, size) {
+    const root = track.roadside(i, x, -0.18);
+    for (let j = 0; j < 17; j++) {
+      const angle = 2.39996 * j + n;
+      const radial = new T.Vector3(cos(angle), 0, sin(angle));
+      const lateral = new T.Vector3(-radial.z, 0, radial.x);
+      const age = j / 16;
+      const len = size * (0.87 + 0.35 * hash(n + j));
+      const point = (t, edge) => {
+        const spread = t * (0.28 + 0.81 * age) * len;
+        const w = 0.011 + 0.118 * len * sin(0.39 + t * 2.72);
+        const p = root
+          .clone()
+          .addScaledVector(radial, spread)
+          .addScaledVector(lateral, w * edge);
+        p.y +=
+          len * t * (1.53 - 0.68 * age - 0.66 * age * t) + abs(edge) * w * 0.36;
+        return p;
+      };
+      for (const sign of [-1, 1]) {
+        const c = j > 13 ? 0x977244 : sign === 1 ? 0x567052 : 0x718363;
+        for (let k = 0; k < 3; k++) {
+          const t = k / 3,
+            u = (k + 1) / 3;
+          quad(
+            solid,
+            point(t, 0),
+            point(u, 0),
+            point(u, sign),
+            point(t, sign),
+            undefined,
+            c,
+          );
+        }
+      }
+    }
+  }
   for (let i = first; i < end; i++) {
     if (
       i < 87 ||
@@ -142,6 +182,12 @@ export function verge(
           tile,
           pine ? 0x9eb593 : 0xcebea3,
         );
+      }
+      if (solid && (track.id === 0 || coast) && hash(n + 918) < 0.078) {
+        const scale = 0.7 + 0.85 * hash(n + 24);
+        agave(i, side * (10.83 + scale), n, scale);
+        if (hash(n + 61) > 0.46)
+          agave(i + 1.24, side * 10.77, n + 41, 0.62 * scale);
       }
       if (coast) continue;
       if (!pine) {

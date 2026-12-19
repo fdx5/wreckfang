@@ -69,6 +69,45 @@ export function steerAt(x, box, sensitivity) {
     : 0;
 }
 
+// Reach and handedness belong to the device, independent of the driver profile.
+const layoutKey = "wreckfang.touch.v1";
+export function touchLayout(saved) {
+  const number = (value, min, max, fallback) =>
+    Number.isFinite(value) ? Math.max(min, Math.min(value, max)) : fallback;
+  return {
+    size: number(saved?.size, 85, 125, 100),
+    lift: number(saved?.lift, 0, 100, 0),
+    right: saved?.right === true,
+    dragFire: saved?.dragFire === true,
+  };
+}
+export function readTouchLayout() {
+  try {
+    return touchLayout(JSON.parse(localStorage.getItem(layoutKey)));
+  } catch {
+    return touchLayout();
+  }
+}
+export function writeTouchLayout(layout) {
+  try {
+    localStorage.setItem(layoutKey, JSON.stringify(touchLayout(layout)));
+  } catch {
+    // Keep using the in-memory layout when storage is blocked.
+  }
+}
+
+// Only cross into a pedal after moving past its rim. Sliding across a
+// rocket must never trigger it. Cache the rectangles once per contact.
+export function pedalAt(x, y, pedals) {
+  return pedals.find(
+    ({ box }) =>
+      x >= box.left + 4 &&
+      x <= box.right - 4 &&
+      y >= box.top - 6 &&
+      y <= box.bottom + 6,
+  );
+}
+
 // Track vertical travel from contact, not the edge of the pad. A thumb
 // resting near the top must not turn a small correction into a drift.
 export function wheelInput(x, y, p, opts) {
@@ -76,10 +115,14 @@ export function wheelInput(x, y, p, opts) {
   const steer = opts.buttons
     ? Math.abs(dx) < 3
       ? 0
-      : Math.sign(dx)
+      : p.direction && Math.sign(dx) !== p.direction && Math.abs(dx) < 7
+        ? 0
+        : Math.sign(dx)
     : steerAt(x, p.box, opts.steering);
+  if (steer) p.direction = Math.sign(steer);
   const up = p.y - y;
-  p.drift = p.key === "drift" || up >= (p.drift ? 20 : 42);
+  const travel = Math.max(35, Math.min(52, (p.box.height || 84) * 0.5));
+  p.drift = p.key === "drift" || up >= travel * (p.drift ? 0.47 : 1);
   const values = p.drift ? { drift: true } : {};
   // A second finger on DRIFT must not replace the first finger's steering.
   if (p.key !== "drift" || Math.abs(x - p.x) >= 10) values.steer = steer;
