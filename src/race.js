@@ -11,7 +11,12 @@ import {
   stopSpecial,
   targets,
 } from "./special.js";
-import { contactPlane, resolveContact, updateHeading } from "./motion.js";
+import {
+  contactPlane,
+  resolveContact,
+  updateHeading,
+  separateObstacle,
+} from "./motion.js";
 import {
   createTraffic,
   stepTraffic,
@@ -893,6 +898,18 @@ export class Race {
       if (source && !source.spec) source.destroyed++;
       c.invalid = true;
       c.dead = 2.25;
+      // Move the wreck independently of the driver's scoring/respawn distance.
+      c.wreck = {
+        s: c.s,
+        x: c.x,
+        air: c.air,
+        yaw: c.yaw,
+        halfWidth: c.halfWidth,
+        dead: true,
+        side: 0,
+        roll: 0,
+        lift: 0,
+      };
       c.wreckBoost = 0;
       c.v *= 0.32;
       c.side = 0;
@@ -900,7 +917,7 @@ export class Race {
       c.thrust = 0;
       c.drift = false;
       c.tail = c.tailRate = c.scrub = 0;
-      this.emit("wreck", { c, source });
+      this.emit("wreck", { c, source, kind });
     }
   }
   // A trigger pull creates one ballistic round in world space. No target search or steering.
@@ -1365,7 +1382,19 @@ export class Race {
     if (c.dead) {
       c.dead = max(0, c.dead - dt);
       c.v *= Math.exp(-dt * 2);
+      if (c.dead && c.wreck) {
+        const w = c.wreck;
+        const h = clamp((2.25 - c.dead) / 1.18);
+        const bounce = abs(sin(h * Math.PI * 1.95)) * (1 - h) * 2.32;
+        w.x += c.hitSide * 1.5 * (h - w.roll) + dt * w.side;
+        w.side *= Math.exp(-dt * 4.5);
+        w.roll = h;
+        w.yaw = c.yaw - h * 2.63 * c.hitSide;
+        w.lift = h * c.height + bounce;
+        w.air = c.air + bounce;
+      }
       if (!c.dead) {
+        c.wreck = null;
         c.respawns++;
         c.heat = 0;
         c.hot = false;
@@ -1397,6 +1426,7 @@ export class Race {
         }
         c.x = clamp(c.x, -5, 5);
         c.tail = c.tailRate = c.scrub = c.yaw = c.side = c.steer = 0;
+        this.placeRecovery(c);
         this.emit("respawn", { c });
       }
       return;
@@ -1731,9 +1761,51 @@ export class Race {
     this.message(tr("클린 추월　+25 NITRO"), 1.19);
     this.emit("overtake", { c: p, rival, side: sign(dx) });
   }
+  placeRecovery(c) {
+    // Search across the road only. Recovery must not change lap progress.
+    const f = this.track.at(c.s);
+    const edge = 8.9 + f.widthDelta - c.halfWidth;
+    const start = c.x;
+    const space = { ...c, halfWidth: c.halfWidth + 0.22, halfLength: 2.7 };
+    for (let i = 0; i <= 60; i++) {
+      const x = start + (i % 2 ? 1 : -1) * Math.ceil(i / 2) * 0.5;
+      if (x < -edge - min(0, f.works) || x > edge - max(0, f.works)) continue;
+      const blocked = this.vehicles.some((other) => {
+        if (
+          other === c ||
+          other.finish ||
+          other.flight?.miss ||
+          (other.spec && other.ghost)
+        )
+          return false;
+        const b = other.wreck || other;
+        return (
+          abs(b.air - c.air) < 1.46 &&
+          contactPlane(space, b, b.x - x, this.gap(c, b))
+        );
+      });
+      if (!blocked) {
+        c.x = x;
+        return;
+      }
+    }
+  }
   bump(a, b) {
+    if (a.finish || b.finish || a.flight?.miss || b.flight?.miss) return;
+    if (a.dead || b.dead) {
+      const car = a.dead ? b : a,
+        wreck = (a.dead ? a : b).wreck;
+      if (!wreck || car.dead || abs(car.air - wreck.air) > 1.46) return;
+      const dx = wreck.x - car.x;
+      const plane = contactPlane(car, wreck, dx, this.gap(car, wreck));
+      if (!plane) return;
+      separateObstacle(this.track, car, wreck, plane);
+      if (abs(wreck.side) < 5)
+        wreck.side = 8 * (abs(wreck.x) > 5 ? -sign(wreck.x) : sign(dx) || 1);
+      if (!car.id) this.touched = true;
+      return;
+    }
     if (abs(a.air - b.air) > 1.46) return;
-    if (a.finish || b.finish || a.ghost || b.ghost || a.dead || b.dead) return;
     const dz = this.gap(a, b),
       dx = b.x - a.x;
     const plane = contactPlane(a, b, dx, dz);
@@ -1744,6 +1816,8 @@ export class Race {
       dir,
       closing: rel,
     } = resolveContact(a, b, dx, dz, plane);
+    // Recovery protects both drivers from damage, not from displacement.
+    if (a.ghost || b.ghost) return;
     const key = a.id * 8 + b.id;
     if (rel < 1.9 || this.t < (this.contacts.get(key) || 0)) return;
     this.contacts.set(key, this.t + 0.55);

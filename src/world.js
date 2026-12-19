@@ -1,4 +1,10 @@
-import { suspension, strike, settleBody, wheelAngle } from "./motion.js";
+import {
+  cameraOcclusion,
+  suspension,
+  strike,
+  settleBody,
+  wheelAngle,
+} from "./motion.js";
 import { sunlight } from "./range-layout.js";
 import { bakeCourseLight, trackProbe } from "./reflections.js";
 import { trafficBody } from "./traffic.js";
@@ -670,11 +676,13 @@ export class World {
     for (const c of g.cars) {
       const obj = this.models[c.id],
         { wheels, shell, mats, parts } = obj.userData;
-      const a = track.at(c.s);
-      obj.position.copy(g.pos(c, 0));
+      const bodyPose = c.wreck || c;
+      const a = track.at(bodyPose.s);
+      obj.position.copy(track.point(bodyPose.s, bodyPose.x));
+      obj.position.y += c.air;
       obj.quaternion
         .copy(a.q)
-        .slerp(track.at(c.s + 1).q, c.s - Math.floor(c.s));
+        .slerp(track.at(bodyPose.s + 1).q, bodyPose.s - Math.floor(bodyPose.s));
       if (c.flight) obj.rotateX(c.flight.angle - Math.asin(a.f.y));
       obj.userData.contactShadow.visible = !c.flight;
       if (c.impactTime > 0)
@@ -682,13 +690,12 @@ export class World {
           a.u,
           -0.096 * Math.sin(c.impactTime * 15.708),
         );
-      obj.rotateY(-c.yaw);
-      const gap = g.gap(p, c);
+      obj.rotateY(-bodyPose.yaw);
+      const gap = g.gap(p, bodyPose);
       obj.visible = (!c.finish || c.runout < 9) && (!c.id || abs(gap) < 200);
       if (c.id) {
         const behind = look ? gap : -gap;
-        const fade =
-          clamp((behind - 1.5) / 2.4) * clamp((3.6 - abs(c.x - p.x)) / 1.6);
+        const fade = cameraOcclusion(behind, bodyPose.x - p.x, c.halfWidth);
         obj.userData.fade = Math.max(
           fade,
           c.finish ? clamp((c.runout - 8) * 1.15) : 0,
@@ -713,18 +720,14 @@ export class World {
         track.id === 3,
       );
       if (c.dead) {
-        const t = 2.25 - c.dead,
-          h = clamp(t / 1.18),
-          bounce = Math.abs(Math.sin(h * Math.PI * 1.95)) * (1 - h) * 2.32;
-        obj.position
-          .addScaledVector(a.u, h * c.height + bounce)
-          .addScaledVector(a.r, c.hitSide * h * 1.5);
-        obj.rotateY(h * 2.63 * c.hitSide);
-        obj.rotateZ(c.hitSide * h * Math.PI);
+        const t = 2.25 - c.dead;
+        obj.position.addScaledVector(a.u, bodyPose.lift);
+        obj.rotateZ(c.hitSide * bodyPose.roll * Math.PI);
         if (t > 0.42 && !obj.userData.secondary) {
           obj.userData.secondary = true;
           this.ordnance.event("impact", {
             rocket: true,
+            secondary: true,
             s: c.s,
             p: obj.position.clone().addScaledVector(a.u, 0.56),
           });
@@ -1067,7 +1070,7 @@ export class World {
       if (bit.age > 3.1) this.scene.remove(bit.part);
     }
     this.bits = this.bits.filter((b) => b.age <= 3.1);
-    this.ordnance.render(dt, this.models);
+    this.ordnance.render(dt, this.models, camera.position);
     this.wake.draw(dt);
     if (dt > 0)
       this.reflection.capture(g.pos(p, 1.37), this.gl.shadowMap.enabled, dt);

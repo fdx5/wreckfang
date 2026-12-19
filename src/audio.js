@@ -503,7 +503,10 @@ export class Audio {
         const pan = e.c.id
           ? Math.min(
               0.78,
-              Math.max(-0.78, (e.lateral || 0) * 0.1 - e.c.hitSide * 0.11),
+              Math.max(
+                -0.78,
+                (e.lateral || 0) * 0.1 - (e.c.hitSide || 0) * 0.11,
+              ),
             )
           : e.c.hitSide * 0.51;
         const level = e.c.id ? 0.93 / (1 + distance * 0.013) : 1;
@@ -635,43 +638,54 @@ export class Audio {
         break;
       }
       case "metal":
-        this.play("metal", 0.15, p);
+      case "damage": {
+        const side = e?.part === "left" ? -1 : e?.part === "right" ? 1 : 0;
+        const power = Math.min(1, (e?.amount || 5) / 32);
+        const pan = side * 0.68,
+          rate = p * (1.14 - 0.41 * power);
+        tap("metal", 0.19 + 0.37 * power, rate, 0, pan, 0.19 + power * 0.22);
+        tap("smash", 0.13 + 0.62 * power, rate * 0.81, 0.012, pan, 0.36);
+        if (side)
+          tap(
+            "rip",
+            0.12 + 0.21 * power,
+            rate * 1.24,
+            0.043,
+            pan * 0.89,
+            0.19 + 0.24 * power,
+          );
+        if (power > 0.29) {
+          tap("sub", 0.57 * power, 0.81, 0.019, pan * 0.33, 0.33);
+          tap("shards", 0.36 * power, p * 1.08, 0.094, -pan * 0.37, 0.41);
+        }
         break;
-      case "damage":
-        this.play("smash", 0.71, p * 0.78);
-        this.play("report", 0.36, 0.67);
-        this.play("metal", 0.48, 0.5);
-        this.play("blast", 0.24, 1.36);
-        if (this.buffers.wreck) this.play("wreck", 0.42, 0.98);
-        break;
+      }
       case "blast":
-        this.play(
-          "rupture",
-          0.87,
-          p * 0.81,
-          false,
-          this.ac.currentTime + 0.078,
+      case "detonate": {
+        const dist = e.dist || 0;
+        if (dist > 120) break;
+        const pan = Math.max(
+          -0.84,
+          Math.min(0.84, (e.lateral || 0) / Math.max(6, dist * 0.38)),
         );
-        this.play("slug", 0.72, 0.69);
-        this.play("shards", 0.6, 0.75, false, this.ac.currentTime + 0.277);
-        this.play("blast", 0.69, p);
-        if (this.buffers.sub) this.play("sub", 0.69, p);
-        if (this.buffers.wreck) this.play("wreck", 0.74, p * 0.89);
-        this.play("kick", 0.34);
+        const delay = dist / 343;
+        const level = 1 / (1 + 0.026 * dist);
+        const wreck = k === "blast";
+        const pitch =
+          p * (e.tanker ? 0.64 : e.kind === "shell" ? 0.78 : wreck ? 0.89 : 1);
+        const layer = (key, gain, rate, time, len, balance = pan) =>
+          tap(key, gain * level, pitch * rate, delay + time, balance, len);
+        layer(wreck ? "slug" : "blastwave", 0.84, 0.95, 0, 0.84);
+        layer(wreck ? "blast" : "boom", 0.79, 0.93, 0.017, 1.24);
+        layer("rupture", 0.66, 0.85, 0.078, 0.85);
+        layer("shards", 0.54, 0.91, 0.217, 0.62, -pan * 0.45);
+        if (wreck) {
+          layer("sub", 0.75, 0.92, 0.03, 0.92, pan * 0.26);
+          layer("wreck", 0.67, 0.91, 0.127, 1.26);
+          if (e.tanker) layer("boom", 0.72, 0.91, 0.31, 1.32);
+        }
         break;
-      case "detonate":
-        tap(
-          "blastwave",
-          0.78,
-          p * (e.kind === "shell" ? 0.64 : 0.92),
-          0,
-          0,
-          1.22,
-        );
-        tap("boom", 0.78, e.kind === "shell" ? 0.73 : 1.01, 0.017, 0, 0.94);
-        tap("rupture", 0.4, p * 0.96, 0.124, 0, 0.7);
-        tap("shards", 0.37, 0.79, 0.22, 0.4, 0.46);
-        break;
+      }
       case "boost":
         tap("vent", 0.59, 1.04, 0, 0, 0.46);
         tap("boom", 0.59, 1.43, 0, 0, 0.45);

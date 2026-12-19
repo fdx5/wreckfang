@@ -710,7 +710,12 @@ function event(name, e) {
     }
   }
   if (name === "wreck") {
-    audio.event("blast", { dist: Math.abs(game.gap(game.player, car)) });
+    audio.event("blast", {
+      dist: game.pos(game.player).distanceTo(game.pos(car)),
+      lateral: car.x - game.player.x,
+      kind: e.kind,
+      tanker: car.spec?.style === "tank",
+    });
     if (e.source === game.player)
       feedback(
         car.name + (e.rewarded ? "    " + tr("격파 부스트") : "    WRECKED"),
@@ -722,7 +727,14 @@ function event(name, e) {
     (e.rocket || e.kind === "shell") &&
     e.p.distanceTo(game.pos(game.player)) < 95
   )
-    audio.event("detonate", e);
+    audio.event("detonate", {
+      kind: e.kind,
+      dist: e.p.distanceTo(game.pos(game.player)),
+      lateral: e.p
+        .clone()
+        .sub(game.pos(game.player))
+        .dot(game.track.at(game.player.s).r),
+    });
   if (name === "respawn" && !car.id) audio.event("repair");
 }
 function start(id, cup) {

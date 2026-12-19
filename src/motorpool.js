@@ -1,4 +1,5 @@
 import * as T from "three";
+import { cameraOcclusion } from "./motion.js";
 import { builder } from "./coachbuilder.js";
 import { commercial } from "./commercial.js";
 import { passenger } from "./passenger.js";
@@ -265,11 +266,11 @@ export function motorPool(scene, race, assets, probe) {
       root.visible = opacity > 0;
       if (!root.visible) continue;
       pose(root, c);
-      const obstructs =
-        behind > 1.8 &&
-        behind < 11 + c.halfLength &&
-        Math.abs(player.x - c.x) < c.halfWidth + 1.14;
-      car.material.opacity = opacity * (obstructs ? 0.145 : 1);
+      const fade =
+        behind < 11 + c.halfLength
+          ? cameraOcclusion(behind, player.x - c.x, c.halfWidth, c.halfLength)
+          : 0;
+      car.material.opacity = opacity * (1 - 0.855 * fade);
       car.castShadow = range < 52 && opacity > 0.65;
       car.rotation.z = c.roll;
       shadow.material.opacity = opacity * 0.78;

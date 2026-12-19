@@ -140,6 +140,7 @@ function fly(g, c, dt, input) {
       c.ghost = 1.35;
       c.invalid = true;
       reset(c);
+      g.placeRecovery(c);
       g.emit("recover", { c });
     }
   }

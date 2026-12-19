@@ -352,6 +352,39 @@ export function buildCircuit(scene, track, sun, maxTextureSize) {
       `,
         );
   };
+  // Continuous tension cables with crimped mesh between them. The small
+  // repeating alpha map mip-filters to wire coverage at oblique angles.
+  const wire = texture(512, 512, (ctx) => {
+    for (const sign of [-1, 1]) {
+      for (let k = -512; k <= 1024; k += 64) {
+        ctx.beginPath();
+        ctx.moveTo(k, 0);
+        ctx.lineTo(k + sign * 512, 512);
+        ctx.strokeStyle = "#242932";
+        ctx.lineWidth = 3.1;
+        ctx.stroke();
+        ctx.strokeStyle = sign === 1 ? "#929994" : "#686c68";
+        ctx.lineWidth = 1.16;
+        ctx.stroke();
+      }
+    }
+    for (let y = 0; y <= 512; y += 256) {
+      ctx.fillStyle = "#242931";
+      ctx.fillRect(0, y - 3, 512, 6);
+      ctx.fillStyle = "#b3af9f";
+      ctx.fillRect(0, y - 2, 512, 1.5);
+    }
+  });
+  wire.wrapS = wire.wrapT = T.RepeatWrapping;
+  const meshWire = new T.MeshStandardMaterial({
+    map: wire,
+    transparent: true,
+    depthWrite: false,
+    side: T.DoubleSide,
+    metalness: 0.45,
+    roughness: 0.49,
+    forceSinglePass: true,
+  });
   const tunnelLight = new T.MeshBasicMaterial({
     vertexColors: true,
     side: T.DoubleSide,
@@ -1198,6 +1231,65 @@ export function buildCircuit(scene, track, sun, maxTextureSize) {
             slab(i, x + side * 0.17, 1.06, 0.14, 0.131, 0.156, 0xffad26);
           }
         } else {
+          // Bent catch fencing along the pit straight and the exposed
+          // shoulders of the industrial circuits. Open spans retain the view.
+          const pit = i < 116 || i >= track.length - 100;
+          const fenceSection = Math.floor(i / 48);
+          if (
+            !onSpan &&
+            !works &&
+            !dirt &&
+            (pit ||
+              (id < 3 &&
+                (fenceSection + side + id) % 4 === 0 &&
+                abs(k) < 0.009))
+          ) {
+            const wirePoint = (s, h, o) => p(s, x + side * (0.357 + o), h);
+            const section = [
+              [0.9, 0],
+              [2.52, 0],
+              [2.93, -0.276],
+            ];
+            for (let j = 0; j < 2; j++) {
+              const [a, q] = section[j],
+                [b, r] = section[j + 1];
+              quad(
+                meshWire,
+                wirePoint(i, a, q),
+                wirePoint(i + 1, a, q),
+                wirePoint(i + 1, b, r),
+                wirePoint(i, b, r),
+                [i, (a - 0.9) / 0.81, i + 1, (b - 0.9) / 0.81],
+              );
+              if (i % 4 === 0) {
+                for (const dir of [-1, 1]) {
+                  const l = dir * 0.04;
+                  quad(
+                    plain,
+                    wirePoint(i - 0.047, a, q + l),
+                    wirePoint(i + 0.047, a, q + l),
+                    wirePoint(i + 0.047, b, r + l),
+                    wirePoint(i - 0.047, b, r + l),
+                    undefined,
+                    0x4d5359,
+                  );
+                  quad(
+                    plain,
+                    wirePoint(i + l, a, q - 0.044),
+                    wirePoint(i + l, a, q + 0.044),
+                    wirePoint(i + l, b, r + 0.044),
+                    wirePoint(i + l, b, r - 0.044),
+                    undefined,
+                    0x686967,
+                  );
+                }
+              }
+            }
+            if (i % 4 === 0) {
+              slab(i, x + side * 0.357, 0.9, 0.154, 0.175, 0.159, 0x34373a);
+              slab(i, x + side * 0.357, 2.46, 0.108, 0.105, 0.141, 0x967053);
+            }
+          }
           // Cast barriers have a battered toe, a steep face and a bevel
           // catching the light. Recess the joint at each four-metre pour.
           const section = [
@@ -1980,7 +2072,8 @@ export function buildCircuit(scene, track, sun, maxTextureSize) {
       geo.setIndex(data.index);
       geo.computeVertexNormals();
       const mesh = new T.Mesh(geo, material);
-      mesh.receiveShadow = true;
+      if (material === meshWire) mesh.userData.skipProbe = true;
+      mesh.receiveShadow = material !== meshWire;
       mesh.castShadow =
         material === plain ||
         material === tank ||

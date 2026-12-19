@@ -279,6 +279,23 @@ export function roadSurface(track, macro, clock, maxTextureSize) {
  float wheelWear=printDepth*(.34+.45*treadShadow);
  diffuseColor.rgb*=1.-.53*printSlip*(1.-softRoad)-wheelWear*(.87+.26*grit)+.26*printRim;
  if(zone==3.)diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.053,.13,.21),.35*printDepth);
+ // Fractured tar around sealed transverse cuts. A fine band of exposed
+ // stone catches sunlight on either side of the recessed expansion gap.
+ float crossAA=clamp(.63*fwidth(s),.005,.28);
+ float ageBand=mod(s+2.1,37.);
+ float cut=ageBand-8.4+.019*x+.074*(field-.49)+.049*(grit-.18)+.009*sin(13.6*x);
+ float jointFade=closeUp*(1.-dirt)*(1.-smoothstep(.035,.185,crossAA));
+ float opening=(1.-smoothstep(.013,.023+crossAA,abs(cut)))*jointFade;
+ float brokenEdge=(1.-smoothstep(.009,.031+crossAA,abs(abs(cut)-.041)))*jointFade;
+ float saw=smoothstep(.02,.19,grit+.15*stones);
+ diffuseColor.rgb*=1.-opening*.84+brokenEdge*(saw*.53-.21);
+ // Rolled aggregate with a thin film of swept rubber beside the centreline.
+ float milling=smoothstep(.082,.19,stones+.17*grit)*closeUp*(1.-puddle)*(1.-dirt);
+ float glintMask=detailMask*smoothstep(.13,.36,pavement.g*grit*3.2+.18*stones);
+ diffuseColor.rgb*=1.+milling*(.39*glintMask-.116*trackWeight);
+ // The wheel grooves break up reflected sky and cut through surface water.
+ if(zone==2.)puddle*=1.-.46*printSlip-.17*contactBed;
+ if(zone==3.)puddle=clamp(puddle+.15*printDepth-.11*printRim,0.,1.);
  float section=mod(s,610.);
  float roof=step(.52,climate)*smoothstep(604.,615.,s)*(1.-smoothstep(2410.,2440.,s));
  float shade=roof*smoothstep(0.,9.,section)*(1.-smoothstep(63.,72.,section));
@@ -294,6 +311,7 @@ export function roadSurface(track, macro, clock, maxTextureSize) {
  if(zone==3.)roughnessFactor=mix(.55,.23+.65*frost,dirt);
  roughnessFactor=clamp(roughnessFactor+.08*marbles*(1.-dirt)-.082*contactBed+.054*gritLip*dirt,.19,.98);
  roughnessFactor=mix(roughnessFactor,.125,puddle);
+ roughnessFactor+=.16*brokenEdge-.12*opening+milling*(.063-.19*glintMask);
  roughnessFactor=clamp(roughnessFactor-.17*printDepth+.096*printRim+.117*printSlip,.095,.97);
  `,
         )
@@ -329,6 +347,7 @@ export function roadSurface(track, macro, clock, maxTextureSize) {
    float amplitude=(1.-age)*smoothstep(.33,.72,puddle)*closeUp;
    mixedN.xy+=delta*(.83*amplitude)*(1.-smoothstep(.009,.055,ring));
  }
+ mixedN.y+=sign(cut)*(.67*opening-.31*brokenEdge);
  mixedN.x+=.053*x/8.-.037*shoulder*sign(x);
  mixedN.x-=crossGroove*printDepth*.69;
  mixedN.y+=treadShadow*printDepth*(lug-.11)*1.47;

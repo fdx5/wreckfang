@@ -1,3 +1,4 @@
+import { fireballs } from "./fireball.js";
 import { blastMarks } from "./scorch.js";
 import { combustion } from "./combustion.js";
 import * as T from "three";
@@ -6,43 +7,6 @@ const V = T.Vector3,
   rand = Math.random;
 const axis = new V(0, 0, 1),
   temp = new T.Object3D();
-const flameVertex = `
- uniform float life;
- uniform float seed;
- varying vec3 coord;
- varying vec3 norm;
- void main(){
- coord=position;
- norm=normalMatrix*normal;
- vec3 p=position*vec3(8.,6.,9.)+vec3(seed,-life*7.,0.);
- float r=1.+.115*sin(p.x)*cos(p.y+p.z)+.086*sin(p.z*1.69-p.y)*cos(p.x*2.4);
- gl_Position=projectionMatrix*modelViewMatrix*vec4(position*r,1.);
- }`;
-const flameFragment = `
- uniform float life;
- uniform float seed;
- varying vec3 coord;
- varying vec3 norm;
- float hash(vec3 p){
- p=fract(p*.1031);p+=dot(p,p.yzx+33.33);return fract((p.x+p.y)*p.z);
- }
- float noise(vec3 p){
- vec3 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);
- vec2 a=vec2(1.,0.);
- return mix(mix(mix(hash(i),hash(i+a.xyy),f.x),mix(hash(i+a.yxy),hash(i+a.xxy),f.x),f.y),
- mix(mix(hash(i+a.yyx),hash(i+a.xyx),f.x),mix(hash(i+a.yxx),hash(i+a.xxx),f.x),f.y),f.z);
- }
- void main(){
- vec3 p=coord*3.+vec3(seed,-life*4.,0.);
- float n=noise(p)*.48+noise(p*2.)*.25+noise(p*4.)*.16+noise(p*8.)*.09+noise(p*16.)*.04;
- float edge=smoothstep(.35,1.14,abs(normalize(norm).z)+n*.88-.26);
- float heat=clamp(n*1.55+.35-life*1.65,0.,1.);
- vec3 col=mix(vec3(.039,.029,.025),vec3(.83,.075,.002),smoothstep(.24,.52,heat));
- col=mix(col,vec3(2.02,.357,.013),smoothstep(.49,.78,heat));
- col=mix(col,vec3(3.21,1.68,.406),smoothstep(.78,.99,heat));
- gl_FragColor=vec4(col,edge*smoothstep(.28,.55,n)*(1.-smoothstep(.54,1.,life)));
- #include <colorspace_fragment>
- }`;
 export class Ordnance {
   constructor(scene, race, wake) {
     this.mark = blastMarks(scene, race.track);
@@ -124,20 +88,7 @@ export class Ordnance {
       new T.MeshStandardMaterial({ metalness: 0.72, roughness: 0.39 }),
       400,
     );
-    this.fires = Array.from({ length: 52 }, () => {
-      const mat = new T.ShaderMaterial({
-        vertexShader: flameVertex,
-        fragmentShader: flameFragment,
-        uniforms: { life: { value: 0 }, seed: { value: rand() * 60 } },
-        transparent: true,
-        depthWrite: false,
-      });
-      const m = new T.Mesh(new T.SphereGeometry(1, 31, 21), mat);
-      m.visible = false;
-      scene.add(m);
-      return m;
-    });
-    this.count = 0;
+    this.fires = fireballs(this.pool);
     this.flare = new T.PointLight(0xff8b29, 0, 9, 1.75);
     scene.add(this.flare);
   }
@@ -155,15 +106,14 @@ export class Ordnance {
       });
   }
   flame(p, size, forward, v) {
-    const m = this.fires[this.count++ % this.fires.length];
-    m.userData = {
+    this.fires.emit({
       p,
       dir: new V(0, 1.23, 0),
       size,
       age: 0,
       duration: 0.21,
       flow: forward.clone().multiplyScalar(v * 0.84),
-    };
+    });
   }
   event(name, e) {
     this.jet.event(name, e);
@@ -204,24 +154,108 @@ export class Ordnance {
     } else if (name === "wreck" || name === "impact" || name === "hit") {
       const big = name === "wreck",
         fire = big || e.rocket || e.kind === "shell";
-      const pos =
-        e.impact ||
-        e.p ||
-        this.race.track.point(
-          e.c.s + (e.part === "rear" ? -2.21 : e.part === "front" ? 2.21 : 0),
-          e.c.x + (e.part === "left" ? -1 : e.part === "right" ? 1 : 0),
-          big ? 0.88 : 0.58,
-        );
       const s = e.c?.s ?? e.s,
         frame = this.track.at(s);
+      const pos = e.impact || e.p || this.race.pos(e.c, big ? 0.88 : 0.57);
+      const energy = clamp((e.amount || 0) / 31, 0.17, 1);
+      if (!big && !e.impact && e.c) {
+        // Locate the point on the rotated bumper or door, including trucks.
+        const x =
+          (e.part === "left" ? -1 : e.part === "right" ? 1 : 0) * e.c.halfWidth;
+        const z =
+          (e.part === "rear" ? -1 : e.part === "front" ? 1 : 0) *
+          (e.c.halfLength ?? 2.325);
+        const cos = Math.cos(e.c.yaw),
+          sin = Math.sin(e.c.yaw);
+        pos
+          .addScaledVector(frame.r, x * cos + z * sin)
+          .addScaledVector(frame.f, z * cos - x * sin);
+      }
+      if (name === "hit" && e.kind === "contact") {
+        // A single fan shared by the two hit events. Scrapes throw hot
+        // filings back along the body. Bumper hits scatter across the road.
+        if (e.source && e.source.id < e.c.id && !e.c.dead) return;
+        const lateral = e.part === "left" || e.part === "right";
+        const axis = lateral ? frame.f : frame.r;
+        const travel = (e.c.v + (e.source?.v || 0)) * 0.36;
+        for (let i = 0; i < 7 + energy * 28; i++) {
+          const v = frame.f
+            .clone()
+            .multiplyScalar(travel)
+            .addScaledVector(
+              axis,
+              (lateral ? -rand() : rand() - 0.5) * (14 + 21 * energy),
+            )
+            .addScaledVector(frame.u, rand() * (2 + 7 * energy))
+            .addScaledVector(frame.r, rand() * 4 - 2);
+          this.chip(
+            pos,
+            v,
+            s,
+            i % 7 === 0 ? "steel" : "spark",
+            0.12 + rand() * (0.19 + 0.32 * energy),
+          );
+        }
+        this.wake.puff(
+          pos.clone(),
+          frame.f.clone().multiplyScalar(travel * 0.55),
+          0.58 + energy,
+          0.32,
+          this.track.id === 2 ? 0xb1c0c7 : 0x9f9185,
+          0.31,
+        );
+        this.chip(
+          pos,
+          frame.f.clone().multiplyScalar(travel),
+          s,
+          "hit",
+          0.053 + 0.07 * energy,
+          0xffad50,
+        );
+        return;
+      }
       if (fire) {
-        const size = big ? 3.13 : 2.01;
-        this.blasts.push({ p: pos.clone(), t: 0, size, u: frame.u });
-        this.mark(pos, s, big ? 3.86 : 2.1);
+        // A punctured tank vents vertically. Shells burst low and fast,
+        // rockets throw a forward cone and electrical kills flash blue first.
+        const tank = e.c?.spec?.style === "tank";
+        const arc = ["pulse", "rail", "laser"].includes(e.kind);
+        const shell = e.kind === "shell";
+        const size =
+          (tank
+            ? 3.64
+            : big
+              ? 2.84
+              : e.secondary
+                ? 1.43
+                : shell
+                  ? 1.76
+                  : 2.08) *
+          (0.92 + 0.16 * rand());
+        const phase = rand() * Math.PI * 2;
+        const duration = tank
+          ? 1.48
+          : big
+            ? 1.02
+            : shell
+              ? 0.49
+              : e.secondary
+                ? 0.56
+                : 0.78;
+        const blastColor = arc
+          ? new T.Color(0.37, 1.45, 4)
+          : new T.Color(4, 1.52, 0.32);
+        this.blasts.push({
+          p: pos.clone(),
+          t: 0,
+          size,
+          u: frame.u,
+          color: blastColor,
+        });
+        this.mark(pos, s, size * 1.16);
         // Outward pressure displaces road dust. Large, hot fragments leave
         // separate trails instead of inflating the central fireball.
         for (let j = 0; j < (big ? 23 : 13); j++) {
-          const a = j * 2.4;
+          const a = phase + j * 2.4;
           const dir = frame.r
             .clone()
             .multiplyScalar(Math.cos(a))
@@ -238,7 +272,13 @@ export class Ordnance {
               .addScaledVector(frame.u, 0.39 + rand()),
             1.16 + rand() * 1.29,
             0.37,
-            frame.dirt ? 0xae7952 : 0x6a6259,
+            this.track.id === 3
+              ? 0xc0d4e3
+              : this.track.id === 2
+                ? 0x97adbf
+                : frame.dirt
+                  ? 0xae7952
+                  : 0x6a6259,
             0.49 + rand() * 0.35,
           );
         }
@@ -265,16 +305,33 @@ export class Ordnance {
             0.74 + rand() * 1.32,
           );
         }
-        for (let j = 0; j < (big ? 11 : 5); j++) {
-          const obj = this.fires[this.count++ % this.fires.length];
-          obj.userData = {
+        const count = tank ? 12 : big ? 9 : e.secondary ? 4 : 6;
+        for (let j = 0; j < count; j++) {
+          const angle = phase + j * 2.4;
+          const radial = j === 0 ? 0.04 : 0.39 + rand() * 0.64;
+          const dir = frame.r
+            .clone()
+            .multiplyScalar(Math.cos(angle) * radial)
+            .addScaledVector(frame.f, Math.sin(angle) * radial)
+            .addScaledVector(
+              frame.u,
+              tank
+                ? 0.6 + rand() * 1.27
+                : shell
+                  ? 0.09 + rand() * 0.31
+                  : rand() * 0.97,
+            );
+          if (e.d) dir.addScaledVector(e.d, 0.32);
+          this.fires.emit({
             p: pos.clone(),
-            dir: new V(rand() * 2 - 1, rand() * 1.36, rand() * 2 - 1),
-            drift: frame.f.clone().multiplyScalar((e.c?.v || 0) * 0.48),
-            size: size * (0.49 + rand() * 0.51),
-            age: -rand() * 0.168,
-            duration: 0.51 + rand() * 0.67,
-          };
+            dir,
+            drift: frame.f.clone().multiplyScalar((e.c?.v || 0) * 0.47),
+            size: size * (j === 0 ? 0.93 : 0.42 + rand() * 0.49),
+            age: -j * (tank ? 0.036 : 0.017),
+            duration: duration * (0.82 + 0.39 * rand()),
+            rise: tank ? 1.4 : shell ? 0.68 : 1,
+            arc: arc && j < 4 ? 1 : 0,
+          });
         }
       }
       if (!fire && e.impact) {
@@ -295,9 +352,14 @@ export class Ordnance {
               0.41 + 0.53 * rand(),
             );
           }
+        const outward = pos
+          .clone()
+          .sub(this.race.pos(e.c, e.c.height * 0.46))
+          .normalize();
         const dir = frame.f
           .clone()
           .multiplyScalar((e.c.v || 0) * 0.72)
+          .addScaledVector(outward, 4.6 * energy)
           .addScaledVector(frame.u, 2);
         this.wake.puff(pos.clone(), dir, 0.89, 0.63, 0x82786c, 0.42);
         this.chip(
@@ -316,10 +378,12 @@ export class Ordnance {
               .clone()
               .addScaledVector(frame.r, rand() * 31 - 15)
               .addScaledVector(frame.u, rand() * 13)
-              .addScaledVector(frame.f, -rand() * 17),
+              .addScaledVector(frame.f, -rand() * 17)
+              .addScaledVector(outward, 7 + 12 * energy),
             s,
             "spark",
             0.18 + rand() * 0.18,
+            { laser: 0x6fe3ff, rail: 0xc690ff, pulse: 0x4affcf }[e.kind],
           );
       }
       for (
@@ -343,7 +407,7 @@ export class Ordnance {
       }
     }
   }
-  render(dt, models) {
+  render(dt, models, eye) {
     this.jet.render(dt, models);
     this.flare.intensity *= Math.exp(-dt * 33);
     const bright = this.bright,
@@ -380,13 +444,13 @@ export class Ordnance {
       );
       if (t < 0.32)
         stamp(
-          bright,
+          this.aura,
           b.p,
           b.u,
-          r * 0.78,
-          r * 0.78,
-          r * 0.93,
-          new T.Color(4, 1.42, 0.193).multiplyScalar(1 - t / 0.32),
+          r * 1.35,
+          r * 1.35,
+          r * 1.13,
+          b.color.clone().multiplyScalar(1 - t / 0.32),
         );
       return true;
     });
@@ -667,7 +731,12 @@ export class Ordnance {
           0.028 * (1 - t),
           0.028 * (1 - t),
           Math.min(0.72, b.v.length() * 0.025),
-          t < 0.31 ? new T.Color(3.2, 1.43, 0.24) : 0xff6109,
+          b.tint ||
+            (t < 0.23
+              ? new T.Color(4.1, 2.15, 0.71)
+              : t < 0.61
+                ? 0xff8016
+                : 0xd73705),
         );
       } else {
         const size = b.type === "brass" ? 0.035 : 0.085;
@@ -694,29 +763,6 @@ export class Ordnance {
       m.instanceMatrix.needsUpdate = true;
       if (m.instanceColor) m.instanceColor.needsUpdate = true;
     }
-    for (const m of this.fires) {
-      const fx = m.userData;
-      if (!fx.p) continue;
-      fx.age += dt;
-      const t = fx.age / fx.duration;
-      m.visible = t > 0 && t < 1;
-      m.renderOrder = 1;
-      if (!m.visible) continue;
-      m.material.uniforms.life.value = t;
-      m.position
-        .copy(fx.p)
-        .addScaledVector(fx.dir, fx.size * Math.sqrt(t) * 1.37);
-      if (fx.drift) m.position.addScaledVector(fx.drift, t * (1 - t * 0.43));
-      if (fx.flow) m.position.addScaledVector(fx.flow, fx.age);
-      m.position.y += t * t * (fx.flow ? 0.04 : 1.63);
-      const size = fx.size * (0.23 + Math.sqrt(t));
-      if (fx.flow) m.scale.setScalar(size);
-      else
-        m.scale.set(
-          size * (1.24 - 0.31 * t),
-          size * (0.64 + 0.79 * t),
-          size * (1.1 - 0.15 * t),
-        );
-    }
+    this.fires.draw(dt, eye);
   }
 }

@@ -36,6 +36,43 @@ export function contactPlane(a, b, dx, dz) {
   return { nx, nz, depth };
 }
 
+// The damage timer only suppresses repeated hits. Resolve penetration
+// every physics tick, including after a kill while the wreck is visible.
+// A racer must never gain lap distance from a position correction.
+export function separateObstacle(track, a, b, plane) {
+  const { nx, nz, depth } = plane;
+  if (Math.abs(nx) <= Math.abs(nz)) {
+    b.s += (depth + 0.002) / nz;
+    if (b.spec) b.s = (b.s + track.length) % track.length;
+    return;
+  }
+  const dx = (depth + 0.002) / nx;
+  const f = track.at(b.s);
+  const old = b.x;
+  b.x = Math.min(
+    Math.max(
+      old + dx * (b.dead ? 1 : 0.52),
+      -9.2 - f.widthDelta - Math.min(0, f.works) + b.halfWidth,
+    ),
+    9.2 + f.widthDelta - Math.max(0, f.works) - b.halfWidth,
+  );
+  a.x -= dx - (b.x - old);
+}
+
+// Limit cutaway to the camera corridor. A car alongside the player
+// should stay solid even when its centre is just behind the rear axle.
+export function cameraOcclusion(behind, dx, halfWidth, length = halfLength) {
+  const rise = Math.max(
+    0,
+    Math.min(1, (behind - Math.min(3, length + 0.2)) / 1.7),
+  );
+  const across = Math.max(
+    0,
+    Math.min(1, (halfWidth + 0.88 - Math.abs(dx)) / 0.88),
+  );
+  return rise * across;
+}
+
 export function resolveContact(a, b, dx, dz, plane) {
   const { nx, nz, depth } = plane;
   const lateral = Math.abs(nx) > Math.abs(nz);

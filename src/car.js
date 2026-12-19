@@ -834,7 +834,14 @@ export function vehicle(
           float rib=4.*strand*(1.-strand);
           float weave=(rib-.64)*visibility*graphite;
           float polished=(1.-graphite)*smoothstep(.14,.33,diffuseColor.g);
-          diffuseColor.rgb*=1.+weave*.39;
+          // Crossed fibres flash alternately under the sky. Anodised
+          // collars pick up a thin blue to straw heat band near the outlets.
+          float grain=sin(uvTwill.y*628.+.7*sin(uvTwill.x*45.));
+          float satin=(1.-smoothstep(.004,.018,fwidth(uvTwill.y)))*grain;
+          float band=sin(panel.z*43.+panel.x*7.);
+          float titanium=smoothstep(2.19,2.38,panel.z)*(1.-smoothstep(.29,.52,panel.y))*(1.-graphite);
+          diffuseColor.rgb*=1.+weave*.56+.12*polished*satin;
+          diffuseColor.rgb*=mix(vec3(1.),mix(vec3(.49,.72,1.19),vec3(1.16,.89,.58),.5+.5*band),titanium);
           roughnessFactor=clamp(roughnessFactor-.132*polished-.11*weave,.17,.56);
         `,
         )
@@ -859,7 +866,10 @@ export function vehicle(
       // panels with different local pivots. Round the painted shoulder.
       float roll=smoothstep(.58,1.08,abs(skin.x));
       float belt=smoothstep(.64,.98,skin.y)*(1.-smoothstep(1.04,1.27,skin.y));
-      vWorldCurve=mat3(modelMatrix)*vec3(skin.x*(.069+.117*roll*belt),.033*roll*belt,skin.z*.034);`,
+      float haunch=smoothstep(.68,1.83,skin.z)*smoothstep(.53,.98,abs(skin.x));
+      float bend=sin(clamp((skin.y-.85)*18.,-3.14,3.14));
+      vec3 crease=vec3(sign(skin.x)*.042,bend*.092,.027)*haunch;
+      vWorldCurve=mat3(modelMatrix)*(vec3(skin.x*(.069+.117*roll*belt),.033*roll*belt,skin.z*.034)+crease);`,
         );
       shader.fragmentShader =
         "varying vec3 vWorldCurve;\n" + shader.fragmentShader;

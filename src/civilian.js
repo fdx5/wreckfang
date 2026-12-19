@@ -1,4 +1,4 @@
-import { contactPlane } from "./motion.js";
+import { contactPlane, separateObstacle } from "./motion.js";
 
 // Dimensions in metres. Last two columns locate the roof ends along the
 // wheelbase as fractions of the full length, measured from the nose.
@@ -108,7 +108,7 @@ export function createTraffic(race, unreinforcedHP) {
       air: 0,
       yaw: dir < 0 ? Math.PI : 0,
       alpha,
-      ghost: alpha < 1,
+      ghost: alpha === 0,
       dead: 0,
       jam: 0,
       shield: 0,
@@ -150,7 +150,7 @@ export function trafficHit(race, c, amount, part, source, impact, kind) {
         2 * wreckSeconds,
         source.wreckBoost + wreckSeconds,
       );
-    race.emit("wreck", { c, source, rewarded });
+    race.emit("wreck", { c, source, rewarded, kind });
   }
 }
 
@@ -161,6 +161,7 @@ function move(race, c, dt) {
   c.jam = max(0, c.jam - dt);
   if (c.dead) {
     c.v *= Math.exp(-3 * dt);
+    c.side *= Math.exp(-4.5 * dt);
     c.dead = max(0, c.dead - dt);
     if (!c.dead) {
       // Follow the queue invisibly until there is room to return to play.
@@ -201,7 +202,15 @@ function move(race, c, dt) {
   c.roll +=
     (bound(frame.k * c.v * c.v * 0.0018, -0.06, 0.06) * c.dir - c.roll) *
     min(1, dt * 6);
-  c.alpha = visibility(track, c.s);
+  // Never fade a vehicle in on top of a racer. Once visible it remains
+  // solid throughout the approach fade, even at partial opacity.
+  const alpha = visibility(track, c.s);
+  c.alpha =
+    c.ghost &&
+    alpha > 0 &&
+    race.cars.some((a) => !a.finish && abs(race.gap(a, c)) < (a.id ? 12 : 36))
+      ? 0
+      : alpha;
   if (c.rejoining) {
     if (race.cars.some((a) => abs(race.gap(a, c)) < (a.id ? 45 : 225)))
       c.alpha = 0;
@@ -210,7 +219,7 @@ function move(race, c, dt) {
       c.hp = c.maxHP;
     }
   }
-  c.ghost = c.alpha < 1;
+  c.ghost = c.alpha === 0;
 }
 
 // Steering response from the time to contact, including oncoming vehicles.
@@ -233,22 +242,25 @@ export function avoidTraffic(race, car, lane) {
 export function stepTraffic(race, dt) {
   for (const c of race.traffic) move(race, c, dt);
   for (const a of race.cars) {
-    if (a.finish || a.dead || a.ghost || a.flight) continue;
+    if (a.finish || a.dead || a.flight) continue;
     for (const b of race.traffic) {
-      if (b.dead || b.ghost) continue;
+      if (b.ghost) continue;
       const dz = race.gap(a, b);
       if (abs(dz) > b.halfLength + 3) continue;
       const dx = b.x - a.x;
       const plane = contactPlane(a, b, dx, dz);
       if (!plane) continue;
       if (!a.id) race.touched = true;
-      const { nx, nz, depth } = plane;
+      const { nx, nz } = plane;
       const closing = (a.v - b.v) * nz + (a.side - b.side) * nx;
       const lateral = abs(nx) > abs(nz);
       const side = lateral ? sign(nx) : sign(dx) || -b.dir;
-      if (lateral) {
-        a.x -= side * depth * 0.52;
-        b.x += side * depth * 0.52;
+      separateObstacle(race.track, a, b, plane);
+      if (b.dead) {
+        // Sweep the wreck aside while preserving the successful ram's boost.
+        if (!lateral && abs(b.side) < 5)
+          b.side = (abs(b.x) > 5 ? -sign(b.x) : side) * 8;
+        continue;
       }
       const key = a.id + ":" + b.id;
       if (closing < 1.5 || race.t < (race.contacts.get(key) || 0)) continue;
@@ -261,6 +273,7 @@ export function stepTraffic(race, dt) {
       b.side += (side * kick * 1.45) / b.mass;
       b.v *= lateral ? 0.92 : 0.46;
       a.invalid = true;
+      if (a.ghost) continue;
       const damage = min(39, max(2, Math.round(closing * 0.62)));
       const part = lateral
         ? side > 0

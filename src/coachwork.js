@@ -611,6 +611,83 @@ export function coachwork(kit, id, tools) {
       for (const side of sides)
         box(black, side * 0.953, H, 2.268, 0.038, 0.221, 0.079, 0.018);
 
+      // Fold the bumper around a recessed, full-width cooling aperture.
+      // The corner blades and side ducts follow the pressed outer skin.
+      const band = (u, v) => {
+        const side = abs(u),
+          corner = side ** 4;
+        const lip = 0.029 * cos(PI * v) + 0.021 * sin(PI * v);
+        return [
+          u * (1.017 - 0.041 * v * v),
+          H -
+            0.13 -
+            0.082 * v -
+            0.029 * corner +
+            0.026 * hill(side - 0.77, 0.155),
+          2.344 + lip - 0.071 * corner - 0.041 * hill(side - 0.63, 0.14),
+        ];
+      };
+      patch(34, 5, (u, v) => band(2 * u - 1, v), body, "paint");
+      line((u) => band(u * 2 - 1, 0), 0.009, 0x4e5256, "trim", 28);
+      const throat = (u, v) => [
+        u * (0.647 - 0.12 * v),
+        mix(H - 0.206, floor + 0.082, v) + 0.024 * u * u,
+        2.342 - 0.019 * v - 0.038 * u * u,
+      ];
+      patch(18, 3, (u, v) => throat(u * 2 - 1, v), 0x080a0e, "trim");
+      for (const sign of sides) {
+        line((v) => throat(sign, v), 0.021, carbon, "trim", 7);
+        const vent = (u, v) => [
+          sign * (0.819 + 0.142 * u + 0.041 * v),
+          H - 0.159 - (H - floor - 0.246) * v - 0.017 * u,
+          2.347 - 0.071 * u - 0.035 * v,
+        ];
+        patch(9, 3, (u, v) => vent(2 * u - 1, v), black, "trim");
+        line((t) => vent(1, t), 0.025, body, "paint", 8);
+        for (let j = 1; j <= 3; j++) {
+          patch(
+            7,
+            2,
+            (u, v) => {
+              const p = vent(u * 1.85 - 0.93, j / 4 + 0.045 * v);
+              p[2] += 0.009 + 0.024 * v;
+              return p;
+            },
+            0x505158,
+            "trim",
+          );
+        }
+      }
+      if (!id) {
+        // A stamped cooling grid casts dark lines against the recess.
+        for (let j = -12; j <= 12; j++) {
+          const u = j / 13;
+          patch(
+            1,
+            3,
+            (s, v) => {
+              const p = throat(u + 0.01 * (s - 0.5), v);
+              p[2] += 0.012;
+              return p;
+            },
+            0x535355,
+            "trim",
+          );
+        }
+        for (let j = 1; j < 5; j++) {
+          patch(
+            12,
+            1,
+            (s, v) => {
+              const p = throat(s * 2 - 1, (j + 0.19 * v) / 5);
+              p[2] += 0.009;
+              return p;
+            },
+            0x414347,
+            "trim",
+          );
+        }
+      }
       // Diffuser rises behind the rear axle and flares towards the pipes.
       // A rolled rim and tapered fences replace the rectangular comb.
       const ramp = (u, v) => [
@@ -745,7 +822,27 @@ export function coachwork(kit, id, tools) {
         0.031,
         carbon,
       );
-    box(carbon, s * 1.007, h, z, 0.033, 0.153, 0.343, 0.013, "trim", -0.14);
+    // Swept end plates, undercut behind the wing mounts.
+    const plate = (u, v, k) => [
+      s * (1.002 + 0.019 * v + 0.012 * k),
+      h +
+        0.098 * (v * 2 - 1) +
+        0.047 * (u - 0.5) +
+        0.028 * (1 - v) * sin(PI * u),
+      z - 0.208 + 0.385 * u + 0.051 * v,
+    ];
+    for (const k of sides)
+      patch(8, 3, (u, v) => plate(u, v, k), carbon, "trim");
+    for (const edge of [0, 1]) {
+      patch(
+        8,
+        1,
+        (u, v) => plate(u, edge, v * 2 - 1),
+        edge ? body : carbon,
+        edge ? "paint" : "trim",
+      );
+      patch(3, 1, (u, v) => plate(edge, u, v * 2 - 1), 0x53575b, "trim");
+    }
   }
   // Closed wing profile with a round leading edge and a thin trailing edge.
   const foil = (t, v, side) => {
@@ -844,7 +941,7 @@ export function coachwork(kit, id, tools) {
   part("wing", 0, h, z);
   // Roll the front and rear corners around the lamps. Transform normals with
   // the inverse transpose so the clear coat follows the continuously bent skin.
-  const amount = truck ? 0.066 : hatch ? 0.118 : 0.169;
+  const amount = truck ? 0.077 : hatch ? 0.134 : 0.186;
   shell.traverse((m) => {
     if (!m.isMesh || !m.geometry.attributes.skin) return;
     const { skin, normal, position } = m.geometry.attributes;
