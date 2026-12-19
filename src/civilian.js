@@ -50,6 +50,8 @@ export const fleet = [
 
 const { abs, min, max, sign } = Math;
 const bound = (n, a, b) => min(b, max(a, n));
+const trafficCount = 18;
+const wreckSeconds = 1.5;
 
 function laneX(c, frame) {
   const width = 9.3 + frame.widthDelta - abs(frame.works) * 0.5;
@@ -72,7 +74,7 @@ export function createTraffic(race) {
   const { track, player } = race;
   const seed = race.random();
   const offset = Math.floor(seed * fleet.length);
-  const cars = fleet.map((_, i) => {
+  const cars = Array.from({ length: trafficCount }, (_, i) => {
     const spec = fleet[(offset + i * 7) % fleet.length];
     const dir = i % 2 ? -1 : 1;
     const outer = !!(i & 2);
@@ -80,9 +82,9 @@ export function createTraffic(race) {
       119 +
       ((track.length - 270) *
         (i + 0.5 + 0.29 * Math.sin(i * 83 + track.id + seed * 6.28))) /
-        fleet.length;
+        trafficCount;
     const top = player.top * 0.5,
-      maxHP = player.maxHP * 0.5;
+      maxHP = player.maxHP * 0.25;
     const cruise = top * (outer ? 0.67 : 0.89);
     const alpha = visibility(track, s);
     const c = {
@@ -137,7 +139,18 @@ export function trafficHit(race, c, amount, part, source, impact, kind) {
   if (!c.hp) {
     c.dead = 2.4;
     c.v *= 0.25;
-    race.emit("wreck", { c, source });
+    // Credit only the driver who landed the final hit, including splash damage.
+    const rewarded =
+      !!source &&
+      race.cars[source.id] === source &&
+      !source.dead &&
+      !source.finish;
+    if (rewarded)
+      source.wreckBoost = min(
+        2 * wreckSeconds,
+        source.wreckBoost + wreckSeconds,
+      );
+    race.emit("wreck", { c, source, rewarded });
   }
 }
 
@@ -246,10 +259,6 @@ export function stepTraffic(race, dt) {
       a.side -= (side * kick) / a.mass;
       a.tailRate += side * kick * 0.12;
       b.side += (side * kick * 1.45) / b.mass;
-      a.v = max(
-        0,
-        a.v - min(a.v * 0.53, (max(0, nz) * closing * 0.34 * b.mass) / a.mass),
-      );
       b.v *= lateral ? 0.92 : 0.46;
       a.invalid = true;
       const damage = min(39, max(2, Math.round(closing * 0.62)));
@@ -279,6 +288,10 @@ export function stepTraffic(race, dt) {
         other,
         a,
       );
+      // A successful ram still costs HP and deflects the racer, but keeps
+      // forward momentum so the reward accelerates out of the impact.
+      if (!b.dead || a.dead)
+        a.v -= min(a.v * 0.53, (max(0, nz) * closing * 0.34 * b.mass) / a.mass);
       if (a.dead) break;
     }
   }

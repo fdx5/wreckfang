@@ -499,6 +499,7 @@ function driver(i, kit, random) {
     throttle: 0,
     charge: 0,
     kick: 0,
+    wreckBoost: 0,
     gear: 1,
     shift: 0,
     hitSide: 0,
@@ -882,6 +883,7 @@ export class Race {
       if (source && !source.spec) source.destroyed++;
       c.invalid = true;
       c.dead = 2.25;
+      c.wreckBoost = 0;
       c.v *= 0.32;
       c.side = 0;
       c.turbo = false;
@@ -1399,7 +1401,15 @@ export class Race {
       }
       if (!c.ignite) c.smolder = 0;
     }
-    for (const key of ["guard", "deflect", "jam", "kick", "shift", "surge"])
+    for (const key of [
+      "guard",
+      "deflect",
+      "jam",
+      "kick",
+      "shift",
+      "surge",
+      "wreckBoost",
+    ])
       c[key] = max(0, c[key] - dt);
     if (!c.guard) c.shield = 0;
     c.ghost = max(0, c.ghost - dt);
@@ -1473,21 +1483,26 @@ export class Race {
         this.gap(c, a) < 25,
     );
     c.draft = draft;
+    const freeBoost = c.kick > 0 || c.wreckBoost > 0;
     const boost =
       !c.jam &&
-      (c.kick > 0 || (!!control.boost && (!c.id || c.boost > 0))) &&
-      c.v > 9 &&
+      (freeBoost || (!!control.boost && (!c.id || c.boost > 0))) &&
+      (c.v > 9 || c.wreckBoost > 0) &&
       !c.braking;
     if (boost && !c.turbo) this.emit("boost", { c });
     c.turbo = boost;
     c.boost = clamp(
       c.boost +
-        dt * (boost ? (c.kick ? 0 : -32) : c.drift ? 14 : draft ? 11 : 2.2),
+        dt * (boost ? (freeBoost ? 0 : -32) : c.drift ? 14 : draft ? 11 : 2.2),
       0,
       100,
     );
     // Emptying the reserve eases down to sustained thrust, without firing a new boost.
-    const output = boost ? (c.kick ? 1 : 0.66 + 0.34 * clamp(c.boost / 15)) : 0;
+    const output = boost
+      ? freeBoost
+        ? 1
+        : 0.66 + 0.34 * clamp(c.boost / 15)
+      : 0;
     c.thrust += (output - c.thrust) * min(1, dt * (boost ? 14 : 9));
     const pace = 1 + Math.max(0, control.chase || 0) * 0.065;
     const surge = c.surge > 0 && control.boost;
@@ -1498,7 +1513,7 @@ export class Race {
     const accel = c.braking
       ? -34 * grip
       : boost
-        ? c.kick > 0
+        ? freeBoost
           ? 31
           : (surge ? 27 : 22) * output * (c.boostScale || 1)
         : control.gas

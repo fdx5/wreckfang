@@ -6,22 +6,26 @@ import { civilianBody } from "../src/motorpool.js";
 import { trafficMix } from "../src/acoustics.js";
 import { contactPlane } from "../src/motion.js";
 
-test("30 unranked vehicles inherit half the selected, equipped car's speed and durability", () => {
+test("18 unranked vehicles have half the equipped speed and a quarter of the HP", () => {
   const course = new Circuit(2);
+  const seen = new Set();
   for (let kit = 0; kit < 8; kit++) {
-    const r = new Race(course, kit, undefined, () => 0.5, 3, {
+    const r = new Race(course, kit, undefined, () => kit / 8, 3, {
       engine: "engine-4",
       armor: "armor-1",
     });
     assert.equal(r.cars.length, 8);
     assert.equal(r.order.length, 8);
-    assert.equal(r.traffic.length, 30);
-    assert.equal(new Set(r.traffic.map((c) => c.name)).size, 30);
-    assert.equal(r.traffic.filter((c) => c.dir === 1).length, 15);
+    assert.equal(r.traffic.length, 18);
+    assert.equal(new Set(r.traffic.map((c) => c.name)).size, 18);
+    assert.equal(r.traffic.filter((c) => c.dir === 1).length, 9);
+    assert.equal(r.traffic.filter((c) => c.dir === -1).length, 9);
+    assert.ok(r.traffic.at(-1).s > course.length * 0.85);
     for (const c of r.traffic) {
+      seen.add(c.spec);
       assert.equal(c.top * 2, r.player.top);
       assert.equal(c.hp, c.maxHP);
-      assert.equal(c.hp * 2, r.player.maxHP);
+      assert.equal(c.hp * 4, r.player.maxHP);
       assert.ok(Math.abs(r.gap(r.player, c)) > 100);
       assert.ok(c.v * c.dir > 0);
       assert.ok(c.x * c.dir > 0);
@@ -35,6 +39,59 @@ test("30 unranked vehicles inherit half the selected, equipped car's speed and d
       positions,
     );
   }
+  assert.equal(seen.size, 30);
+});
+
+test("Wrecks give timed automatic thrust to the final attacker without draining or stacking nitro", () => {
+  const r = new Race(new Circuit(2), 0, undefined, () => 0.5);
+  const p = r.player;
+  const [first, second, third, fourth, fifth] = r.traffic;
+  r.t = 4;
+  Object.assign(p, { v: 35, s: 10, boost: 0, x: 0 });
+  r.hit(first, first.hp - 1, "rear", r.cars[1]);
+  assert.equal(r.cars[1].wreckBoost, 0);
+  r.hit(first, 1, "rear", p, null, "gun");
+  r.hit(first, 5, "rear", p);
+  assert.equal(p.wreckBoost, 1.5);
+  r.advance(p, 0.01, {});
+  assert.ok(p.turbo && p.v > 35);
+  assert.equal(p.boost, 0);
+  r.hit(second, second.hp, "front", p);
+  assert.ok(p.wreckBoost > 2.9);
+  r.hit(third, third.hp, "front", p);
+  assert.equal(p.wreckBoost, 3);
+  p.boost = 33;
+  r.advance(p, 0.01, { boost: true });
+  assert.equal(p.boost, 33);
+  r.advance(p, 0.01, { brake: true });
+  assert.equal(p.turbo, false);
+  p.jam = 0.05;
+  r.advance(p, 0.01, {});
+  assert.equal(p.turbo, false);
+  r.hit(fourth, fourth.hp, "front", r.cars[1]);
+  assert.equal(r.cars[1].wreckBoost, 1.5);
+  for (let i = 0; i < 301; i++) r.advance(p, 0.01, {});
+  assert.equal(p.wreckBoost, 0);
+  assert.equal(p.turbo, false);
+  assert.equal(p.destroyed, 0);
+  r.hit(p, p.maxHP * 2, "front", null);
+  r.hit(fifth, fifth.hp, "front", p);
+  assert.equal(p.wreckBoost, 0);
+});
+
+test("A lethal ram keeps forward speed and awards thrust but still costs HP", () => {
+  const r = new Race(new Circuit(2), 0, undefined, () => 0);
+  const p = r.player,
+    c = r.traffic[1];
+  r.t = 7;
+  Object.assign(c, { s: 7, x: -2.6, v: -30, hp: 1 });
+  Object.assign(p, { s: 2.2, x: -2.6, v: 63 });
+  stepTraffic(r, 0.01);
+  assert.ok(c.dead && p.hp < p.maxHP);
+  assert.equal(p.v, 63);
+  assert.equal(p.wreckBoost, 1.5);
+  r.advance(p, 0.01, {});
+  assert.ok(p.v > 63);
 });
 
 test("Traffic respects tapered lanes, speed limits, stunt clearance and lap seams on all six circuits", () => {

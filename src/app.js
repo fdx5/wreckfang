@@ -700,7 +700,11 @@ function event(name, e) {
   }
   if (name === "wreck") {
     audio.event("blast", { dist: Math.abs(game.gap(game.player, car)) });
-    if (e.source === game.player) feedback(car.name + "    WRECKED", "#ff7929");
+    if (e.source === game.player)
+      feedback(
+        car.name + (e.rewarded ? "    " + tr("격파 부스트") : "    WRECKED"),
+        e.rewarded ? "#a9ff56" : "#ff7929",
+      );
   }
   if (
     name === "impact" &&
@@ -1220,7 +1224,7 @@ function updateHud() {
   );
   set(
     "#status",
-    `<div>${icon("shield")} HP <b>${c.hp} / ${c.maxHP}</b></div>${bar(c.hp / c.maxHP, c.hp > c.maxHP * 0.28 ? "#fff1dc" : "#ff4122")}<div>${icon("bolt")} ${c.surge > 0 ? "SURGE " + c.surge.toFixed(1) : g.tow?.ready ? tr("추월 ") + g.tow.remaining.toFixed(1) : c.turbo && c.boost < 1 ? tr("지속 분사") : "NITRO"} <kbd>${keyName("boost")}</kbd></div>${bar(c.boost / 100, c.surge > 0 ? "#a9ff56" : g.tow?.ready ? "#ffb343" : "#75e4ff")}`,
+    `<div>${icon("shield")} HP <b>${c.hp} / ${c.maxHP}</b></div>${bar(c.hp / c.maxHP, c.hp > c.maxHP * 0.28 ? "#fff1dc" : "#ff4122")}<div>${icon("bolt")} ${c.wreckBoost > 0 ? tr("격파 부스트") + " " + c.wreckBoost.toFixed(1) + "s" : c.surge > 0 ? "SURGE " + c.surge.toFixed(1) : g.tow?.ready ? tr("추월 ") + g.tow.remaining.toFixed(1) : c.turbo && c.boost < 1 ? tr("지속 분사") : "NITRO"} <kbd>${keyName("boost")}</kbd></div>${bar(c.boost / 100, c.wreckBoost > 0 || c.surge > 0 ? "#a9ff56" : g.tow?.ready ? "#ffb343" : "#75e4ff")}`,
   );
   set(
     "#speed",
