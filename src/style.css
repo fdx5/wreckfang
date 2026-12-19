@@ -1531,11 +1531,22 @@ body.play {
 }
 #hud.touch {
   --liftRoom: clamp(0px, min(13vh, 42vh - 139px), 136px);
-  --panelY: calc(max(env(safe-area-inset-bottom), 2.2vh, 12px) + var(--liftRoom) * var(--pad-lift, 0));
+  --panelY: calc(
+    max(env(safe-area-inset-bottom), 2.2vh, 12px) + var(--liftRoom) *
+      var(--pad-lift, 0)
+  );
   --l: max(env(safe-area-inset-left), 3vw);
   --r: max(env(safe-area-inset-right), 3vw);
-  --h: clamp(44px, calc(clamp(46px, 8vh, 60px) * var(--pad-scale, 1)), max(46px, 10vh));
-  --padHeight: clamp(66px, calc(clamp(72px, 16vh, 98px) * var(--pad-scale, 1)), max(72px, 18vh));
+  --h: clamp(
+    44px,
+    calc(clamp(46px, 8vh, 60px) * var(--pad-scale, 1)),
+    max(46px, 10vh)
+  );
+  --padHeight: clamp(
+    66px,
+    calc(clamp(72px, 16vh, 98px) * var(--pad-scale, 1)),
+    max(72px, 18vh)
+  );
   --reach: calc(clamp(228px, 30vw, 284px) * var(--pad-scale, 1));
   --top: max(env(safe-area-inset-top), 3vh);
   --edge: calc(var(--panelY) + var(--h) + var(--padHeight) + 13px);
@@ -1719,7 +1730,9 @@ body.play {
   flex-direction: column;
   gap: 1px;
 }
-:lang(en).touch.slowing #pad [data-key="brake"]::before {content:"Auto"}
+:lang(en).touch.slowing #pad [data-key="brake"]::before {
+  content: "Auto";
+}
 .touch.slowing #pad [data-key="brake"]::before {
   content: "자동";
   font-size: 0.84em;
@@ -2052,4 +2065,56 @@ body.play {
   .garage .roster button {
     font-size: 14px;
   }
+}
+
+#speed b {
+  display: inline-block;
+  min-width: 1.63em;
+  font-variant-numeric: tabular-nums;
+}
+#speed .gear {
+  display: inline-block;
+  min-width: 1.35em;
+  text-align: center;
+  padding-inline: 0.15em;
+}
+#speed .velocity,
+#speed .revs {
+  background: #070c10c9;
+  transform: skew(-12deg);
+  overflow: hidden;
+}
+#speed .velocity {
+  height: clamp(5px, 0.89rem, 11px);
+  margin-top: 0.42rem;
+}
+#speed .revs {
+  height: clamp(3px, 0.48rem, 6px);
+  margin: 3px 0 5px;
+  mask: repeating-linear-gradient(90deg, #000 0 4%, transparent 4% 5%);
+}
+#speed .velocity i,
+#speed .revs i {
+  display: block;
+  height: 100%;
+  transform-origin: left;
+  transition: transform 48ms linear;
+  background: #ff7727;
+}
+#speed .revs i {
+  background: #ffe5ba;
+}
+#speed.redline .revs i,
+#speed.slowing .velocity i {
+  background: #ff3926;
+}
+#speed.redline .gear {
+  color: #fff;
+  background: #dc4319;
+}
+#hud.touch #speed .gear {
+  font-size: clamp(14px, 2vw, 23px);
+}
+#hud.touch #speed {
+  font-size: clamp(10px, 1.3vw, 14px);
 }

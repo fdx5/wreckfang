@@ -396,19 +396,36 @@ export function coachwork(kit, id, tools) {
     );
     const y = belt(-0.56) + 0.123;
     beam([s * 0.887, y - 0.115, -0.45], [s * 1.119, y, -0.503], 0.024, carbon);
-    box(carbon, s * 1.155, y, -0.511, 0.25, 0.117, 0.16, 0.053);
-    box(
-      body,
-      s * 1.159,
-      y + 0.034,
-      -0.534,
-      0.259,
-      0.074,
-      0.135,
-      0.037,
-      "paint",
+    const mirror = (u, v, scale = 1) => {
+      const a = 2 * PI * u,
+        rad = scale * Math.cos(v * PI * 0.5);
+      const dx = rad * Math.cos(a);
+      return [
+        s * (1.157 + dx * 0.147),
+        y + rad * 0.071 * Math.sin(a) + dx * 0.012,
+        -0.422 - 0.17 * Math.sin(v * PI * 0.5) + dx * 0.027,
+      ];
+    };
+    patch(24, 7, mirror, body, "paint");
+    line((t) => mirror(t, 0), 0.011, black, "trim", 22);
+    patch(
+      24,
+      4,
+      (u, v) => {
+        const [x, h, z] = mirror(u, 0, 0.93 * (1 - v));
+        return [x, h, z + 0.006 * v];
+      },
+      0x798c99,
+      "glass",
     );
-    box(alloy, s * 1.154, y, -0.427, 0.201, 0.075, 0.016, 0.007, "glass");
+    line((t) => mirror(0.71 + 0.31 * t, 0.41), 0.008, carbon, "trim", 9);
+    line(
+      (t) => mirror(0.91 + 0.18 * t, 0.43, 1.025),
+      0.005,
+      0xffaf39,
+      "light",
+      8,
+    );
     if (hatch)
       for (let j = 0; j < 3; j++)
         patch(
@@ -498,18 +515,47 @@ export function coachwork(kit, id, tools) {
     }
     if (!back) {
       const mid = (H + floor) / 2 + 0.011;
-      box(black, 0, mid, -2.299, 1.064, H - floor + 0.048, 0.088, 0.043);
-      for (let i = -11; i <= 11; i++)
-        box(carbon, i * 0.042, mid, -2.348, 0.009, H - floor - 0.028, 0.013);
-      for (let i = 0; i < 5; i++)
-        box(
-          i === 4 ? alloy : carbon,
-          0,
-          floor + 0.068 + (i * (H - floor - 0.08)) / 4,
-          -2.357,
-          0.979,
-          0.013,
+      const height = H - floor + 0.041;
+      const inlet = (u, v, drop = 0) => {
+        const w = truck ? 0.525 : 0.537 - 0.106 * (1 - v) ** 3 - 0.036 * v ** 6;
+        return [
+          (2 * u - 1) * w,
+          mid + height * (v - 0.5),
+          -2.351 + 0.021 * (2 * u - 1) ** 2 - drop,
+        ];
+      };
+      patch(18, 10, inlet, black, "trim");
+      for (const edge of [0, 1]) {
+        line(
+          (t) => inlet(edge, t, 0.019),
+          0.018,
+          truck ? alloy : carbon,
+          "trim",
+          10,
+        );
+        line(
+          (t) => inlet(t, edge, 0.019),
           0.017,
+          edge ? alloy : carbon,
+          "trim",
+          12,
+        );
+      }
+      for (let i = 1; i < 22; i++)
+        patch(
+          1,
+          6,
+          (u, v) => inlet(i / 22 + (u - 0.5) * 0.009, v, 0.009),
+          carbon,
+          "trim",
+        );
+      for (let i = 1; i < 6; i++)
+        line(
+          (t) => inlet(t, i / 6, 0.015),
+          truck ? 0.01 : 0.006,
+          0x424951,
+          "trim",
+          7,
         );
       for (const s of sides)
         beam(
@@ -738,26 +784,68 @@ export function coachwork(kit, id, tools) {
             0.019,
             0.008,
           );
-        box(black, x, H, -2.27, truck ? 0.371 : 0.519, 0.184, 0.117, 0.055);
-        for (const j of [-1, 1]) {
-          const k = x + 0.078 * j;
-          for (const [r, Z, col, mat] of [
-            [0.076, 2.329, alloy, "trim"],
-            [0.063, 2.34, black, "trim"],
-            [0.049, 2.348, 0xffedcb, "light"],
-          ])
-            cyl(col, k, H, -Z, r, 0.017, "z", mat);
+        const span = truck ? 0.356 : 0.528;
+        const bezel = (u, v, lip = 0) => [
+          x + s * (u - 0.5) * span * (1 - 0.086 * (2 * v - 1) ** 4),
+          H + 0.047 * (u - 0.5) + (0.201 - 0.043 * u) * (v - 0.5),
+          -2.339 + 0.031 * u * u - lip,
+        ];
+        patch(16, 6, bezel, black, "trim");
+        for (const edge of [0, 1]) {
+          line((t) => bezel(t, edge, 0.006), 0.011, carbon, "trim", 10);
+          line((t) => bezel(edge, t, 0.006), 0.011, carbon, "trim", 6);
+        }
+        for (const u of truck ? [0.29, 0.71] : [0.252, 0.545, 0.797]) {
+          const [cx, cy, cz] = bezel(u, 0.48);
+          const r = truck ? 0.067 : 0.076 - u * 0.022;
+          cyl(0x68717a, cx, cy, cz - 0.009, r, 0.038, "z");
+          cyl(black, cx, cy, cz - 0.029, r * 0.89, 0.011, "z");
+          if (!id)
+            add(
+              new T.TorusGeometry(r * 0.78, 0.006, 5, 22),
+              alloy,
+              cx,
+              cy,
+              cz - 0.038,
+            );
+          add(
+            new T.SphereGeometry(r * 0.59, id ? 8 : 16, id ? 5 : 9).scale(
+              1,
+              1,
+              0.49,
+            ),
+            0xddeeff,
+            cx,
+            cy,
+            cz - 0.036,
+            0,
+            0,
+            0,
+            "light",
+          );
         }
         line(
-          (t) => [
-            x + s * (t - 0.49) * (truck ? 0.292 : 0.433),
-            H + 0.062 + 0.041 * t * t,
-            -2.345 + 0.021 * t,
-          ],
-          0.012,
-          0xffefdf,
+          (t) => bezel(0.047 + t * 0.916, 0.928, 0.037),
+          0.009,
+          0xfff7e9,
           "light",
         );
+        line(
+          (t) => bezel(0.961, 0.928 - 0.67 * t, 0.037),
+          0.009,
+          0xfff7e9,
+          "light",
+          5,
+        );
+        if (!id)
+          for (let i = 0; i < 4; i++)
+            line(
+              (t) => bezel(0.07 + 0.041 * i + t * 0.022, 0.119, 0.024),
+              0.006,
+              0xffa025,
+              "light",
+              3,
+            );
       } else {
         const wide = truck ? 0.102 : 0.269;
         // Recessed smoked lens beneath the two light guides.

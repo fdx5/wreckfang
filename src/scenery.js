@@ -1,4 +1,5 @@
 import { textureAsset, binaryAsset } from "./assets.js";
+import { tablet } from "./device.js";
 import indices from "./rock-indices.js";
 import * as T from "three";
 import { HDRLoader } from "three/addons/loaders/HDRLoader.js";
@@ -37,6 +38,7 @@ export function reducedRock(key, geometry) {
 const base = "surface/";
 export function largeSurfaces(renderer) {
   return (
+    !tablet &&
     renderer.capabilities.maxTextureSize >= 8192 &&
     !matchMedia("(pointer:coarse)").matches
   );
@@ -58,7 +60,10 @@ export async function scenery(large) {
       hdr.mapping = T.EquirectangularReflectionMapping;
       environment.hdr = hdr;
     }),
-    ...["muddy_tracks", "rocks_ground_05", "gravel"].map(async (key) => {
+    ...(tablet
+      ? ["rocks_ground_05", "gravel"]
+      : ["muddy_tracks", "rocks_ground_05", "gravel"]
+    ).map(async (key) => {
       const [map, normalMap] = await Promise.all(
         ["Diffuse", "nor_gl"].map(async (part) => {
           const t = await surface(
@@ -68,7 +73,7 @@ export async function scenery(large) {
           );
           if (part === "Diffuse") t.colorSpace = T.SRGBColorSpace;
           t.wrapS = t.wrapT = T.RepeatWrapping;
-          t.anisotropy = 8;
+          t.anisotropy = tablet ? 2 : 8;
           return t;
         }),
       );
@@ -77,18 +82,20 @@ export async function scenery(large) {
     ...["crag", "bluff", "granite", "race", "rally"].map(async (key, index) => {
       const scan = index < 3;
       const [map, normalMap, aoMap] = await Promise.all(
-        ["albedo", "normal", "arm"].map(async (suffix) => {
-          const t = await surface(
-            key + "-" + suffix + ".webp",
-            scan && suffix !== "arm" ? key : null,
-            suffix === "normal",
-          );
-          if (suffix === "albedo") t.colorSpace = T.SRGBColorSpace;
-          t.flipY = !scan;
-          t.anisotropy = scan ? 6 : 8;
-          t.wrapS = t.wrapT = T.RepeatWrapping;
-          return t;
-        }),
+        (tablet && !scan ? ["albedo"] : ["albedo", "normal", "arm"]).map(
+          async (suffix) => {
+            const t = await surface(
+              key + "-" + suffix + ".webp",
+              scan && suffix !== "arm" ? key : null,
+              suffix === "normal",
+            );
+            if (suffix === "albedo") t.colorSpace = T.SRGBColorSpace;
+            t.flipY = !scan;
+            t.anisotropy = tablet ? 2 : scan ? 6 : 8;
+            t.wrapS = t.wrapT = T.RepeatWrapping;
+            return t;
+          },
+        ),
       );
       textures[key] = { map, normalMap, aoMap };
       if (scan) {

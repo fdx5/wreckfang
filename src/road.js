@@ -1,11 +1,77 @@
 import * as T from "three";
+import { tablet } from "./device.js";
 import { wheelTraces } from "./traces.js";
 import { stoneMaterial, textures } from "./scenery.js";
+
+// Four texture lookups per fragment on tablets. Use the same metre-space
+// coordinates as the full material so stripes and wheel marks stay aligned.
+function tabletRoad(track, macro, traces) {
+  const mat = new T.MeshLambertMaterial({ map: textures.race.map });
+  mat.addEventListener("dispose", () => traces.map.dispose());
+  mat.userData.lightRoad = (race) => traces.update(race);
+  mat.defines = { ...mat.defines, TRACK_ID: track.id };
+  mat.onBeforeCompile = (shader) => {
+    Object.assign(shader.uniforms, {
+      macro: { value: macro },
+      traceMap: { value: traces.map },
+      earth: { value: textures.rally.map },
+      lapMetres: { value: track.length },
+    });
+    shader.vertexShader =
+      "attribute vec4 surface;attribute vec2 roadWidth; varying vec4 pavingData;\n" +
+      shader.vertexShader.replace(
+        "#include <begin_vertex>",
+        "#include <begin_vertex>\npavingData=vec4(surface.x,surface.y,roadWidth);",
+      );
+    shader.fragmentShader =
+      `
+ varying vec4 pavingData;
+ uniform sampler2D macro,traceMap,earth;
+ uniform float lapMetres;
+ ` +
+      shader.fragmentShader.replace(
+        "#include <map_fragment>",
+        `
+ vec2 road=vMapUv;
+ float x=road.x,s=road.y;
+ float lane=x*pavingData.z;
+ float center=abs((lane+.5*pavingData.w)/(pavingData.z-abs(pavingData.w)/18.6));
+ float aa=max(fwidth(center)*.61,.004);
+ float dash=(1.-smoothstep(1.86,2.08,abs(mod(s+4.5,9.)-4.5)))*step(3.,s);
+ float stripe=max(dash*(1.-smoothstep(.073-aa,.073+aa,abs(center-4.38))),
+                   1.-smoothstep(.088-aa,.088+aa,abs(center-8.21)));
+ float median=1.-smoothstep(.058-aa,.058+aa,abs(center-.132));
+ float grain=texture2D(macro,road*vec2(.43,.19)).r;
+ vec3 asphalt=texture2D(map,road*vec2(.154,.107)+vec2(.03*sin(s*.049),0.)).rgb;
+ vec3 earthColor=texture2D(earth,road*.18).rgb;
+ float rubber=1.-smoothstep(.06,.56,abs(abs(x-pavingData.y+.54*sin(.039*s))-1.01));
+ float dirt=smoothstep(.24,.82,pavingData.x+.44*(grain-.14));
+ asphalt*=1.8+1.85*grain-.44*rubber;
+ vec3 soil=earthColor*vec3(1.56,1.12,.83);
+ #if TRACK_ID == 3
+ soil=vec3(.46,.57,.71)*(.62+grain+earthColor.g);
+ asphalt=mix(asphalt,soil,.32);
+ #elif TRACK_ID == 2 || TRACK_ID == 4
+ asphalt*=vec3(.58,.69,.79);
+ #elif TRACK_ID == 5
+ soil*=vec3(1.44,1.55,1.38);
+ #endif
+ asphalt=mix(asphalt,vec3(.49,.47,.405),stripe*(.46+grain));
+ asphalt=mix(asphalt,vec3(.76,.422,.068),median*(.55+grain));
+ vec3 marks=texture2D(traceMap,vec2(.5+lane/24.,s/lapMetres)).rgb;
+ float wear=mix(marks.b*.53,marks.r*.43-marks.g*.26,dirt);
+ diffuseColor.rgb*=mix(asphalt,soil*(.89+grain-.21*rubber),dirt)*(1.-wear);
+ `,
+      );
+  };
+  return mat;
+}
 
 // Coordinates are metres from the centreline and metres around the lap.
 // Use one continuous mesh so normals and masks interpolate across surface changes.
 export function roadSurface(track, macro, clock, maxTextureSize) {
   const traces = wheelTraces(track, maxTextureSize);
+  if (tablet) return tabletRoad(track, macro, traces);
   const mat = stoneMaterial("race", 0xffffff, 0.82, 1);
   if (textures.paving) Object.assign(mat, textures.paving);
   mat.aoMap = null;
@@ -437,7 +503,7 @@ export function roadMesh(track, mat, first, end) {
     width = [],
     uv = [],
     idx = [];
-  const columns = 34;
+  const columns = tablet ? 14 : 34;
   const weight = (s) => {
     let value = 0;
     for (let j = -6; j <= 6; j++) if (track.at(s + j).dirt) value += 1 / 13;

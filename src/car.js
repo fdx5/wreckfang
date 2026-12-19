@@ -1,7 +1,7 @@
 import contacts from "./contact-data.js";
 import { tint } from "./contact.js";
 import { coachwork, competition } from "./coachwork.js";
-import { muzzleKit } from "./barrels.js";
+import { muzzleKit, receiver } from "./barrels.js";
 import { bodyFinish } from "./impact.js";
 import { lamps, optics } from "./lamps.js";
 import { cockpit, coatGlass, glazingPatch } from "./glazing.js";
@@ -261,50 +261,24 @@ export function vehicle(
   const guns = {};
   for (const s of [-1, 1]) {
     const x = s * spec.mount[0];
-    // Recoiling receiver and a vented muzzle brake above each front fender.
-    box(carbon, x, 1.085, -1.382, 0.188, 0.178, 0.47, 0.028);
-    box(0x29313b, x, 1.207, -1.393, 0.226, 0.196, 0.68, 0.032);
-    box(steel, x, 1.3, -1.375, 0.133, 0.034, 0.503, 0.009);
-    for (let j = 0; j < 5; j++)
-      box(dark, x, 1.315, -1.43 + 0.06 * j, 0.15, 0.026, 0.03);
-    box(accent, x + s * 0.114, 1.24, -1.361, 0.009, 0.044, 0.359);
-    for (let j = 0; j < 4; j++) {
-      cyl(
-        steel,
-        x + 0.112 * s,
-        1.209,
-        -1.59 + j * 0.132,
-        0.016,
-        0.026,
-        "x",
-        "trim",
-        6,
-      );
-      box(
-        carbon,
-        x + 0.116 * s,
-        1.156,
-        -1.582 + j * 0.121,
-        0.014,
-        0.042,
-        0.072,
-        0.004,
-      );
-    }
-    box(steel, x, 1.213, -1.049, 0.176, 0.132, 0.021, 0.014);
-    box(carbon, x, 1.213, -1.034, 0.092, 0.064, 0.016, 0.008);
-    box(0xff410b, x, 1.217, -1.024, 0.066, 0.018, 0.009, 0, "light");
-    const gun = (guns[s] = finish(new T.Group(), x, 1.21, -1.34));
+    receiver(s, !id, { add, box, cyl });
+    const gun = (guns[s] = finish(new T.Group()));
+    gun.position.x = x;
     gun.name = "barrel";
     gun.position.y = spec.mount[1];
     gun.scale.set(kit === 2 ? 0.71 : 1, kit === 2 ? 0.65 : 1, spec.mount[2]);
     gun.position.z = -2.35 + spec.mount[2];
     gun.userData.home = gun.position.z;
     shell.add(gun);
+    anchorWear(gun, gun);
   }
   const tire = byId[equipped.tire]?.level || 0;
   const tireColor = [0xefe7c8, 0x65ddfa, 0xffc427, 0xff4840, 0xb994ff][tire];
   // Independent wheels, drilled rotors, recessed rims and spoke faces.
+  // Keep the full wheel profile on the player. Match distant bead and rim
+  // loops to the opponent tyre's 22 radial segments.
+  const rimLoop = (radius, tube, segments) =>
+    new T.TorusGeometry(radius, tube, id ? 4 : 6, id ? 22 : segments);
   for (let x of [-0.945, 0.945])
     for (let z of kit === 6
       ? [-1.593, 0.56, spec.axle]
@@ -355,24 +329,8 @@ export function vehicle(
             half,
           );
       cyl(dark, s * 0.209, 0, 0, 0.124, 0.012);
-      add(
-        new T.TorusGeometry(0.299, 0.013, 6, 40),
-        dark,
-        0.216 * s,
-        0,
-        0,
-        0,
-        half,
-      );
-      add(
-        new T.TorusGeometry(0.351, 0.008, 6, 42),
-        0x343437,
-        0.178 * s,
-        0,
-        0,
-        0,
-        half,
-      );
+      add(rimLoop(0.299, 0.013, 40), dark, 0.216 * s, 0, 0, 0, half);
+      add(rimLoop(0.351, 0.008, 42), 0x343437, 0.178 * s, 0, 0, 0, half);
       if (!id)
         for (let j = 0; j < 32; j++) {
           let a = (j * Math.PI) / 16;
@@ -388,24 +346,8 @@ export function vehicle(
             5,
           );
         }
-      add(
-        new T.TorusGeometry(0.317, 0.014, 6, 40),
-        0x858889,
-        0.212 * s,
-        0,
-        0,
-        0,
-        half,
-      );
-      add(
-        new T.TorusGeometry(0.379, 0.013, 6, 38),
-        0x0d0e10,
-        0.172 * s,
-        0,
-        0,
-        0,
-        half,
-      );
+      add(rimLoop(0.317, 0.014, 40), 0x858889, 0.212 * s, 0, 0, 0, half);
+      add(rimLoop(0.379, 0.013, 38), 0x0d0e10, 0.172 * s, 0, 0, 0, half);
       const spokes = [5, 7, 6, 15, 6, 5, 8, 12][kit];
       const rimColor = [
         0x60646a, 0x433e38, 0xa48662, 0x20242c, 0xe1a431, 0xb0aba5, 0x6b675b,
@@ -414,7 +356,7 @@ export function vehicle(
       const offroad = [1, 4, 6].includes(kit);
       for (let i = 0; i < spokes; i++) {
         const a = (i * 2 * Math.PI) / spokes;
-        const reach = offroad ? 0.165 : 0.178;
+
         const thickness = offroad
           ? 0.088
           : kit === 5
@@ -424,31 +366,45 @@ export function vehicle(
               : 0.026;
         for (const d of kit === 2 || kit === 0 ? [1, -1] : [1]) {
           const angle = a + d * (kit === 2 ? 0.133 : 0.058);
-          box(
-            rimColor,
-            0.21 * s,
-            reach * Math.cos(angle),
-            reach * Math.sin(angle),
-            0.041,
-            0.254,
-            thickness,
-            id ? 0 : 0.008,
-            "trim",
-            angle + d * 0.174,
-          );
+          // A dished spoke has a broad root, a narrow waist and a machined
+          // bevel that catches the rim light as the wheel spins.
+          const section = (r, bend, span, depth) => {
+            const phi = angle + d * bend;
+            return [
+              [-0.5, -0.024],
+              [-0.5, -0.006],
+              [-0.36, 0],
+              [0.36, 0],
+              [0.5, -0.006],
+              [0.5, -0.024],
+            ].map(([w, h]) => [
+              s * (depth + h),
+              r * Math.cos(phi) - span * w * Math.sin(phi),
+              r * Math.sin(phi) + span * w * Math.cos(phi),
+            ]);
+          };
+          const rings = [
+            section(0.063, -0.034, thickness, 0.24),
+            section(0.175, 0.076, thickness * 0.62, 0.231),
+            section(0.302, 0.139, thickness * 1.07, 0.244),
+          ];
+          for (let j = 1; j < rings.length; j++) {
+            const a = rings[j - 1],
+              b = rings[j];
+            for (let k = 0; k < 5; k++) {
+              if (id && k !== 2) continue;
+              face(
+                [a[k], b[k], b[k + 1], a[k + 1]],
+                k === 2 ? rimColor : k === 0 || k === 4 ? carbon : chrome,
+                "trim",
+              );
+            }
+          }
         }
       }
       if (offroad) {
         cyl(0x343336, 0.216 * s, 0, 0, 0.163, 0.056);
-        add(
-          new T.TorusGeometry(0.29, 0.022, 6, 36),
-          rimColor,
-          0.223 * s,
-          0,
-          0,
-          0,
-          half,
-        );
+        add(rimLoop(0.29, 0.022, 36), rimColor, 0.223 * s, 0, 0, 0, half);
       }
       cyl(steel, 0.226 * s, 0, 0, 0.081, 0.048);
       cyl(accent, 0.25 * s, 0, 0, 0.052, 0.016);
@@ -926,6 +882,13 @@ export function vehicle(
       `,
         );
     };
+  // Skin coordinates stay fixed in body space while the visual assembly recoils.
+  function anchorWear(group, gun) {
+    gun.updateMatrix();
+    for (const mesh of group.children) {
+      mesh.geometry.attributes.skin.applyMatrix4(gun.matrix);
+    }
+  }
   let current = -1;
   function equip(weapon) {
     if (current === weapon) return;
@@ -940,19 +903,12 @@ export function vehicle(
         box,
         cyl,
         finish,
+        add,
+        detail: !id,
         group: new T.Group(),
       });
       tip.name = "muzzle";
-      for (const mesh of tip.children) {
-        const skin = mesh.geometry.attributes.skin;
-        for (let i = 0; i < skin.count; i++)
-          skin.setXYZ(
-            i,
-            skin.getX(i) + gun.position.x,
-            skin.getY(i) + gun.position.y,
-            skin.getZ(i) * gun.scale.z + gun.position.z,
-          );
-      }
+      anchorWear(tip, gun);
       gun.add(tip);
     }
     current = weapon;

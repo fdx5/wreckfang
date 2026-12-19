@@ -5,6 +5,7 @@ import {
   settleBody,
   wheelAngle,
 } from "./motion.js";
+import { tablet } from "./device.js";
 import { sunlight } from "./range-layout.js";
 import { bakeCourseLight, trackProbe } from "./reflections.js";
 import { trafficBody } from "./traffic.js";
@@ -20,10 +21,12 @@ import {
   shadowLayer,
 } from "./scenery.js";
 import { suppliesFX, crumple, straighten } from "./salvage.js";
-import { pit } from "./pit.js";
+import { pit, reflectiveFloor } from "./pit.js";
+import { chooseBay } from "./bays.js";
+import { terrace } from "./terrace.js";
 import * as T from "three";
 import { vehicle } from "./car.js";
-import { assets, buildCircuit, preload } from "./land.js";
+import { assets, buildCircuit, preload, courseMaps } from "./land.js";
 import { clamp, wrap } from "./race.js";
 import { Ordnance } from "./ordnance.js";
 import { finishPass } from "./finish.js";
@@ -53,27 +56,53 @@ export class World {
   async init() {
     this.gl = new T.WebGLRenderer({
       canvas: document.querySelector("#ground"),
-      antialias: true,
+      antialias: !tablet,
       alpha: false,
       powerPreference: "high-performance",
     });
-    await Promise.all([preload(), scenery(largeSurfaces(this.gl))]);
+    // Some WebKit contexts still expose a transparent canvas despite alpha:false.
+    this.transparentCanvas =
+      tablet && this.gl.getContext().getContextAttributes()?.alpha;
+    await Promise.all([
+      preload(),
+      tablet ? null : scenery(largeSurfaces(this.gl)),
+    ]);
     this.gl.shadowMap.enabled = true;
     this.gl.shadowMap.type = T.PCFShadowMap;
     this.post = finishPass(this.gl);
     this.cam = new T.PerspectiveCamera(56, 1, 0.15, 900);
     this.overlay = document.querySelector("#actors");
     this.ctx = this.overlay.getContext("2d");
-    this.env = environment.hdr;
+    this.env = environment.hdr ?? null;
     this.orbit = 2.57;
     this.lift = 0.28;
     this.free = 0;
     this.fx = [];
     this.bits = [];
     this.shake = 0;
-    this.resize(2073600);
+    this.resize(tablet ? 884736 : 2073600);
+  }
+  warmCircuit() {
+    if (!tablet) return;
+    this.terrainLoad ??= scenery(false)
+      .then(() => {
+        this.env = environment.hdr;
+        return true;
+      })
+      .catch(() => {
+        this.terrainLoad = null;
+        return false;
+      });
+    return this.terrainLoad;
+  }
+  async loadCircuit(id) {
+    if (!tablet) return;
+    const [ready] = await Promise.all([this.warmCircuit(), courseMaps(id)]);
+    if (!ready) throw Error("Course textures unavailable");
   }
   resize(budget) {
+    if (tablet) budget = Math.min(budget, 1920000);
+    this.leanGraphics = tablet && budget <= 460800;
     const scale = min(
       Math.max(devicePixelRatio, budget >= 8294400 ? 1.35 : 1),
       Math.sqrt(budget / (innerWidth * innerHeight)),
@@ -113,7 +142,7 @@ export class World {
     const sun = (this.sun = new T.DirectionalLight(0xffdcc1, 3.55));
     sun.castShadow = true;
     sun.shadow.camera.layers.enable(shadowLayer);
-    sun.shadow.mapSize.set(2048, 2048);
+    sun.shadow.mapSize.setScalar(tablet ? 1024 : 2048);
     Object.assign(sun.shadow.camera, {
       left: -32,
       right: 32,
@@ -136,20 +165,8 @@ export class World {
     if (!this.inGarage) {
       this.clear();
       this.inGarage = true;
-      this.floor = pit(this.scene, this.sun);
-      // Capture once per garage visit, before placing the car. No self reflections.
-      this.probe = new T.WebGLCubeRenderTarget(256, {
-        type: this.gl.extensions.has("EXT_color_buffer_float")
-          ? T.HalfFloatType
-          : T.UnsignedByteType,
-      });
-      const probeCamera = new T.CubeCamera(0.1, 40, this.probe);
-      probeCamera.position.set(0, 1, 0);
-      this.floor.visible = false;
-      probeCamera.update(this.gl, this.scene);
-      this.floor.visible = true;
-      this.scene.environment = this.probe.texture;
-      this.scene.environmentIntensity = 1.54;
+      this.bay = chooseBay();
+      this.openBay(this.bay);
       this.intro = 0;
       this.orbit = 2.23;
       this.lift = 0.23;
@@ -163,6 +180,43 @@ export class World {
     this.model = vehicle(kit, 0, col, assets.wearplate, equipped);
     this.scene.add(this.model);
     this.shadow(this.model);
+  }
+  openBay(bay) {
+    const scene = this.scene;
+    this.floor = bay ? reflectiveFloor(scene, bay) : pit(scene, this.sun);
+    // Capture once per garage visit, excluding the car and the floor mirror.
+    this.probe = new T.WebGLCubeRenderTarget(tablet ? 128 : 256, {
+      type: this.gl.extensions.has("EXT_color_buffer_float")
+        ? T.HalfFloatType
+        : T.UnsignedByteType,
+    });
+    const probeCamera = new T.CubeCamera(0.1, 40, this.probe);
+    probeCamera.position.set(0, 1, 0);
+    const capture = () => {
+      const model = this.model;
+      this.floor.visible = false;
+      if (model) model.visible = false;
+      scene.environment = this.env;
+      probeCamera.update(this.gl, scene);
+      this.floor.visible = true;
+      if (model) model.visible = true;
+      scene.environment = this.probe.texture;
+      scene.environmentIntensity = bay === 1 ? 1.2 : bay === 2 ? 2.3 : 1.54;
+    };
+    if (bay)
+      terrace(scene, this.sun, bay, {
+        active: () => scene === this.scene,
+        capture,
+        fallback: () => {
+          const model = this.model;
+          scene.remove(model);
+          this.clear();
+          this.bay = 0;
+          this.openBay(0);
+          this.scene.add(model);
+        },
+      });
+    else capture();
   }
   shadow(obj) {
     const shadow = new T.Mesh(
@@ -220,7 +274,7 @@ export class World {
     const a = home ? 2.36 + 0.238 * sin(t * 0.32) - 0.49 * k : this.orbit;
     const reserved = home || portrait ? 0 : this.shopEdge || 0.42;
     const d = home
-      ? (portrait ? 5.07 : Math.max(7.05, 10.29 / this.cam.aspect)) - 0.42 * k
+      ? (portrait ? 5.85 : Math.max(7.05, 10.29 / this.cam.aspect)) - 0.42 * k
       : portrait
         ? Math.max(5.5, 8.8 * this.cam.aspect)
         : Math.max(7.22, 7.45 / ((1 - reserved) * this.cam.aspect));
@@ -238,7 +292,11 @@ export class World {
     this.cam.setViewOffset(
       this.w,
       this.h,
-      portrait ? 0 : -this.w * (home ? 0.144 : reserved * 0.5),
+      portrait
+        ? home
+          ? 0.045 * this.w
+          : 0
+        : -this.w * (home ? 0.144 : reserved * 0.5),
       portrait
         ? this.h *
             (login ? 0.247 : home ? 0.15 : innerHeight <= 650 ? 0.28 : 0.254)
@@ -253,20 +311,22 @@ export class World {
     const ctx = this.ctx;
     ctx.clearRect(0, 0, this.w, this.h);
   }
-  start(race, col) {
+  async start(race, col) {
     this.clear();
     this.inGarage = false;
     this.model = null;
     this.race = race;
     const track = race.track;
     this.sunVector = new V(...sunlight[track.id]).normalize();
-    this.land = buildCircuit(
+    this.land = await buildCircuit(
       this.scene,
       track,
       this.sunVector,
       this.gl.capabilities.maxTextureSize,
     );
-    this.courseLight = bakeCourseLight(this.gl, this.land.sky, track.id);
+    this.courseLight = tablet
+      ? null
+      : bakeCourseLight(this.gl, this.land.sky, track.id);
     if (this.courseLight) this.scene.environment = this.courseLight.texture;
     if (this.gl.shadowMap.enabled && largeSurfaces(this.gl))
       this.skylight = bakeSkylight(this.gl, this.scene, this.sunVector);
@@ -314,7 +374,13 @@ export class World {
     this.cam.clearViewOffset();
     this.cam.fov = 52 + max(0, 1 - this.cam.aspect) * 18;
     this.bodies = race.cars.map(suspension);
-    this.models = race.cars.map((c) => {
+    this.models = [];
+    let batchStart = performance.now();
+    for (const c of race.cars) {
+      if (tablet && performance.now() - batchStart > 50) {
+        await new Promise(requestAnimationFrame);
+        batchStart = performance.now();
+      }
       const car = vehicle(
         c.kit,
         c.id,
@@ -349,14 +415,14 @@ export class World {
       }
       this.shadow(car);
       this.scene.add(car);
-      return car;
-    });
+      this.models.push(car);
+    }
     this.cam.up.set(0, 1, 0);
     this.reflection = trackProbe(this.gl, this.scene, this.land, this.models);
     this.traffic = motorPool(this.scene, race, assets, this.reflection);
     this.items = suppliesFX(this.scene, race, this.models);
     this.camX = race.player.x;
-    this.pull = 0;
+    this.pull = this.pullRate = 0;
     this.lastV = 0;
     this.rush = 0;
     this.ignition = 0;
@@ -764,7 +830,8 @@ export class World {
       obj.userData.accessories?.(c, dt);
       if (c.id)
         obj.userData.detail(
-          obj.position.distanceTo(pos),
+          obj.position.distanceTo(pos) *
+            (tablet ? (this.leanGraphics ? 4 : 2) : 1),
           !c.dead && c.parts.length === 0,
         );
       obj.userData.finish.tick(c, dt, dirt && track.id !== 3, track.id === 2);
@@ -843,7 +910,13 @@ export class World {
       shakeSize = shake ? this.shake + speed * (f.dirt ? 0.032 : 0.006) : 0;
     const thrust = clamp((p.v - this.lastV) / max(0.008, dt) / 20, -1, 1);
     this.lastV = p.v;
-    this.pull += (thrust - this.pull) * clamp(dt * 6);
+    // Critically damped chase mount, driven by measured longitudinal load.
+    const response = 14 / Math.sqrt(p.mass);
+    const decay = Math.exp(-dt * response);
+    const delta = this.pull - thrust;
+    const impulse = this.pullRate + response * delta;
+    this.pull = thrust + (delta + dt * impulse) * decay;
+    this.pullRate = (this.pullRate - response * dt * impulse) * decay;
     this.rush += (speed * speed - this.rush) * clamp(dt * 4.5);
     this.ignition *= Math.exp(-dt * 5.3);
     const burst = shake && !look && p.turbo ? this.ignition * p.thrust : 0;
@@ -870,7 +943,7 @@ export class World {
       (p.dead ? 2.5 : 0) +
       max(0, p.height - 1.6) * 0.93 -
       1.18 * this.rush +
-      0.38 * this.pull +
+      0.56 * this.pull +
       p.thrust * 0.25 +
       burst * 0.94 +
       intro * 7 +
@@ -880,7 +953,7 @@ export class World {
       0.37 * abs(arc) +
       max(0, p.height - 1.48) * 1.37 -
       0.55 * this.rush -
-      0.14 * this.pull +
+      0.21 * this.pull +
       intro * 5.21 +
       0.26 * speed +
       (p.dead ? 1.35 : 0);
@@ -998,7 +1071,14 @@ export class World {
     for (const { group, first } of this.land.chunks) {
       const d =
         wrap(first - p.s + track.length / 2, track.length) - track.length / 2;
-      group.visible = look ? d > -520 && d < 90 : d > -156 && d < 490;
+      const rangeLimit = this.leanGraphics ? 155 : 262;
+      group.visible = tablet
+        ? look
+          ? d > -rangeLimit - 53 && d < 75
+          : d > -111 && d < rangeLimit
+        : look
+          ? d > -520 && d < 90
+          : d > -156 && d < 490;
       if (
         track.stunt?.span &&
         (track.at(first).deck || track.at(first + 83).deck) &&
@@ -1026,17 +1106,22 @@ export class World {
               const cliff =
                 child.name === "outcrop" || child.name === "site-headland0";
               const near =
+                !tablet &&
                 range < (this.gl.shadowMap.enabled ? (cliff ? 120 : 99) : 82);
               setSceneryDetail(child, near, this.gl.shadowMap.enabled);
-              child.visible = cliff || range < 313;
+              child.visible = this.leanGraphics
+                ? range < 108
+                : cliff || range < (tablet ? 172 : 313);
             } else child.castShadow = range < 137;
           } else if (child.name === "evergreen" || child.name === "timber") {
             const range = d + child.userData.center;
             const ahead = look ? -range : range;
-            child.visible = ahead > -84 && ahead < 302;
+            child.visible =
+              ahead > -84 && ahead < (this.leanGraphics ? 120 : 302);
             const lod = child.userData.lod;
             if (lod) {
               const near =
+                !tablet &&
                 Math.abs(range) < (this.gl.shadowMap.enabled ? 78 : 64);
               // Preserve the full foliage silhouette through alpha testing.
               if (child.name === "timber")
@@ -1105,6 +1190,9 @@ export class World {
       p = g.player;
     const focal = (h * 0.5) / Math.tan((this.cam.fov * Math.PI) / 360);
     c.clearRect(0, 0, w, h);
+    // Composite in one layer on the lowest setting to keep the scene and HUD in sync.
+    if (this.transparentCanvas && this.leanGraphics)
+      c.drawImage(this.gl.domElement, 0, 0, w, h);
     const glow = (x, y, size, col, opacity) => {
       const grad = c.createRadialGradient(x, y, 0, x, y, size);
       grad.addColorStop(0, col);

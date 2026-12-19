@@ -1,3 +1,4 @@
+import { gearbox, traction } from "./drivetrain.js";
 import { tr, labelFields } from "./language.js";
 import {
   install,
@@ -515,6 +516,9 @@ function driver(i, kit, random) {
     kick: 0,
     wreckBoost: 0,
     gear: 1,
+    rev: 0.115,
+    upswing: false,
+    brakePressure: 0,
     shift: 0,
     hitSide: 0,
     hitForce: 0,
@@ -1399,6 +1403,9 @@ export class Race {
         c.heat = 0;
         c.hot = false;
         c.hp = c.maxHP;
+        c.brakePressure = c.throttle = 0;
+        c.rev = 0.115;
+        c.gear = 1;
         c.parts = [];
         c.wounds = {};
         c.incendiary = null;
@@ -1481,15 +1488,12 @@ export class Race {
     else if (reversing) response = control.touch ? 46 : 29;
     response *= c.steeringResponse ?? 1;
     c.steer += (steering - c.steer) * -Math.expm1(-dt * response);
-    c.throttle += (+!!control.gas - c.throttle) * min(1, dt * 10);
-    // Allow small speed losses on loose surfaces without hunting between gears.
-    const down = c.v < (c.gear - 1) * 13;
-    const gear = clamp(1 + Math.floor((c.v + (down ? 2.4 : 0)) / 13), 1, 6);
-    if (gear !== c.gear && !c.shift) {
-      c.shift = 0.19;
-      this.emit("shift", { c, up: gear > c.gear });
-      c.gear = gear;
-    }
+    c.throttle +=
+      (+!!(control.gas && !control.brake) - c.throttle) * -Math.expm1(-dt * 15);
+    c.brakePressure +=
+      (+!!control.brake - c.brakePressure) * -Math.expm1(-dt * 26);
+    const shift = gearbox(c, dt);
+    if (shift) this.emit("shift", { c, up: shift > 0 });
     const sliding = c.drift;
     c.braking = !!control.brake;
     // Braking by itself never pulls the handbrake. Allow a short countersteer
@@ -1557,14 +1561,15 @@ export class Race {
       (draft ? 4.5 : 0) +
       (boost ? (surge ? 23 : 19) * c.thrust * (c.boostScale || 1) : 0);
     const accel = c.braking
-      ? -34 * grip
+      ? -34 * grip * (0.82 + 0.18 * c.brakePressure)
       : boost
         ? freeBoost
           ? 31
           : (surge ? 27 : 22) * output * (c.boostScale || 1)
         : control.gas
-          ? c.accel * pace * pace * (1 - 0.62 * (c.v / top) ** 2)
-          : -5.5;
+          ? c.accel * traction(c) * pace * pace * (1 - 0.62 * (c.v / top) ** 2)
+          : -(3.6 + 2.8 * Math.min(1, (c.v / c.top) ** 2)) *
+            (1 - 0.34 * c.throttle);
     c.v = clamp(
       c.v +
         dt *

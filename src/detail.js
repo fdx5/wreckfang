@@ -1,3 +1,4 @@
+import { tablet } from "./device.js";
 import { streamSite } from "./sites.js";
 import * as T from "three";
 import { largeSurfaces, textures } from "./scenery.js";
@@ -42,6 +43,13 @@ const skies = [
 export let horizon, grove;
 export async function loadDetail(id, renderer) {
   if (active === id) return;
+  if (tablet) {
+    const range = await readRange(id).catch(() => null);
+    textures.range?.field?.dispose();
+    textures.range = range;
+    active = id;
+    return;
+  }
   const large = largeSurfaces(renderer);
   const stream = streamSite(id, large);
   const region = zones[id - 3];

@@ -55,6 +55,11 @@ export default defineConfig(({ mode }) => ({
           groups: [
             { name: "three-core", test: /three\.core\.js/ },
             { name: "three-webgl", test: /three\.module\.js/ },
+            // Keep the visual assets cacheable across gameplay changes.
+            {
+              name: "visual-models",
+              test: /[\\/]src[\\/](barrels|terrace|bays|canopy)\.js$/,
+            },
             // Keep the baked car contact data cacheable across gameplay edits.
             { name: "body-contacts", test: /contact-data\.js/ },
           ],

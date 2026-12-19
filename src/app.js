@@ -46,6 +46,9 @@ import "./style.css";
 import "./entry.css";
 import "./shop.css";
 import "./language.css";
+import "./tablet.css";
+import { tabletBudget, tablet } from "./device.js";
+if (tablet) document.documentElement.dataset.tablet = "";
 import { store } from "./storefront.js";
 import { difficulties, rates, rewardFor } from "./catalog.js";
 import { Audio } from "./audio.js";
@@ -141,7 +144,7 @@ const controls = new Controls(),
   touchDrive = new TouchDrive(),
   held = controls.held;
 let editing = null,
-  touchMode = matchMedia("(pointer:coarse)").matches,
+  touchMode = tablet || matchMedia("(pointer:coarse)").matches,
   touchGuide = touchMode,
   guideBack = "home";
 function save(race) {
@@ -206,7 +209,7 @@ let mode = "loading",
   steady = 0,
   frame = 0,
   total = 0,
-  budget = 2880000,
+  budget = tablet ? 884736 : 2880000,
   cupMode = false;
 const audio = new Audio(opts);
 
@@ -226,7 +229,8 @@ const cards = (items, prefix) =>
     )
     .join("");
 
-const courses = tracks.map((_, i) => new Circuit(i));
+const courses = [];
+const course = (i) => (courses[i] ??= new Circuit(i));
 const aim = { x: 0.5, y: 0.41 };
 let personBest = false,
   lapBest = false,
@@ -397,7 +401,7 @@ function menu(next) {
       "TIMING　/　03",
       tr("기록"),
       `
-      <div class="recordCourses" role="group" aria-label="${tr("서킷별 기록")}"><button data-course="-1">${tr("전체")}</button>${tracks.map(([name], i) => `<button data-course="${i}">${mini(courses[i])}<span>${name}</span></button>`).join("")}</div>
+      <div class="recordCourses" role="group" aria-label="${tr("서킷별 기록")}"><button data-course="-1">${tr("전체")}</button>${tracks.map(([name], i) => `<button data-course="${i}">${mini(course(i))}<span>${name}</span></button>`).join("")}</div>
       <div class="listTools">
         <div class="tabs"><button data-list="all">${tr("전체 기록")}</button><button data-list="mine">${tr("내 이력")}</button></div>
         <div class="recordBest"></div>
@@ -418,6 +422,7 @@ function menu(next) {
     );
   } else if (mode === "home") {
     view.garage(opts.kit, opts.color, driver.equipped);
+    view.warmCircuit();
     main.innerHTML = `${toggles()}${driver.guest ? "" : `<strong id="gold" data-gold>${driver.gold.toLocaleString("ko-KR")} G</strong>`}<button data-go="logout" id="driverName"><strong></strong>　${tr("로그아웃")}</button>
  <div id="mark"><h1>WRECK<span>FANG<i></i></span></h1></div>
  <nav>${[
@@ -462,7 +467,7 @@ function menu(next) {
         '<div class="routes">' +
         tracks
           .map(([name, eng], i) => {
-            const track = courses[i],
+            const track = course(i),
               pb = opts.records[i];
             const image =
               i === 2
@@ -591,7 +596,9 @@ function resize() {
   if (mode === "loading") return;
   if (mode === "garage")
     view.shopEdge = $(".shop").getBoundingClientRect().right / innerWidth;
-  view?.resize([budget, 884736, 1536000, 8294400][opts.quality]);
+  view?.resize(
+    [budget, tablet ? 460800 : 884736, 1536000, 8294400][opts.quality],
+  );
   if (view?.race && document.body.classList.contains("road") && !view.inGarage)
     view.draw(0, false);
 }
@@ -747,11 +754,13 @@ function start(id, cup) {
   main.hidden = false;
   main.innerHTML = `<section class="gridLoad"><small>0${id + 1}　/　${tracks[id][1]}</small><strong>${tracks[id][0]}</strong><i></i><span>${difficulties[opts.difficulty]}　·　${rateLabel(opts.difficulty)}　${tr("/　출발 준비 중")}</span></section>`;
   requestAnimationFrame(() =>
-    requestAnimationFrame(() => prepareGrid(id, cup)),
+    requestAnimationFrame(() => prepareGrid(id, cup).catch(gridFailure)),
   );
 }
 async function prepareGrid(id, cup) {
-  await loadDetail(id, view.gl);
+  if (tablet)
+    await Promise.all([view.loadCircuit(id), loadDetail(id, view.gl)]);
+  else await loadDetail(id, view.gl);
   if (mode !== "staging") return;
   cupMode = cup;
   steady = total = frame = 0;
@@ -769,7 +778,7 @@ async function prepareGrid(id, cup) {
     return;
   }
   game = new Race(
-    courses[id],
+    course(id),
     opts.kit,
     event,
     Math.random,
@@ -784,10 +793,30 @@ async function prepareGrid(id, cup) {
   $("#feedback").textContent = "";
   aim.x = 0.5;
   aim.y = 0.41;
+  await view.start(game, opts.color);
+  if (fpsDisplay) fpsDisplay.textContent = "";
   menu("play");
-  view.start(game, opts.color);
-  view.resize([budget, 884736, 1536000, 8294400][opts.quality]);
+  view.resize(
+    [budget, tablet ? 460800 : 884736, 1536000, 8294400][opts.quality],
+  );
   updateHud();
+}
+function gridFailure(error) {
+  console.warn("Grid setup failed", error);
+  document.body.className = mode = "staging";
+  main.hidden = false;
+  hud.hidden = true;
+  const text =
+    language === "en"
+      ? "Unable to load circuit."
+      : "코스를 불러오지 못했습니다.";
+  main.innerHTML =
+    '<section class="gridLoad"><span>' +
+    text +
+    "</span>" +
+    button("select", "retry", tr("서킷 선택"), true) +
+    button("home", "home", tr("메인 메뉴")) +
+    "</section>";
 }
 function resolveRace() {
   if (!game.settle()) return;
@@ -911,7 +940,7 @@ async function act(a) {
     save();
     if (mode !== "play") menu(mode);
   } else {
-    back = mode;
+    back = mode === "staging" ? "home" : mode;
     menu(a);
   }
 }
@@ -1189,7 +1218,12 @@ addEventListener("pointerdown", (e) => {
   const key = button?.dataset.key || "aim";
   const p = { button, key, x: e.clientX, y: e.clientY };
   const owner = button || hud;
-  owner.setPointerCapture(e.pointerId);
+  try {
+    owner.setPointerCapture(e.pointerId);
+  } catch {
+    // Some touch browsers already captured this contact on the inner icon.
+    // Pointer release and cancellation are also handled on window.
+  }
   pointers.set(e.pointerId, p);
   if (pedalButtons.includes(button)) {
     p.pedals = pedalButtons
@@ -1310,6 +1344,29 @@ matchMedia("(orientation: landscape)").addEventListener("change", () => {
   if (mode === "play" && touchMode) clearInputs();
 });
 $("#pause").innerHTML = icon("pause");
+// Both bars persist across timer updates. Shifting does not reset road speed.
+const fpsDisplay = tablet ? document.createElement("span") : null;
+if (fpsDisplay) {
+  fpsDisplay.id = "frameRate";
+  hud.append(fpsDisplay);
+}
+const instruments = $("#speed");
+instruments.innerHTML =
+  '<i class="gear"></i> <b>000</b> KM/H<div class="velocity"><i></i></div><div class="revs"><i></i></div><div class="rocket"></div>';
+const gearReadout = $("#speed .gear"),
+  digits = $("#speed b"),
+  roadSpeed = $("#speed .velocity i"),
+  tach = $("#speed .revs i");
+function updateInstruments(c, kmh) {
+  const gear = c.v < 0.2 ? "N" : String(c.gear);
+  const n = String(Math.round(kmh)).padStart(3, "0");
+  if (digits.textContent !== n) digits.textContent = n;
+  if (gearReadout.textContent !== gear) gearReadout.textContent = gear;
+  roadSpeed.style.transform = "scaleX(" + clamp(kmh / 450) + ")";
+  tach.style.transform = "scaleX(" + clamp(c.rev) + ")";
+  instruments.classList.toggle("redline", c.rev > 0.925);
+  instruments.classList.toggle("slowing", c.braking);
+}
 function updateHud() {
   const g = game,
     c = g.player,
@@ -1335,9 +1392,15 @@ function updateHud() {
     "#status",
     `<div>${icon("shield")} HP <b>${c.hp} / ${c.maxHP}</b></div>${bar(c.hp / c.maxHP, c.hp > c.maxHP * 0.28 ? "#fff1dc" : "#ff4122")}<div>${icon("bolt")} ${c.wreckBoost > 0 ? tr("격파 부스트") + " " + c.wreckBoost.toFixed(1) + "s" : c.surge > 0 ? "SURGE " + c.surge.toFixed(1) : g.tow?.ready ? tr("추월 ") + g.tow.remaining.toFixed(1) : c.turbo && c.boost < 1 ? tr("지속 분사") : "NITRO"} <kbd>${keyName("boost")}</kbd></div>${bar(c.boost / 100, c.wreckBoost > 0 || c.surge > 0 ? "#a9ff56" : g.tow?.ready ? "#ffb343" : "#75e4ff")}`,
   );
+  updateInstruments(c, g.speed);
   set(
-    "#speed",
-    `<i class="gear">${c.v < 1 ? "N" : c.gear}</i> <b>${String(Math.round(g.speed)).padStart(3, "0")}</b> KM/H ${bar(Math.min(1, Math.max(0, c.v / 13 - c.gear + 1)), "#ff7429")}<div class="rocket">${icon("rocket")} ${c.rocket ? c.rocket.toFixed(1) + " s" : "ROCKET"} <kbd>${keyName("rocket")}</kbd></div>`,
+    "#speed .rocket",
+    icon("rocket") +
+      " " +
+      (c.rocket ? c.rocket.toFixed(1) + " s" : "ROCKET") +
+      " <kbd>" +
+      keyName("rocket") +
+      "</kbd>",
   );
   let note = g.toast
     ? g.notice
@@ -1540,16 +1603,24 @@ function loop(now) {
       updateHud();
       ui = now;
     }
-    if (!opts.quality && elapsed < 0.35 && !document.hidden) {
+    if (
+      (tablet || !opts.quality) &&
+      !document.hidden &&
+      (tablet || elapsed < 0.35)
+    ) {
       frame++;
       total += elapsed;
-      if (total > 2) {
+      if (total > (tablet ? 1.05 : 2)) {
         const fps = frame / total;
         const previous = budget;
         steady = fps > 58 ? steady + 1 : 0;
         // If reducing pixels no longer helps, use the same lean pass as the
         // performance preset. Wait longer before retrying shadows and HDR.
-        if (fps < 34 && budget <= 1036800) budget = 884736;
+        if (tablet) {
+          fpsDisplay.textContent = Math.round(fps) + " FPS";
+          if (!opts.quality) budget = tabletBudget(budget, fps, steady);
+          if (budget !== previous) steady = 0;
+        } else if (fps < 34 && budget <= 1036800) budget = 884736;
         else if (fps < 49 && budget > 1036800) {
           budget = Math.max(
             1036800,
@@ -1575,7 +1646,10 @@ function loop(now) {
     } else resolveRace();
   } else if (mode === "garage" || mode === "home" || mode === "login") {
     pitElapsed += dt;
-    if (mode === "garage" || pitElapsed >= 0.032) {
+    if (
+      (mode === "garage" && !tablet) ||
+      pitElapsed >= (tablet ? 0.047 : 0.032)
+    ) {
       view.showroom(pitElapsed, mode !== "garage", mode === "login");
       pitElapsed = 0;
     }
@@ -1584,7 +1658,7 @@ function loop(now) {
   requestAnimationFrame(loop);
 }
 function dust() {
-  for (let i = 0; i < 42; i++) {
+  for (let i = 0; i < (tablet ? 12 : 42); i++) {
     const p = document.createElement("i");
     p.style.cssText =
       "left:" +

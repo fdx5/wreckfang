@@ -1,0 +1,127 @@
+import * as T from "three";
+import sunrise from "./sunrise.webp";
+import harbor from "./harbor.webp";
+
+export function terrace(scene, sun, bay, ready) {
+  const night = bay === 2;
+  scene.background = new T.Color(night ? 0x06132e : 0xefab88);
+  sun.position.set(night ? 5 : -8, night ? 6 : 4, 6);
+  sun.color.set(night ? 0x89dfff : 0xffbd77);
+  sun.intensity = night ? 2.3 : 4.25;
+  const fill = new T.DirectionalLight(
+    night ? 0xff3195 : 0xff7736,
+    night ? 3.4 : 2.8,
+  );
+  fill.position.set(-6, 2, -3);
+  const key = new T.DirectionalLight(
+    night ? 0x80ccff : 0xe0f1ff,
+    night ? 2.3 : 1.95,
+  );
+  key.position.set(3, 5, -6);
+  scene.add(fill, key);
+  // Wrap the open side of the deck and mirror the return behind the camera.
+  // Extra vertical UV range keeps the sky continuous on tall phone screens.
+  const wall = new T.CylinderGeometry(
+    25,
+    25,
+    96,
+    96,
+    32,
+    true,
+    night ? 0.78 : 1.59,
+  );
+  const uv = wall.attributes.uv;
+  for (let i = 0; i < uv.count; i++) {
+    const height = (uv.getY(i) - 0.5) * 96;
+    const v = 0.296 + (height * (night ? 2.64 : 2.98)) / 64;
+    // Ease the upper sky into the zenith without stretching the top row of
+    // texels into vertical streaks on portrait displays.
+    const skyV = v < 0.71 ? v : 1 - 0.29 * Math.exp(-((v - 0.71) / 0.29));
+    uv.setXY(i, (1 - uv.getX(i)) * 2, skyV);
+  }
+  const sky = new T.Mesh(
+    wall,
+    new T.MeshBasicMaterial({ side: T.BackSide, color: scene.background }),
+  );
+  scene.add(sky);
+  const map = new T.TextureLoader().load(
+    night ? harbor : sunrise,
+    () => {
+      if (!ready.active()) {
+        map.dispose();
+        return;
+      }
+      sky.material.map = map;
+      sky.material.color.setScalar(night ? 1.04 : 1.12);
+      sky.material.needsUpdate = true;
+      ready.capture();
+    },
+    undefined,
+    () => {
+      if (ready.active()) ready.fallback();
+    },
+  );
+  map.colorSpace = T.SRGBColorSpace;
+  map.wrapS = T.MirroredRepeatWrapping;
+  map.anisotropy = 4;
+
+  // Low guard cables, runway markers and broken paint around the parking pad.
+  const bars = [[], []];
+  function bar(a, r, y, w, h, d, col, lit = false, turn = 0) {
+    const b = new T.Object3D();
+    b.position.set(r * Math.sin(a), y, r * Math.cos(a));
+    b.rotation.y = a + turn;
+    b.scale.set(w, h, d);
+    b.updateMatrix();
+    bars[+lit].push([b.matrix, new T.Color(col).multiplyScalar(lit ? 3 : 1)]);
+  }
+  const signal = night ? 0x27bfff : 0xff7d27;
+  for (let i = 0; i < 48; i++) {
+    const a = (i * Math.PI) / 24;
+    bar(a, 12, 0.102, 1.59, 0.204, 0.32, 0x232637);
+    bar(
+      a,
+      11.83,
+      0.095,
+      1.42,
+      0.026,
+      0.02,
+      i % 4 === 0 ? 0xff5637 : signal,
+      true,
+    );
+    if (i % 2 === 0) {
+      bar(a, 12, 0.43, 0.092, 0.84, 0.112, 0x20252d);
+      bar(a, 12, 0.85, 0.109, 0.042, 0.135, signal, true);
+    }
+    for (const y of [0.43, 0.742]) bar(a, 12, y, 1.58, 0.023, 0.025, 0x515961);
+    if (i % 12 < 4)
+      bar(a, 3.89, 0.009, 0.45, 0.007, 0.064, night ? 0x8acade : 0xffbc59);
+    if (i % 12 === 6)
+      for (let j = -3; j <= 3; j++)
+        bar(
+          a + j * 0.038,
+          6,
+          0.009,
+          0.094,
+          0.008,
+          0.48,
+          night ? 0x6c7592 : 0xc68538,
+          false,
+          0.42,
+        );
+  }
+  for (const [lit, list] of bars.entries()) {
+    const batch = new T.InstancedMesh(
+      new T.BoxGeometry(),
+      lit
+        ? new T.MeshBasicMaterial()
+        : new T.MeshStandardMaterial({ metalness: 0.48, roughness: 0.47 }),
+      list.length,
+    );
+    list.forEach(([m, c], i) => {
+      batch.setMatrixAt(i, m);
+      batch.setColorAt(i, c);
+    });
+    scene.add(batch);
+  }
+}

@@ -6,7 +6,9 @@ const tau = Math.PI * 2;
 export class Audio {
   constructor(settings) {
     this.s = settings;
-    this.samples = [
+  }
+  loadSamples() {
+    this.samples ??= [
       "avenger",
       "swarm",
       "prism",
@@ -48,12 +50,28 @@ export class Audio {
     });
   }
   unlock() {
+    // Audio may be missing, suspended or blocked by a WebView policy.
+    // Input, sign-in and racing must still work without a sound graph.
+    if (this.disabled) return;
+    try {
+      this.startAudio();
+    } catch {
+      this.disabled = true;
+      const ac = this.ac;
+      this.ac = null;
+      this.song?.pause();
+      ac?.close?.()?.catch(() => {});
+    }
+  }
+  startAudio() {
     if (this.ac) {
-      this.ac.resume();
+      if (this.ac.state !== "running") this.ac.resume().catch(() => {});
       if (this.song?.paused) this.song.play().catch(() => {});
       return;
     }
-    const ac = (this.ac = new AudioContext());
+    const Context = globalThis.AudioContext || globalThis.webkitAudioContext;
+    if (!Context) return;
+    const ac = (this.ac = new Context());
     const limiter = ac.createDynamicsCompressor();
     limiter.threshold.value = -13;
     limiter.knee.value = 8;
@@ -321,6 +339,7 @@ export class Audio {
     this.fireUntil = 0;
     this.beat = 0;
     this.next = 0;
+    this.loadSamples();
     for (const load of this.samples)
       load
         .then(async (sample) => {
@@ -802,7 +821,7 @@ export class Audio {
     const stage = rolling
       ? g.t < 0
         ? 0.28 + 0.18 * Math.sin(now * 9)
-        : Math.max(0, Math.min(1, (velocity - (p.gear - 1) * 13) / 13))
+        : Math.max(0, (p.rev - 0.115) / 0.885)
       : 0;
     const ratio = rolling ? builds[p.kit].engine : 1;
     // Match the two V8 recordings at the same crank speed before crossfading.
@@ -812,7 +831,7 @@ export class Audio {
     const rpmTarget =
       ratio *
       (0.257 +
-        (0.451 - 0.147 * speed) * stage +
+        (0.425 - 0.174 * speed) * stage +
         0.329 * speed +
         0.092 * drive +
         0.057 * scrub +

@@ -1,3 +1,4 @@
+import { tablet } from "./device.js";
 import { highlights, optics, air, sunlight, cloudMap } from "./optics.js";
 
 import * as T from "three";
@@ -5,6 +6,7 @@ import * as T from "three";
 // Resolve the HDR frame once, keeping depth and the road reflection mask.
 export function finishPass(gl) {
   const hdr =
+    !tablet &&
     gl.extensions.has("EXT_color_buffer_float") &&
     gl
       .getContext()
@@ -16,7 +18,7 @@ export function finishPass(gl) {
       .some((n) => n >= 2);
   const target = new T.WebGLRenderTarget(1, 1, {
     type: hdr ? T.HalfFloatType : T.UnsignedByteType,
-    samples: 2,
+    samples: tablet ? 0 : 2,
     depthTexture: new T.DepthTexture(1, 1),
   });
   const scene = new T.Scene(),

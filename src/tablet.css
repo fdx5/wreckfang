@@ -1,0 +1,177 @@
+/* Keep the touch targets and the camera on the same visible viewport when
+   the browser chrome moves, including iPadOS desktop browsing mode. */
+@media (min-width: 600px) and (min-height: 560px) {
+  html[data-tablet] {
+    -webkit-text-size-adjust: 100%;
+    font-size: min(1dvh, 0.87vw);
+  }
+  [data-tablet] body {
+    height: 100dvh;
+    position: relative;
+  }
+  [data-tablet] .login .signin {
+    max-height: calc(
+      100dvh - 32px - env(safe-area-inset-top) - env(safe-area-inset-bottom)
+    );
+    overflow-y: auto;
+    padding: 8px 12px;
+    overscroll-behavior: contain;
+    font-size: clamp(14px, 1.7dvh, 17px);
+  }
+  [data-tablet] .signin h1 {
+    font-size: min(7.4vw, 8dvh, 84px);
+  }
+  [data-tablet] .signin form {
+    max-height: none;
+    overflow: visible;
+  }
+  [data-tablet] .signin .menu {
+    height: clamp(46px, 5.1dvh, 58px);
+  }
+  [data-tablet] .signin .idField {
+    height: clamp(46px, 5dvh, 54px);
+  }
+  [data-tablet] .home aside {
+    top: max(3dvh, env(safe-area-inset-top));
+    right: max(4vw, env(safe-area-inset-right));
+  }
+  [data-tablet] .home aside .tool {
+    width: 48px;
+    height: 48px;
+  }
+  [data-tablet] .home aside .tool svg {
+    width: 23px;
+    height: 23px;
+  }
+  [data-tablet] #driverName {
+    top: calc(max(3dvh, env(safe-area-inset-top)) + 56px);
+    font-size: 14px;
+    min-height: 44px;
+  }
+  [data-tablet] #gold {
+    top: calc(max(3dvh, env(safe-area-inset-top)) + 108px);
+    font-size: 16px;
+  }
+  [data-tablet] .home nav {
+    top: auto;
+    bottom: max(6dvh, env(safe-area-inset-bottom));
+    left: max(7vw, env(safe-area-inset-left));
+    gap: clamp(3px, 0.66dvh, 10px);
+  }
+  [data-tablet] .home nav button {
+    height: clamp(44px, 7.6dvh, 78px);
+    font-size: clamp(20px, 2.5vw, 32px);
+    gap: 1.6rem;
+    white-space: nowrap;
+  }
+  [data-tablet] .select section {
+    width: min(92vw, 1160px);
+    left: 50%;
+    top: 50%;
+    transform: translate(-50%, -50%);
+    max-height: calc(
+      100dvh - 24px - env(safe-area-inset-top) - env(safe-area-inset-bottom)
+    );
+    padding: 10px 2vw;
+    overscroll-behavior: contain;
+  }
+  [data-tablet] .select .routes {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 1.3dvh 1.7vw;
+  }
+  [data-tablet] .select .circuit {
+    height: clamp(110px, 16dvh, 185px);
+    padding: 8px 1.4vw;
+    transform: skew(-3deg);
+  }
+  [data-tablet] .select .circuit strong {
+    font-size: clamp(18px, 2.35vw, 28px);
+  }
+  [data-tablet] .select .circuit span,
+  [data-tablet] .select .circuit small {
+    font-size: clamp(12px, 1.38vw, 16px);
+  }
+  [data-tablet] .select .circuit .mini {
+    width: 24%;
+  }
+  [data-tablet] .select section .menu {
+    min-height: 44px;
+    font-size: clamp(16px, 2vw, 22px);
+  }
+}
+@media (min-width: 600px) and (orientation: portrait) {
+  [data-tablet] .login .signin {
+    left: 50%;
+    width: min(84vw, 550px);
+    transform: translateX(-50%);
+    bottom: max(3dvh, env(safe-area-inset-bottom));
+    top: auto;
+    background: linear-gradient(120deg, #070c13ed, #0b151dd1);
+    padding: clamp(16px, 2.4vw, 30px);
+    border-top: 2px solid var(--accent);
+  }
+  [data-tablet] .signin .entryStrip {
+    display: none;
+  }
+  [data-tablet] .signin h1 {
+    font-size: min(6dvh, 8vw);
+    margin: 0 0 0.24em;
+  }
+  [data-tablet] .signin p {
+    margin: 0.6em 0;
+  }
+  [data-tablet] .home #mark {
+    top: max(5dvh, env(safe-area-inset-top));
+  }
+  [data-tablet] .home #mark h1 {
+    font-size: min(9dvh, 12vw);
+  }
+  [data-tablet] .home nav {
+    bottom: max(7dvh, env(safe-area-inset-bottom));
+    gap: 0.35dvh;
+  }
+  [data-tablet] .home nav button {
+    height: 6.12dvh;
+    font-size: clamp(22px, 3.5vw, 35px);
+  }
+  [data-tablet] .home .pitplate {
+    bottom: 8dvh;
+    font-size: clamp(16px, 2.5vw, 24px);
+  }
+  [data-tablet] .home .pitplate small {
+    font-size: 14px;
+  }
+  [data-tablet] .select .circuit {
+    height: clamp(130px, 17dvh, 198px);
+  }
+}
+/* Keep the WebGL drawing surface attached while switching to the course picker. */
+[data-tablet] body:not(.road) #scene {
+  display: block;
+  visibility: hidden;
+}
+
+[data-tablet] body:not(.play, .home, .garage, .ending) #shade {
+  backdrop-filter: none;
+}
+#frameRate {
+  position: absolute;
+  top: calc(var(--top, 15px) + 46px);
+  right: var(--r, 14px);
+  width: 44px;
+  text-align: center;
+  pointer-events: none;
+  font: 700 12px/16px var(--digit);
+  color: #faf7ed;
+  text-shadow: 0 1px 3px #000;
+}
+@media (orientation: landscape) {
+  [data-tablet] .touch #turn {
+    top: calc(var(--top) + 76px);
+  }
+}
+@media (orientation: portrait) {
+  [data-tablet] .touch #turn {
+    top: calc(var(--top) + 144px);
+  }
+}

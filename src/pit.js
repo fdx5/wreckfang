@@ -1,3 +1,4 @@
+import { tablet } from "./device.js";
 import * as T from "three";
 import { Reflector } from "three/addons/objects/Reflector.js";
 import { texture } from "./car.js";
@@ -234,14 +235,22 @@ export function pit(scene, sun) {
   const flare = new T.PointLight(0xff4714, 26, 7);
   flare.position.set(0, 1, 3.7);
   room.add(flare);
+  return reflectiveFloor(scene, 0);
+}
+
+export function reflectiveFloor(scene, bay) {
   const shader = Reflector.ReflectorShader;
   const floor = new Reflector(new T.PlaneGeometry(60, 60), {
-    textureWidth: 640,
-    textureHeight: 384,
+    textureWidth: tablet ? 320 : 640,
+    textureHeight: tablet ? 192 : 384,
     multisample: 0,
     shader: {
       ...shader,
-      uniforms: { ...shader.uniforms, tar: { value: null } },
+      uniforms: {
+        ...shader.uniforms,
+        tar: { value: null },
+        bay: { value: bay },
+      },
       vertexShader:
         "varying vec2 floorUV;\n" +
         shader.vertexShader.replace(
@@ -250,6 +259,7 @@ export function pit(scene, sun) {
         ),
       fragmentShader: `varying vec2 floorUV;
  uniform sampler2D tar;
+ uniform float bay;
  uniform sampler2D tDiffuse;
  varying vec4 vUv;
  void main(){
@@ -261,6 +271,13 @@ export function pit(scene, sun) {
  gloss+=(texture2D(tDiffuse,p+d).rgb+texture2D(tDiffuse,p-d).rgb)*.0625;
  }
  gl_FragColor=vec4(gloss*clamp(.09+grit*.9,.09,.36)+grit*vec3(.25,.31,.4),1.);
+ if (bay > .5) {
+   float wet=smoothstep(.06,.36,texture2D(tar,floorUV*.36).r);
+   vec3 asphalt=bay>1.5?vec3(.096,.133,.206):vec3(.36,.239,.185);
+   vec2 q=vUv.xy/vUv.w+vec2(grit-.16)*vec2(.017,.085);
+   vec3 shine=mix(gloss,texture2D(tDiffuse,q).rgb,.32);
+   gl_FragColor.rgb=asphalt*(grit+.07)+shine*(bay>1.5?.36:.19)*(.47+wet);
+ }
  #include <colorspace_fragment>
  }`,
     },

@@ -1,9 +1,66 @@
 import * as T from "three";
 import { builds } from "./race.js";
 const V = T.Vector3;
+// Emission is measured in puffs per second. Keep the driver's sightline
+// clearer and leave most of the shared wake pool for tyres and projectiles.
+export function smokeRate(damage, lit, remote) {
+  const stress = T.MathUtils.smoothstep(damage, 0.36, 1);
+  return (stress * 16 + (lit ? 7 : 0)) * (remote ? 0.42 : 1);
+}
+
+function smokeTrail(race, wake) {
+  const carry = new Float32Array(race.cars.length);
+  const tint = new T.Color(),
+    soot = new T.Color(0x221e1c);
+  return (c, f, damage, dt) => {
+    const lit = c.burn || c.ignite;
+    const remote = c.id !== 0;
+    const rate = smokeRate(damage, lit, remote);
+    if (!rate) {
+      carry[c.id] = 0;
+      return;
+    }
+    const far = remote && Math.abs(race.gap(race.player, c)) > 55;
+    carry[c.id] += Math.min(dt, 0.1) * rate * (far ? 0.36 : 1);
+    if (carry[c.id] < 1) return;
+    const severity = lit ? 0.26 + 0.74 * damage : damage;
+    const speed = Math.min(1, Math.abs(c.v) / 55);
+    const hue = tint
+      .set(0xb7bdc0)
+      .lerp(soot, 1 - (1 - severity) ** 2)
+      .getHex();
+    while (carry[c.id] >= 1) {
+      carry[c.id]--;
+      const p = race
+        .pos(c, c.height * 0.76 + (lit ? 0.47 + 0.29 * severity : 0.19))
+        .addScaledVector(
+          f.f,
+          (c.ignite ? -1.52 : 1.32) - (c.v * carry[c.id]) / rate,
+        )
+        .addScaledVector(f.r, (Math.random() - 0.5) * 0.84);
+      const v = f.f
+        .clone()
+        .multiplyScalar(c.v * (0.62 + 0.11 * Math.random()))
+        .addScaledVector(f.r, Math.random() * 1.65 - 0.825 + c.side * 0.17)
+        .addScaledVector(
+          f.u,
+          1.82 + severity * 3.64 + Math.random() * 1.2 - speed * 1.07,
+        );
+      wake.puff(
+        p,
+        v,
+        (0.63 + severity * 1.08) * (0.87 + Math.random() * 0.26),
+        (0.17 + severity * 0.61) * (remote ? 1 : 1 - speed * 0.37),
+        hue,
+        (0.54 + severity * 0.93) * (far ? 0.58 : 1),
+      );
+    }
+  };
+}
 // Animate the noise in flame coordinates. The cores and ragged tongues
 // follow 3D segments of the actual fuel stream, not the camera.
 export function combustion(scene, race, wake) {
+  const smoke = smokeTrail(race, wake);
   const capacity = 170;
   const shape = new T.SphereGeometry(1, 16, 11);
   const fx = new T.InstancedBufferAttribute(
@@ -205,20 +262,7 @@ export function combustion(scene, race, wake) {
         }
       }
       const damage = 1 - c.hp / c.maxHP;
-      if (damage > 0.39 && Math.random() < dt * (7 + damage * 16)) {
-        const p = race.pos(c, c.height * 0.87).addScaledVector(f.f, 1.29);
-        wake.puff(
-          p,
-          f.f
-            .clone()
-            .multiplyScalar(0.65 * c.v)
-            .addScaledVector(f.u, 2.64),
-          damage * 1.6,
-          0.14 + damage * 0.44,
-          damage > 0.57 ? 0x363031 : 0x9f9b92,
-          1.12,
-        );
-      }
+      smoke(c, f, damage, dt);
       if (c.burn || c.ignite || damage > 0.63) {
         const intensity = c.ignite ? 1 : c.burn ? 0.61 + 0.44 * damage : 0.29;
         for (let k = 0; k < 5; k++) {

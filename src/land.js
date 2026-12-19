@@ -1,5 +1,7 @@
+import { tablet } from "./device.js";
 import { roadworks, millStation } from "./sites.js";
 import { groundCover } from "./grass.js";
+import { canopy } from "./canopy.js";
 import { woodland } from "./woodland.js";
 import { horizon, caveStone, grove } from "./detail.js";
 import { textureAsset } from "./assets.js";
@@ -29,29 +31,49 @@ import { tracks } from "./race.js";
 const { sin, cos, abs, floor, PI } = Math;
 const noise = (n) => abs(sin(n * 123.49 + 54) * 4724.11) % 1;
 export const assets = {};
-export async function preload() {
+async function loadMaps(keys) {
   const loader = new T.TextureLoader();
   const packed = { horizons, flora, storm: tempest };
   await Promise.all(
-    [
-      "panorama",
-      "tar",
-      "refinery",
-      "storm",
-      "wearplate",
-      "horizons",
-      "flora",
-    ].map(async (key) => {
+    keys.map(async (key) => {
+      if (assets[key]) return;
       const map = await (packed[key]
         ? loader.loadAsync(packed[key])
         : textureAsset(loader, key + ".webp"));
       map.colorSpace = T.SRGBColorSpace;
       if (key === "tar") {
         map.wrapS = map.wrapT = T.RepeatWrapping;
-        map.anisotropy = 8;
+        map.anisotropy = tablet ? 2 : 8;
       }
       assets[key] = map;
     }),
+  );
+}
+export function courseMaps(id) {
+  return loadMaps(
+    id === 4
+      ? ["flora"]
+      : [
+          "flora",
+          ["panorama", "refinery", "storm", "horizons", "horizons", "horizons"][
+            id
+          ],
+        ],
+  );
+}
+export async function preload() {
+  await loadMaps(
+    tablet
+      ? ["tar", "wearplate"]
+      : [
+          "panorama",
+          "tar",
+          "refinery",
+          "storm",
+          "wearplate",
+          "horizons",
+          "flora",
+        ],
   );
   assets.wearplate.wrapS = assets.wearplate.wrapT = T.RepeatWrapping;
   assets.soft = texture(128, 128, (c) => {
@@ -178,7 +200,7 @@ function skyBox(map, haze, id, sun) {
   sphere.renderOrder = 10;
   return sphere;
 }
-export function buildCircuit(scene, track, sun, maxTextureSize) {
+export async function buildCircuit(scene, track, sun, maxTextureSize) {
   const id = track.id,
     map =
       horizon ||
@@ -191,7 +213,7 @@ export function buildCircuit(scene, track, sun, maxTextureSize) {
   map.needsUpdate = true;
   scene.fog = new T.FogExp2(
     [0xc09276, 0xa47973, 0x839cac, 0xaccfea, 0x84978c, 0x87c9e4][id],
-    [0.00276, 0.00315, 0.00392, 0.0031, 0.0041, 0.00252][id],
+    tablet ? 0.006 : [0.00276, 0.00315, 0.00392, 0.0031, 0.0041, 0.00252][id],
   );
   const sky = skyBox(map, scene.fog.color, id, sun);
   scene.add(sky);
@@ -201,36 +223,40 @@ export function buildCircuit(scene, track, sun, maxTextureSize) {
   scene.add(hills);
   const stacks = [];
   const clock = region(scene, track, sun, horizon);
-  districts(scene, track, clock, stacks, assets.tar);
-  const grass = groundCover(track, clock);
+  if (!tablet) districts(scene, track, clock, stacks, assets.tar);
+  const trees = canopy(track, clock);
+  const grass = tablet ? null : groundCover(track, clock);
   const stand = woodland(track, grove, clock);
   const batch = terrainBatch(track);
-  const sites = roadworks(track);
+  const sites = tablet ? null : roadworks(track);
   const road = roadSurface(track, assets.tar, clock, maxTextureSize);
   const earth = cutting(id, false);
   const fronds = id === 5 ? palmLeaves(clock) : null;
   const vault = id === 4 ? caveStone() : null;
   const concrete = textures.concrete || textures.rocks_ground_05;
-  const plain = new T.MeshStandardMaterial({
-    vertexColors: true,
-    side: T.DoubleSide,
-    roughness: 0.8,
-  });
-  plain.onBeforeCompile = (shader) => {
-    shader.uniforms.grunge = { value: assets.tar };
-    shader.uniforms.castMap = { value: concrete.map };
-    shader.uniforms.castNormal = { value: concrete.normalMap };
-    shader.vertexShader =
-      "varying vec3 surfacePos;\n" +
-      shader.vertexShader.replace(
-        "#include <begin_vertex>",
-        "#include <begin_vertex>\nsurfacePos=position;",
-      );
-    shader.fragmentShader =
-      "varying vec3 surfacePos;uniform sampler2D grunge,castMap,castNormal;\n" +
-      shader.fragmentShader.replace(
-        "#include <color_fragment>",
-        `
+  const plain = tablet
+    ? new T.MeshLambertMaterial({ vertexColors: true, side: T.DoubleSide })
+    : new T.MeshStandardMaterial({
+        vertexColors: true,
+        side: T.DoubleSide,
+        roughness: 0.8,
+      });
+  if (!tablet)
+    plain.onBeforeCompile = (shader) => {
+      shader.uniforms.grunge = { value: assets.tar };
+      shader.uniforms.castMap = { value: concrete.map };
+      shader.uniforms.castNormal = { value: concrete.normalMap };
+      shader.vertexShader =
+        "varying vec3 surfacePos;\n" +
+        shader.vertexShader.replace(
+          "#include <begin_vertex>",
+          "#include <begin_vertex>\nsurfacePos=position;",
+        );
+      shader.fragmentShader =
+        "varying vec3 surfacePos;uniform sampler2D grunge,castMap,castNormal;\n" +
+        shader.fragmentShader.replace(
+          "#include <color_fragment>",
+          `
  #include <color_fragment>
  vec3 faceNormal=abs(inverseTransformDirection(normalize(vNormal),viewMatrix));
  vec2 formUV=faceNormal.y>.72?surfacePos.xz:vec2(faceNormal.x>faceNormal.z?surfacePos.z:surfacePos.x,surfacePos.y);
@@ -251,16 +277,16 @@ export function buildCircuit(scene, track, sun, maxTextureSize) {
  diffuseColor.rgb*=1.-weather*vec3(.18,.27,.31);
  diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.27,.245,.205),.25*smoothstep(.33,.52,grit)*weather);
  `,
-      );
-    shader.fragmentShader = shader.fragmentShader.replace(
-      "#include <normal_fragment_maps>",
-      `
+        );
+      shader.fragmentShader = shader.fragmentShader.replace(
+        "#include <normal_fragment_maps>",
+        `
       vec2 d=texture2D(castNormal,formUV).rg*2.-1.;
       vec3 relief=faceNormal.y>.72?vec3(d.x,0.,d.y):faceNormal.x>faceNormal.z?vec3(0.,d.y,d.x):vec3(d,0.);
       normal=normalize(normal+mat3(viewMatrix)*relief*.83);
     `,
-    );
-  };
+      );
+    };
   const leaves = vegetation(assets.flora, clock);
   const tank = textures.steel
     ? new T.MeshStandardMaterial({
@@ -658,7 +684,13 @@ export function buildCircuit(scene, track, sun, maxTextureSize) {
   }
 
   // Wider ribbons enclose the banked course. Chunk culling keeps distant cliffs off the GPU.
+  // Let the staging UI paint between batches on slower tablet CPUs.
+  let batchStart = performance.now();
   for (let first = 0; first < track.length; first += 84) {
+    if (tablet && performance.now() - batchStart > 50) {
+      await new Promise(requestAnimationFrame);
+      batchStart = performance.now();
+    }
     const end = Math.min(first + 84, track.length),
       meshes = new Map(),
       group = new T.Group();
@@ -1074,6 +1106,7 @@ export function buildCircuit(scene, track, sun, maxTextureSize) {
             }
             return pt;
           };
+          trees.place(i, side, bank, feature);
           for (let n = 0; n < 6; n++)
             quad(
               earth,
@@ -1132,6 +1165,7 @@ export function buildCircuit(scene, track, sun, maxTextureSize) {
                     0.25 * sin(s * 0.74 + j * 1.48)),
             );
           };
+          trees.place(i, side, bank, feature);
           for (let j = 0; j < 8; j++)
             quad(
               earth,
@@ -1180,7 +1214,44 @@ export function buildCircuit(scene, track, sun, maxTextureSize) {
               (i > 145 &&
                 i < track.length - 150 &&
                 Math.sin(i * 0.019) > 0.075)));
-        if (rail) {
+        if (tablet) {
+          // Keep the kerbs, reflectors, course arrows, pits and stunt geometry.
+          // A single folded profile replaces the small fasteners and wire fence.
+          const bottom = rail ? 0.29 : -0.13,
+            top = rail ? 0.74 : 0.91;
+          const color = rail ? 0x888b89 : wallColor;
+          quad(
+            plain,
+            p(i, x, bottom),
+            p(i + 1, x, bottom),
+            p(i + 1, x, top),
+            p(i, x, top),
+            undefined,
+            color,
+          );
+          quad(
+            plain,
+            p(i, x, top),
+            p(i + 1, x, top),
+            p(i + 1, x + side * 0.31, top),
+            p(i, x + side * 0.31, top),
+            undefined,
+            0xb8b7ab,
+          );
+          if (i % 5 === 0) {
+            if (rail)
+              slab(i, x + side * 0.13, -0.18, 0.13, 0.99, 0.12, 0x45484c);
+            slab(
+              i,
+              x - 0.04 * side,
+              0.53,
+              0.09,
+              0.136,
+              0.144,
+              side < 0 ? 0xff5533 : 0xffe29a,
+            );
+          }
+        } else if (rail) {
           // Rows of cat's eyes close to the driver give a steady visual beat at speed.
           if (i % 4 === 0 && !onSpan) {
             const sx = side * 9.32;
@@ -2049,7 +2120,8 @@ export function buildCircuit(scene, track, sun, maxTextureSize) {
         }
       }
     }
-    if (id !== 3)
+    trees.finish(group);
+    if (id !== 3 && !tablet)
       verge(track, group, first, end, leaves, quad, slab, !!stand, plain);
     // Shorter vegetation batches avoid submitting a whole bend of needles
     // and ground cover when only its nearest few metres enter the frustum.
