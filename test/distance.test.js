@@ -2,7 +2,7 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import * as T from "three";
-import { reducedRock } from "../src/scenery.js";
+import { reducedRock, setSceneryDetail, shadowLayer } from "../src/scenery.js";
 import { foothills } from "../src/landscape.js";
 import { Circuit } from "../src/race.js";
 import { vehicle } from "../src/car.js";
@@ -53,6 +53,30 @@ test("Secondary terrain stays clear of every leg of each circuit", () => {
     }
   }
 });
+test("Static batches keep full detail while only the sun sees their reduced shadow", () => {
+  const near = new T.BoxGeometry(),
+    far = new T.TetrahedronGeometry();
+  const mesh = new T.InstancedMesh(near, new T.MeshStandardMaterial(), 4);
+  mesh.userData.lod = { near, far };
+  mesh.castShadow = true;
+  setSceneryDetail(mesh, true, false);
+  assert.equal(mesh.children.length, 0);
+  setSceneryDetail(mesh, true, true);
+  const [caster] = mesh.children;
+  assert.equal(mesh.geometry, near);
+  assert.equal(caster.geometry, far);
+  assert.equal(caster.instanceMatrix, mesh.instanceMatrix);
+  assert.ok(caster.castShadow && !mesh.castShadow);
+  assert.ok(caster.layers.isEnabled(shadowLayer));
+  assert.ok(!caster.layers.isEnabled(0) && !caster.layers.isEnabled(2));
+  setSceneryDetail(mesh, false, true);
+  assert.equal(mesh.geometry, far);
+  assert.ok(!caster.visible);
+  setSceneryDetail(mesh, true, false);
+  assert.ok(!caster.visible);
+  setSceneryDetail(mesh, true, true);
+  assert.ok(caster.visible && mesh.children.length === 1);
+});
 test("Each intact rival switches to a compact body without replacing its damage hierarchy", () => {
   globalThis.document = {
     createElement: () => ({
@@ -64,6 +88,20 @@ test("Each intact rival switches to a compact body without replacing its damage 
       const car = vehicle(kit, 1);
       const update = trafficBody(car);
       const { shell, parts, mats } = car.userData;
+      const wheels = car.userData.wheels;
+      const compact = wheels[0].children.at(-1);
+      assert.ok(compact.geometry.index.count < 1000 && !compact.visible);
+      update(32, true);
+      for (const wheel of wheels) {
+        assert.equal(wheel.children.at(-1).geometry, compact.geometry);
+        assert.equal(wheel.children.filter((m) => m.visible).length, 1);
+      }
+      update(28, false);
+      assert.ok(compact.visible);
+      update(25, false);
+      assert.ok(!compact.visible && wheels[0].children[0].visible);
+      update(28, true);
+      assert.ok(!compact.visible);
       const far = car.getObjectByName("distant-body");
       update(53, true);
       assert.ok(!shell.visible && far.visible);

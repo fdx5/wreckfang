@@ -6,6 +6,26 @@ export const textures = {},
   scans = {};
 export const environment = {};
 const distant = {};
+// The sun sees layer 0 plus this layer. Keep the full surface in the
+// main view and reuse the reduced indices for the depth-only pass.
+export const shadowLayer = 3;
+export function setSceneryDetail(mesh, near, shadows) {
+  const { lod } = mesh.userData;
+  mesh.geometry = near ? lod.near : lod.far;
+  mesh.castShadow = false;
+  let caster = mesh.userData.caster;
+  if (near && shadows && !caster) {
+    caster = new T.InstancedMesh(lod.far, mesh.material, mesh.count);
+    caster.instanceMatrix = mesh.instanceMatrix;
+    caster.layers.set(shadowLayer);
+    caster.userData.skipProbe = true;
+    caster.castShadow = true;
+    mesh.add(caster);
+    mesh.userData.caster = caster;
+  }
+  if (caster) caster.visible = near && shadows;
+}
+
 export function reducedRock(key, geometry) {
   const bytes = Uint8Array.from(atob(indices[key]), (c) => c.charCodeAt(0));
   const low = new T.BufferGeometry();

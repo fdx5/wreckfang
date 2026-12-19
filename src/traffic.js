@@ -1,10 +1,48 @@
 ﻿import * as T from "three";
 
+// Keep the hub in the distant wheel silhouette, even on side views.
+function rollingWheel() {
+  const section = [
+    [0, -0.2, 0x434346],
+    [0.27, -0.2, 0x353539],
+    [0.31, -0.19, 0x858589],
+    [0.33, -0.18, 0x202023],
+    [0.41, -0.17, 0x202023],
+    [0.44, -0.11, 0x202023],
+  ];
+  for (let i = section.length - 1; i >= 0; i--) {
+    const [radius, x, color] = section[i];
+    section.push([radius, -x, color]);
+  }
+  const geo = new T.LatheGeometry(
+    section.map(([r, x]) => new T.Vector2(r, x)),
+    14,
+  ).rotateZ(Math.PI / 2);
+  const count = geo.attributes.position.count;
+  const colors = new T.BufferAttribute(new Float32Array(3 * count), 3);
+  const palette = section.map(([, , rgb]) => new T.Color(rgb));
+  for (let i = 0; i < count; i++) {
+    const { r, g, b } = palette[i % palette.length];
+    colors.setXYZ(i, r, g, b);
+  }
+  return geo.setAttribute("color", colors);
+}
+
 // At roughly 45 pixels across individual fasteners and panel pivots are no
 // longer legible. Reuse the lit car materials, lamp state and damage uniforms
 // and keep the original hierarchy for collisions and part detachment.
 export function trafficBody(car) {
-  const { shell, mats } = car.userData;
+  const { shell, mats, wheels } = car.userData;
+  const wheelGeo = rollingWheel();
+  const rims = wheels.map((wheel) => {
+    const detailed = wheel.children.slice();
+    const compact = new T.Mesh(wheelGeo, mats.tire);
+    compact.receiveShadow = compact.castShadow = true;
+    compact.visible = false;
+    wheel.add(compact);
+    return { detailed, compact };
+  });
+  let small = false;
   const group = new T.Group();
   const a = new T.Vector3(),
     b = new T.Vector3(),
@@ -60,6 +98,14 @@ export function trafficBody(car) {
   group.visible = false;
   car.add(group);
   return (distance, intact) => {
+    const simplify = distance > (small ? 26 : 31);
+    if (small !== simplify) {
+      small = simplify;
+      for (const { detailed, compact } of rims) {
+        compact.visible = small;
+        for (const mesh of detailed) mesh.visible = !small;
+      }
+    }
     const far = intact && distance > (group.visible ? 46 : 52);
     group.visible = far;
     shell.visible = !far;

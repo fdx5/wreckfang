@@ -4,6 +4,7 @@ import {
   readFileSync as read,
   writeFileSync as write,
   readdirSync,
+  statSync,
   existsSync,
   mkdirSync,
 } from "node:fs";
@@ -20,6 +21,7 @@ for (const path of [
   ...files("making-of"),
   "index.html",
   "vite.config.js",
+  "scripts/static.mjs",
   "asset-version.json",
   "package.json",
 ]) {
@@ -43,36 +45,41 @@ if (!publishing && !pinned && process.env.RENDER)
   throw Error(
     "Publish current static files with npm run static:publish before deployment",
   );
-if (publishing || !pinned || !process.env.RENDER) {
-  const { build } = await import("vite");
-  await build();
-}
-if (publishing) {
-  const assets = files("dist/assets");
-  const docs = files("dist/making-of").filter((x) => !x.endsWith(".html"));
+function publish(branch, folders) {
+  // jsDelivr can reject any file in a package over 50 MB.
+  const size = Object.values(folders)
+    .flat()
+    .reduce((total, path) => total + statSync(path).size, 0);
+  if (size >= 50000000) throw Error(branch + " package too large: " + size);
   // Build a Git tree directly from output bytes. No working tree switch,
   // source files, HTML or server environment end up on the static branch.
   const git = (args, input) =>
     execFileSync("git", args, { input, encoding: "utf8" }).trim();
-  const tree = (paths) =>
-    git(
+  const tree = (paths) => {
+    const blobs = git([
+      "hash-object",
+      "--no-filters",
+      "-w",
+      "--",
+      ...paths,
+    ]).split("\n");
+    return git(
       ["mktree"],
       paths
-        .map((path) => {
-          const blob = git(["hash-object", "-w", "--stdin"], read(path));
-          return "100644 blob " + blob + "\t" + path.split("/").at(-1) + "\n";
-        })
+        .map(
+          (path, i) =>
+            "100644 blob " + blobs[i] + "\t" + path.split("/").at(-1) + "\n",
+        )
         .join(""),
     );
+  };
   const root = git(
     ["mktree"],
-    "040000 tree " +
-      tree(assets) +
-      "\tassets\n040000 tree " +
-      tree(docs) +
-      "\tmaking-of\n",
+    Object.entries(folders)
+      .map(([dir, paths]) => "040000 tree " + tree(paths) + "\t" + dir + "\n")
+      .join(""),
   );
-  const ref = "refs/heads/static";
+  const ref = "refs/heads/" + branch;
   let sha = git(["ls-remote", "origin", ref]).split("\t")[0];
   if (sha) git(["fetch", "origin", ref]);
   if (!sha || git(["rev-parse", sha + "^{tree}"]) !== root) {
@@ -81,12 +88,34 @@ if (publishing) {
       root,
       ...(sha ? ["-p", sha] : []),
       "-m",
-      "Publish immutable browser and illustrated guide assets",
+      "Publish " + branch + " assets",
     ]);
     git(["push", "origin", sha + ":" + ref]);
   }
   if (git(["ls-remote", "origin", ref]).split("\t")[0] !== sha)
     throw Error("Remote revision changed");
+  console.log(branch, size, sha);
+  return sha;
+}
+
+async function compile(textures) {
+  const { build } = await import("vite");
+  process.env.WF_TEXTURE_REVISION = textures || "";
+  await build();
+}
+const previous = publishing || pinned ? release?.textures : null;
+if (publishing || !pinned || !process.env.RENDER) await compile(previous);
+if (publishing) {
+  // Keep stable texture URLs cached across changes to code or the guide.
+  const isTexture = (path) => path.endsWith(".webp");
+  const textures = publish("static-textures", {
+    assets: files("dist/assets").filter(isTexture),
+  });
+  if (textures !== previous) await compile(textures);
+  const sha = publish("static", {
+    assets: files("dist/assets").filter((x) => !isTexture(x)),
+    "making-of": files("dist/making-of").filter((x) => !x.endsWith(".html")),
+  });
   const entry = read("dist/index.html", "utf8");
   const tags = entry.match(
     /<(?:link|script)\b[^>]*["']\.\/assets\/[^>]*>(?:<\/script>)?/g,
@@ -96,7 +125,7 @@ if (publishing) {
     !tags.some((t) => t.includes("stylesheet"))
   )
     throw Error("Missing Vite entry");
-  release = { source, revision: sha, tags };
+  release = { source, revision: sha, textures, tags };
   write(manifest, JSON.stringify(release, null, 2) + "\n");
 }
 

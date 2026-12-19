@@ -5,7 +5,13 @@ import { trafficBody } from "./traffic.js";
 import { motorPool } from "./motorpool.js";
 import { builds } from "./race.js";
 import { wake } from "./wake.js";
-import { scenery, environment, isSurface } from "./scenery.js";
+import {
+  scenery,
+  environment,
+  isSurface,
+  setSceneryDetail,
+  shadowLayer,
+} from "./scenery.js";
 import { suppliesFX, crumple, straighten } from "./salvage.js";
 import { pit } from "./pit.js";
 import * as T from "three";
@@ -94,6 +100,7 @@ export class World {
     this.scene.environmentIntensity = 0.82;
     const sun = (this.sun = new T.DirectionalLight(0xffdcc1, 3.55));
     sun.castShadow = true;
+    sun.shadow.camera.layers.enable(shadowLayer);
     sun.shadow.mapSize.set(2048, 2048);
     Object.assign(sun.shadow.camera, {
       left: -32,
@@ -662,10 +669,6 @@ export class World {
       obj.rotateY(-c.yaw);
       const gap = g.gap(p, c);
       obj.visible = (!c.finish || c.runout < 9) && (!c.id || abs(gap) < 200);
-      if (c.id)
-        for (const wheel of wheels)
-          for (const m of wheel.children)
-            if (m.material === mats.trim) m.visible = abs(gap) < 42;
       if (c.id) {
         const behind = look ? gap : -gap;
         const fade =
@@ -1006,8 +1009,7 @@ export class World {
                 child.name === "outcrop" || child.name === "site-headland0";
               const near =
                 range < (this.gl.shadowMap.enabled ? (cliff ? 120 : 99) : 82);
-              child.geometry = near ? lod.near : lod.far;
-              child.castShadow = near;
+              setSceneryDetail(child, near, this.gl.shadowMap.enabled);
               child.visible = cliff || range < 313;
             } else child.castShadow = range < 137;
           } else if (child.name === "evergreen" || child.name === "timber") {
@@ -1018,8 +1020,13 @@ export class World {
             if (lod) {
               const near =
                 Math.abs(range) < (this.gl.shadowMap.enabled ? 78 : 64);
-              child.geometry = near ? lod.near : lod.far;
-              child.castShadow = near;
+              // Preserve the full foliage silhouette through alpha testing.
+              if (child.name === "timber")
+                setSceneryDetail(child, near, this.gl.shadowMap.enabled);
+              else {
+                child.geometry = near ? lod.near : lod.far;
+                child.castShadow = near;
+              }
             }
           }
     }

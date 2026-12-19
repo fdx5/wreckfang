@@ -28,6 +28,16 @@ export default defineConfig(({ mode }) => ({
   ],
   experimental: {
     renderBuiltUrl(file, { type }) {
+      const textures = process.env.WF_TEXTURE_REVISION;
+      if (
+        type === "asset" &&
+        textures &&
+        mode !== "local-assets" &&
+        file.endsWith(".webp")
+      )
+        return (
+          "https://cdn.jsdelivr.net/gh/fdx5/wreckfang@" + textures + "/" + file
+        );
       if (type === "public" && mode !== "local-assets")
         return (
           "https://cdn.jsdelivr.net/gh/fdx5/wreckfang@" +
