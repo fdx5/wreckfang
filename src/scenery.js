@@ -35,8 +35,24 @@ export function reducedRock(key, geometry) {
   return low;
 }
 const base = "surface/";
-export async function scenery() {
+export function largeSurfaces(renderer) {
+  return (
+    renderer.capabilities.maxTextureSize >= 8192 &&
+    !matchMedia("(pointer:coarse)").matches
+  );
+}
+
+export async function scenery(large) {
   const loader = new T.TextureLoader();
+  // Keep the 1K scans as a low-memory and network fallback. New scans
+  // share the UVs and orientation of their matching mesh, including ARM.
+  function surface(file, key, normal) {
+    const fallback = () => textureAsset(loader, base + file);
+    if (!large || !key) return fallback();
+    const name = key + (normal ? "-nor_gl" : "-diff");
+    const url = new URL(`./scans/${name}.webp`, import.meta.url).href;
+    return loader.loadAsync(url).catch(fallback);
+  }
   await Promise.all([
     textureAsset(new HDRLoader(), base + "speedway.hdr").then((hdr) => {
       hdr.mapping = T.EquirectangularReflectionMapping;
@@ -45,9 +61,10 @@ export async function scenery() {
     ...["muddy_tracks", "rocks_ground_05", "gravel"].map(async (key) => {
       const [map, normalMap] = await Promise.all(
         ["Diffuse", "nor_gl"].map(async (part) => {
-          const t = await textureAsset(
-            loader,
-            base + key + "_" + part + ".webp",
+          const t = await surface(
+            key + "_" + part + ".webp",
+            key === "rocks_ground_05" ? "ground" : null,
+            part === "nor_gl",
           );
           if (part === "Diffuse") t.colorSpace = T.SRGBColorSpace;
           t.wrapS = t.wrapT = T.RepeatWrapping;
@@ -61,9 +78,10 @@ export async function scenery() {
       const scan = index < 3;
       const [map, normalMap, aoMap] = await Promise.all(
         ["albedo", "normal", "arm"].map(async (suffix) => {
-          const t = await textureAsset(
-            loader,
-            base + key + "-" + suffix + ".webp",
+          const t = await surface(
+            key + "-" + suffix + ".webp",
+            scan && suffix !== "arm" ? key : null,
+            suffix === "normal",
           );
           if (suffix === "albedo") t.colorSpace = T.SRGBColorSpace;
           t.flipY = !scan;
@@ -118,6 +136,167 @@ export function stoneMaterial(key, color, roughness, normal) {
   mat.aoMapIntensity = 1;
   return mat;
 }
+// The road cut has no scan UVs. Project a tiling rock face in metres, with
+// loose sediment settling on shelves. The same blend drives colour and relief.
+export function cutting(id, steep) {
+  const ground = textures.local || textures.rocks_ground_05;
+  const cliff = textures.vault || textures.rocks_ground_05;
+  const m = new T.MeshStandardMaterial({
+    side: T.DoubleSide,
+    roughness: 0.88,
+    color: [0xffc296, 0xd5b6a0, 0x999d85, 0xe4f5ff, 0xbdc78a, 0xfff3da][id],
+  });
+  m.customProgramCacheKey = () => "cut-" + id + "-" + steep;
+  m.onBeforeCompile = (s) => {
+    s.uniforms.soilMap = { value: ground.map };
+    s.uniforms.soilBump = { value: ground.normalMap };
+    s.uniforms.bedMap = { value: cliff.map };
+    s.uniforms.bedBump = { value: cliff.normalMap };
+    s.vertexShader =
+      "varying vec3 bank;\n" +
+      s.vertexShader.replace(
+        "#include <begin_vertex>",
+        "#include <begin_vertex>\nbank=position;",
+      );
+    s.fragmentShader =
+      `
+      varying vec3 bank;
+      uniform sampler2D soilMap,soilBump,bedMap,bedBump;
+    ` +
+      s.fragmentShader
+        .replace(
+          "#include <color_fragment>",
+          `
+      vec3 upN=inverseTransformDirection(normalize(vNormal),viewMatrix);
+      vec2 weight=upN.xz*upN.xz;
+      float side=weight.x/max(.0001,weight.x+weight.y);
+      vec2 dirtUV=bank.xz*.222;
+      vec3 soil=texture2D(soilMap,dirtUV).rgb;
+      vec3 p=bank*${steep ? ".072" : ".147"};
+      vec3 rock=mix(texture2D(bedMap,p.xy).rgb,texture2D(bedMap,p.zy).rgb,side);
+      float deposit=texture2D(soilMap,bank.xz*.026+bank.y*.009).g;
+      float level=abs(upN.y)+.72*(deposit-.18)+.5*(soil.g-rock.g);
+      float cover=smoothstep(${steep ? ".59,.98" : ".44,.87"},level);
+      vec3 stone=rock*(.56+1.86*deposit);
+      vec3 loose=soil*(.67+1.65*deposit);
+      diffuseColor.rgb*=mix(stone,loose,cover);
+      ${
+        id === 5
+          ? `
+        float soaked=1.-smoothstep(-2.94,-1.57,bank.y+.52*deposit);
+        diffuseColor.rgb*=mix(vec3(1.),vec3(.4,.49,.53),soaked);
+      `
+          : ""
+      }
+    `,
+        )
+        .replace(
+          "#include <normal_fragment_maps>",
+          `
+      vec2 soilN=texture2D(soilBump,dirtUV).rg*2.-1.;
+      vec2 nx=texture2D(bedBump,p.zy).rg*2.-1.;
+      vec2 nz=texture2D(bedBump,p.xy).rg*2.-1.;
+      vec3 bump=mix(vec3(nz,0.),vec3(0.,nx.yx),side);
+      bump=mix(bump,vec3(soilN.x,0.,soilN.y),cover);
+      normal=normalize(normal+mat3(viewMatrix)*bump*1.18);
+      ${id === 5 ? "roughnessFactor=mix(.88,.29,soaked);" : ""}
+    `,
+        );
+  };
+  return m;
+}
+
+// Photogrammetry covers the front of the escarpment only. Continue the
+// exposed rim back to the valley floor with a stepped sandstone shoulder.
+function sandstone(track, matrix, bounds, emit) {
+  const size = bounds.getSize(new T.Vector3());
+  const whole = size.x > 13;
+  const offset = whole ? 0.08 : 0.65;
+  const center = new T.Vector3(0, 0, -size.z * offset).applyMatrix4(matrix);
+  let clearance = Infinity;
+  for (let i = 0; i < track.length; i += 5) {
+    const { x, z } = track.frames[i].p;
+    clearance = Math.min(clearance, (center.x - x) ** 2 + (center.z - z) ** 2);
+  }
+  const radius = Math.sqrt(clearance) - 16;
+  if (radius < 8) return;
+  const seed = center.x * 0.047 + center.z * 0.089;
+  const crest = new T.Vector3(0, size.y, 0).applyMatrix4(matrix).y;
+  const scale = new T.Vector3().setFromMatrixScale(matrix);
+  const height = (crest - center.y) * (size.x > 13 ? 0.97 : 0.84);
+  // The tall bluffs need a full silhouette, including the reverse face.
+  const layers = whole
+    ? [
+        [-0.35, 1.4],
+        [0.17, 1.14],
+        [0.38, 1.01],
+        [0.41, 0.92],
+        [0.45, 0.94],
+        [0.66, 0.87],
+        [0.69, 0.81],
+        [0.73, 0.82],
+        [0.88, 0.77],
+        [0.91, 0.7],
+        [0.98, 0.68],
+        [1.025, 0.56],
+        [1.04, 0.34],
+        [1.07, 0],
+      ]
+    : [
+        [-0.35, 1.26],
+        [0.38, 1.04],
+        [0.7, 0.91],
+        [0.76, 0.78],
+        [0.93, 0.74],
+        [1.03, 0.61],
+        [1.09, 0.44],
+        [1.13, 0],
+      ];
+  const sides = whole ? 44 : 24;
+  const edge = (t) => (whole ? Math.sign(t) * Math.pow(Math.abs(t), 0.71) : t);
+  let previous;
+  for (const [f, r] of layers) {
+    const ring = [];
+    for (let j = 0; j < sides; j++) {
+      const a = (j * 2 * Math.PI) / sides;
+      const cut =
+        Math.sin(a * 5 + seed) +
+        0.56 * Math.cos(a * 9 + seed * 0.4) +
+        0.23 * Math.sin(a * 14);
+      // Vertical fissures split the harder caps. Keep neighbouring layers
+      // aligned so that the strata continue around the buttresses.
+      const slot = whole
+        ? Math.max(0, Math.cos(a * 8 + seed + Math.sin(a * 3))) ** 5
+        : 0;
+      const spur =
+        r * (1 + 0.095 * cut + 0.027 * Math.sin(j * 27 + f * 8) - 0.155 * slot);
+      const p = new T.Vector3(
+        size.x * 0.51 * edge(Math.cos(a)) * spur,
+        0,
+        size.z * ((whole ? 0.79 : 0.61) * edge(Math.sin(a)) * spur - offset),
+      ).applyMatrix4(matrix);
+      const dist = Math.hypot(p.x - center.x, p.z - center.z);
+      if (dist > radius) p.lerp(center, 1 - radius / dist);
+      p.y =
+        f < 0
+          ? Math.min(-44, center.y - 4)
+          : center.y +
+            height * f +
+            Math.min(4, scale.y * 0.68) *
+              (whole ? Math.min(1, r * 2.9) * f : r) *
+              (cut + 0.72 * Math.sin(2 * a + seed) - slot * 0.95);
+      ring.push(p);
+    }
+    if (previous)
+      for (let j = 0; j < sides; j++) {
+        const k = (j + 1) % sides;
+        emit(previous[j], ring[j], ring[k], previous[k]);
+      }
+    previous = ring;
+  }
+  return whole;
+}
+
 export function terrainBatch(track) {
   const mats = {};
   for (const k of Object.keys(scans)) {
@@ -128,15 +307,14 @@ export function terrainBatch(track) {
       1.25,
     ));
     m.color.multiplyScalar(track.id === 2 ? 0.83 : 1.12);
+    m.defines = { ...m.defines, TRACK_ID: track.id };
     m.onBeforeCompile = (shader) => {
       shader.uniforms.cliffMap = {
         value: (textures.vault || textures.rocks_ground_05).map,
       };
-      shader.uniforms.forestRock = {
-        value: track.id === 2 || track.id === 4 ? 1 : 0,
+      shader.uniforms.cliffNormal = {
+        value: (textures.vault || textures.rocks_ground_05).normalMap,
       };
-      shader.uniforms.strata = { value: track.id === 0 ? 1 : 0.36 };
-      shader.uniforms.polarRock = { value: track.id === 3 ? 1 : 0 };
       shader.vertexShader =
         "varying vec3 rockCoord;varying float bankHeight;\n" +
         shader.vertexShader.replace(
@@ -148,16 +326,24 @@ export function terrainBatch(track) {
        `,
         );
       shader.fragmentShader =
-        "uniform sampler2D cliffMap;uniform float strata,polarRock,forestRock;varying vec3 rockCoord;varying float bankHeight;\n" +
+        `uniform sampler2D cliffMap,cliffNormal;
+        varying vec3 rockCoord;
+        varying float bankHeight;
+        const float strata=TRACK_ID==0?1.:.36;
+        const float polarRock=TRACK_ID==3?1.:0.;
+        const float forestRock=(TRACK_ID==2||TRACK_ID==4)?1.:0.;
+        ` +
         shader.fragmentShader.replace(
           "#include <map_fragment>",
           `
          #include <map_fragment>
          float h=rockCoord.y+.127*sin(rockCoord.z*.8)+.2*sin(rockCoord.x*.39);
          vec2 p=vec2(rockCoord.x*.25+rockCoord.z*.19,h*.33);
-         vec3 weights=pow(abs(inverseTransformDirection(normalize(vNormal),viewMatrix)),vec3(4.));
+         vec3 rockAxis=inverseTransformDirection(normalize(vNormal),viewMatrix);
+         vec3 weights=rockAxis*rockAxis;
+         weights*=weights;
          weights/=max(.001,weights.x+weights.y+weights.z);
-         vec3 chart=vec3(rockCoord.x,h,rockCoord.z)*mix(.198,.112,strata);
+         vec3 chart=vec3(rockCoord.x,h,rockCoord.z)*mix(.217,.142,strata);
          vec3 noise=texture2D(cliffMap,chart.zy).rgb*weights.x+
          texture2D(cliffMap,chart.xz).rgb*weights.y+
          texture2D(cliffMap,chart.xy).rgb*weights.z;
@@ -178,19 +364,19 @@ export function terrainBatch(track) {
          float cavities=smoothstep(.016,.31,noise.g*.83+fractured.r*.49);
          diffuseColor.rgb*=mix(vec3(.43,.46,.55),vec3(1.26,1.17,1.12),cavities);
          if(forestRock>.5){
-            float slope=inverseTransformDirection(normalize(vNormal),viewMatrix).y;
+            float slope=rockAxis.y;
             float moss=smoothstep(.39,.93,.67*slope+noise.g+fractured.r*1.55+.34*grain);
             diffuseColor.rgb=mix(diffuseColor.rgb,noise*vec3(.37,.56,.26),.23+.58*moss);
          }
          diffuseColor.rgb*=mix(vec3(1.),vec3(layer,layer*.89,layer*.84),strata);
          if(strata>.9){
             float iron=smoothstep(.07,.32,sediment+.44*fractured.r);
-            diffuseColor.rgb=mix(diffuseColor.rgb,noise*vec3(1.,.72,.57),.49)*(.69+.52*iron)*(1.-.19*fissure);
+            diffuseColor.rgb=mix(diffuseColor.rgb,noise*vec3(1.35,.86,.56),.62)*(.74+.6*iron)*(1.-.31*fissure);
          }
          diffuseColor.rgb*=.62+.33*smoothstep(.06,1.58,bankHeight);
          diffuseColor.rgb*=clamp(.57+1.55*noise.g+.48*grain-.08*ridge,.45,1.46);
          if(polarRock>0.){
-           float ledge=inverseTransformDirection(normalize(vNormal),viewMatrix).y;
+           float ledge=rockAxis.y;
            float cap=smoothstep(.26,.69,ledge+grain*.58+ridge*.08);
            float depth=clamp(.19+diffuseColor.g*2.+.52*noise.b-.16*ridge,.0,1.);
            vec3 ice=mix(vec3(.013,.073,.148),vec3(.22,.6,.76),depth);
@@ -221,9 +407,14 @@ export function terrainBatch(track) {
         vec3 sx=dFdx(-vViewPosition), sy=dFdy(-vViewPosition);
         vec3 ax=cross(sy,normal), ay=cross(normal,sx);
         float det=dot(sx,ax);
-        float fineHeight=(grain*.021+noise.g*.045+fractured.r*.074-.016*strata*fissure)*(1.-smoothstep(20.,77.,length(vViewPosition)));
+        float closeRock=1.-smoothstep(23.,105.,length(vViewPosition));
+        float fineHeight=(grain*.019+fractured.r*.074-.016*strata*fissure)*closeRock;
         vec3 gradient=dFdx(fineHeight)*ax+dFdy(fineHeight)*ay;
-        normal=normalize(normal-sign(det)*gradient/max(1e-5,abs(det)));
+        vec2 rx=texture2D(cliffNormal,chart.zy).rg*2.-1.;
+        vec2 ry=texture2D(cliffNormal,chart.xz).rg*2.-1.;
+        vec2 rz=texture2D(cliffNormal,chart.xy).rg*2.-1.;
+        vec3 relief=weights.x*vec3(0.,rx.yx)+weights.y*vec3(ry.x,0.,ry.y)+weights.z*vec3(rz,0.);
+        normal=normalize(normal-sign(det)*gradient/max(1e-5,abs(det))+mat3(viewMatrix)*relief*(.36+.86*closeRock));
         if(polarRock>.5){
           float drift=smoothstep(.17,.72,inverseTransformDirection(normal,viewMatrix).y+grain*.3);
           roughnessFactor=mix(.41+.18*noise.r,.85,drift);
@@ -243,8 +434,17 @@ export function terrainBatch(track) {
       dummy.updateMatrix();
       (placements[key] ??= []).push(dummy.matrix);
     }
-    function finish() {
-      for (const [key, list] of Object.entries(placements)) {
+    function finish(shoulder) {
+      for (const [key, matrices] of Object.entries(placements)) {
+        const list =
+          track.id === 0 && key !== "granite"
+            ? matrices.filter(
+                (matrix) =>
+                  new T.Vector3().setFromMatrixScale(matrix).y <= 3.6 ||
+                  !sandstone(track, matrix, scans[key].boundingBox, shoulder),
+              )
+            : matrices;
+        if (!list.length) continue;
         const mesh = new T.InstancedMesh(scans[key], mats[key], list.length);
         mesh.name = "outcrop";
         mesh.userData.lod = { near: scans[key], far: distant[key] };

@@ -1,25 +1,15 @@
 import * as T from "three";
-import { textures } from "./scenery.js";
+import { steelwork } from "./steel.js";
 
 // Steel suspension span over the wash. A single batch per span includes web
 // plates, cable hangers, cross-bracing, deck trusses and navigation lights.
 export function viaduct(group, track, start, end, paint) {
-  const temp = new T.Object3D(),
-    axis = new T.Vector3(0, 0, 1);
-  const records = [];
+  const { bar, tube, finish } = steelwork();
   const dark = 0x242830,
     steel = 0x55565a,
     beamColor = 0xaa3619;
   const point = (s, x, y) =>
     track.roadside(s, x, 0).add(new T.Vector3(0, y, 0));
-  function bar(a, b, w, h, col) {
-    const d = b.clone().sub(a);
-    temp.position.lerpVectors(a, b, 0.5);
-    temp.scale.set(w, h, d.length());
-    temp.quaternion.setFromUnitVectors(axis, d.normalize());
-    temp.updateMatrix();
-    records.push([temp.matrix.clone(), new T.Color(col)]);
-  }
   const towers = [start + 19, end - 19];
   for (const s of towers) {
     const tower = (x, y) => point(s, x, y);
@@ -28,7 +18,37 @@ export function viaduct(group, track, start, end, paint) {
       const base = tower(x, -23),
         top = tower(x, 26);
       const f = track.at(s).f;
-      bar(base, top, 2.19, 2.19, paint);
+      bar(base, top, 2.19, 2.19, paint, "column", f);
+      // Four stepped shoes spread the tower into the pier below the deck.
+      for (let h = 0; h < 4; h++) {
+        const w = 3.65 - h * 0.38;
+        bar(
+          tower(x, -3.2 + h * 0.68),
+          tower(x, -2.52 + h * 0.68),
+          w,
+          w,
+          dark,
+          "column",
+          f,
+        );
+      }
+      // Saddles, service platforms and the rail around the inspection walk.
+      bar(tower(x, 24.88), tower(x, 25.8), 2.72, 2.58, steel, "column", f);
+      for (const h of [7.86, 17.84]) {
+        const corner = (a, v) =>
+          tower(x + 1.55 * Math.cos(a), h + v).addScaledVector(
+            f,
+            1.55 * Math.sin(a),
+          );
+        bar(tower(x, h - 0.22), tower(x, h), 3.18, 3.18, steel, "column", f);
+        for (let i = 0; i < 8; i++) {
+          const a = (i * Math.PI) / 4,
+            b = a + Math.PI / 4;
+          bar(corner(a, 0), corner(a, 1.02), 0.056, 0.056, dark);
+          for (const v of [0.51, 1.01])
+            bar(corner(a, v), corner(b, v), 0.054, 0.054, 0xe6a944);
+        }
+      }
       for (const m of [-1, 1]) {
         for (const u of [-1, 1]) {
           const shift = f
@@ -46,12 +66,12 @@ export function viaduct(group, track, start, end, paint) {
       }
       for (let k = -6; k <= 12; k++) {
         const y = 2 * k;
-        bar(tower(x, y), tower(x, y + 0.19), 2.37, 2.37, dark);
+        bar(tower(x, y), tower(x, y + 0.19), 2.37, 2.37, dark, "column", f);
       }
       bar(tower(x, 25.9), tower(x, 26.43), 2.51, 2.51, dark);
       bar(tower(x, 26.43), tower(x, 26.86), 0.58, 0.58, 0xff470c);
-      bar(tower(x, 8.55), tower(0, 14.4), 0.67, 0.7, beamColor);
-      bar(tower(x, 23.4), tower(0, 17), 0.67, 0.68, beamColor);
+      bar(tower(x, 8.55), tower(0, 14.4), 0.64, 0.85, paint, "girder", f);
+      bar(tower(x, 23.4), tower(0, 17), 0.64, 0.85, paint, "girder", f);
       for (let k = 0; k < 5; k++) {
         const a = k * 2.17 * direction,
           b = a + 2.17 * direction;
@@ -60,8 +80,8 @@ export function viaduct(group, track, start, end, paint) {
       }
     }
     for (const y of [14.64, 17.04, 24.1])
-      bar(tower(-11, y), tower(11, y), 0.81, 0.52, paint);
-    for (const y of [14.34, 17.36])
+      bar(tower(-11, y), tower(11, y), 1.19, 0.78, paint, "girder");
+    for (const y of [14.18, 17.5])
       bar(tower(-11, y), tower(11, y), 1.03, 0.134, steel);
   }
   for (const side of [-1, 1]) {
@@ -75,11 +95,29 @@ export function viaduct(group, track, start, end, paint) {
             20.78 *
               ((s - (start + end) * 0.5) / ((end - start) * 0.5 - 19)) ** 2;
     const cable = (s) => point(s, x, height(s));
+    // Preserve the crest exactly at the saddle, even on odd stations.
+    const path = [];
+    for (let s = start; s <= end; s++)
+      if (s === end || s % 2 === 0 || towers.includes(s)) path.push(cable(s));
+    tube(path, 0.177, paint, 10);
     for (let s = start; s < end; s += 2) {
       if (track.at(s).gap) continue;
-      bar(cable(s), cable(s + 2), 0.274, 0.25, 0x652416);
+
       if (s % 4 === 0) {
-        bar(point(s, x, 0.45), cable(s), 0.078, 0.077, dark);
+        tube([point(s, x, 0.42), cable(s)], 0.049, steel, 6);
+        bar(point(s, x, 0.46), point(s, x, 1.74), 0.183, 0.18, paint);
+        for (const sign of [-1, 1]) {
+          const a = cable(s).addScaledVector(track.at(s).f, 0.16 * sign);
+          bar(
+            a.clone().add(new T.Vector3(0, -0.32, 0)),
+            a.clone().add(new T.Vector3(0, 0.21, 0)),
+            0.44,
+            0.079,
+            dark,
+            "bar",
+            track.at(s).f,
+          );
+        }
         bar(
           cable(s),
           cable(s).add(new T.Vector3(0, 0.236, 0)),
@@ -95,43 +133,7 @@ export function viaduct(group, track, start, end, paint) {
       bar(point(s, x, -0.11), point(s, x, 1.58), 0.098, 0.097, steel);
     }
   }
-  const material = new T.MeshStandardMaterial({
-    roughness: 0.59,
-    metalness: 0.38,
-  });
-  material.onBeforeCompile = (s) => {
-    s.uniforms.oxide = {
-      value: (textures.vault || textures.rocks_ground_05).map,
-    };
-    s.vertexShader =
-      "varying vec3 bridgePos;\n" +
-      s.vertexShader.replace(
-        "#include <begin_vertex>",
-        "#include <begin_vertex>\nbridgePos=(instanceMatrix*vec4(position,1.)).xyz;",
-      );
-    s.fragmentShader =
-      "varying vec3 bridgePos;uniform sampler2D oxide;\n" +
-      s.fragmentShader.replace(
-        "#include <color_fragment>",
-        `
-      #include <color_fragment>
-      vec2 bridgeUV=vec2(bridgePos.x+.63*bridgePos.z,bridgePos.y+.37*bridgePos.z);
-      float corrosion=texture2D(oxide,bridgeUV*.39).r;
-      float rust=texture2D(oxide,bridgeUV*vec2(1.1,.108)).g;
-      diffuseColor.rgb*=.67+.48*smoothstep(.021,.34,corrosion);
-      diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.126,.057,.033),.61*smoothstep(.31,.52,rust+corrosion*.38));
-    `,
-      );
-  };
-  const mesh = new T.InstancedMesh(
-    new T.BoxGeometry(1, 1, 1),
-    material,
-    records.length,
-  );
-  records.forEach(([m, c], i) => {
-    mesh.setMatrixAt(i, m);
-    mesh.setColorAt(i, c);
-  });
-  mesh.castShadow = mesh.receiveShadow = true;
+  const mesh = finish();
+  mesh.name = "suspension-span";
   group.add(mesh);
 }

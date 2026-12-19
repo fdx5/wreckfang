@@ -41,6 +41,13 @@ export function roadSurface(track, macro, clock) {
     }
   };
   mat.userData.civilCount = { value: 0 };
+  // Specialize each course so dry roads do not pay for snow, rain or
+  // forest-specific texture reads in the main and reflection passes.
+  mat.defines = {
+    ...mat.defines,
+    TRACK_ID: track.id,
+    HAS_PAVING: textures.paving ? 1 : 0,
+  };
   mat.onBeforeCompile = (shader) => {
     const maps = {
       macro,
@@ -68,8 +75,6 @@ export function roadSurface(track, macro, clock) {
     shader.uniforms.civilCount = mat.userData.civilCount;
     shader.uniforms.lapMetres = { value: track.length };
     shader.uniforms.sunTime = clock;
-    shader.uniforms.zone = { value: track.id };
-    shader.uniforms.freshPaving = { value: textures.paving ? 1 : 0 };
     shader.vertexShader =
       "attribute vec4 surface; varying vec4 vSurface;attribute vec2 roadWidth;varying vec2 vWidth;\n" +
       shader.vertexShader.replace(
@@ -79,7 +84,8 @@ export function roadSurface(track, macro, clock) {
     shader.fragmentShader =
       declarations +
       `
- uniform float climate,zone,sunTime,lapMetres,freshPaving;
+ const float zone=float(TRACK_ID),freshPaving=float(HAS_PAVING);
+ uniform float climate,sunTime,lapMetres;
  uniform vec4 tailLamps[8];
  uniform float jetPower[8];
  uniform vec4 civilLights[4];

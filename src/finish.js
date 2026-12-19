@@ -33,6 +33,10 @@ export function finishPass(gl) {
       hazeStrength: { value: 0 },
       clouds: { value: cloudMap() },
       coverStrength: { value: 0 },
+      terrainHeight: { value: null },
+      terrainShadow: { value: null },
+      terrainLight: { value: new T.Matrix4() },
+      terrainStrength: { value: 0 },
       time: { value: 0 },
       shaftMap: { value: rays.texture },
       rayDensity: { value: 0 },
@@ -168,6 +172,7 @@ export function finishPass(gl) {
     dt,
     keyLight,
     seconds,
+    skylight,
   ) => {
     if (!enabled) {
       lastWorld = null;
@@ -214,6 +219,13 @@ export function finishPass(gl) {
     mat.uniforms.cameraWorld.value = cam.matrixWorld;
     mat.uniforms.towardSun.value = sun;
     mat.uniforms.airTint.value = world.fog.color;
+    mat.uniforms.terrainHeight.value = skylight?.height ?? null;
+    mat.uniforms.terrainShadow.value = skylight?.shadow ?? null;
+    if (skylight) mat.uniforms.terrainLight.value.copy(skylight.matrix);
+    mat.uniforms.terrainStrength.value = skylight
+      ? [1, 0.89, 0.55, 0.78, 1, 0.92][course] *
+        Math.min(1, keyLight.intensity / 1.5)
+      : 0;
     mat.uniforms.hazeStrength.value = [0.147, 0.123, 0.122, 0.12, 0.131, 0.08][
       course
     ];

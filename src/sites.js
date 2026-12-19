@@ -1,6 +1,96 @@
 import * as T from "three";
 import { spans } from "./regions.js";
 import { textures } from "./scenery.js";
+import { steelwork } from "./steel.js";
+
+// Factory fronts use the door kit's six-metre grid. The clerestories and
+// service lines follow its anchor instead of bending with the road below.
+function millRoof(at, steel, quad, cast, glass, seed) {
+  const { bar, tube } = steel;
+  const frame = 0x303939,
+    zinc = 0x8a9089,
+    enamel = 0xb8582a;
+  const axis = at(0, 0, 1)
+    .sub(at(0, 0, 0))
+    .normalize();
+  const beam = (a, b, w, h, col) =>
+    bar(at(...a), at(...b), w, h, col, "bar", axis);
+  for (const x of [-9, -3, 3, 9]) {
+    beam([x, -0.4, 0.07], [x, 9.38, 0.07], 0.23, 0.31, frame);
+    for (const h of [0.17, 2.94, 5.94, 8.93])
+      beam([x, h - 0.09, 0.07], [x, h + 0.09, 0.07], 0.36, 0.42, zinc);
+  }
+  for (const h of [2.98, 6, 9.05])
+    beam([-9.25, h, 0.19], [9.25, h, 0.19], 0.22, 0.33, frame);
+  const slope = 1.36 + 0.76 * seed;
+  for (let x = -9; x < 9; x += 6) {
+    const roof = (u, z) => at(x + u, 9.09 + (slope * u) / 6, z);
+    quad(
+      cast,
+      roof(0, 0.21),
+      roof(6, 0.21),
+      roof(6, -4.18),
+      roof(0, -4.18),
+      [0, 0, 2, 1],
+    );
+    for (const z of [0.14, -4.1]) {
+      quad(
+        cast,
+        roof(0, z),
+        at(x + 6, 9.09, z),
+        roof(6, z),
+        roof(0.19, z),
+        [0, 0, 2, 0.7],
+      );
+      bar(roof(0, z), roof(6, z), 0.13, 0.26, zinc, "bar", axis);
+    }
+    for (let j = 0; j < 5; j++) {
+      const z = -j;
+      const top = roof(6, z);
+      bar(at(x + 6, 9, z), top, 0.11, 0.12, frame);
+      if (j < 4)
+        quad(
+          glass,
+          at(x + 6, 9.09, z),
+          top,
+          roof(6, z - 1),
+          at(x + 6, 9.09, z - 1),
+        );
+    }
+    bar(roof(6, 0.22), roof(6, -4.21), 0.2, 0.19, frame);
+  }
+  // Insulated risers return over the roof through swept elbows. Exposed
+  // flanges and collars cast narrow shadows on the walls.
+  for (const side of [-1, 1]) {
+    const edge = 9.31 * side;
+    for (let j = 0; j < 2; j++) {
+      const z = -0.83 - j * 0.64,
+        h = 9.55 + 0.33 * j;
+      const path = [at(edge, -0.56, z)];
+      for (let k = 0; k <= 5; k++) {
+        const angle = (k * Math.PI) / 10;
+        path.push(
+          at(
+            edge + side * 0.55 * (Math.cos(angle) - 1),
+            h - 0.55 + 0.55 * Math.sin(angle),
+            z,
+          ),
+        );
+      }
+      path.push(at(7.63 * side, h, z), at(7.63 * side, 8.81, z));
+      tube(path, 0.112 + 0.04 * j, j ? zinc : enamel);
+      for (const y of [0.63, 3.17, 6.17, 8.74]) {
+        tube([at(edge, y, z), at(edge, y + 0.13, z)], 0.17 + 0.045 * j, frame);
+        beam([8.98 * side, y, z], [edge, y, z], 0.11, 0.13, frame);
+      }
+    }
+    // Louvered intake recessed behind a projecting lintel.
+    const vent = (u, v) => at(9.075 * side, v, -3.72 + u);
+    quad(glass, vent(0, 4), vent(1.56, 4), vent(1.56, 6.2), vent(0, 6.2));
+    for (let k = 0; k <= 9; k++)
+      bar(vent(0, 4 + 0.245 * k), vent(1.56, 4 + 0.245 * k), 0.23, 0.094, zinc);
+  }
+}
 
 // Positions, normals and UVs retain glTF's metre scale and chart seams.
 // Each submesh starts on a four-byte boundary after the JSON directory.
@@ -60,7 +150,7 @@ const fallback = (url) =>
     "https://fastly.jsdelivr.net/gh/",
   );
 let active;
-export async function streamSite(id) {
+export async function streamSite(id, large) {
   const loader = new T.TextureLoader();
   const maps = new Map();
   const pack = regional[id];
@@ -70,6 +160,22 @@ export async function streamSite(id) {
       .loadAsync(path)
       .catch(() => loader.loadAsync(fallback(path)));
     t.flipY = false;
+    if (
+      !large &&
+      t.image.width === 2048 &&
+      typeof createImageBitmap === "function"
+    ) {
+      try {
+        t.image = await createImageBitmap(t.image, {
+          resizeWidth: 1024,
+          resizeHeight: 1024,
+          resizeQuality: "high",
+        });
+        t.needsUpdate = true;
+      } catch {
+        // Retain the original image if the browser cannot resize it.
+      }
+    }
     t.anisotropy = 6;
     t.wrapS = t.wrapT = T.RepeatWrapping;
     if (key.endsWith("-diff")) t.colorSpace = T.SRGBColorSpace;
@@ -101,6 +207,8 @@ export async function streamSite(id) {
   for (const m of active?.maps.values() || []) {
     m.map.dispose();
     m.normalMap.dispose();
+    m.map.image.close?.();
+    m.normalMap.image.close?.();
   }
   if ([block, forms, ...results].some((r) => r.status === "rejected"))
     console.warn("Some roadside assets unavailable");
@@ -110,6 +218,12 @@ export async function streamSite(id) {
     components: [...(block.value || []), ...(forms.value || [])],
   };
 }
+// Factory centres repeat every 67 metres. Tanks and stacks use the same
+// grid as the facade so that they clear its doors, wall returns and pipes.
+export function millStation(i, side) {
+  return (i + (side === 1 ? 37 : 0) + 40) % 67;
+}
+
 export function roadworks(track) {
   if (active?.id !== track.id) return null;
   const { maps, components } = active;
@@ -227,7 +341,8 @@ export function roadworks(track) {
       if (batch.key === key) batch.placements.push(dummy.matrix.clone());
   }
   const noise = (x) => Math.abs(Math.sin(x * 357.41) * 56114) % 1;
-  function chunk(group, start, end, quad) {
+  function chunk(group, start, end, quad, glass) {
+    let mill;
     for (let i = start; i < end; i++) {
       if (track.at(i).deck || track.at(i).gap) continue;
       const f = track.at(i);
@@ -250,7 +365,11 @@ export function roadworks(track) {
       for (const side of [-1, 1]) {
         const j = i + (side === 1 ? 37 : 0);
         const a = (-side * Math.PI) / 2;
-        if (track.id === 1 && j % 67 === 27 && Math.abs(f.k) < 0.014) {
+        if (
+          track.id === 1 &&
+          millStation(i, side) === 0 &&
+          Math.abs(f.k) < 0.014
+        ) {
           const x = side * 15.91;
           // Bays share an anchor so their mullions meet even on banked roads.
           for (let bay = 0; bay < 3; bay++) {
@@ -281,6 +400,8 @@ export function roadworks(track) {
               new T.Vector3(dx, h, z)
                 .applyQuaternion(dummy.quaternion)
                 .add(origin);
+            mill ??= steelwork();
+            millRoof(pt, mill, quad, concrete, glass, noise(j + 28));
             for (const edge of [-9, 9])
               quad(
                 concrete,
@@ -350,6 +471,12 @@ export function roadworks(track) {
           );
         }
       }
+    }
+    if (mill) {
+      const pipes = mill.finish();
+      pipes.name = "mill-services";
+      pipes.userData.skipProbe = true;
+      group.add(pipes);
     }
     for (const batch of batches) {
       const list = batch.placements;

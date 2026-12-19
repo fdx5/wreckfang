@@ -22,12 +22,14 @@ export function region(scene, track, sun, horizon) {
   const clock = { value: 0 };
   // A separate sea level lets the road rise over the water at the bridges.
   if (ice || sea) {
+    clock.coastline = { value: null };
     const water = new T.Mesh(
       new T.PlaneGeometry(2200, 2200, 64, 64),
       new T.ShaderMaterial({
         uniforms: {
           t: clock,
           ripple: { value: textures.gravel.normalMap },
+          coastline: clock.coastline,
           polar: { value: ice ? 1 : 0 },
           sunDir: { value: sun },
           panorama: { value: horizon },
@@ -38,7 +40,7 @@ export function region(scene, track, sun, horizon) {
         pos.y+=(1.-polar)*(.28*sin(dot(pos.xz,vec2(.063,.041))-t)+.14*sin(dot(pos.xz,vec2(.086,-.07))-t*.74));
         gl_Position=projectionMatrix*viewMatrix*vec4(pos,1.);}`,
         fragmentShader: `varying vec3 pos;uniform float t,polar;uniform sampler2D ripple;
-      uniform sampler2D panorama; uniform bool useSky;uniform vec3 sunDir;
+      uniform sampler2D panorama,coastline; uniform bool useSky;uniform vec3 sunDir;
       void main(){
         vec2 q=pos.xz;
         vec3 eye=normalize(cameraPosition-pos);
@@ -46,20 +48,31 @@ export function region(scene, track, sun, horizon) {
         float swell=sin(.186*q.x+.072*q.y-t*1.29+1.2*sin(q.y*.12+t*.43));
         float wave=sin(.59*q.x+.37*q.y+t*1.73+1.46*swell+4.*n.x);
         float chop=cos(.39*q.x-1.25*q.y-t*2.04+3.7*n.y+wave);
-        vec3 normal=normalize(vec3(n.x*.41+.049*wave+.022*swell,1.,n.y*.44+.053*chop+.025*swell));
+        vec3 normal=normalize(vec3(n.x*.24+.058*wave+.033*swell,1.,n.y*.26+.039*chop+.041*swell));
         vec3 ray=reflect(-eye,normal);
         float cosine=max(0.,dot(ray,sunDir));
         float glint=.16*pow(cosine,58.)+1.7*pow(cosine,670.);
         float far=smoothstep(32.,296.,distance(pos,cameraPosition));
-        vec3 color=mix(vec3(.009,.51,.56),vec3(.007,.22,.46),far);
+        // The filtered height field locates reefs and the foot of the cliffs
+        // independently of the viewer. Keep the deep channel under bridges.
+        vec2 coastUV=(q-vec2(298.,-123.))*vec2(1.,-1.)/1024.+.5;
+        float bed=textureLod(coastline,coastUV+n*.001,1.).r*191.25-48.;
+        float shallows=smoothstep(-32.,-4.,bed)*(1.-smoothstep(.4,4.,bed));
+        float reef=textureLod(coastline,coastUV,4.).r*191.25-48.;
+        float lagoon=textureSize(coastline,0).x>1 ?
+          max(shallows,.62*smoothstep(-46.,-9.,reef)) : .68*(1.-far);
+        vec3 color=mix(vec3(.004,.106,.21),vec3(.017,.54,.48),lagoon);
+        color=mix(color,vec3(.008,.21,.39),far*.53);
         color=mix(color,vec3(.023,.16,.26),polar);
         float caustic=texture2D(ripple,q*.008+n*.023+t*.002).r;
         color*=.65+.63*caustic+.41*n.y+.089*wave+.086*chop;
         float foam=smoothstep(1.97,2.41,wave+.73*chop+swell*.63+n.x*1.81);
-        color=mix(color,vec3(.8,.91,.98),foam*(1.-far)*.75);
+        float wash=smoothstep(-6.,-2.6,bed+.64*wave)*(1.-smoothstep(-1.8,.8,bed));
+        foam=max(foam,wash*smoothstep(.21,.8,caustic+.3*chop+.21*wave));
+        color=mix(color,vec3(.8,.91,.98),foam*(1.-far)*.89);
         vec3 sky=vec3(.53,.79,.91);
         if(useSky){
-          vec2 uv=vec2(atan(ray.x,-ray.z)*.15915494+.52,
+          vec2 uv=vec2((atan(ray.x,-ray.z)-atan(sunDir.x,-sunDir.z))*.15915494+mix(.596,.639,polar),
            clamp(.228+.035*polar+asin(max(0.,ray.y))*.63662,.002,.998));
           sky=mix(sky,textureLod(panorama,uv,2.+2.*far).rgb,.72);
         }
@@ -180,9 +193,117 @@ export function region(scene, track, sun, horizon) {
   }
   return clock;
 }
+// The retaining arch projects out of the rock. Keep the lining, keystone
+// and the two wing walls on the same track frame as the cave mouth.
+function tunnelPortal(s, sign, p, quad, concrete, lamps) {
+  const at = (x, y, z) => p(s + sign * z, x, y);
+  const count = 27;
+  const arc = (i, r, z) => {
+    const a = (i * Math.PI) / count;
+    return at((10.18 + r) * cos(a), 2.74 + (4.38 + r) * sin(a), z);
+  };
+  function band(i, j, r1, r2, z1, z2, col) {
+    quad(
+      concrete,
+      arc(i, r1, z1),
+      arc(j, r1, z1),
+      arc(j, r2, z2),
+      arc(i, r2, z2),
+      undefined,
+      col,
+    );
+  }
+  for (let i = 0; i < count; i++) {
+    const key = i === 13;
+    const z = key ? 5.37 : 5.14 + 0.048 * noise(i + s);
+    const tone = key
+      ? 0xb4aba0
+      : [0x77756b, 0x69665c, 0x777367, 0x858174][i % 4];
+    const a = i + 0.018,
+      b = i + 1 - 0.018;
+    band(i, i + 1, 0, 1.95, 4.94, 4.94, 0x302e29);
+    band(i, i + 1, 0, 0, 0.2, 4.94, 0x41413c);
+    band(a, b, 0, 0.102, 4.94, z, tone);
+    band(a, b, 0.102, 1.43, z, z, tone);
+    band(a, b, 1.43, 1.54, z, 4.94, 0x5d6158);
+    band(i, i + 1, 1.54, 1.54, 4.89, 5.26, 0x302c26);
+    band(i, i + 1, 1.54, 1.83, 5.26, 5.26, 0x575852);
+    band(i, i + 1, 1.83, 1.83, 5.26, 0.15, 0x515746);
+    if (i % 4 === 1) {
+      band(i + 0.11, i + 0.89, -0.086, -0.086, 3.54, 4.51, 0x161d20);
+      quad(
+        lamps,
+        arc(i + 0.18, -0.1, 3.67),
+        arc(i + 0.82, -0.1, 3.67),
+        arc(i + 0.82, -0.1, 4.41),
+        arc(i + 0.18, -0.1, 4.41),
+        undefined,
+        0xffd698,
+      );
+    }
+  }
+  for (const side of [-1, 1]) {
+    const wall = (x, y, z) => at(x * side, y, z);
+    for (const [base, top, depth, col] of [
+      [-0.42, 0.46, 5.39, 0x484a43],
+      [0.46, 2.42, 5.17, 0x79766a],
+      [2.42, 2.76, 5.37, 0x54534e],
+    ]) {
+      quad(
+        concrete,
+        wall(10.18, base, depth),
+        wall(12.05, base, depth),
+        wall(12.05, top, depth),
+        wall(10.18, top, depth),
+        undefined,
+        col,
+      );
+      quad(
+        concrete,
+        wall(10.18, base, 0.2),
+        wall(10.18, base, depth),
+        wall(10.18, top, depth),
+        wall(10.18, top, 0.2),
+        undefined,
+        col,
+      );
+      quad(
+        concrete,
+        wall(12.05, base, depth),
+        wall(15, base, 7.09),
+        wall(15, top, 7.09),
+        wall(12.05, top, depth),
+        undefined,
+        col,
+      );
+      quad(
+        concrete,
+        wall(10.18, top, 0.2),
+        wall(10.18, top, depth),
+        wall(12.05, top, depth),
+        wall(12.05, top, 0.2),
+        undefined,
+        col,
+      );
+    }
+    for (let j = 0; j < 8; j++) {
+      const y = 0.51 + j * 0.197;
+      quad(
+        concrete,
+        wall(10.26, y, 5.2),
+        wall(10.87, y + 0.27, 5.2),
+        wall(10.87, y + 0.467, 5.2),
+        wall(10.26, y + 0.197, 5.2),
+        undefined,
+        j % 2 ? 0xfab52e : 0x171b1a,
+      );
+    }
+  }
+}
+
 // Continuous cross sections share seam vertices. Keep relief frequencies
 // below the sampling rate and round the portal into a flared rock lip.
-export function cavern(i, p, quad, rock, glow, slab, rocks) {
+export function cavern(i, p, quad, rock, glow, slab, rocks, concrete) {
   const pair = caves.find(([a, b]) => i >= a && i < b);
   if (!pair) return;
   const [start, end] = pair;
@@ -254,6 +375,7 @@ export function cavern(i, p, quad, rock, glow, slab, rocks) {
   if (i === start || i === end - 1) {
     const s = i === start ? start : end,
       sign = i === start ? -1 : 1;
+    tunnelPortal(s, sign, p, quad, concrete, glow);
     // Root the mouth in a stack of scanned ledges. The lowest lintel
     // starts above the truck clearance and outcrops stay outside the rails.
     for (const side of [-1, 1]) {
@@ -439,16 +561,14 @@ export function coast(i, side, p, quad, mat, fronds) {
   if (noise(n * 17) < (side > 0 ? 0.075 : 0.033)) {
     const h = 6.8 + noise(n + 3) * 5.2,
       x = side * (12.2 + noise(n) * 3.7);
-    const at = (v, j) =>
-      p(i + v * v * 1.23, x + side * v * v * 1.04 + j, h * v - 1);
+    const lean = 2.9 * (noise(n + 7) - 0.5),
+      sway = side * (noise(n + 11) * 2.6 - 0.86);
+    const axis = (v) => i + lean * v * v + 0.24 * sin(v * 5);
+    const offset = (v) => x + sway * v * v + 0.33 * sin(v * 4);
     const trunk = (v, j) => {
       const a = (j * Math.PI) / 4,
-        r = 0.21 - 0.09 * v + 0.074 * Math.exp(-v * 16);
-      return p(
-        i + v * v * 1.23 + r * cos(a),
-        x + side * v * v * 1.04 + r * sin(a),
-        h * v - 1,
-      );
+        r = 0.214 - 0.113 * v + 0.19 * Math.exp(-v * 13) + 0.084 * v ** 8;
+      return p(axis(v) + r * cos(a), offset(v) + r * sin(a), h * v - 1);
     };
     for (let k = 0; k < 15; k++) {
       const t = k / 15,
@@ -464,18 +584,20 @@ export function coast(i, side, p, quad, mat, fronds) {
           k % 2 ? 0x785239 : 0x86674d,
         );
     }
-    const crown = at(1, 0);
+    const crown = p(axis(1), offset(1), h - 1);
     for (let j = 0; j < 21; j++) {
       const a = j * 2.4 + n;
-      const len = 2.39 + 2.39 * noise(n + j);
+      const age = j / 20;
+      const len = (2.6 + 1.9 * noise(n + j)) * (0.43 + 0.71 * sin(age * 2.75));
+      const lift = 5.35 - 4.89 * age + 0.8 * (noise(n + j * 9) - 0.5);
       const tip = (t, b) =>
         crown
           .clone()
           .add(
             new T.Vector3(
               len * t * cos(a) - b * sin(a),
-              t * (2.88 + 2.36 * sin(j * 71)) -
-                3.91 * t * t -
+              t * lift -
+                (2.75 + age * 0.86) * t * t -
                 abs(b) * (0.68 + 0.21 * sin(a)),
               len * t * sin(a) + b * cos(a),
             ),
@@ -492,48 +614,122 @@ export function coast(i, side, p, quad, mat, fronds) {
             tip(u + 0.058, width(u)),
             tip(t + 0.058, width(t)),
             [t, 0, u, d],
-            [0x548236, 0x1d5738, 0x769a41, 0x2a623e][j % 4],
+            j > 18 ? 0x8e672f : [0x548236, 0x1d5738, 0x769a41, 0x2a623e][j % 4],
           );
         }
       }
     }
   }
   if (side < 0 && i % 187 === 0) {
-    const boat = (s, x, h) => {
-      const a = p(i + s, -65 + x, 0);
-      a.y = h - 3;
-      return a;
-    };
-    for (let j = 0; j < 4; j++) {
-      const a = boat(-4, j - 2, 0.15),
-        b = boat(4, j - 2, 0.15);
-      quad(
-        mat,
-        a,
-        b,
-        boat(3, j - 2, 1),
-        boat(-3, j - 2, 1),
-        undefined,
-        0xfef6ef,
+    // A rigid hull in a local water-level frame, independent of road banking.
+    const origin = p(i, -65, 0);
+    origin.y = -3;
+    const heading = noise(i + 87) * 2.4;
+    const boat = (s, x, h) =>
+      new T.Vector3(
+        s * cos(heading) - x * sin(heading),
+        h,
+        s * sin(heading) + x * cos(heading),
+      ).add(origin);
+    const plank = (a, b, c, d, color) =>
+      quad(mat, a, b, c, d, undefined, color);
+    const hull = [
+      [-4, 1, 1.07],
+      [-2, 1.49, 0.98],
+      [0, 1.55, 0.98],
+      [2, 1.17, 1.07],
+      [4.7, 0.045, 1.42],
+    ];
+    const point = ([s, x, y], sign, t) =>
+      boat(
+        s * (0.86 + t * 0.14),
+        sign * x * (0.57 + 0.43 * t),
+        -0.37 + t * (y + 0.37),
+      );
+    for (let j = 1; j < hull.length; j++) {
+      const a = hull[j - 1],
+        b = hull[j];
+      for (const d of [-1, 1]) {
+        const side = (low, high, col) =>
+          plank(
+            point(a, d, low),
+            point(b, d, low),
+            point(b, d, high),
+            point(a, d, high),
+            col,
+          );
+        side(0, 0.48, 0x10263c);
+        side(0.48, 0.93, 0xe2e2dc);
+        side(0.93, 1, 0x8d5733);
+      }
+      plank(
+        point(a, -1, 1),
+        point(a, 1, 1),
+        point(b, 1, 1),
+        point(b, -1, 1),
+        0xc0ac8d,
       );
     }
-    quad(
-      mat,
-      boat(-0.2, 0, 1),
-      boat(-0.2, 0, 12),
-      boat(-4, -2, 1),
-      boat(-4, -2, 1),
-      undefined,
-      0xfffcde,
+    const stern = hull[0];
+    plank(
+      point(stern, -1, 0),
+      point(stern, 1, 0),
+      point(stern, 1, 1),
+      point(stern, -1, 1),
+      0xdee0d8,
     );
-    quad(
-      mat,
-      boat(0.2, 0, 1),
-      boat(0.2, 0, 10),
-      boat(4, 2, 1),
-      boat(4, 2, 1),
-      undefined,
-      0xff5a21,
+    for (const d of [-1, 1]) {
+      plank(
+        boat(-2, d, 0.94),
+        boat(1.6, d, 0.94),
+        boat(0.84, d * 0.81, 1.73),
+        boat(-1.8, d * 0.81, 1.73),
+        0xeee6d6,
+      );
+      for (let j = -1; j <= 1; j++) {
+        const x = j * 0.75 - 0.36;
+        plank(
+          boat(x - 0.31, d * 0.94, 1.27),
+          boat(x + 0.31, d * 0.94, 1.27),
+          boat(x + 0.27, d * 0.87, 1.58),
+          boat(x - 0.29, d * 0.87, 1.58),
+          0x233949,
+        );
+      }
+    }
+    plank(
+      boat(-1.8, -0.81, 1.73),
+      boat(-1.8, 0.81, 1.73),
+      boat(0.84, 0.81, 1.73),
+      boat(0.84, -0.81, 1.73),
+      0xece2d4,
     );
+    plank(
+      boat(-0.08, 0, 1),
+      boat(0.08, 0, 1),
+      boat(0.06, 0, 12.3),
+      boat(-0.06, 0, 12.3),
+      0x363a41,
+    );
+    for (const d of [-1, 1]) {
+      const cloth = (u, v) =>
+        boat(
+          d * (0.13 + u * 3.94 * (1 - 0.986 * v)),
+          (0.54 * sin(u * Math.PI) - 0.96 * d * u) * (1 - v),
+          2 + (d < 0 ? 10 : 8.5) * v,
+        );
+      for (let k = 0; k < 6; k++)
+        for (let l = 0; l < 5; l++) {
+          const u = k / 6,
+            v = l / 5;
+          plank(
+            cloth(u, v),
+            cloth(u + 1 / 6, v),
+            cloth(u + 1 / 6, v + 0.2),
+            cloth(u, v + 0.2),
+            d > 0 && l === 2 ? 0xc54224 : k % 2 ? 0xfffce8 : 0xece4d6,
+          );
+        }
+    }
   }
 }

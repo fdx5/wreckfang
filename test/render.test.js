@@ -5,6 +5,71 @@ import { Circuit, Race } from "../src/race.js";
 import { tuftGeometry, groundCover } from "../src/grass.js";
 import { textures } from "../src/scenery.js";
 import { roadSurface } from "../src/road.js";
+import { bakeSkylight } from "../src/skylight.js";
+
+test("static light capture restores the circuit and renderer on success and failure", () => {
+  const scene = new T.Scene();
+  const near = new T.BoxGeometry(),
+    far = new T.BoxGeometry();
+  const mat = new T.MeshStandardMaterial();
+  const rock = new T.Mesh(near, mat);
+  rock.userData.lod = { near, far };
+  const sky = new T.Mesh(near, new T.ShaderMaterial());
+  const hidden = new T.Mesh(near, mat);
+  hidden.visible = false;
+  scene.add(rock, sky, hidden);
+  const old = new T.WebGLRenderTarget();
+  const sun = new T.Vector3(0.44, 0.268, -0.857).normalize();
+  for (const fail of [false, true]) {
+    let target = old,
+      frames = 0,
+      alpha = 0.5;
+    const gl = {
+      shadowMap: { autoUpdate: true },
+      getRenderTarget: () => target,
+      setRenderTarget(t) {
+        target = t;
+      },
+      getClearColor: (c) => c.set(0x222222),
+      getClearAlpha: () => alpha,
+      setClearColor(c, a) {
+        alpha = a;
+      },
+      render(scene, camera) {
+        camera.updateMatrixWorld();
+        frames++;
+        assert.notEqual(target, old);
+        assert.equal(rock.geometry, far);
+        assert.ok(rock.material.isShaderMaterial);
+        assert.equal(sky.visible, false);
+        assert.equal(gl.shadowMap.autoUpdate, false);
+        if (fail && frames === 2) throw new Error("capture failed");
+      },
+    };
+    if (fail)
+      assert.throws(() => bakeSkylight(gl, scene, sun), /capture failed/);
+    else {
+      const atlas = bakeSkylight(gl, scene, sun);
+      assert.equal(atlas.shadow.compareFunction, T.LessEqualCompare);
+      assert.ok(atlas.height.generateMipmaps);
+      for (let id = 0; id < 6; id++) {
+        for (const frame of new Circuit(id).frames) {
+          const p = frame.p.clone().applyMatrix4(atlas.matrix);
+          assert.ok(Math.max(Math.abs(p.x), Math.abs(p.y), Math.abs(p.z)) < 1);
+        }
+      }
+      atlas.dispose();
+    }
+    assert.equal(frames, 2);
+    assert.equal(rock.geometry, near);
+    assert.equal(rock.material, mat);
+    assert.equal(sky.visible, true);
+    assert.equal(hidden.visible, false);
+    assert.equal(gl.shadowMap.autoUpdate, true);
+    assert.equal(target, old);
+    assert.equal(alpha, 0.5);
+  }
+});
 
 test("grass has finite geometry, repeatable placements and no underwater or cave tufts", () => {
   const geo = tuftGeometry();

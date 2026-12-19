@@ -1,6 +1,6 @@
 import { streamSite } from "./sites.js";
 import * as T from "three";
-import { textures } from "./scenery.js";
+import { largeSurfaces, textures } from "./scenery.js";
 import { readRange } from "./ranges.js";
 
 // Only retain the chosen region on the GPU. The small atlas in the course
@@ -10,7 +10,17 @@ const zones = [
   ["kloofendal_48d_partly_cloudy_puresky", "leaves_forest_ground"],
   ["kloofendal_48d_partly_cloudy_puresky", "coast_sand_01"],
 ];
-const path = (key) => new URL(`./terrain/${key}.webp`, import.meta.url).href;
+// Leave unused panoramas out of the 50 MB static texture package.
+function path(key) {
+  const files = import.meta.glob(
+    [
+      "./terrain/*.webp",
+      "!./terrain/{industrial_sunset_02_puresky,lago_disola,qwantani_sunset_puresky}.webp",
+    ],
+    { eager: true, query: "?url", import: "default" },
+  );
+  return files[`./terrain/${key}.webp`];
+}
 const surfaces = [
   "cliff_side",
   "rusty_metal_sheet",
@@ -32,12 +42,10 @@ const skies = [
 export let horizon, grove;
 export async function loadDetail(id, renderer) {
   if (active === id) return;
-  const stream = streamSite(id);
+  const large = largeSurfaces(renderer);
+  const stream = streamSite(id, large);
   const region = zones[id - 3];
   const loader = new T.TextureLoader();
-  const large =
-    renderer.capabilities.maxTextureSize >= 8192 &&
-    !matchMedia("(pointer:coarse)").matches;
   const anisotropy = Math.min(
     large ? 12 : 4,
     renderer.capabilities.getMaxAnisotropy(),
@@ -168,6 +176,7 @@ export async function loadDetail(id, renderer) {
     }),
     read(wear + "-Diffuse"),
     readRange(id),
+    id !== 1 && id !== 4 ? pair("rusty_metal_sheet") : null,
   ]);
   for (const result of next)
     if (result.status === "rejected")
@@ -181,11 +190,15 @@ export async function loadDetail(id, renderer) {
     ...Object.values(textures.local || {}),
     ...Object.values(textures.vault || {}),
     ...Object.values(textures.steel || {}),
+    ...Object.values(textures.bridgeSteel || {}),
     textures.wear,
     textures.range?.field,
   ])
     if (t) release(t);
-  const [sky, local, trees, surface, wearMap, range] = next.map((r) => r.value);
+  const [sky, local, trees, surface, wearMap, range, bridgeSteel] = next.map(
+    (r) => r.value,
+  );
+  textures.bridgeSteel = bridgeSteel;
   textures.range = range;
   horizon = sky;
   textures.local = local;

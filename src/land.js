@@ -1,4 +1,4 @@
-import { roadworks } from "./sites.js";
+import { roadworks, millStation } from "./sites.js";
 import { groundCover } from "./grass.js";
 import { woodland } from "./woodland.js";
 import { horizon, caveStone, grove } from "./detail.js";
@@ -22,7 +22,7 @@ import { gallery } from "./gallery.js";
 import { vegetation, verge } from "./verge.js";
 import { roadSurface, roadMesh } from "./road.js";
 import { viaduct } from "./bridge.js";
-import { stoneMaterial, terrainBatch, textures } from "./scenery.js";
+import { cutting, terrainBatch, textures } from "./scenery.js";
 import * as T from "three";
 import { texture } from "./car.js";
 import { tracks } from "./race.js";
@@ -140,14 +140,17 @@ function skyBox(map, haze, id, sun) {
  if(band==2.)y=clamp(.213+asin(d.y)*1.21,.009,.989);
  if(band>2.5)y=(5.-band+clamp(.161+asin(d.y)*1.16,.019,.98))/3.;
  if(photo>.5){
-   float az=atan(d.x,-d.z)*.15915494+.52;
+   float az=(atan(d.x,-d.z)-atan(axis.x,-axis.z))*.15915494+(band==3.?.639:.596);
    float el=asin(clamp(d.y,-1.,1.));
    vec2 viewUV=vec2(az,clamp(.2+el*.63662+(band==5.?.028:band==3.?.063:0.),.002,.998));
    vec3 skyCol=textureLod(sky,viewUV,0.).rgb;
    if(band==3.){
-     skyCol=pow(skyCol,vec3(1.23,1.1,.94))*vec3(.68,.86,1.04);
+     skyCol=pow(skyCol,vec3(1.17,1.08,.96))*vec3(.72,.89,1.06);
    }
-   if(band==5.)skyCol=pow(skyCol,vec3(.94,.74,.82))*vec3(.82,1.18,1.37);
+   if(band==5.)skyCol=pow(skyCol,vec3(1.08,.91,.92))*vec3(.84,1.13,1.27);
+   if(band==4.)skyCol*=vec3(1.09,1.04,.92);
+   float forward=pow(max(dot(d,axis),0.),8.);
+   skyCol+=vec3(1.,.83,.58)*forward*.19;
    float mist=.51*(1.-smoothstep(-.06,.078,d.y));
    gl_FragColor=vec4(mix(skyCol,haze,mist)+solar(d),1.);
    #include <colorspace_fragment>
@@ -199,17 +202,7 @@ export function buildCircuit(scene, track, sun) {
   const batch = terrainBatch(track);
   const sites = roadworks(track);
   const road = roadSurface(track, assets.tar, clock);
-  const earth = stoneMaterial(
-    "rocks_ground_05",
-    [0xbb865f, 0xbb865f, 0x675742, 0xe1f8ff, 0x688b41, 0xffdc92][id],
-    0.87,
-    1.42,
-  );
-  if (textures.local && id >= 3) {
-    Object.assign(earth, textures.local);
-    earth.color.set([0xc9eaff, 0x938362, 0xffefdc][id - 3]);
-    earth.normalScale.setScalar(id === 5 ? 0.84 : 1.12);
-  }
+  const earth = cutting(id, false);
   const fronds = id === 5 ? palmLeaves(clock) : null;
   const vault = id === 4 ? caveStone() : null;
   const concrete = textures.concrete || textures.rocks_ground_05;
@@ -498,12 +491,7 @@ export function buildCircuit(scene, track, sun) {
     `,
       );
   };
-  const rimrock = stoneMaterial(
-    "granite",
-    id === 0 ? 0xc88f76 : 0x8e7970,
-    0.95,
-    1.28,
-  );
+  const rimrock = cutting(id, true);
   const chunks = [];
   const rotors = [];
   const towerMat = new T.MeshStandardMaterial({
@@ -944,7 +932,7 @@ export function buildCircuit(scene, track, sun) {
       }
       if (id === 2 && i > 110 && i % 610 < 72 && track.length - i > 90)
         gallery(i, p, slab, quad, plain, tunnelLight, earth);
-      if (id === 4) cavern(i, p, quad, vault, tunnelLight, slab, rocks);
+      if (id === 4) cavern(i, p, quad, vault, tunnelLight, slab, rocks, plain);
       if (i < 2)
         for (let a = -9; a < 9; a++)
           strip(plain, a, a + 1, 0.019, (a + i) % 2 ? 0xe8e0c9 : 0x15191e);
@@ -1001,24 +989,27 @@ export function buildCircuit(scene, track, sun) {
           }
         }
         if (!onSpan && (id === 5 || id === 3)) {
+          const bankWidth = (s) =>
+            (id === 3 ? 26 : 18) + 5 * sin(s * 0.033) + 3 * cos(s * 0.071);
           const bank = (s, n) => {
-            const v = n / 6;
-            const pt = p(
-              s,
-              side *
-                (9.29 +
-                  v *
-                    ((id === 3 ? 26 : 18) +
-                      5 * sin(s * 0.033) +
-                      3 * cos(s * 0.071))),
-              -0.09,
-            );
+            // Ploughed snow piles up at the fence and tails off into the moraine.
+            const v =
+              id === 3 ? [0, 0.045, 0.086, 0.17, 0.36, 0.62, 1][n] : n / 6;
+            const pt = p(s, side * (9.29 + v * bankWidth(s)), -0.09);
             const seaLevel = id === 5 ? -3 : -8;
             const y = pt.y;
             pt.y =
               T.MathUtils.lerp(y, seaLevel - 1.3, v * v) +
               sin(v * Math.PI) *
                 (0.65 * sin(s * 0.12) + 0.19 * sin(s * 0.82 + n * 1.3));
+            if (id === 3 && n > 0 && n < 5) {
+              const crest =
+                0.92 +
+                0.42 * sin(s * 0.117 + side) +
+                0.26 * cos(0.032 * s) +
+                0.17 * noise(s * side);
+              pt.y += crest * [0, 0.76, 1, 0.52, 0.12][n];
+            }
             return pt;
           };
           for (let n = 0; n < 6; n++)
@@ -1034,17 +1025,31 @@ export function buildCircuit(scene, track, sun) {
             if (id === 3) glacier(i, side, rocks);
             else {
               coast(i, side, p, quad, plain, fronds);
-              if (i % 16 === 0 && noise(i + side * 112) > 0.52)
+              if (i % 16 === 0 && noise(i + side * 112) > 0.52) {
+                // Use the two actual vertices under the scan. Road elevation
+                // can be several metres above a steep stretch of foreshore.
+                const n = (6 * (17 - 9.29)) / bankWidth(i),
+                  row = Math.floor(n);
+                const ground = T.MathUtils.lerp(
+                  bank(i, row).y,
+                  bank(i, row + 1).y,
+                  n - row,
+                );
+                const base = Math.min(
+                  -2.7,
+                  ground - p(i, side * 17, 0).y - 1.52,
+                );
                 rocks.add(
                   "granite",
                   i,
                   side * 17,
-                  -2.7,
+                  base,
                   noise(i) * 6,
                   2.5,
                   2.3,
                   2.1,
                 );
+              }
             }
           }
         } else if (!onSpan) {
@@ -1105,30 +1110,7 @@ export function buildCircuit(scene, track, sun) {
               0x24272a,
             );
         }
-        // Rows of cat's eyes close to the driver give a steady visual beat at speed.
-        if (i % 4 === 0 && !onSpan) {
-          const sx = side * 9.24;
-          quad(
-            tunnelLight,
-            p(i, sx, 0.51),
-            p(i, sx - side * 0.095, 0.51),
-            p(i, sx - side * 0.095, 0.71),
-            p(i, sx, 0.71),
-            undefined,
-            dirt ? 0xff9941 : side < 0 ? 0xff5424 : 0xe1e5cb,
-          );
-        }
         const wallColor = i % 16 < 8 ? (dirt ? 0xe79321 : 0x952b1b) : 0xbab5ab;
-        const wall = (bottom, top, offset, col) =>
-          quad(
-            plain,
-            p(i, x + offset * side, bottom),
-            p(i + 1, x + offset * side, bottom),
-            p(i + 1, x + offset * side, top),
-            p(i, x + offset * side, top),
-            undefined,
-            col,
-          );
         const rail =
           (id === 5 && i > 86 && i < track.length - 85) ||
           (!onSpan &&
@@ -1137,6 +1119,20 @@ export function buildCircuit(scene, track, sun) {
                 i < track.length - 150 &&
                 Math.sin(i * 0.019) > 0.075)));
         if (rail) {
+          // Rows of cat's eyes close to the driver give a steady visual beat at speed.
+          if (i % 4 === 0 && !onSpan) {
+            const sx = side * 9.32;
+            quad(
+              tunnelLight,
+              p(i, sx, 0.51),
+              p(i, sx - side * 0.095, 0.51),
+              p(i, sx - side * 0.095, 0.71),
+              p(i, sx, 0.71),
+              undefined,
+              dirt ? 0xff9941 : side < 0 ? 0xff5424 : 0xe1e5cb,
+            );
+          }
+
           // Folded steel beam, rolled lips, dark undersides and intermittent retroreflectors.
           const lip = (z, y, o) => p(i + z, x + side * o, y);
           const ribs = [
@@ -1173,13 +1169,78 @@ export function buildCircuit(scene, track, sun) {
             slab(i, x + side * 0.17, 1.06, 0.14, 0.131, 0.156, 0xffad26);
           }
         } else {
-          wall(-0.21, 0.81, 0, wallColor);
-          wall(0.025, 0.22, -0.02, 0x272526);
-          wall(0.78, 0.9, -0.012, 0x8c8579);
-          strip(plain, x, x + 0.42 * side, 0.88, 0x685d59);
+          // Cast barriers have a battered toe, a steep face and a bevel
+          // catching the light. Recess the joint at each four-metre pour.
+          const section = [
+            [-0.2, 0],
+            [0.095, 0, 0x373536],
+            [0.304, 0.133, 0x77736a],
+            [0.862, 0.187, wallColor],
+            [0.903, 0.225, 0xccc3b6],
+            [0.903, 0.438, 0x898175],
+            [0.852, 0.48, 0x736d64],
+            [-0.19, 0.48, 0x47433f],
+          ];
+          const post = (z, j, indent = 0) => {
+            const [y, o] = section[j];
+            return p(i + z, x + side * (o + indent), y);
+          };
+          const edge = i % 4 === 0 ? 0.029 : 0;
+          for (let j = 1; j < section.length; j++) {
+            quad(
+              plain,
+              post(edge, j - 1),
+              post(1, j - 1),
+              post(1, j),
+              post(edge, j),
+              undefined,
+              section[j][2],
+            );
+            if (edge) {
+              quad(
+                plain,
+                post(0, j - 1),
+                post(0.014, j - 1, 0.017),
+                post(0.014, j, 0.017),
+                post(0, j),
+                undefined,
+                0x37332e,
+              );
+              quad(
+                plain,
+                post(0.014, j - 1, 0.017),
+                post(edge, j - 1),
+                post(edge, j),
+                post(0.014, j, 0.017),
+                undefined,
+                0x494441,
+              );
+            }
+          }
+          if (i % 4 === 0) {
+            // Reflective marker on the chamfer, above the tyre scrub line.
+            slab(
+              i + 0.28,
+              x + side * 0.139,
+              0.536,
+              0.066,
+              0.189,
+              0.144,
+              0x252522,
+            );
+            quad(
+              tunnelLight,
+              p(i + 0.22, x + side * 0.104, 0.56),
+              p(i + 0.34, x + side * 0.104, 0.56),
+              p(i + 0.34, x + side * 0.104, 0.698),
+              p(i + 0.22, x + side * 0.104, 0.698),
+              undefined,
+              side < 0 ? 0xde532f : 0xeae6c6,
+            );
+          }
           if (i % 5 === 0) {
-            slab(i, x, 0.78, 0.17, 0.44, 0.17, 0x24272a);
-            slab(i, x, 1.09, 0.19, 0.12, 0.19, 0xffba34);
+            slab(i, x + side * 0.31, 0.78, 0.17, 0.44, 0.17, 0x24272a);
+            slab(i, x + side * 0.31, 1.09, 0.19, 0.12, 0.19, 0xffba34);
           }
         }
         if (i % 12 === 0 && Math.abs(k) > 0.006 && k * side < 0) {
@@ -1205,6 +1266,7 @@ export function buildCircuit(scene, track, sun) {
           );
         }
         const j = i + (side < 0 ? 371 : 0);
+        const station = id === 1 ? millStation(i, side) : 0;
         // Course furniture doubles as close-range speed references.
         if (!dirt && i % 6 === 0) {
           for (const lane of [4.23, 7.96]) {
@@ -1431,7 +1493,7 @@ export function buildCircuit(scene, track, sun) {
               size,
             );
           }
-          if (j % 8 === 0) {
+          if (j % 8 === 0 && (id !== 1 || (station > 13 && station < 54))) {
             const size = 0.52 + noise(j - 2) * 1.24;
             rocks.add(
               "granite",
@@ -1494,9 +1556,10 @@ export function buildCircuit(scene, track, sun) {
               6,
             );
         }
-        if (id === 1 && j % 67 === 0)
+        if (id === 1 && station === 29)
           vessel(i, side * 21, 6 + noise(j), 11 + noise(j + 1) * 7, false);
-        if (id === 1 && j % 87 === 0) vessel(i, side * 17, 1.33, 25, true);
+        if (id === 1 && station === 46 && noise(j + 7) > 0.21)
+          vessel(i, side * 17, 1.33, 25, true);
         if (
           !dirt &&
           i % 8 === 0 &&
@@ -1700,10 +1763,30 @@ export function buildCircuit(scene, track, sun) {
       }
       if (i === 0 || (i % 560 === 0 && track.length - i > 160)) {
         for (const s of [-1, 1]) {
-          slab(i, s * 9.47, 0, 0.59, 7.7, 0.95, 0x262a2e);
+          // Twin uprights on bolted concrete plinths.
+          slab(i, s * 9.47, -0.34, 1.04, 1.72, 1.52, 0x797975);
+          slab(i, s * 9.47, 1.38, 0.88, 0.16, 1.37, 0x373939);
+          for (const z of [-0.37, 0.37]) {
+            slab(i + z, s * 9.47, 1.54, 0.59, 6.25, 0.23, 0x35383c);
+            for (const o of [-0.29, 0.29])
+              slab(i + z, s * 9.47 + o, 1.54, 0.081, 6.24, 0.34, 0x626769);
+          }
+          for (let j = 0; j < 6; j++)
+            slab(
+              i - 0.54,
+              s * 8.56,
+              5.78 + j * 0.296,
+              0.87,
+              0.068,
+              0.22,
+              0x747b7c,
+            );
           slab(i, s * 9.47, 2.1, 0.63, 2.35, 0.98, 0xe7470e);
         }
         slab(i, 0, 5.62, 19.8, 2, 1, 0x15191e);
+        for (const h of [5.55, 7.6]) slab(i, 0, h, 20.1, 0.11, 1.37, 0x717473);
+        for (const sign of [-1, 1])
+          slab(i - 0.55, sign * 8.02, 5.62, 0.086, 2, 0.15, 0x515454);
         quad(
           panels[i === 0 ? 4 : i % 3],
           p(i - 0.54, -8, 5.69),
@@ -1711,8 +1794,23 @@ export function buildCircuit(scene, track, sun) {
           p(i - 0.54, 8, 7.55),
           p(i - 0.54, -8, 7.55),
         );
-        for (let j = -3; j <= 3; j++)
-          slab(i - 0.42, j * 2.5, 5.38, 1.7, 0.19, 0.25, 0xffeb9d);
+        for (let j = -3; j <= 3; j++) {
+          const x = j * 2.5;
+          slab(i - 0.38, x, 5.29, 1.92, 0.26, 0.56, 0x323437);
+          slab(i - 0.68, x, 5.51, 1.95, 0.052, 0.34, 0x54565b);
+          for (let k = -2; k <= 2; k++) {
+            const l = x + k * 0.35;
+            quad(
+              tunnelLight,
+              p(i - 0.67, l - 0.148, 5.342),
+              p(i - 0.67, l + 0.148, 5.342),
+              p(i - 0.67, l + 0.148, 5.483),
+              p(i - 0.67, l - 0.148, 5.483),
+              undefined,
+              0xffe2b1,
+            );
+          }
+        }
       }
     }
     if (id !== 3) verge(track, group, first, end, leaves, quad, slab, !!stand);
@@ -1726,8 +1824,8 @@ export function buildCircuit(scene, track, sun) {
       for (let i = before; i < group.children.length; i++)
         group.children[i].userData.center = (s + to) * 0.5 - first;
     }
-    sites?.chunk(group, first, end, quad);
-    rocks.finish();
+    sites?.chunk(group, first, end, quad, glazing);
+    rocks.finish((a, b, c, d) => quad(rimrock, a, b, c, d, [0, 0, 0, 0]));
     for (const [material, data] of meshes) {
       const geo = new T.BufferGeometry();
       geo.setAttribute("position", new T.Float32BufferAttribute(data.pos, 3));
@@ -1752,5 +1850,5 @@ export function buildCircuit(scene, track, sun) {
     });
   }
   steam(scene, stacks, clock, assets.tar);
-  return { sky, chunks, panels, line };
+  return { sky, chunks, panels, line, coastline: clock.coastline };
 }

@@ -126,9 +126,10 @@ export function foothills(track, flora) {
     s.uniforms.reliefMap = {
       value: (textures.vault || textures.crag).normalMap,
     };
+    // A scan atlas contains disconnected UV islands. Only seamless maps
+    // belong in the world-space projections on the distant ridges.
     s.uniforms.cliff = {
-      value: (snow ? textures.granite : desert ? textures.bluff : textures.crag)
-        .map,
+      value: (textures.local || textures.rocks_ground_05).map,
     };
     s.vertexShader =
       "varying vec3 place;\n" +

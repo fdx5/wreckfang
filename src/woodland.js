@@ -5,7 +5,9 @@ const rand = (n) => Math.abs(Math.sin(n * 41.51 + 1.787) * 65342.212) % 1;
 
 // One mesh shared by all trees in a stand. Trunks taper around a bent
 // centreline. Each whorl supports drooping primary and secondary boughs.
-export function firGeometry() {
+export function firGeometry(variant = 0) {
+  const lean = [0, 0.95, -0.63][variant];
+  const skirt = [4.6, 6.7, 2.68][variant];
   const wood = [],
     barkUV = [],
     woodColors = [],
@@ -15,7 +17,11 @@ export function firGeometry() {
     color = [],
     index = [];
   const axis = (y) =>
-    new T.Vector3(0.19 * sin(y * 0.29), y, 0.27 * sin(y * 0.18));
+    new T.Vector3(
+      0.19 * sin(y * 0.29) + lean * (y / 20) ** 2,
+      y,
+      0.27 * sin(y * 0.18 + variant),
+    );
   function pole(start, end, r0, r1, sides, luma) {
     const forward = end.clone().sub(start).normalize();
     const left = new T.Vector3(0, 0, 1).cross(forward).normalize();
@@ -89,15 +95,19 @@ export function firGeometry() {
   }
   for (let tier = 0; tier < 15; tier++) {
     const ratio = tier / 15;
-    const y = 4.6 + 15.2 * ratio;
+    const y = skirt + (19.8 - skirt) * ratio;
     const arms = tier < 11 ? 7 : 5;
     for (let i = 0; i < arms; i++) {
-      const n = 17 * tier + i,
+      const n = 17 * tier + i + variant * 301,
         a = tier * 2.39996 + (i * 2 * PI) / arms + rand(n) * 0.45;
       const length =
-        (0.68 + 4.19 * (1 - ratio) ** 0.76) * (0.75 + 0.42 * rand(n + 102));
+        (0.68 + 4.19 * (1 - ratio) ** 0.76) *
+        (0.75 + 0.42 * rand(n + 102)) *
+        (1 - lean * 0.2 * cos(a)) *
+        (variant === 2 ? 0.82 : 1);
       const base = axis(y + rand(n + 71) * 0.78);
-      const rise = length * (0.49 * ratio - 0.29 + 0.31 * rand(n + 22));
+      const rise =
+        length * (0.49 * ratio - 0.29 + 0.07 * lean + 0.31 * rand(n + 22));
       const lit =
         (0.62 + 1.07 * ratio) *
         (0.62 + 0.88 * rand(n + 88)) *
@@ -170,7 +180,7 @@ export function fernGeometry(buffer) {
 }
 export function woodland(track, pack, clock) {
   if (!pack) return null;
-  const [wood, needles] = firGeometry();
+
   // Beyond the near chunks, retain the full silhouette but drop the small side sprays.
   function reduced(geo, index) {
     const g = new T.BufferGeometry();
@@ -179,12 +189,17 @@ export function woodland(track, pack, clock) {
     g.setIndex(new T.BufferAttribute(index, 1));
     return g;
   }
-  const distant = reduced(
-    needles,
-    needles.index.array.filter((_, i) => i % 36 < 12),
-  );
-  // The first ten nine-sided sections form the trunk. Twigs and roots disappear first.
-  const trunk = reduced(wood, wood.index.array.slice(0, 10 * 9 * 6));
+  // Each stand uses one instanced pair for both close and distant trees.
+  const variants = [0, 1, 2].map((variant) => {
+    const [wood, needles] = firGeometry(variant);
+    const distant = reduced(
+      needles,
+      needles.index.array.filter((_, i) => i % 36 < 12),
+    );
+    // The first ten nine-sided sections form the trunk. Twigs and roots disappear first.
+    const trunk = reduced(wood, wood.index.array.slice(0, 10 * 9 * 6));
+    return { wood, needles, distant, trunk };
+  });
   const fern = fernGeometry(pack.data);
   const bark = new T.MeshLambertMaterial({
     map: pack.bark,
@@ -226,11 +241,11 @@ export function woodland(track, pack, clock) {
           .replace(
             "#include <opaque_fragment>",
             `
-       vec3 palette=mix(vec3(.39,.64,.78),vec3(1.48,1.02,.57),growth.x);
-       outgoingLight*=palette*mix(${small ? ".83" : ".52"},1.19,growth.y);
-       outgoingLight+=diffuseColor.rgb*vec3(.17,.21,.12);
+       vec3 palette=mix(vec3(.56,.78,.96),vec3(1.34,1.03,.63),growth.x);
+       outgoingLight*=palette*mix(${small ? ".83" : ".42"},1.32,growth.y);
+       outgoingLight+=diffuseColor.rgb*vec3(.09,.14,.17);
        float transmission=pow(max(0.,dot(normalize(-vViewPosition),directionalLights[0].direction)),4.);
-       outgoingLight+=diffuseColor.rgb*vec3(2.46,1.84,.56)*transmission;
+       outgoingLight+=diffuseColor.rgb*vec3(3.42,2.12,.64)*transmission*(.34+growth.y);
        float rim=pow(1.-max(dot(normal,normalize(vViewPosition)),0.),3.);
        outgoingLight+=diffuseColor.rgb*rim*vec3(.54,.47,.23);
        #include <opaque_fragment>
@@ -243,6 +258,8 @@ export function woodland(track, pack, clock) {
     bracken = foliage(pack.fern, true);
   const dummy = new T.Object3D();
   return (group, first, end) => {
+    const { wood, needles, distant, trunk } =
+      variants[Math.floor(rand(first + track.id) * variants.length)];
     const trees = [],
       plants = [];
     const dense = track.id === 4;
@@ -266,8 +283,8 @@ export function woodland(track, pack, clock) {
           batch.push([
             dummy.matrix.clone(),
             new T.Color().setHSL(
-              0.125 + 0.264 * rand(n + 10),
-              0.26 + rand(n + 19) * 0.29,
+              0.176 + 0.188 * rand(n + 10),
+              0.15 + rand(n + 19) * 0.21,
               0.43 + 0.41 * rand(n + 33),
             ),
           ]);

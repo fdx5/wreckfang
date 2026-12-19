@@ -7,6 +7,7 @@ import { builds } from "./race.js";
 import { wake } from "./wake.js";
 import {
   scenery,
+  largeSurfaces,
   environment,
   isSurface,
   setSceneryDetail,
@@ -20,6 +21,7 @@ import { assets, buildCircuit, preload } from "./land.js";
 import { clamp, wrap } from "./race.js";
 import { Ordnance } from "./ordnance.js";
 import { finishPass, tyreMarks } from "./finish.js";
+import { bakeSkylight } from "./skylight.js";
 const V = T.Vector3,
   rand = Math.random,
   { sin, cos, abs, min, max } = Math;
@@ -43,13 +45,13 @@ function dispose(scene) {
 }
 export class World {
   async init() {
-    await Promise.all([preload(), scenery()]);
     this.gl = new T.WebGLRenderer({
       canvas: document.querySelector("#ground"),
       antialias: true,
       alpha: false,
       powerPreference: "high-performance",
     });
+    await Promise.all([preload(), scenery(largeSurfaces(this.gl))]);
     this.gl.shadowMap.enabled = true;
     this.gl.shadowMap.type = T.PCFShadowMap;
     this.post = finishPass(this.gl);
@@ -83,6 +85,8 @@ export class World {
     this.overlay.height = this.h;
   }
   clear() {
+    this.skylight?.dispose();
+    this.skylight = null;
     this.traffic = null;
     this.reflection?.dispose();
     this.reflection = null;
@@ -249,6 +253,10 @@ export class World {
     const track = race.track;
     this.sunVector = new V(...sunlight[track.id]).normalize();
     this.land = buildCircuit(this.scene, track, this.sunVector);
+    if (this.gl.shadowMap.enabled && largeSurfaces(this.gl))
+      this.skylight = bakeSkylight(this.gl, this.scene, this.sunVector);
+    if (this.land.coastline && this.skylight)
+      this.land.coastline.value = this.skylight.height;
     // Keep fine guardrail shadows on bright tracks and diffuse them under cloud.
     this.sun.shadow.radius = [1.28, 1.52, 2.45, 1.86, 1.74, 1.29][track.id];
     this.sun.shadow.normalBias = 0.019;
@@ -1068,6 +1076,7 @@ export class World {
       dt,
       this.sun,
       g.t,
+      this.skylight,
     );
     if (this.shock) this.shock.age += dt;
     this.effects(dt, look);

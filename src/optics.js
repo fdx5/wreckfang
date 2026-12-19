@@ -169,11 +169,45 @@ export const air = `
  uniform float hazeStrength,time;
  uniform sampler2D clouds;
  uniform float coverStrength;
+ uniform sampler2D terrainHeight;
+ uniform highp sampler2DShadow terrainShadow;
+ uniform mat4 terrainLight;
+ uniform float terrainStrength;
+ vec3 terrainVisibility(vec3 surface,float dist){
+    vec2 uv=(surface.xz-vec2(298.,-123.))*vec2(1.,-1.)/1024.+.5;
+    float envelope=1.-smoothstep(.45,.49,max(abs(uv.x-.5),abs(uv.y-.5)));
+    float nearHill=textureLod(terrainHeight,uv,2.).r*191.25-48.;
+    float ridge=textureLod(terrainHeight,uv,4.4).r*191.25-48.;
+    float canopy=smoothstep(.35,8.,nearHill-surface.y);
+    float valley=smoothstep(.6,13.,ridge-surface.y);
+    float occlusion=(.27*canopy+.23*valley)*envelope;
+    // Crossfade outside the moving 64m shadow frustum. Use hardware
+    // depth comparisons on the static map, with a metre-scale bias.
+    vec3 light=(terrainLight*vec4(surface,1.)).xyz*.5+.5;
+    float reach=smoothstep(23.,50.,dist);
+    float shade=0.;
+    if(reach>0. && max(abs(light.x-.5),abs(light.y-.5))<.498){
+      light.z-=.00061;
+      vec2 delta=vec2(.00022,.00044);
+      float sun=.25*(texture(terrainShadow,light+vec3(delta,0.))+
+                     texture(terrainShadow,light-vec3(delta,0.))+
+                     texture(terrainShadow,light+vec3(delta.x,-delta.y,0.))+
+                     texture(terrainShadow,light+vec3(-delta.x,delta.y,0.)));
+      shade=reach*(1.-sun);
+    }
+    vec3 direct=mix(vec3(1.07,1.045,1.02),vec3(.48,.59,.73),shade);
+    return direct*(1.-occlusion*vec3(1.,.93,.83));
+ }
  vec3 aerial(vec3 col,vec3 pos){
     float distanceToCamera=length(pos);
     if(distanceToCamera>840.)return col;
     vec3 dir=mat3(cameraWorld)*normalize(pos);
     vec3 surface=cameraWorld[3].xyz+dir*distanceToCamera;
+    if(terrainStrength>0. && distanceToCamera<355.){
+      float factor=terrainStrength*(1.-smoothstep(140.,355.,distanceToCamera));
+      factor*=1.-smoothstep(.76,1.64,max(col.r,max(col.g,col.b)));
+      col*=mix(vec3(1.),terrainVisibility(surface,distanceToCamera),factor);
+    }
     // Intersect the sunlight ray with a moving cloud deck. Adjacent hills,
     // bodywork and road share one shadow even as the camera turns.
     vec2 q=surface.xz+(94.-surface.y)*towardSun.xz/max(.14,towardSun.y);
