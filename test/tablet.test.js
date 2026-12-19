@@ -1,7 +1,7 @@
-﻿import { test } from "node:test";
+import { test } from "node:test";
 import assert from "node:assert/strict";
 import { gearbox, traction } from "../src/drivetrain.js";
-import { tabletBudget } from "../src/device.js";
+import { tabletBudget, isTablet } from "../src/device.js";
 import { Audio } from "../src/audio.js";
 
 test("Tablet scale drops rapidly under 31 FPS and waits for sustained recovery", () => {
@@ -56,4 +56,19 @@ test("Unavailable or denied Web Audio does not block sign-in or play", () => {
   assert.doesNotThrow(() => sound.unlock());
   assert.doesNotThrow(() => sound.update(null, false));
   assert.equal(sound.disabled, true);
+});
+
+test("A fine pointer desktop can report touch support without being an iPad", () => {
+  const pc = {
+    width: 1920,
+    height: 1080,
+    coarse: false,
+    touches: 1,
+    userAgent: "Windows NT",
+  };
+  assert.equal(isTablet(pc), false);
+  assert.equal(isTablet({ ...pc, userAgent: "Macintosh", touches: 5 }), true);
+  assert.equal(isTablet({ ...pc, userAgent: "Macintosh", touches: 0 }), false);
+  assert.equal(isTablet({ ...pc, coarse: true, width: 820 }), true);
+  assert.equal(isTablet({ ...pc, coarse: true, width: 390 }), false);
 });

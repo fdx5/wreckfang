@@ -1,10 +1,19 @@
-﻿// iPadOS can advertise a desktop user agent and a fine pointer when paired
+// iPadOS can advertise a desktop user agent and a fine pointer when paired
 // with a trackpad. Screen size stays stable when the browser UI collapses.
+export function isTablet({ width, height, coarse, touches, userAgent }) {
+  const touchMac = touches > 0 && /Macintosh|iPad/.test(userAgent);
+  return Math.min(width, height) >= 600 && (coarse || touchMac);
+}
+
 export const tablet =
   typeof window !== "undefined" &&
-  (navigator.maxTouchPoints > 0 ||
-    matchMedia("(any-pointer: coarse)").matches) &&
-  Math.min(screen.width, screen.height) >= 600;
+  isTablet({
+    width: screen.width,
+    height: screen.height,
+    coarse: matchMedia("(any-pointer: coarse)").matches,
+    touches: navigator.maxTouchPoints,
+    userAgent: navigator.userAgent,
+  });
 
 export function tabletBudget(pixels, fps, stable) {
   const steps = [320000, 460800, 640000, 884736];
