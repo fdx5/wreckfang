@@ -106,7 +106,21 @@ function skyBox(map, haze, id, sun) {
     return light*cloud*(.25*pow(f,36.)+.91*pow(f,640.)+7.5*disc);
  }
  void main(){vec3 d=normalize(v);float u=atan(d.x,-d.z)*.15915494+.538;
- if(band==4.){
+ if(photo>.5 && band<3.){
+   float sunAz=atan(axis.x,-axis.z);
+   float az=(atan(d.x,-d.z)-sunAz)*.15915494+(band==2.?.554:.599);
+   float el=asin(clamp(d.y,-1.,1.));
+   float skyY=1.-(.49-.31831*el)*4096./float(textureSize(sky,0).y);
+   vec3 radiance=textureLod(sky,vec2(az,skyY),0.).rgb;
+   float directional=pow(max(0.,dot(d,axis)),7.);
+   vec3 skyTint=band==2.?vec3(.52,.69,.85):band==1.?vec3(1.29,1.02,.81):vec3(1.43,1.09,.86);
+   radiance*=skyTint*(1.17+directional*.61);
+   radiance=mix(haze*.85,radiance,smoothstep(-.11,.12,d.y));
+   gl_FragColor=vec4(radiance+solar(d),1.);
+   #include <colorspace_fragment>
+   return;
+ }
+ if(band==4. && photo<.5){
    vec3 sun=normalize(vec3(.46,.41,-.813));
    float glare=clamp(dot(d,sun),0.,1.);
    vec3 zenith=mix(vec3(.93,.84,.58),vec3(.10,.36,.62),smoothstep(-.06,.66,d.y));
@@ -160,21 +174,24 @@ function skyBox(map, haze, id, sun) {
 export function buildCircuit(scene, track, sun) {
   const id = track.id,
     map =
-      id < 3
+      horizon ||
+      (id < 3
         ? assets[["panorama", "refinery", "storm"][id]]
         : id === 4
           ? assets.tar
-          : horizon || assets.horizons;
+          : assets.horizons);
   map.wrapS = T.RepeatWrapping;
   map.needsUpdate = true;
   scene.fog = new T.FogExp2(
     [0xd0a88a, 0xb28a69, 0x9eb6c3, 0xbfdff4, 0x879e93, 0x9adcfa][id],
-    [0.0038, 0.004, 0.0048, 0.0039, 0.005, 0.0031][id],
+    [0.0031, 0.00345, 0.0044, 0.0034, 0.0045, 0.0028][id],
   );
   const sky = skyBox(map, scene.fog.color, id, sun);
   scene.add(sky);
   ridges(scene, id, sun);
-  scene.add(foothills(track, assets.flora));
+  const hills = foothills(track, assets.flora);
+  hills.children[0]?.layers.enable(2);
+  scene.add(hills);
   const stacks = [];
   const clock = region(scene, track, sun, horizon);
   districts(scene, track, clock, stacks, assets.tar);
@@ -196,6 +213,7 @@ export function buildCircuit(scene, track, sun) {
   }
   const fronds = id === 5 ? palmLeaves(clock) : null;
   const vault = id === 4 ? caveStone() : null;
+  const concrete = textures.concrete || textures.rocks_ground_05;
   const plain = new T.MeshStandardMaterial({
     vertexColors: true,
     side: T.DoubleSide,
@@ -203,6 +221,8 @@ export function buildCircuit(scene, track, sun) {
   });
   plain.onBeforeCompile = (shader) => {
     shader.uniforms.grunge = { value: assets.tar };
+    shader.uniforms.castMap = { value: concrete.map };
+    shader.uniforms.castNormal = { value: concrete.normalMap };
     shader.vertexShader =
       "varying vec3 surfacePos;\n" +
       shader.vertexShader.replace(
@@ -210,11 +230,16 @@ export function buildCircuit(scene, track, sun) {
         "#include <begin_vertex>\nsurfacePos=position;",
       );
     shader.fragmentShader =
-      "varying vec3 surfacePos;uniform sampler2D grunge;\n" +
+      "varying vec3 surfacePos;uniform sampler2D grunge,castMap,castNormal;\n" +
       shader.fragmentShader.replace(
         "#include <color_fragment>",
         `
  #include <color_fragment>
+ vec3 faceNormal=abs(inverseTransformDirection(normalize(vNormal),viewMatrix));
+ vec2 formUV=faceNormal.y>.72?surfacePos.xz:vec2(faceNormal.x>faceNormal.z?surfacePos.z:surfacePos.x,surfacePos.y);
+ formUV*=.385;
+ vec3 form=texture2D(castMap,formUV).rgb;
+ diffuseColor.rgb*=clamp(.39+form*4.6,.48,1.32);
  float grit=texture2D(grunge,(surfacePos.xz+surfacePos.y*vec2(.86,.32))*.21).r;
  float grime=texture2D(grunge,(surfacePos.xz*.294+surfacePos.y*.016)).r;
  diffuseColor.rgb*=.64+clamp(grime*3.8,.015,.52);
@@ -230,6 +255,14 @@ export function buildCircuit(scene, track, sun) {
  diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.27,.245,.205),.25*smoothstep(.33,.52,grit)*weather);
  `,
       );
+    shader.fragmentShader = shader.fragmentShader.replace(
+      "#include <normal_fragment_maps>",
+      `
+      vec2 d=texture2D(castNormal,formUV).rg*2.-1.;
+      vec3 relief=faceNormal.y>.72?vec3(d.x,0.,d.y):faceNormal.x>faceNormal.z?vec3(0.,d.y,d.x):vec3(d,0.);
+      normal=normalize(normal+mat3(viewMatrix)*relief*.83);
+    `,
+    );
   };
   const leaves = vegetation(assets.flora, clock);
   const galvanized = plain.clone();
@@ -273,6 +306,31 @@ export function buildCircuit(scene, track, sun) {
     }
   });
   const arrows = new T.MeshBasicMaterial({ map: arrow, side: T.DoubleSide });
+  const glazing = new T.MeshStandardMaterial({
+    color: 0x476179,
+    metalness: 0.78,
+    roughness: 0.126,
+    side: T.DoubleSide,
+  });
+  const screen = new T.MeshBasicMaterial({
+    color: 0x3b4041,
+    side: T.DoubleSide,
+    alphaTest: 0.34,
+    alphaToCoverage: true,
+    map: texture(128, 128, (c) => {
+      c.strokeStyle = "#fff";
+      c.lineWidth = 3;
+      for (let j = -128; j <= 128; j += 32) {
+        c.beginPath();
+        c.moveTo(j, 0);
+        c.lineTo(j + 128, 128);
+        c.moveTo(j, 128);
+        c.lineTo(j + 128, 0);
+        c.stroke();
+      }
+    }),
+  });
+  screen.map.wrapS = screen.map.wrapT = T.RepeatWrapping;
   const pitWall = new T.MeshStandardMaterial({
     side: T.DoubleSide,
     map: texture(2048, 2048, (c) => {
@@ -304,6 +362,24 @@ export function buildCircuit(scene, track, sun) {
       }
     }),
   });
+  pitWall.metalness = 0.46;
+  pitWall.roughness = 0.52;
+  pitWall.onBeforeCompile = (shader) => {
+    shader.uniforms.seams = { value: assets.tar };
+    shader.fragmentShader =
+      "uniform sampler2D seams;\n" +
+      shader.fragmentShader.replace(
+        "#include <normal_fragment_maps>",
+        `
+      vec2 bay=fract(vMapUv*vec2(4.,8.));
+      float shutter=fract(bay.y*56.);
+      vec3 axis=mat3(viewMatrix)*vec3(0.,1.,0.);
+      normal=normalize(normal+axis*(smoothstep(.62,.92,shutter)-smoothstep(.05,.36,shutter)*.36));
+      float runoff=texture2D(seams,bay*vec2(3.6,.27)).r;
+      diffuseColor.rgb*=clamp(.59+runoff*2.7,.49,1.17)*(.54+.46*smoothstep(.0,.18,bay.y));
+    `,
+      );
+  };
   const rimrock = stoneMaterial(
     "granite",
     id === 0 ? 0xc88f76 : 0x8e7970,
@@ -1007,8 +1083,16 @@ export function buildCircuit(scene, track, sun) {
         const j = i + (side < 0 ? 371 : 0);
         // Course furniture doubles as close-range speed references.
         if (!dirt && i % 6 === 0) {
-          for (const lane of [3.98, 7.76]) {
-            slab(i, lane * side, 0.023, 0.104, 0.02, 0.215, 0xffdf99);
+          for (const lane of [4.23, 7.96]) {
+            slab(
+              i,
+              lane * side * (1 - abs(works) / 18.6) - works * 0.5,
+              0.023,
+              0.104,
+              0.02,
+              0.215,
+              0xffdf99,
+            );
           }
         }
         if (
@@ -1032,8 +1116,6 @@ export function buildCircuit(scene, track, sun) {
             );
           }
         }
-        if (!dirt && i % 12 < 4)
-          strip(plain, side * 4.05, side * 4.125, 0.022, 0xcecdc1);
         if (!rail && i % 24 === 0) {
           const stand = side * 9.72;
           slab(i, stand, 0.14, 0.19, 3.4, 0.195, 0x37383a);
@@ -1108,6 +1190,18 @@ export function buildCircuit(scene, track, sun) {
             }
             slab(i, side * 13.6, 5.14, 0.64, 0.41, 12, 0xe7430e);
             for (let k = 0; k < 5; k++) {
+              const z = i - 4.8 + 2.4 * k;
+              const windowPoint = (offset, y) => p(z + offset, side * 13.63, y);
+              quad(
+                glazing,
+                windowPoint(-1.09, 5.78),
+                windowPoint(1.09, 5.78),
+                windowPoint(1.09, 7.36),
+                windowPoint(-1.09, 7.36),
+              );
+              slab(z, side * 13.53, 5.71, 0.34, 0.085, 2.35, 0x74716d);
+              slab(z, side * 13.56, 5.78, 0.065, 1.58, 0.052, 0x242931);
+              slab(z, side * 13.56, 6.97, 0.065, 0.04, 2.24, 0x23282f);
               slab(
                 i - 4.8 + 2.4 * k,
                 side * 13.84,
@@ -1131,6 +1225,18 @@ export function buildCircuit(scene, track, sun) {
             slab(i + 5.77, side * 13.01, 0, 0.77, 9.45, 0.37, 0x35383f);
             slab(i, side * 11.5, 2.51, 0.086, 0.068, 12, 0x6e6a64);
             slab(i, side * 11.5, 3.08, 0.086, 0.068, 12, 0x413d38);
+            for (let j = -6; j < 6; j += 3) {
+              slab(i + j, side * 11.52, 0.0, 0.094, 3.24, 0.095, 0x30343a);
+              const link = (z, y) => p(i + j + z, side * 11.51, y);
+              quad(
+                screen,
+                link(0, 0.22),
+                link(3, 0.22),
+                link(3, 3.08),
+                link(0, 3.08),
+                [0, 0, 7, 6],
+              );
+            }
             slab(i, side * 18.8, 1, 0.32, 9, 0.33, 0x3c393a);
             slab(i, side * 15, 9.3, 9, 0.29, 11.98, 0x2c323a);
             slab(i, side * 10.5, 8.95, 0.19, 0.38, 11.98, 0xc7330c);
@@ -1407,8 +1513,16 @@ export function buildCircuit(scene, track, sun) {
       }
     }
     if (id !== 3) verge(track, group, first, end, leaves, quad, slab, !!stand);
-    stand?.(group, first, end);
-    grass?.(group, first, end);
+    // Shorter vegetation batches avoid submitting a whole bend of needles
+    // and ground cover when only its nearest few metres enter the frustum.
+    for (let s = first; s < end; s += 42) {
+      const before = group.children.length;
+      const to = Math.min(s + 42, end);
+      stand?.(group, s, to);
+      grass?.(group, s, to);
+      for (let i = before; i < group.children.length; i++)
+        group.children[i].userData.center = (s + to) * 0.5 - first;
+    }
     sites?.chunk(group, first, end, quad);
     rocks.finish();
     for (const [material, data] of meshes) {

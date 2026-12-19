@@ -113,7 +113,7 @@ export function terrainBatch(track) {
         value:
           track.id === 3 && textures.local
             ? textures.local.map
-            : textures.rocks_ground_05.map,
+            : (textures.vault || textures.rocks_ground_05).map,
       };
       shader.uniforms.forestRock = {
         value: track.id === 2 || track.id === 4 ? 1 : 0,
@@ -150,7 +150,8 @@ export function terrainBatch(track) {
          vec2 flow=rockCoord.xz*.034+vec2(h*.006,-h*.003);
          vec3 fractured=texture2D(cliffMap,flow+noise.rg*.094).rgb;
          float bed=h+sin(dot(rockCoord.xz,vec2(.32,.175)))+1.15*fractured.g+noise.r*.6;
-         float layer=.71+.54*smoothstep(-.93,.69,sin(bed*1.44+grain*2.));
+         float sediment=texture2D(cliffMap,vec2(p.x*.17,bed*.119)).g;
+         float layer=.78+.39*smoothstep(.026,.29,sediment+grain*.26);
          float cavities=smoothstep(.016,.31,noise.g*.83+fractured.r*.49);
          diffuseColor.rgb*=mix(vec3(.43,.46,.55),vec3(1.26,1.17,1.12),cavities);
          if(forestRock>.5){
@@ -169,13 +170,15 @@ export function terrainBatch(track) {
            // Irregular deep inclusions along the stress direction of the ice.
            float stress=rockCoord.x*.813+rockCoord.z*.67+h*.29+sin(h*.83+grain)*.81+noise.r*.94+fractured.r*3.4;
            ice*=mix(vec3(.27,.52,.76),vec3(1.15,1.22,1.18),smoothstep(.13,.46,.66*fractured.g+.84*noise.g+grain));
-           float crack=abs(sin(stress*1.24));
+           float crack=abs(sin(stress*1.24+fractured.g*6.2+sediment*3.1));
            float seam=1.-smoothstep(.012,.055+fwidth(stress),crack);
            float blue=exp(-2.7*crack)*(.3+.7*ridge);
-           ice=mix(ice,vec3(.016,.126,.212),blue*.81);
+           ice=mix(ice,vec3(.016,.126,.212),blue*.47);
            ice+=vec3(.09,.19,.24)*seam;
            float snow=smoothstep(.12,.59,ledge+noise.g*.89+grain*.42-.16*blue);
            diffuseColor.rgb=mix(ice,vec3(.61,.83,.95),max(cap,snow))*(.57+.52*grain+.28*noise.g-.079*ridge);
+           float moraine=smoothstep(.22,.61,fractured.g+noise.r*.45+grain*.41-.52*ledge);
+           diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.09,.132,.171)*(.53+1.9*noise.r),moraine*.78);
            diffuseColor.rgb*=.57+.44*smoothstep(.01,.85,bankHeight);
          }
        `,

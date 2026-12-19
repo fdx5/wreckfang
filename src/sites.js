@@ -286,11 +286,11 @@ export function roadworks(track) {
           place(
             "headland0",
             i,
-            side * (track.id === 5 && side < 0 ? 65 : 29),
+            side * (track.id === 5 && side < 0 ? 65 : 30 + noise(j + 3) * 12),
             track.id === 5 ? -4 : -3,
-            a,
+            a + (noise(j + 22) - 0.5) * 0.82,
             0.76 + noise(j) * 0.37,
-            (track.id === 3 ? 1.52 : 1.03) + noise(j + 2) * 0.95,
+            (track.id === 3 ? 1.28 : 0.63) + noise(j + 2) * 0.84,
             1.31,
           );
         }

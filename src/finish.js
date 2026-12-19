@@ -83,7 +83,8 @@ export function finishPass(gl) {
  // Use neighbour information to suppress high-contrast jaggies.
  vec3 along=length(a-b)<length(c-e)?.5*(a+b):.5*(c+e);
  col=mix(col,along,.22*smoothstep(.105,.34,edge));
- col+=clamp((col-avg)*.14,-.095*range,.095*range);
+ float sharpen=.15+.19*smoothstep(.004,.064,edge)*(1.-smoothstep(.13,.53,edge));
+ col+=clamp((col-avg)*sharpen,-.124*range,.124*range);
  if(wetness>.07&&z<83.)col=reflectionAt(col,point,n,wetness);
  col=aerial(col,point);
  if(rayDensity>0.){
@@ -234,7 +235,7 @@ export function finishPass(gl) {
     mat.uniforms.motion.value.multiplyMatrices(previous, cam.matrixWorld);
     mat.uniforms.shutter.value =
       lastWorld === world.id && dt > 0 && dt < 0.1
-        ? Math.min(1.15, 0.0105 / dt)
+        ? Math.min(0.93, 0.0068 / dt)
         : 0;
     previous.multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse);
     lastWorld = world.id;

@@ -10,12 +10,17 @@ export function trafficMix(player, car, z) {
     (z * (car.v - player.v) + x * (car.side - player.side)) / distance;
   const doppler = 343 / (343 + Math.max(-46, Math.min(46, radial)));
   const pan = (0.96 * x) / distance;
-  const rpm = Math.max(0, Math.min(1, (car.v - (car.gear - 1) * 13) / 13));
-  const pitch =
-    (0.31 + 0.33 * rpm + 0.0045 * car.v) * builds[car.kit].engine * doppler;
+  const speed = Math.abs(car.v);
+  const rpm = Math.max(0, Math.min(1, (speed - (car.gear - 1) * 13) / 13));
+  const engine = car.spec
+    ? car.spec.heavy
+      ? 0.68
+      : 0.94
+    : builds[car.kit].engine;
+  const pitch = (0.31 + 0.33 * rpm + 0.0045 * speed) * engine * doppler;
   const volume =
     (Math.max(0, 1 - distance / 58) ** 2 *
-      (0.053 + 0.14 * Math.min(1, car.v / 35)) *
+      (0.053 + 0.14 * Math.min(1, speed / 35)) *
       (car.shift > 0.09 ? 0.62 : car.turbo ? 1.21 : 0.85)) /
     (1 + 0.063 * distance);
   return { pan, pitch, volume, doppler };
@@ -68,11 +73,20 @@ export function reflections(ac, fx, master) {
 export function mixTraffic(audio, g, rolling, now) {
   const p = g?.player;
   audio.room.setTargetAtTime(rolling ? enclosure(g.track, p.s) : 0, now, 0.103);
-  for (let i = 1; i < 8; i++) {
-    const car = g?.cars[i];
+  for (
+    let i = 1;
+    i < Math.max(g?.vehicles.length || 0, audio.traffic.length);
+    i++
+  ) {
+    const car = g?.vehicles[i];
     const z = rolling ? g.gap(p, car) : Infinity;
     let voice = audio.traffic[i];
-    if (Math.abs(z) > 58 || car.dead || (car.finish && car.runout >= 8)) {
+    if (
+      Math.abs(z) > 58 ||
+      car.dead ||
+      car.ghost ||
+      (car.finish && car.runout >= 8)
+    ) {
       if (voice) {
         voice.gain.setTargetAtTime(0, now, 0.042);
         voice.src.stop(now + 0.22);
@@ -106,7 +120,7 @@ export function mixTraffic(audio, g, rolling, now) {
     voice.src.playbackRate.setTargetAtTime(mix.pitch * voice.rate, now, 0.048);
     const rel = Math.abs(car.v - p.v);
     if (
-      (voice.z > 0) !== (z > 0) &&
+      voice.z > 0 !== z > 0 &&
       Math.abs(voice.z - z) < 8 &&
       rel > 5 &&
       now > voice.next &&

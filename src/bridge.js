@@ -1,4 +1,5 @@
 import * as T from "three";
+import { textures } from "./scenery.js";
 
 // Steel suspension span over the wash. A single batch per span includes web
 // plates, cable hangers, cross-bracing, deck trusses and navigation lights.
@@ -98,6 +99,30 @@ export function viaduct(group, track, start, end, paint) {
     roughness: 0.59,
     metalness: 0.38,
   });
+  material.onBeforeCompile = (s) => {
+    s.uniforms.oxide = {
+      value: (textures.vault || textures.rocks_ground_05).map,
+    };
+    s.vertexShader =
+      "varying vec3 bridgePos;\n" +
+      s.vertexShader.replace(
+        "#include <begin_vertex>",
+        "#include <begin_vertex>\nbridgePos=(instanceMatrix*vec4(position,1.)).xyz;",
+      );
+    s.fragmentShader =
+      "varying vec3 bridgePos;uniform sampler2D oxide;\n" +
+      s.fragmentShader.replace(
+        "#include <color_fragment>",
+        `
+      #include <color_fragment>
+      vec2 bridgeUV=vec2(bridgePos.x+.63*bridgePos.z,bridgePos.y+.37*bridgePos.z);
+      float corrosion=texture2D(oxide,bridgeUV*.39).r;
+      float rust=texture2D(oxide,bridgeUV*vec2(1.1,.108)).g;
+      diffuseColor.rgb*=.67+.48*smoothstep(.021,.34,corrosion);
+      diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.126,.057,.033),.61*smoothstep(.31,.52,rust+corrosion*.38));
+    `,
+      );
+  };
   const mesh = new T.InstancedMesh(
     new T.BoxGeometry(1, 1, 1),
     material,

@@ -843,6 +843,13 @@ export function vehicle(
         vec3 bent=mat3(viewMatrix)*vWorldCurve;
         clearcoatNormal=normalize(clearcoatNormal+vec3(peel*.015,0.)*detailFade+bent);
         normal=normalize(normal+bent*.74);
+        // Angle-dependent pigment under the clear coat. Break up highlights
+        // at flake scale only inside the camera's sampling limit.
+        float grazingCoat=pow(1.-clamp(dot(normal,normalize(vViewPosition)),0.,1.),2.);
+        float intactCoat=1.-max(exposed,ash);
+        diffuseColor.rgb*=mix(vec3(1.),vec3(.86,.99,1.19),grazingCoat*intactCoat);
+        float sparkle=smoothstep(.92,1.,flake)*detailFade*intactCoat;
+        normal=normalize(normal+vec3(peel*vec2(.13,-.16),.04)*sparkle);
         #endif
       `,
         );

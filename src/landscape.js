@@ -43,7 +43,7 @@ export function foothills(track, flora) {
       : center.y -
         base +
         radius * (0.21 + random(i + 21) * (desert ? 0.81 : snow ? 1.17 : 0.82));
-    const sides = 48;
+    const sides = 80;
     const skew = random(i + 18) * PI;
     for (let j = 0; j < bands.length; j++) {
       const f = j / (bands.length - 1);
@@ -53,11 +53,17 @@ export function foothills(track, flora) {
           sin(5 * a + i * 0.27) +
           0.58 * sin(11 * a + skew) +
           0.31 * cos(16 * a);
+        const gully = Math.abs(
+          sin(13 * a + skew + 0.21 * f) +
+            0.48 * cos(23 * a + i) +
+            0.24 * sin(39 * a),
+        );
         const relief =
           0.78 +
           0.121 * sin(3 * a + i) +
           0.097 * cut +
-          0.074 * random(i * 9 + k + 17 * j);
+          0.042 * random(i * 9 + k + 17 * j) -
+          0.068 * gully;
         const r = radius * bands[j] * Math.min(1, relief);
         const warp =
           0.056 * cut + 0.083 * cos(2 * a + i) + 0.046 * random(i + j + k);
@@ -90,10 +96,16 @@ export function foothills(track, flora) {
   geo.setAttribute("color", new T.Float32BufferAttribute(tint, 3));
   geo.setIndex(index);
   geo.computeVertexNormals();
-  const mat = new T.MeshLambertMaterial({ vertexColors: true });
+  const mat = new T.MeshStandardMaterial({
+    vertexColors: true,
+    roughness: 0.91,
+  });
   mat.customProgramCacheKey = () => "foothills-" + track.id;
   mat.onBeforeCompile = (s) => {
-    s.uniforms.stone = { value: textures.crag.map };
+    s.uniforms.stone = { value: (textures.vault || textures.crag).map };
+    s.uniforms.reliefMap = {
+      value: (textures.vault || textures.crag).normalMap,
+    };
     s.uniforms.cliff = {
       value: (snow ? textures.granite : desert ? textures.bluff : textures.crag)
         .map,
@@ -105,7 +117,7 @@ export function foothills(track, flora) {
         "#include <begin_vertex>\nplace=position;",
       );
     s.fragmentShader =
-      "uniform sampler2D stone,cliff; varying vec3 place;\n" +
+      "uniform sampler2D stone,cliff,reliefMap; varying vec3 place;\n" +
       s.fragmentShader.replace(
         "#include <color_fragment>",
         `
@@ -113,7 +125,9 @@ export function foothills(track, flora) {
       vec3 w=abs(inverseTransformDirection(normalize(vNormal),viewMatrix));
       w*=w;w*=w;
       w/=max(.001,w.x+w.y+w.z);
-      vec3 p=place*.073;
+      vec3 p=place*.048;
+      vec3 erosion=texture2D(stone,vec2(dot(place.xz,vec2(.007,.009)),place.y*.017)).rgb;
+      p+=erosion.gbr*.106;
       float stoneValue=dot(w,vec3(texture2D(stone,p.zy).r,texture2D(stone,p.xz).r,texture2D(stone,p.xy).r));
       float face=texture2D(stone,place.xz*.039+place.y*.042).r;
       float shelf=smoothstep(.28,.72,w.y+.41*stoneValue);
@@ -128,15 +142,28 @@ export function foothills(track, flora) {
           ? `diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.72,.84,.96),smoothstep(.18,.52,w.y+.46*face+.15*stoneValue+.13*relief+.061*sin(place.y*.49+vein*7.)));`
           : desert
             ? `float shale=place.y+.6*sin(place.x*.14)+1.4*sin(place.z*.077)+face*.72;
-      float layer=.5+.25*sin(shale*2.1)+.24*sin(shale*.73);
-      diffuseColor.rgb*=mix(vec3(.46,.29,.21),vec3(1.47,.97,.63),layer)+.26*shelf;
-      diffuseColor.rgb+=shelf*vec3(.056,.028,.011);`
+      float mineral=texture2D(stone,vec2(place.x*.013+place.z*.016,shale*.047+erosion.r*.18)).g;
+      float layer=smoothstep(.04,.31,mineral+.37*stoneValue);
+      diffuseColor.rgb*=mix(vec3(.53,.49,.47),vec3(1.12,1.06,.98),layer)+.13*shelf;
+      diffuseColor.rgb+=shelf*vec3(.039,.026,.016);`
             : `diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.029,.095,.038)*(.24+2.3*stoneValue),shelf);
       diffuseColor.rgb*=.69+.77*smoothstep(.09,.31,face);`
       }
       ${coast ? `diffuseColor.rgb=mix(vec3(.34,.315,.224),diffuseColor.rgb,smoothstep(-3.,-.19,place.y+stoneValue));` : ""}
     `,
       );
+    s.fragmentShader = s.fragmentShader.replace(
+      "#include <normal_fragment_maps>",
+      `
+      #include <normal_fragment_maps>
+      vec2 a=texture2D(reliefMap,p.zy).rg*2.-1.;
+      vec2 b=texture2D(reliefMap,p.xz).rg*2.-1.;
+      vec2 c=texture2D(reliefMap,p.xy).rg*2.-1.;
+      vec3 crags=w.x*vec3(0.,a.y,a.x)+w.y*vec3(b.x,0.,b.y)+w.z*vec3(c,0.);
+      normal=normalize(normal+mat3(viewMatrix)*crags*1.28);
+      diffuseColor.rgb*=.63+.54*smoothstep(.036,.24,erosion.r+stoneValue*.24);
+    `,
+    );
     valleyFog(s);
   };
   group.add(new T.Mesh(geo, mat));

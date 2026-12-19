@@ -1,0 +1,282 @@
+import * as T from "three";
+import { builder } from "./coachbuilder.js";
+import { commercial } from "./commercial.js";
+import { passenger } from "./passenger.js";
+import { bodyFinish } from "./impact.js";
+import { texture } from "./car.js";
+import { fleet as catalog } from "./civilian.js";
+
+export function civilianBody(spec) {
+  const b = builder();
+  const radius = spec.heavy ? commercial(b, spec) : passenger(b, spec);
+  const geo = b.geometry();
+  geo.setAttribute("skin", geo.attributes.position);
+  geo.userData.radius = radius;
+  return geo;
+}
+
+function decals() {
+  return texture(2048, 1152, (c) => {
+    c.textAlign = "center";
+    c.textBaseline = "middle";
+    for (const [i, [text, bg, fg]] of [
+      ["WF  27-81", "#efecde", "#182133"],
+      ["TAXI", "#fcbe15", "#121210"],
+      ["32   CENTRAL", "#0e1415", "#ffb733"],
+      ["EXPRESS", "#13161e", "#e7efff"],
+      ["FANG   //   LOGISTICS", "#15387a", "#fefefe"],
+      ...catalog.map(({ index, name }) => [
+        name.slice(0, 2).toUpperCase() + " • " + (1037 + index * 293),
+        index % 4 === 2 ? "#f3c53f" : "#efecde",
+        "#182133",
+      ]),
+    ].entries()) {
+      c.save();
+      c.translate((i % 4) * 512, Math.floor(i / 4) * 128);
+      c.fillStyle = bg;
+      c.fillRect(0, 0, 512, 128);
+      c.fillStyle = fg;
+      c.font = "900 98px Arial";
+      c.fillText(text, 256, 68, 458);
+      if (i >= 5) {
+        c.fillStyle = "#123772";
+        c.fillRect(0, 0, 24, 128);
+        c.fillStyle = "#545252";
+        for (const x of [42, 486]) c.fillRect(x, 12, 9, 9);
+      }
+      c.restore();
+    }
+  });
+}
+
+// One physical material per body. Surface ids select base coat, trim, glass,
+// metal, tyre rubber, projector, stop light, marker or printed decal.
+function enamel(map, probe, state, spec) {
+  const mat = new T.MeshPhysicalMaterial({
+    map,
+    vertexColors: true,
+    side: T.DoubleSide,
+    clearcoat: 0.94,
+    clearcoatRoughness: 0.077,
+  });
+  mat.onBeforeCompile = (s) => {
+    s.uniforms.dynamic = { value: state };
+    s.uniforms.localMap = { value: probe.texture };
+    s.uniforms.localMix = probe.weight;
+    s.uniforms.cabin = {
+      value: new T.Vector4(
+        spec.width * 0.5,
+        spec.height,
+        spec.length * 0.5,
+        spec.heavy ? 1 : 0,
+      ),
+    };
+    s.vertexShader =
+      `
+      varying float kind;
+      varying vec3 cabinRay;
+      attribute float surfaceKind;
+      attribute vec3 axle;
+      uniform vec4 dynamic;
+      vec3 animatePart(vec3 v,float point){
+        if(axle.x<.5)return v;
+        vec2 center=axle.yz*point;
+        bool drum=axle.x>1.5;
+        float angle=drum?dynamic.y:-dynamic.x;
+        mat2 spin=mat2(cos(angle),sin(angle),-sin(angle),cos(angle));
+        if(drum){
+          vec3 dir=normalize(vec3(0.,.0708,1.));
+          vec3 q=v-vec3(0.,center);
+          return vec3(0.,center)+q*cos(angle)+cross(dir,q)*sin(angle)+dir*dot(dir,q)*(1.-cos(angle));
+        }
+        return vec3(v.x,center+spin*(v.yz-center));
+      }
+    ` +
+      s.vertexShader
+        .replace(
+          "#include <beginnormal_vertex>",
+          `
+      #include <beginnormal_vertex>
+      objectNormal=animatePart(objectNormal,0.);
+    `,
+        )
+        .replace(
+          "#include <begin_vertex>",
+          `
+      #include <begin_vertex>
+      kind=surfaceKind;
+      cabinRay=position-(cameraPosition-modelMatrix[3].xyz)*mat3(modelMatrix);
+      transformed=animatePart(transformed,1.);
+    `,
+        );
+    s.fragmentShader =
+      `
+      varying float kind;
+      varying vec3 cabinRay;
+      uniform vec4 cabin;
+      uniform vec4 dynamic;
+      uniform samplerCube localMap;
+      uniform float localMix;
+    ` +
+      s.fragmentShader
+        .replace(
+          "#include <map_fragment>",
+          `
+      if(opacity<.999 && fract(dot(floor(gl_FragCoord.xy),vec2(.75487766,.56984029)))>opacity)discard;
+      bool coated=kind<.5, pane=abs(kind-2.)<.5, alloy=abs(kind-3.)<.5;
+      if(kind>7.5)diffuseColor*=texture2D(map,vMapUv);
+    `,
+        )
+        .replace(
+          "#include <roughnessmap_fragment>",
+          `
+      float roughnessFactor=coated?.232:pane?.067:alloy?.28:kind<1.5?.52:.79;
+    `,
+        )
+        .replace(
+          "#include <metalnessmap_fragment>",
+          `
+      float metalnessFactor=coated?.46:pane?.67:alloy?.81:.074;
+    `,
+        )
+        .replace(
+          "#include <lights_physical_fragment>",
+          `
+      #include <lights_physical_fragment>
+      if(!coated&&!pane)material.clearcoat=.0;
+    `,
+        )
+        .replace(
+          "#include <opaque_fragment>",
+          `
+      if(pane||coated){
+        vec3 eye=normalize(vViewPosition);
+        vec3 ray=inverseTransformDirection(reflect(-eye,normal),viewMatrix);
+        float edge=pow(1.-min(1.,abs(dot(eye,normal))),3.);
+        vec3 env=min(textureLod(localMap,ray,pane?.26:.65).rgb,vec3(4.));
+        float reflectance=pane?.32+.55*edge:.085+.61*edge;
+        outgoingLight=mix(outgoingLight,env*vec3(.88,.94,1.),reflectance*localMix);
+        if(pane){
+          float laminate=smoothstep(.04,.35,abs(dot(normal,eye)));
+          outgoingLight*=mix(vec3(.83,.89,.98),vec3(.51,.68,.76),laminate);
+          // Interior depth on tinted windshields. Project onto the seats,
+          // dashboard and opposite windows in chassis coordinates.
+          vec3 rayIn=normalize(cabinRay);
+          vec3 seat=panel+rayIn*mix(.64,1.04,cabin.w);
+          float h=seat.y/cabin.y;
+          float headrest=length(vec2(abs(seat.x)/cabin.x-.51,h-.785)*vec2(4.6,11.));
+          float backrest=max(abs(abs(seat.x)/cabin.x-.5)*3.,(h-.54)*6.1);
+          float chair=1.-smoothstep(.91,1.05,min(headrest,backrest));
+          float tint=1.-smoothstep(.18,.49,abs(rayIn.y));
+          float dash=smoothstep(.56,.73,h);
+          float viewThrough=dash*(1.-chair)*tint;
+          outgoingLight=outgoingLight*(.62+.38*edge)+vec3(.095,.149,.17)*viewThrough*(1.-edge);
+          outgoingLight+=vec3(.024,.029,.035)*exp(-abs(h-.627)*74.);
+        }
+      }
+      if(kind>4.5&&kind<7.5)outgoingLight+=diffuseColor.rgb*dynamic.z*(kind<5.5?5.:kind<6.5?dynamic.w:1.02);
+      outgoingLight*=.22+.78*dynamic.z;
+      #include <opaque_fragment>
+    `,
+        );
+  };
+  return mat;
+}
+
+export function motorPool(scene, race, assets, probe) {
+  const atlas = decals();
+  const fleet = race.traffic.map((c) => {
+    const geo = civilianBody(c.spec);
+    const state = new T.Vector4();
+    const material = enamel(atlas, probe, state, c.spec);
+    const finish = bodyFinish({ paint: material }, assets.wearplate);
+    const car = new T.Mesh(geo, material);
+    car.name = c.name;
+    car.receiveShadow = true;
+    const shadow = new T.Mesh(
+      new T.PlaneGeometry(c.spec.width * 1.62, c.spec.length * 1.37),
+      new T.MeshBasicMaterial({
+        map: assets.shadow,
+        transparent: true,
+        depthWrite: false,
+      }),
+    );
+    shadow.rotation.x = -Math.PI / 2;
+    shadow.position.y = 0.054;
+    const root = new T.Group();
+    root.add(car, shadow);
+    scene.add(root);
+    return { root, car, shadow, state, finish, c };
+  });
+  const { track, player } = race;
+  function pose(root, c) {
+    root.position.copy(track.point(c.s, c.x));
+    root.quaternion
+      .copy(track.at(c.s).q)
+      .slerp(track.at(c.s + 1).q, c.s - Math.floor(c.s));
+    root.rotateY(-c.yaw);
+  }
+  function hit(e) {
+    const { c } = e;
+    const { root, finish } = fleet[c.id - race.cars.length];
+    fleet[c.id - race.cars.length].car.userData.damaged = true;
+    pose(root, c);
+    const point = e.impact
+      ? root.worldToLocal(e.impact.clone())
+      : new T.Vector3(
+          e.part === "left"
+            ? -c.halfWidth
+            : e.part === "right"
+              ? c.halfWidth
+              : 0,
+          0.72,
+          e.part === "front"
+            ? -c.halfLength
+            : e.part === "rear"
+              ? c.halfLength
+              : 0,
+        );
+    finish.hit(point, e.kind, e.amount);
+  }
+  function draw(dt, look) {
+    for (const { root, car, shadow, state, finish, c } of fleet) {
+      const delta = race.gap(player, c),
+        range = Math.abs(delta);
+      const behind = look ? delta : -delta;
+      const opacity =
+        c.alpha * Math.min(1, (215 - range) / 38, c.dead ? c.dead * 2 : 1);
+      root.visible = opacity > 0;
+      if (!root.visible) continue;
+      pose(root, c);
+      const obstructs =
+        behind > 1.8 &&
+        behind < 11 + c.halfLength &&
+        Math.abs(player.x - c.x) < c.halfWidth + 1.14;
+      car.material.opacity = opacity * (obstructs ? 0.145 : 1);
+      car.castShadow = range < 52 && opacity > 0.65;
+      car.rotation.z = c.roll;
+      shadow.material.opacity = opacity * 0.78;
+      const geo = car.geometry;
+      const far = range > (geo.drawRange.start ? 53 : 61);
+      geo.setDrawRange(
+        far ? geo.userData.near : 0,
+        far ? geo.userData.distant : geo.userData.near,
+      );
+      state.set(
+        c.spin / geo.userData.radius,
+        c.spin * 0.041,
+        c.dead ? 0 : 1,
+        c.braking ? 6.4 : 1.49,
+      );
+      if (c.hp === c.maxHP && car.userData.damaged) finish.reset();
+      car.userData.damaged = c.hp < c.maxHP;
+      finish.tick(
+        { v: Math.abs(c.v), dead: c.dead },
+        dt,
+        track.at(c.s).dirt,
+        track.id === 2,
+      );
+    }
+  }
+  return { draw, hit, fleet };
+}

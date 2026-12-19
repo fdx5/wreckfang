@@ -6,11 +6,16 @@ import { textures } from "./scenery.js";
 // picker doubles as a fallback if the full-size panorama cannot load.
 const zones = [
   ["lago_disola", "snow_02"],
-  [null, "leaves_forest_ground"],
+  ["kloofendal_48d_partly_cloudy_puresky", "leaves_forest_ground"],
   ["kloofendal_48d_partly_cloudy_puresky", "coast_sand_01"],
 ];
 const path = (key) => new URL(`./terrain/${key}.webp`, import.meta.url).href;
 let active;
+const skies = [
+  "qwantani_sunset_puresky",
+  "industrial_sunset_02_puresky",
+  "kloofendal_overcast_puresky",
+];
 export let horizon, grove;
 export async function loadDetail(id, renderer) {
   if (active === id) return;
@@ -37,6 +42,28 @@ export async function loadDetail(id, renderer) {
     if (name === "fern") t.flipY = false;
     if (!name.endsWith("-nor_gl")) t.colorSpace = T.SRGBColorSpace;
     t.anisotropy = sky ? 2 : anisotropy;
+    if (sky && id < 3) {
+      // The lower half is mirrored sky. Only upload the visible hemisphere
+      // and a narrow margin for atmospheric blending at the horizon.
+      const image = t.image;
+      if (
+        typeof createImageBitmap === "function" &&
+        image.width === 8192 &&
+        image.height === 4096
+      ) {
+        try {
+          t.image = await createImageBitmap(image, 0, 0, 8192, 2304, {
+            imageOrientation: "flipY",
+          });
+          t.flipY = false;
+          t.needsUpdate = true;
+        } catch {
+          // Some mobile browsers can upload an image but cannot crop it.
+        }
+      }
+      t.generateMipmaps = false;
+      t.minFilter = T.LinearFilter;
+    }
     return t;
   }
   const pair = async (key) => {
@@ -71,11 +98,27 @@ export async function loadDetail(id, renderer) {
     return { bark, sprays, fern, data };
   };
   let next = [];
+  const large =
+    renderer.capabilities.maxTextureSize >= 8192 &&
+    !matchMedia("(pointer:coarse)").matches;
+  const panorama = region?.[0] || (large ? skies[id] : null);
+  const shared = async (slot, key) => {
+    if (textures[slot]) return;
+    try {
+      textures[slot] = await pair(key);
+    } catch (e) {
+      console.warn("Using standard material", key, e);
+    }
+  };
+  const common = Promise.all([
+    shared("paving", "asphalt_02"),
+    shared("concrete", "concrete_wall_004"),
+    shared("vault", "rock_face_03"),
+  ]);
   try {
     next = await Promise.all([
-      region?.[0] ? read(region[0], true) : null,
+      panorama ? read(panorama, true) : null,
       region ? pair(region[1]) : null,
-      id === 4 ? pair("rock_face_03") : null,
       id === 2 || id === 4 ? forest() : null,
     ]);
     active = id;
@@ -85,7 +128,15 @@ export async function loadDetail(id, renderer) {
       "Using standard terrain after a detail download failed",
       error,
     );
-    for (const t of owned) t.dispose();
+    await common;
+    for (const t of owned) {
+      if (
+        ![textures.paving, textures.concrete, textures.vault].some(
+          (pair) => pair?.map === t || pair?.normalMap === t,
+        )
+      )
+        t.dispose();
+    }
   }
   for (const t of [
     horizon,
@@ -93,11 +144,13 @@ export async function loadDetail(id, renderer) {
     grove?.sprays,
     grove?.fern,
     ...Object.values(textures.local || {}),
-    ...Object.values(textures.vault || {}),
   ])
-    t?.dispose();
-  [horizon, textures.local, textures.vault, grove] = next;
-  await stream;
+    if (t) {
+      t.dispose();
+      t.image?.close?.();
+    }
+  [horizon, textures.local, grove] = next;
+  await Promise.all([common, stream]);
 }
 
 // The tunnel uses a continuous chart in metres, with warm pools of light

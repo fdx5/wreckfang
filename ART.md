@@ -2,6 +2,13 @@
 
 피트, 차체, 바퀴, 무장, 파손 부위와 서킷은 Three.js로 모델링했습니다. 레이스의 화염은 시간에 따라 정점과 색, 투명도가 달라지는 셰이더로 렌더링합니다. 탄두와 탄피, 불꽃, 금속 파편은 인스턴스 메시를 사용합니다. 경기 중 연기와 광륜, 이름표는 3D 위치를 화면으로 투영한 뒤 보조 캔버스에 그립니다.
 
+## 양방향 교통과 서킷 재질
+
+- 일반 차량 30종은 차종별 치수와 차체 단면으로 제작했습니다. 도장, 창유리, 금속, 타이어, 등화류, 번호판을 한 메시에서 구분합니다. 바퀴와 레미콘 드럼은 정점 셰이더에서 회전합니다. 원거리에서는 같은 정점 버퍼에서 간소화된 인덱스 구간만 그립니다.
+- 노면과 구조물에는 [Asphalt 02](https://polyhaven.com/a/asphalt_02), [Concrete Wall 004](https://polyhaven.com/a/concrete_wall_004)의 2K 색상·노멀 맵을 사용합니다. 터널의 [Rock Face 03](https://polyhaven.com/a/rock_face_03)은 암벽에도 공유합니다.
+- 첫 세 코스는 8192px 텍스처를 지원하는 정밀 포인터 환경에서 [Qwantani Sunset Pure Sky](https://polyhaven.com/a/qwantani_sunset_puresky), [Industrial Sunset 02 Pure Sky](https://polyhaven.com/a/industrial_sunset_02_puresky), [Kloofendal Overcast Pure Sky](https://polyhaven.com/a/kloofendal_overcast_puresky)를 사용합니다. 지평선 아래 보이지 않는 영역은 지원 브라우저에서 GPU에 올리기 전에 잘라냅니다. 다른 환경에서는 기본 하늘을 유지합니다.
+- 위 사진 자료는 [Poly Haven의 CC0 라이선스](https://polyhaven.com/license)로 제공되며 WebP로 변환해 게임에 포함했습니다.
+
 ## 0.5의 노면, 환경과 차량 손상
 
 - 세 코스에 연속적인 노면 메시를 사용합니다. 코너 곡률에 따라 바퀴가 지나간 길과 마모 정도가 달라집니다. 흙길 진입점 앞뒤 6m에서 포장과 자갈의 질감 및 표면 높이를 혼합합니다. 물기 표현은 시각 효과입니다. 실제 접지는 기존 포장·비포장 구분을 따릅니다.

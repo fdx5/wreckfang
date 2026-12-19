@@ -1,5 +1,5 @@
 import * as T from "three";
-import { scans, reducedRock, stoneMaterial } from "./scenery.js";
+import { scans, reducedRock, stoneMaterial, textures } from "./scenery.js";
 const { sin, cos, PI } = Math;
 const seed = (i) => Math.abs(sin(i * 7.233 + 4.274) * 7832.575) % 1;
 // Fill the industrial valley with a skyline that has real depth. Each type
@@ -12,6 +12,9 @@ export function districts(scene, track, clock, stacks, noise) {
   const material = new T.MeshLambertMaterial();
   material.onBeforeCompile = (s) => {
     s.uniforms.weatherMap = { value: noise };
+    s.uniforms.concrete = {
+      value: (textures.concrete || textures.rocks_ground_05).map,
+    };
     s.uniforms.localTime = clock;
     s.vertexShader =
       "varying vec3 site; varying vec2 panelSize; varying vec2 tex;\n" +
@@ -25,7 +28,7 @@ export function districts(scene, track, clock, stacks, noise) {
  `,
       );
     s.fragmentShader =
-      "varying vec3 site; varying vec2 panelSize; varying vec2 tex;uniform sampler2D weatherMap;uniform float localTime;\n" +
+      "varying vec3 site; varying vec2 panelSize; varying vec2 tex;uniform sampler2D weatherMap,concrete;uniform float localTime;\n" +
       s.fragmentShader.replace(
         "#include <opaque_fragment>",
         `
@@ -41,7 +44,14 @@ export function districts(scene, track, clock, stacks, noise) {
       outgoingLight*=.73+.27*smoothstep(.26,.38,border);
       outgoingLight*=.81+.19*smoothstep(.026,.088,fract(tex.y*panelSize.y*.289));
       float window=(1.-smoothstep(.265,.315,border))*(1.-smoothstep(.48,1.9,span));
-      outgoingLight=mix(outgoingLight,vec3(.015,.027,.046)+vec3(1.9,.73,.21)*step(.83,intensity),window);
+      vec3 slab=texture2D(concrete,tex*panelSize*.18).rgb;
+      outgoingLight*=.4+3.6*slab;
+      float panes=smoothstep(.018,.059,min(abs(fract(q.x*4.)-.5),abs(fract(q.y*3.)-.5)));
+      float warmth=step(.87,intensity)*(.56+.44*rust);
+      vec3 glazing=mix(vec3(.016,.034,.056)*(.56+intensity*1.85),vec3(1.21,.54,.197),warmth);
+      glazing+=vec3(.13,.17,.19)*smoothstep(.39,.59,fract(q.y))*(.2+intensity);
+      outgoingLight=mix(outgoingLight,glazing*(.18+.82*panes),window);
+      outgoingLight*=.52+.48*smoothstep(.0,.082,abs(fract(q.x)-.164));
    }
    if(panelSize.y>11. && panelSize.x<5.){
      float seam=abs(fract(site.y*.32)-.5);
@@ -133,6 +143,19 @@ export function districts(scene, track, clock, stacks, noise) {
         a,
       );
       deck(x, h - 4, z, 21, 0.56, 18, metal, a);
+      // Roof-edge service decks, rails, parapets and drain pipes.
+      for (const side of [-1, 1]) {
+        const dx = side * 8.79 * sin(a),
+          dz = side * 8.79 * cos(a);
+        for (const y of [h - 3.61, h - 2.99, h - 2.48])
+          deck(x + dx, y, z + dz, 21, 0.094, 0.1, steel, a);
+        for (let k = -5; k <= 5; k++) {
+          const u = x + dx + 2 * k * cos(a),
+            v = z + dz - 2 * k * sin(a);
+          deck(u, h - 3.05, v, 0.082, 1.32, 0.089, metal, a);
+          if (k % 4 === 0) tank(u, h - 17, v, 0.22, 27, steel);
+        }
+      }
       for (let j = -1; j <= 1; j++) {
         const px = x + cos(a) * j * 6,
           pz = z - sin(a) * j * 6,

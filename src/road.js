@@ -5,13 +5,28 @@ import { stoneMaterial, textures } from "./scenery.js";
 // Use one continuous mesh so normals and masks interpolate across surface changes.
 export function roadSurface(track, macro, clock) {
   const mat = stoneMaterial("race", 0xffffff, 0.82, 1);
+  if (textures.paving) Object.assign(mat, textures.paving);
   mat.aoMap = null;
   mat.roughnessMap = null;
   mat.side = T.FrontSide;
   // A tightly bounded set of lamp footprints, each in track metres. No
   // extra point lights or draw calls for each AI car.
   const lamps = Array.from({ length: 8 }, () => new T.Vector4(0, 0, 0, 0));
+  const traffic = Array.from({ length: 4 }, () => new T.Vector4());
   mat.userData.lightRoad = (race) => {
+    let count = 0;
+    for (const c of race.traffic) {
+      if (c.dead || c.ghost || Math.abs(race.gap(race.player, c)) > 83)
+        continue;
+      traffic[count++].set(
+        c.x,
+        c.s,
+        c.dir * c.halfLength,
+        c.braking ? 1 : 0.31,
+      );
+      if (count === traffic.length) break;
+    }
+    mat.userData.civilCount.value = count;
     for (const c of race.cars) {
       const s = ((c.s % track.length) + track.length) % track.length;
       const active = !c.dead && (!c.finish || c.runout < 8);
@@ -23,6 +38,7 @@ export function roadSurface(track, macro, clock) {
       );
     }
   };
+  mat.userData.civilCount = { value: 0 };
   mat.onBeforeCompile = (shader) => {
     const maps = {
       macro,
@@ -44,20 +60,26 @@ export function roadSurface(track, macro, clock) {
       value: [0, 0.24, 0.76, 0.28, 0.37, 0.08][track.id],
     };
     shader.uniforms.tailLamps = { value: lamps };
+    shader.uniforms.civilLights = { value: traffic };
+    shader.uniforms.civilCount = mat.userData.civilCount;
     shader.uniforms.lapMetres = { value: track.length };
     shader.uniforms.sunTime = clock;
     shader.uniforms.zone = { value: track.id };
+    shader.uniforms.freshPaving = { value: textures.paving ? 1 : 0 };
     shader.vertexShader =
-      "attribute vec4 surface; varying vec4 vSurface;\n" +
+      "attribute vec4 surface; varying vec4 vSurface;attribute vec2 roadWidth;varying vec2 vWidth;\n" +
       shader.vertexShader.replace(
         "#include <begin_vertex>",
-        "#include <begin_vertex>\nvSurface=surface;",
+        "#include <begin_vertex>\nvSurface=surface;vWidth=roadWidth;",
       );
     shader.fragmentShader =
       declarations +
       `
- uniform float climate,zone,sunTime,lapMetres;
+ uniform float climate,zone,sunTime,lapMetres,freshPaving;
  uniform vec4 tailLamps[8];
+ uniform vec4 civilLights[4];
+ uniform int civilCount;
+ varying vec2 vWidth;
  varying vec4 vSurface;
  float pairTrack(float x){return abs(abs(x)-1.01);}
  float stripWear(float x,float w){return 1.-smoothstep(.054,w,pairTrack(x));}
@@ -87,22 +109,30 @@ export function roadSurface(track, macro, clock) {
  float water=smoothstep(.46,.69,drainage*2.14+field*.25+vSurface.z*.15+rut*.095);
  float wet=water*climate;
  // A continuous, eroded road marking, broken where the asphalt ends.
- float dashed=step(mod(s,9.),3.96)*step(3.,s);
- float brush=abs(x+.01*(grit-.14)+.006*sin(s*3.5));
- float bandWidth=max(fwidth(x),.004);
- float stripe=max(dashed*(1.-smoothstep(.073-bandWidth,.073+bandWidth,brush)),
+ float laneX=x*vWidth.x;
+ float centerX=(laneX+.5*vWidth.y)/(vWidth.x-abs(vWidth.y)/18.6);
+ float dashed=(1.-smoothstep(1.86,2.08,abs(mod(s+4.5,9.)-4.5)))*step(3.,s);
+ float brush=abs(centerX+.016*(grit-.14)+.006*sin(s*3.5));
+ float bandWidth=max(fwidth(centerX)*.61,.004);
+ float stripe=max(dashed*(1.-smoothstep(.073-bandWidth,.073+bandWidth,abs(brush-4.38))),
                    1.-smoothstep(.088-bandWidth,.088+bandWidth,abs(brush-8.21)));
  float flaked=smoothstep(.055,.29,grit*.85+stones+.55*cloud);
- stripe*=mix(.19,.84,flaked)*(1.-smoothstep(.09,.53,dirt))*(1.-.88*rut);
+ float paintWear=mix(.29,.9,flaked)*(1.-smoothstep(.09,.53,dirt))*(1.-.78*rut);
+ stripe*=paintWear;
+ float median=paintWear*(1.-smoothstep(.058-bandWidth,.058+bandWidth,abs(brush-.132)));
+ vec2 stud=vec2(centerX,mod(s+3.,6.)-3.);
+ float reflector=(1.-smoothstep(.043,.081+bandWidth,length(stud)))*(1.-dirt)*closeUp;
  if(zone==2.)wet=clamp(.23+.63*water+.12*field-.09*trackWeight,0.,.84);
  if(zone==4.)wet+=.048+.15*vSurface.w;
  // Compress fine grit beneath the racing line. The shaded shoulder retains loose aggregate.
  vec2 pebbleUV=road*vec2(.61,.42);
  vec3 pebble=texture2D(loose,pebbleUV).rgb;
- vec2 patchUV=road*vec2(.154,.107);
+ vec2 patchUV=road*vec2(.154,.107)+freshPaving*vec2(.034*sin(s*.049)+.007*cloud,.022*sin(x*.61));
  vec3 paving=texture2D(map,patchUV).rgb;
  vec2 pavement=texture2D(binder,patchUV).rg;
  vec3 grain=texture2D(map,road*.614).rgb;
+ paving*=mix(1.,.245,freshPaving);
+ grain*=mix(1.,.219,freshPaving);
  float polish=trackWeight*(.36+.53*vSurface.z);
  vec3 tar=paving*1.38+grain*1.02;
  tar*=.63+clamp(stones*3.+grit*1.68,.06,.83);
@@ -182,6 +212,7 @@ export function roadSurface(track, macro, clock) {
  puddle=max(puddle,climate*.65*sealLine*(1.-dirt));
  if(zone==4.) puddle=max(puddle,.84*smoothstep(.54,.71,.53*field+drainage*1.15+.15*rut+.16*vSurface.w));
  tar=mix(tar,vec3(.49,.47,.405)*(.77+.4*pavement.r),stripe);
+ tar=mix(tar,vec3(.76,.422,.068)*(.81+.35*pavement.r),median);
  // Per-wheel fine tracks and wind-blown ripples fade before the pixel footprint exceeds a ridge.
  float detailMask=1.-smoothstep(.05,.21,fwidth(s));
  float sandRipple=sin(road.y*17.+x*4.21+2.9*field+sin(x*1.14+.47*s));
@@ -200,6 +231,7 @@ export function roadSurface(track, macro, clock) {
           `
  float asphaltRough=clamp(.52+.31*pavement.g+.11*dust-.29*tarWear-.18*seal,.32,.92);
  float roughnessFactor=mix(asphaltRough,.94-.28*erosion,dirt);
+ roughnessFactor=mix(roughnessFactor,.38+.16*grit,max(stripe,median));
  if(zone==3.)roughnessFactor=mix(.55,.23+.65*frost,dirt);
  roughnessFactor=mix(roughnessFactor,.125,puddle);
  `,
@@ -211,7 +243,7 @@ export function roadSurface(track, macro, clock) {
  asphaltN.xy+=closeUp*(texture2D(normalMap,road*.614).xy-.5)*1.17;
  vec3 rockN=texture2D(looseN,pebbleUV).xyz*2.-1.;
  vec3 soilN=mix(texture2D(earthN,road*.18).xyz,texture2D(mudN,rutUV).xyz,erosion)*2.-1.;
- vec3 mixedN=mix(asphaltN*vec3(2.28,2.28,1.),soilN,dirt);
+ vec3 mixedN=mix(asphaltN*vec3(vec2(mix(2.28,1.21,freshPaving)),1.),soilN,dirt);
  mixedN=mix(mixedN,rockN,mix(.14+.61*shoulder,debris,dirt));
  if(zone>=3.){
    vec3 detailN=texture2D(earthN,regionUV).xyz*2.-1.;
@@ -269,13 +301,28 @@ export function roadSurface(track, macro, clock) {
    outgoingLight+=vSurface.w*vec3(1.,.41,.105)*lamp*(.41+2.3*puddle);
  }
  if(length(vViewPosition)<76.){
+   outgoingLight+=reflector*vec3(1.,.58,.1)*(.67+2.8*grazing);
+   for(int j=0;j<4;j++){
+     if(j>=civilCount)break;
+     vec4 car=civilLights[j];
+     float ds=s-car.y;
+     ds=(ds-round(ds/lapMetres)*lapMetres)*sign(car.z);
+     float along=abs(ds)-abs(car.z);
+     if(along<-.18||along>15.)continue;
+     float dx=abs(laneX-car.x)-.74;
+     float tail=exp(-1.05*abs(along)-3.6*abs(dx));
+     float beam=exp(-.21*abs(along)-dx*dx/(.14+.095*along));
+     float streak=exp(-.37*abs(along)-7.*abs(dx+.07*(field-.5)))*puddle;
+     outgoingLight+=ds<0.?vec3(1.,.035,.006)*car.w*(tail*.49+streak):
+       vec3(.7,.83,1.)*(beam*(.059+.17*climate+.34*vSurface.w)+streak*.83);
+   }
    for(int j=0;j<8;j++){
      vec4 light=tailLamps[j];
      float gap=light.y-s;
      gap-=round(gap/lapMetres)*lapMetres;
      if(light.w<.01||gap<1.7||gap>10.)continue;
      float along=gap-2.32;
-     float crossRoad=abs(x-light.x+light.z*2.25)-.73;
+     float crossRoad=abs(laneX-light.x+light.z*2.25)-.73;
      float halo=exp(-2.22*abs(along)-3.45*abs(crossRoad));
      float glint=exp(-.67*abs(along)-6.1*abs(crossRoad+.052*(field-.5)))*puddle;
      outgoingLight+=vec3(1.,.039,.009)*light.w*(halo*.29+glint*(.42+field*.61));
@@ -294,6 +341,7 @@ export function roadMesh(track, mat, first, end) {
     pos = [],
     normal = [],
     surface = [],
+    width = [],
     uv = [],
     idx = [];
   const columns = 34;
@@ -335,6 +383,7 @@ export function roadMesh(track, mat, first, end) {
         a.u.z - a.r.z * slope,
       );
       surface.push(dirt, apex, load, a.cave ? 1 : 0);
+      width.push(1 + a.widthDelta / 9.3, a.works);
       uv.push(x, i);
       if (i > first && j > 0 && !track.at(i - 1).gap)
         idx.push(
@@ -351,6 +400,7 @@ export function roadMesh(track, mat, first, end) {
   g.setAttribute("uv", new T.Float32BufferAttribute(uv, 2));
   g.setAttribute("normal", new T.Float32BufferAttribute(normal, 3));
   g.setAttribute("surface", new T.Float32BufferAttribute(surface, 4));
+  g.setAttribute("roadWidth", new T.Float32BufferAttribute(width, 2));
   g.setIndex(idx);
   const mesh = new T.Mesh(g, mat);
   mesh.receiveShadow = true;

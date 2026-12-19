@@ -69,11 +69,20 @@ export function trackProbe(gl, scene, land, models) {
   let frame = 0;
   const last = new T.Vector3();
   const restore = [];
-  function capture(pos, enabled) {
+  let nextCapture = 0;
+  function capture(pos, enabled, dt = 1 / 60) {
     if (!enabled) {
       weight.value = 0;
       frame = 0;
+      nextCapture = 0;
       return;
+    }
+    // Cap reflection work independently of refresh rate. Always populate
+    // the first two complete probes immediately, including on a static grid.
+    if (frame >= 12) {
+      nextCapture -= dt;
+      if (nextCapture > 1e-5) return;
+      nextCapture = Math.max(0, nextCapture + 1 / 36);
     }
     // Refresh slowly at a standstill. Keep moving foliage and clouds in the glass.
     if (frame >= 12 && pos.distanceToSquared(last) < 0.0016 && ++idle % 5 !== 0)
@@ -108,5 +117,10 @@ export function trackProbe(gl, scene, land, models) {
     }
   }
   let idle = 0;
-  return { capture, dispose: () => target.dispose() };
+  return {
+    capture,
+    texture: target.texture,
+    weight,
+    dispose: () => target.dispose(),
+  };
 }

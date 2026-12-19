@@ -12,6 +12,12 @@ import {
   targets,
 } from "./special.js";
 import { contactPlane, resolveContact, updateHeading } from "./motion.js";
+import {
+  createTraffic,
+  stepTraffic,
+  avoidTraffic,
+  trafficHit,
+} from "./civilian.js";
 import { Vector3 as V, CatmullRomCurve3, Quaternion, Matrix4 } from "three";
 export const caves = [
   [360, 556],
@@ -583,6 +589,8 @@ export class Race {
       }
     this.equipped = equipped;
     install(this.player, equipped, arsenal[builds[kit].weapon].power);
+    this.traffic = createTraffic(this);
+    this.vehicles = this.cars.concat(this.traffic);
     this.bullets = [];
     this.trails = [];
     this.results = [];
@@ -709,7 +717,7 @@ export class Race {
       c.burn = c.ignite = c.smolder = 0;
       c.incendiary = null;
     } else {
-      for (const rival of this.cars) {
+      for (const rival of this.vehicles) {
         if (
           rival === c ||
           rival.dead ||
@@ -796,6 +804,7 @@ export class Race {
   }
   hit(c, amount, part, source, impact = null, kind = "contact") {
     if (c.dead || c.ghost || c.finish) return;
+    if (c.spec) return trafficHit(this, c, amount, part, source, impact, kind);
     if (c.shield) amount = this.absorb(c, amount, source, impact);
     if (!amount) return false;
     // A focused burst can strip a panel before the chassis itself is in danger.
@@ -870,7 +879,7 @@ export class Race {
     }
     if (!c.hp) {
       if (c.special) stopSpecial(c);
-      if (source) source.destroyed++;
+      if (source && !source.spec) source.destroyed++;
       c.invalid = true;
       c.dead = 2.25;
       c.v *= 0.32;
@@ -957,7 +966,7 @@ export class Race {
   blast(b, direct) {
     this.emit("impact", b);
     if (!b.rocket && b.kind !== "shell") return;
-    for (const c of this.cars) {
+    for (const c of this.vehicles) {
       if (c === b.owner || c === direct || c.dead || c.ghost || c.finish)
         continue;
       const dist = this.pos(c, 0.78).distanceTo(b.p);
@@ -1048,7 +1057,7 @@ export class Race {
     )
       return null;
     const originSide = rocket ? 0 : c.barrel;
-    const candidates = this.cars.filter(
+    const candidates = this.vehicles.filter(
       (other) =>
         other !== c &&
         !other.dead &&
@@ -1100,7 +1109,7 @@ export class Race {
       b.spent = true;
       return;
     }
-    for (const c of b.probe || this.cars) {
+    for (const c of b.probe || this.vehicles) {
       if (b.pierced?.has(c) || c === b.owner || c.dead || c.finish || c.ghost)
         continue;
       const eta =
@@ -1108,15 +1117,13 @@ export class Race {
           ? b.travel / (b.kind === "flame" ? arsenal[1].speed : b.speed)
           : 0;
       const s = c.s + eta * c.v;
-      if (
-        Math.abs(s - b.s) > 8 &&
-        Math.abs(Math.abs(s - b.s) - this.track.length) > 8
-      )
-        continue;
+      const ds = s - b.s;
+      const length = this.track.length;
+      if (abs(ds - Math.round(ds / length) * length) > 9) continue;
       const frame = this.track.at(s),
         center = this.track.point(s, c.x + eta * c.side, (c.height + 0.08) / 2);
       center.y += c.air;
-      if (b.p.distanceToSquared(center) > 20) continue;
+      if (b.p.distanceToSquared(center) > (c.spec ? 80 : 20)) continue;
       const delta = b.p.clone().sub(center),
         start = before.clone().sub(center);
       const right = frame.r
@@ -1132,7 +1139,7 @@ export class Race {
         part = "rear";
       const plume = b.kind === "flame" ? Math.min(0.79, b.travel * 0.054) : 0;
       for (const [axis, w, minus, plus] of [
-        [forward, 2.28, "rear", "front"],
+        [forward, c.halfLength ?? 2.28, "rear", "front"],
         [right, c.halfWidth + plume, "left", "right"],
         [frame.u, (c.height - 0.08) / 2 + plume * 0.55, "rear", "hood"],
       ]) {
@@ -1279,7 +1286,7 @@ export class Race {
     const laneAhead = this.track.at(c.s + 28);
     const steer = clamp(
       (clamp(
-        c.lane,
+        avoidTraffic(this, c, c.lane),
         -6.6 - laneAhead.widthDelta - min(0, laneAhead.works),
         6.6 + laneAhead.widthDelta - max(0, laneAhead.works),
       ) -
@@ -1748,6 +1755,7 @@ export class Race {
     this.toast = max(0, this.toast - dt);
     this.touched = false;
     for (const c of this.cars) this.advance(c, dt, input);
+    stepTraffic(this, dt);
     for (let i = 0; i < 8; i++)
       for (let j = i + 1; j < 8; j++) this.bump(this.cars[i], this.cars[j]);
     this.projectiles(dt);

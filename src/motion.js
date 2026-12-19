@@ -2,7 +2,10 @@
 // Choose the shallowest overlap, including glancing nose-to-door contacts.
 const halfLength = 2.325;
 export function contactPlane(a, b, dx, dz) {
-  if (Math.abs(dx) > 5.3 || Math.abs(dz) > 5.3) return null;
+  const la = a.halfLength ?? halfLength,
+    lb = b.halfLength ?? halfLength;
+  const reach = la + lb + 1;
+  if (Math.abs(dx) > reach || Math.abs(dz) > reach) return null;
   const ca = Math.cos(a.yaw),
     sa = Math.sin(a.yaw),
     cb = Math.cos(b.yaw),
@@ -24,10 +27,10 @@ export function contactPlane(a, b, dx, dz) {
     return true;
   }
   if (
-    !project(ca, -sa, a.halfWidth + b.halfWidth * co + halfLength * si) ||
-    !project(sa, ca, halfLength * (1 + co) + b.halfWidth * si) ||
-    !project(cb, -sb, b.halfWidth + a.halfWidth * co + halfLength * si) ||
-    !project(sb, cb, halfLength * (1 + co) + a.halfWidth * si)
+    !project(ca, -sa, a.halfWidth + b.halfWidth * co + lb * si) ||
+    !project(sa, ca, la + lb * co + b.halfWidth * si) ||
+    !project(cb, -sb, b.halfWidth + a.halfWidth * co + la * si) ||
+    !project(sb, cb, lb + la * co + a.halfWidth * si)
   )
     return null;
   return { nx, nz, depth };

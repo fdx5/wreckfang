@@ -80,7 +80,7 @@ export function ridges(scene, id, sun) {
   const mat = new T.ShaderMaterial({
     side: T.DoubleSide,
     uniforms: {
-      rock: { value: textures.rocks_ground_05.map },
+      rock: { value: (textures.vault || textures.rocks_ground_05).map },
       hue: {
         value: new T.Color(
           [0xa05939, 0x854936, 0x334653, 0x9fc7e2, 0x456452, 0x267457][id],
@@ -105,7 +105,7 @@ export function ridges(scene, id, sun) {
  void main(){
   float d=distance(cameraPosition,world);
   float grain=texture2D(rock,coord).r;
-  float bands=sin(world.y*.89+sin(coord.x*2.3)+grain);
+  float bands=texture2D(rock,coord*vec2(.37,2.1)+.068*grain).r*3.-.38;
   vec3 facet=normalize(n)*(gl_FrontFacing?1.:-1.);
   float sun=dot(facet,lightAxis);
   vec3 face=hue*(.34+.46*sun+grain*1.57+.23*bands);
@@ -165,6 +165,7 @@ export function ridges(scene, id, sun) {
  }`,
   });
   const ridge = new T.Mesh(geometry, mat);
+  ridge.layers.enable(2);
   ridge.matrixAutoUpdate = false;
   scene.add(ridge);
 }

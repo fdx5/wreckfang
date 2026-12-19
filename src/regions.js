@@ -421,10 +421,12 @@ export function palmLeaves(clock) {
      float slit=abs(fract(f)-.5);
      float edge=smoothstep(.04,.98,v);
      float aa=clamp(fwidth(f),.003,.6);
-     if(v>.64+.35*seed&&aa<.57)discard;
-     float mask=1.-smoothstep(.49-edge*.217-aa*.36,.49-edge*.217+aa*.36,slit);
-     if(mask<.48&&aa<.48&&v>.14)discard;
-     diffuseColor.rgb*=.61+.42*seed+.21*mask;
+     float fringe=1.-smoothstep(.48+.34*seed,.69+.32*seed,v);
+     float mask=1.-smoothstep(.49-edge*.273-aa*.36,.49-edge*.273+aa*.36,slit);
+     float leaf=mix(mask,1.-edge*.55,smoothstep(.33,.59,aa))*fringe;
+     diffuseColor.a*=mix(1.,leaf,smoothstep(.08,.24,v));
+     if(diffuseColor.a<.17)discard;
+     diffuseColor.rgb*=.56+.45*seed+.21*mask;
      diffuseColor.rgb+=vec3(.16,.13,.022)*(1.-smoothstep(.01,.06,v));
    `,
       );
@@ -482,7 +484,7 @@ export function coast(i, side, p, quad, mat, fronds) {
         const t = k / 6,
           u = (k + 1) / 6;
         for (const d of [-1, 1]) {
-          const width = (v) => (0.031 + 0.49 * sin(0.12 + 2.99 * v)) * d;
+          const width = (v) => (0.021 + 0.413 * sin(0.12 + 2.99 * v)) * d;
           quad(
             fronds,
             tip(t, 0),

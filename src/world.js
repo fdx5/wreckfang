@@ -1,6 +1,7 @@
 import { suspension, strike, settleBody, wheelAngle } from "./motion.js";
 import { trackProbe } from "./reflections.js";
 import { trafficBody } from "./traffic.js";
+import { motorPool } from "./motorpool.js";
 import { builds } from "./race.js";
 import { wake } from "./wake.js";
 import { scenery, environment, isSurface } from "./scenery.js";
@@ -75,6 +76,7 @@ export class World {
     this.overlay.height = this.h;
   }
   clear() {
+    this.traffic = null;
     this.reflection?.dispose();
     this.reflection = null;
     this.probe?.dispose();
@@ -326,6 +328,7 @@ export class World {
     });
     this.cam.up.set(0, 1, 0);
     this.reflection = trackProbe(this.gl, this.scene, this.land, this.models);
+    this.traffic = motorPool(this.scene, race, assets, this.reflection);
     this.items = suppliesFX(this.scene, race, this.models);
     this.camX = race.player.x;
     this.pull = 0;
@@ -367,6 +370,16 @@ export class World {
       this.light.position.copy(e.p).addScaledVector(g.track.at(e.s).u, 1.13);
     }
     if (!c && name !== "shot") return;
+    if (c?.spec) {
+      if (name === "hit") this.traffic.hit(e);
+      if (name === "wreck" && abs(g.gap(g.player, c)) < 52) {
+        this.light.color.set(0xff6015);
+        this.light.position.copy(g.pos(c, 1.8));
+        this.light.intensity = 140;
+        this.shock = { pos: g.pos(c), age: 0, life: 0.4, strength: 1.33 };
+      }
+      return;
+    }
     const obj = this.models[c?.id ?? e.owner.id];
     if (name === "respawn") this.bodies[c.id] = suspension(c);
     if (name === "hit" && e.kind !== "burn")
@@ -795,6 +808,7 @@ export class World {
       if (!c.flight && obj.position.distanceToSquared(pos) < 6400)
         this.wake.tyres(c, dt);
     }
+    this.traffic.draw(dt, look);
     this.items.update(dt);
     this.land.line(g);
     if (track.id === 4) {
@@ -971,9 +985,15 @@ export class World {
             child.name === "loose-gravel" ||
             child.name === "fern" ||
             child.name === "grass"
-          )
-            child.visible = look ? d > -178 && d < 32 : d > -143 && d < 83;
-          else if (child.name === "outcrop" || child.name.startsWith("site-")) {
+          ) {
+            const offset =
+              (look ? -1 : 1) * (d + (child.userData.center ?? 42));
+            child.visible =
+              offset > -52 && offset < (child.name === "fern" ? 69 : 92);
+          } else if (
+            child.name === "outcrop" ||
+            child.name.startsWith("site-")
+          ) {
             const lod = child.userData.lod;
             const range = Math.abs(d + 42);
             if (lod) {
@@ -986,11 +1006,13 @@ export class World {
               child.visible = cliff || range < 313;
             } else child.castShadow = range < 137;
           } else if (child.name === "evergreen" || child.name === "timber") {
-            child.visible = look ? d > -348 && d < 89 : d > -156 && d < 280;
+            const range = d + child.userData.center;
+            const ahead = look ? -range : range;
+            child.visible = ahead > -84 && ahead < 302;
             const lod = child.userData.lod;
             if (lod) {
               const near =
-                Math.abs(d + 42) < (this.gl.shadowMap.enabled ? 116 : 94);
+                Math.abs(range) < (this.gl.shadowMap.enabled ? 78 : 64);
               child.geometry = near ? lod.near : lod.far;
               child.castShadow = near;
             }
@@ -1021,7 +1043,7 @@ export class World {
     this.ordnance.render(dt, this.models);
     this.wake.draw(dt);
     if (dt > 0)
-      this.reflection.capture(g.pos(p, 1.37), this.gl.shadowMap.enabled);
+      this.reflection.capture(g.pos(p, 1.37), this.gl.shadowMap.enabled, dt);
     this.post(
       this.scene,
       camera,
