@@ -1,11 +1,12 @@
 import { streamSite } from "./sites.js";
 import * as T from "three";
 import { textures } from "./scenery.js";
+import { readRange } from "./ranges.js";
 
 // Only retain the chosen region on the GPU. The small atlas in the course
 // picker doubles as a fallback if the full-size panorama cannot load.
 const zones = [
-  ["lago_disola", "snow_02"],
+  ["table_mountain_1_puresky", "snow_02"],
   ["kloofendal_48d_partly_cloudy_puresky", "leaves_forest_ground"],
   ["kloofendal_48d_partly_cloudy_puresky", "coast_sand_01"],
 ];
@@ -24,8 +25,8 @@ function release(t) {
 }
 let active;
 const skies = [
-  "qwantani_sunset_puresky",
-  "industrial_sunset_02_puresky",
+  "evening_road_01_puresky",
+  "belfast_sunset_puresky",
   "kloofendal_overcast_puresky",
 ];
 export let horizon, grove;
@@ -166,6 +167,7 @@ export async function loadDetail(id, renderer) {
       return pair("rock_face_03");
     }),
     read(wear + "-Diffuse"),
+    readRange(id),
   ]);
   for (const result of next)
     if (result.status === "rejected")
@@ -180,9 +182,11 @@ export async function loadDetail(id, renderer) {
     ...Object.values(textures.vault || {}),
     ...Object.values(textures.steel || {}),
     textures.wear,
+    textures.range?.field,
   ])
     if (t) release(t);
-  const [sky, local, trees, surface, wearMap] = next.map((r) => r.value);
+  const [sky, local, trees, surface, wearMap, range] = next.map((r) => r.value);
+  textures.range = range;
   horizon = sky;
   textures.local = local;
   grove = trees;

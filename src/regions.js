@@ -369,7 +369,7 @@ export function cavern(i, p, quad, rock, glow, slab, rocks) {
 // and spacing. Caps accumulate on upward facing ledges in the material.
 export function glacier(i, side, rocks) {
   const n = i + side * 171;
-  if (i % 8 === 0 && sin(n * 0.017) > -0.49) {
+  if (i % 8 === 0 && sin(n * 0.017) > (textures.range ? 0.19 : -0.49)) {
     const w = 1.58 + 1.38 * noise(n + 12);
     rocks.add(
       noise(n) > 0.61 ? "bluff" : "crag",
@@ -378,7 +378,7 @@ export function glacier(i, side, rocks) {
       -5.2,
       -side * 1.58 + 0.51 * (noise(n + 4) - 0.5),
       w,
-      2.4 + 2.67 * noise(n * 21),
+      (2.4 + 2.67 * noise(n * 21)) * (textures.range ? 0.65 : 1),
       w,
     );
   }

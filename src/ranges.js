@@ -1,0 +1,174 @@
+import * as T from "three";
+import {
+  columns,
+  rings,
+  lightWidth,
+  lightHeight,
+  rangeNames,
+  radiusAt,
+} from "./range-layout.js";
+import { textures } from "./scenery.js";
+
+export async function readRange(id) {
+  const url = new URL(`./ranges/${rangeNames[id]}.bin`, import.meta.url).href;
+  const offset = columns * rings * 2;
+  async function load(uri) {
+    const res = await fetch(uri);
+    if (!res.ok) throw Error("Range data unavailable");
+    const data = await res.arrayBuffer();
+    if (data.byteLength !== offset + lightWidth * lightHeight * 2)
+      throw Error("Incomplete range data");
+    return data;
+  }
+  const data = await load(url).catch((e) => {
+    if (!url.includes("cdn.jsdelivr.net")) throw e;
+    return load(url.replace("cdn.jsdelivr.net", "fastly.jsdelivr.net"));
+  });
+  const field = new T.DataTexture(
+    new Uint8Array(data, offset),
+    lightWidth,
+    lightHeight,
+    T.RGFormat,
+  );
+  field.wrapS = T.RepeatWrapping;
+  field.generateMipmaps = true;
+  field.minFilter = T.LinearMipMapLinearFilter;
+  field.magFilter = T.LinearFilter;
+  field.needsUpdate = true;
+  return { heights: new Int16Array(data, 0, columns * rings), field };
+}
+
+// True world-space parallax. The extended terrain uses the back of the
+// existing depth range to retain the near precision needed on body panels.
+export function mountainRange(scene, id, sun) {
+  const { heights, field } = textures.range;
+  const mat = new T.ShaderMaterial({
+    side: T.DoubleSide,
+    uniforms: {
+      lighting: { value: field },
+      rock: { value: (textures.vault || textures.crag).map },
+      air: { value: scene.fog.color },
+      sun: { value: sun },
+    },
+    defines: { REGION: id },
+    vertexShader: `
+   varying vec2 chart;varying vec3 terrain;
+   void main(){
+    chart=uv;terrain=position;
+    vec4 eye=viewMatrix*vec4(position,1.);
+    float depth=-eye.z;
+    if(depth>420.){
+      float packedDepth=420.+469.*(1.-420./depth);
+      eye.xyz*=packedDepth/depth;
+    }
+    gl_Position=projectionMatrix*eye;
+   }`,
+    fragmentShader: `
+   varying vec2 chart;varying vec3 terrain;
+   uniform sampler2D lighting,rock;
+   uniform vec3 sun,air;
+   void main(){
+    vec2 bake=texture2D(lighting,chart).rg;
+    vec3 delta=terrain-cameraPosition;
+    float dist=length(delta);
+    float sunward=pow(max(dot(sun,delta/dist),0.),6.);
+    vec2 uv=vec2(chart.x*89.,terrain.y*.027+chart.y*7.);
+    vec3 stone=texture2D(rock,uv).rgb;
+    float grain=texture2D(rock,terrain.xz*.009+vec2(.13,.034)*stone.g).g;
+    vec2 scarp=vec2(terrain.x*.008+terrain.z*.004,terrain.y*.009);
+    vec3 fracture=texture2D(rock,scarp+vec2(grain,stone.g)*.094).rgb;
+    float slope=clamp(bake.g+.47*(stone.g-.19)+.26*(fracture.r-.25),0.,1.);
+    float face=smoothstep(.085,.49,slope);
+    float y=terrain.y;
+    float light=clamp((bake.r-.12)*1.16,0.,1.);
+    float skylight=.22+.37*bake.r;
+    vec3 albedo;
+    #if REGION == 0
+     float beds=y+stone.r*4.+sin(terrain.x*.032)*1.4+2.7*sin(terrain.z*.016);
+     float band=texture2D(rock,vec2(chart.x*10.,beds*.017)).g;
+     vec3 oxide=mix(vec3(.22,.062,.024),vec3(.58,.246,.105),smoothstep(.04,.22,band));
+     albedo=mix(oxide,vec3(.63,.44,.27),smoothstep(200.,340.,beds+grain*51.))*(.54+2.1*stone.g);
+     albedo=mix(albedo,vec3(.083,.071,.042),.67*(1.-face)*(1.-smoothstep(55.,192.,y)));
+    #elif REGION == 3
+     float pack=.23+.00021*y-1.18*slope+.38*grain+.26*fracture.r;
+     float snow=smoothstep(.135,.305,pack);
+     vec3 slate=vec3(.041,.062,.089)*(.37+1.6*stone.r);
+     albedo=mix(slate,vec3(.66,.77,.91)*(.33+.63*grain+.73*stone.g+.46*fracture.r),snow);
+     skylight+=.034;
+    #elif REGION == 5
+     vec3 green=mix(vec3(.014,.05,.018),vec3(.091,.158,.038),smoothstep(.067,.37,grain));
+     albedo=mix(green,stone*vec3(.48,.47,.42),smoothstep(.25,.67,slope));
+     albedo=mix(vec3(.66,.57,.32),albedo,smoothstep(-3.,4.,y+grain*3.));
+    #elif REGION == 1
+     albedo=mix(vec3(.13,.092,.064),vec3(.32,.188,.106),face)*(.69+grain*1.33);
+    #else
+     vec3 shale=vec3(.132,.15,.155)*(.58+stone.g*2.19);
+     vec3 alpine=vec3(.043,.082,.051)*(.44+grain*2.8);
+     albedo=mix(alpine,shale,smoothstep(.2,.67,slope+grain*.37));
+     albedo=mix(albedo,vec3(.49,.58,.64),smoothstep(305.,425.,y+grain*86.-slope*154.));
+    #endif
+    vec3 key=vec3(1.,.956,.851);
+    vec3 bounce=vec3(.58,.74,1.);
+    #if REGION < 2
+     key=vec3(1.39,.79,.41);
+     bounce=vec3(.62,.63,.81);
+    #elif REGION == 2
+     key=vec3(.72,.84,1.);
+     skylight+=.18;
+    #endif
+    vec3 lit=albedo*(bounce*skylight+key*light*1.29);
+    lit*=clamp(.59+1.33*fracture.g+.58*stone.g,.62,1.41);
+    float base=1.-smoothstep(0.,225.,y+grain*24.);
+    float mist=1.-exp(-dist*(.000161+.00051*base));
+    vec3 haze=mix(vec3(.23,.37,.56),air,.28+.56*base);
+    #if REGION < 2
+     haze=mix(vec3(.25,.185,.182),air,.32+.47*base);
+    #elif REGION == 5
+     haze=mix(vec3(.064,.24,.4),air,.11+.29*base);
+    #endif
+    float ray=sunward*(.045+.115*base);
+    vec3 rgb=mix(lit,haze,mist*.78)+key*ray;
+    #if REGION >= 2
+      float cloudHeight=REGION==3 ? 542. : REGION==5 ? 175. : 207.;
+      float vapour=abs(y-cloudHeight+68.*grain-56.*fracture.g);
+      float cloud=(1.-smoothstep(0.,94.,vapour))*smoothstep(.045,.39,fracture.r+.28*grain);
+      rgb=mix(rgb,air*.89,cloud*(.09+.17*base));
+    #endif
+    gl_FragColor=vec4(rgb,1.);
+    #include <colorspace_fragment>
+   }`,
+  });
+  // Each wedge can be culled separately, including when the camera looks back.
+  const span = columns / 8;
+  for (let slice = 0; slice < 8; slice++) {
+    const vertices = [],
+      uv = [],
+      indices = [];
+    for (let j = 0; j < rings; j++) {
+      const t = j / (rings - 1),
+        r = radiusAt(t);
+      for (let k = 0; k <= span; k++) {
+        const i = slice * span + k;
+        const a = ((i % columns) * 2 * Math.PI) / columns;
+        const y = heights[j * columns + (i % columns)] / 16;
+        vertices.push(298 + Math.sin(a) * r, y, -123 - Math.cos(a) * r);
+        uv.push(i / columns, t);
+        const p = j * (span + 1) + k;
+        if (j && k)
+          indices.push(p - span - 2, p - 1, p, p - span - 2, p, p - span - 1);
+      }
+    }
+    const geometry = new T.BufferGeometry();
+    geometry.setAttribute(
+      "position",
+      new T.Float32BufferAttribute(vertices, 3),
+    );
+    geometry.setAttribute("uv", new T.Float32BufferAttribute(uv, 2));
+    geometry.setIndex(indices);
+    const patch = new T.Mesh(geometry, mat);
+    patch.matrixAutoUpdate = false;
+    patch.layers.enable(2);
+    patch.renderOrder = 6;
+    scene.add(patch);
+  }
+}

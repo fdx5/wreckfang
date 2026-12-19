@@ -226,11 +226,11 @@ export function woodland(track, pack, clock) {
           .replace(
             "#include <opaque_fragment>",
             `
-       vec3 palette=mix(vec3(.56,.84,.82),vec3(1.13,1.01,.64),growth.x);
+       vec3 palette=mix(vec3(.39,.64,.78),vec3(1.48,1.02,.57),growth.x);
        outgoingLight*=palette*mix(${small ? ".83" : ".52"},1.19,growth.y);
        outgoingLight+=diffuseColor.rgb*vec3(.17,.21,.12);
        float transmission=pow(max(0.,dot(normalize(-vViewPosition),directionalLights[0].direction)),4.);
-       outgoingLight+=diffuseColor.rgb*vec3(1.52,1.34,.49)*transmission;
+       outgoingLight+=diffuseColor.rgb*vec3(2.46,1.84,.56)*transmission;
        float rim=pow(1.-max(dot(normal,normalize(vViewPosition)),0.),3.);
        outgoingLight+=diffuseColor.rgb*rim*vec3(.54,.47,.23);
        #include <opaque_fragment>
@@ -282,7 +282,7 @@ export function woodland(track, pack, clock) {
             h,
           );
         }
-        if (dense && n % 7 === 0) {
+        if (dense && n % 7 === 0 && Math.sin(i * 0.031 + side * 1.7) > -0.59) {
           place(
             trees,
             21 + rand(n + 2) * 3,

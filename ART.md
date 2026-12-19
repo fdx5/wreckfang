@@ -9,6 +9,12 @@
 - 암벽은 코스별 2K 암석 사진을 공간의 세 축에서 투영해 섞습니다. 빙하의 눈, 해안의 물때와 숲의 이끼는 표면 방향과 높이에 따라 분포합니다. 가드레일은 길이 방향으로 결이 이어지고 이음부에는 산화 흔적을 넣었습니다.
 - 아이언 밸리의 배관은 도로 양쪽에 이어진 원형 단면과 굽은 연결부를 사용합니다. 지지대, 난간, 배관을 기존 구조물과 한 묶음으로 그립니다.
 
+## 산맥과 해안선
+
+각 코스의 원경은 [Mapzen Terrain Tiles](https://registry.opendata.aws/terrain-tiles/)의 고도 자료를 가공해 만든 3D 지형입니다. [자료 출처와 이용 조건](https://github.com/tilezen/joerd/blob/master/docs/attribution.md)에 따라 출처를 표기합니다. 3DEP data courtesy of the U.S. Geological Survey. 기초 지형은 시온 협곡, 와사치 산맥, 요세미티, 레이니어산, 글레이셔 국립공원, 카우아이에서 가져왔습니다. 게임에 맞춰 방향, 수평 거리와 고도 배율을 바꾸고 트랙 주변의 지형을 조정했습니다.
+
+`node scripts/bake-relief.mjs`로 원본 고도를 읽어 `src/ranges`를 다시 생성할 수 있습니다. 광원 방향과 산맥의 해상도는 `src/range-layout.js`에서 관리합니다. 방위각 512개에 걸쳐 반경별 높이를 80개씩 저장하고, 1536×384 크기의 두 채널에 햇빛과 지형 경사를 기록합니다. 산의 그늘을 계산하는 작업은 빌드 전에 끝납니다. 각 파일은 1,261,568바이트이며 게임은 선택한 코스의 파일만 불러옵니다. 내려받기에 실패하면 기존 절차 생성 능선을 사용합니다.
+
 ## 코스별 표면 사진
 
 아래 자료는 [Poly Haven의 CC0 에셋](https://polyhaven.com/license)입니다. 색상과 OpenGL 노멀 맵을 WebP로 변환했습니다. 노면의 마모층은 색상만 사용하고 기존 아스팔트의 노멀 맵을 공유합니다.
@@ -29,7 +35,7 @@
 
 - 일반 차량 30종은 차종별 치수와 차체 단면으로 제작했습니다. 도장, 창유리, 금속, 타이어, 등화류, 번호판을 한 메시에서 구분합니다. 바퀴와 레미콘 드럼은 정점 셰이더에서 회전합니다. 원거리에서는 같은 정점 버퍼에서 간소화된 인덱스 구간만 그립니다.
 - 노면과 구조물에는 [Asphalt 02](https://polyhaven.com/a/asphalt_02), [Concrete Wall 004](https://polyhaven.com/a/concrete_wall_004)의 2K 색상·노멀 맵을 사용합니다. 코스별 암벽을 불러오지 못하면 [Rock Face 03](https://polyhaven.com/a/rock_face_03)을 사용합니다.
-- 첫 세 코스는 8192px 텍스처를 지원하는 정밀 포인터 환경에서 [Qwantani Sunset Pure Sky](https://polyhaven.com/a/qwantani_sunset_puresky), [Industrial Sunset 02 Pure Sky](https://polyhaven.com/a/industrial_sunset_02_puresky), [Kloofendal Overcast Pure Sky](https://polyhaven.com/a/kloofendal_overcast_puresky)를 사용합니다. 지평선 아래 보이지 않는 영역은 지원 브라우저에서 GPU에 올리기 전에 잘라냅니다. 다른 환경에서는 기본 하늘을 유지합니다.
+- 첫 세 코스는 8192px 텍스처를 지원하는 정밀 포인터 환경에서 [Evening Road 01 Pure Sky](https://polyhaven.com/a/evening_road_01_puresky) (Sergej Majboroda, Jarod Guest), [Belfast Sunset Pure Sky](https://polyhaven.com/a/belfast_sunset_puresky) (Dimitrios Savva, Greg Zaal, Jarod Guest), [Kloofendal Overcast Pure Sky](https://polyhaven.com/a/kloofendal_overcast_puresky)를 사용합니다. 지평선 아래 보이지 않는 영역은 지원 브라우저에서 GPU에 올리기 전에 잘라냅니다. 다른 환경에서는 기본 하늘을 유지합니다.
 - 위 사진 자료는 [Poly Haven의 CC0 라이선스](https://polyhaven.com/license)로 제공되며 WebP로 변환해 게임에 포함했습니다.
 
 ## 0.5의 노면, 환경과 차량 손상
@@ -122,7 +128,7 @@ Poly Haven CC0 photographs, converted from the original tonemapped panoramas and
 
 | Asset | Credit | Export |
 | --- | --- | --- |
-| [Lago d'Isola](https://polyhaven.com/a/lago_disola) | Andreas Mischok | lago_disola.webp · 6144×1536 |
+| [Table Mountain 1 Pure Sky](https://polyhaven.com/a/table_mountain_1_puresky) | Greg Zaal, Jarod Guest | table_mountain_1_puresky.webp · 6144×1536 |
 | [Fir Tree 01](https://polyhaven.com/a/fir_tree_01) | Rob Tuytel, Rico Cilliers | fir-bark.webp, fir-spray.webp · 1K bark and isolated twig albedo with alpha |
 | [Fern 02](https://polyhaven.com/a/fern_02) | Rob Tuytel, Rico Cilliers | fern.webp · 1K albedo and alpha, src/fern.bin · fern_02_d geometry |
 | [Kloofendal 48d Partly Cloudy](https://polyhaven.com/a/kloofendal_48d_partly_cloudy_puresky) | Greg Zaal, Jarod Guest | kloofendal_48d_partly_cloudy_puresky.webp · 6144×1536 |

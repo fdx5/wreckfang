@@ -223,7 +223,7 @@ export function finishPass(gl) {
       Math.min(1, keyLight.intensity / 1.5);
     if (course === 4)
       mat.uniforms.hazeStrength.value *= Math.min(1, keyLight.intensity / 2.9);
-    const scatter = [0.081, 0.046, 0, 0, 0.106, 0][course];
+    const scatter = [0.06, 0.081, 0, 0, 0.19, 0][course];
     const shafts =
       scatter > 0 && keyLight.shadow.map?.depthTexture?.compareFunction != null;
     mat.uniforms.rayDensity.value = shafts

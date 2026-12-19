@@ -15,6 +15,7 @@ import horizons from "./horizons.webp";
 import flora from "./flora.webp";
 import tempest from "./tempest.webp";
 import { ridges } from "./ridges.js";
+import { mountainRange } from "./ranges.js";
 import { districts } from "./vistas.js";
 import { foothills, steam } from "./landscape.js";
 import { gallery } from "./gallery.js";
@@ -108,13 +109,13 @@ function skyBox(map, haze, id, sun) {
  void main(){vec3 d=normalize(v);float u=atan(d.x,-d.z)*.15915494+.538;
  if(photo>.5 && band<3.){
    float sunAz=atan(axis.x,-axis.z);
-   float az=(atan(d.x,-d.z)-sunAz)*.15915494+(band==2.?.554:.599);
+   float az=(atan(d.x,-d.z)-sunAz)*.15915494+(band==2.?.554:band==1.?.641:.606);
    float el=asin(clamp(d.y,-1.,1.));
-   float skyY=1.-(.49-.31831*el)*4096./float(textureSize(sky,0).y);
+   float skyY=1.-(.488-.31831*el+(band==1.?-.024:0.))*4096./float(textureSize(sky,0).y);
    vec3 radiance=textureLod(sky,vec2(az,skyY),0.).rgb;
    float directional=pow(max(0.,dot(d,axis)),7.);
-   vec3 skyTint=band==2.?vec3(.52,.69,.85):band==1.?vec3(1.29,1.02,.81):vec3(1.43,1.09,.86);
-   radiance*=skyTint*(1.17+directional*.61);
+   vec3 skyTint=band==2.?vec3(.46,.59,.74):band==1.?vec3(.86,.68,.69):vec3(1.12,.92,.85);
+   radiance*=skyTint*(1.09+directional*.38);
    radiance=mix(haze*.85,radiance,smoothstep(-.11,.12,d.y));
    gl_FragColor=vec4(radiance+solar(d),1.);
    #include <colorspace_fragment>
@@ -144,9 +145,7 @@ function skyBox(map, haze, id, sun) {
    vec2 viewUV=vec2(az,clamp(.2+el*.63662+(band==5.?.028:band==3.?.063:0.),.002,.998));
    vec3 skyCol=textureLod(sky,viewUV,0.).rgb;
    if(band==3.){
-     skyCol=mix(skyCol,vec3(.42,.62,.82)*dot(skyCol,vec3(.4,1.,.27)),.47);
-     vec3 alpine=mix(vec3(.64,.83,.97),vec3(.052,.253,.55),smoothstep(-.03,.54,d.y));
-     skyCol=mix(alpine,skyCol,smoothstep(.09,.34,skyCol.b)*.88);
+     skyCol=pow(skyCol,vec3(1.23,1.1,.94))*vec3(.68,.86,1.04);
    }
    if(band==5.)skyCol=pow(skyCol,vec3(.94,.74,.82))*vec3(.82,1.18,1.37);
    float mist=.51*(1.-smoothstep(-.06,.078,d.y));
@@ -183,12 +182,13 @@ export function buildCircuit(scene, track, sun) {
   map.wrapS = T.RepeatWrapping;
   map.needsUpdate = true;
   scene.fog = new T.FogExp2(
-    [0xd0a88a, 0xb28a69, 0x9eb6c3, 0xbfdff4, 0x879e93, 0x9adcfa][id],
+    [0xc09276, 0xa47973, 0x839cac, 0xaccfea, 0x84978c, 0x87c9e4][id],
     [0.00276, 0.00315, 0.00392, 0.0031, 0.0041, 0.00252][id],
   );
   const sky = skyBox(map, scene.fog.color, id, sun);
   scene.add(sky);
-  ridges(scene, id, sun);
+  if (textures.range) mountainRange(scene, id, sun);
+  else ridges(scene, id, sun);
   const hills = foothills(track, assets.flora);
   scene.add(hills);
   const stacks = [];
@@ -281,10 +281,10 @@ export function buildCircuit(scene, track, sun) {
           "#include <map_fragment>",
           `
       vec3 sheet=texture2D(map,vMapUv).rgb;
-      float oxidation=smoothstep(.017,.137,sheet.r-sheet.b);
+        float oxidation=smoothstep(.041,.21,sheet.r-sheet.b);
       float runoff=texture2D(map,vMapUv*vec2(3.,.29)).g;
       vec3 enamel=diffuseColor.rgb*(.27+sheet*2.15+runoff*.74);
-      diffuseColor.rgb=mix(enamel,sheet*vec3(.73,.47,.29),oxidation*.92);
+        diffuseColor.rgb=mix(enamel,sheet*vec3(.89,.49,.25),oxidation*.83);
       float joint=abs(fract(vMapUv.x*4.)-.5);
       float weld=1.-smoothstep(.001,.009+fwidth(joint),joint);
       diffuseColor.rgb*=1.-.37*weld*(1.-smoothstep(.01,.09,fwidth(vMapUv.x)));
@@ -1464,7 +1464,7 @@ export function buildCircuit(scene, track, sun) {
               factor * (0.88 + noise(j) * 0.96),
               factor,
             );
-            if (noise(j) > 0.57)
+            if (noise(j) > (textures.range ? 0.77 : 0.57))
               rocks.add(
                 "crag",
                 i + 7,

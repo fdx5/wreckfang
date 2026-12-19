@@ -344,7 +344,8 @@ export function roadworks(track) {
             track.id === 5 ? -4 : -3,
             a + (noise(j + 22) - 0.5) * 0.82,
             0.76 + noise(j) * 0.37,
-            (track.id === 3 ? 1.28 : 0.63) + noise(j + 2) * 0.84,
+            (track.id === 3 ? (textures.range ? 0.57 : 1.28) : 0.63) +
+              noise(j + 2) * 0.84,
             1.31,
           );
         }

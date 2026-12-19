@@ -1,4 +1,5 @@
 import { suspension, strike, settleBody, wheelAngle } from "./motion.js";
+import { sunlight } from "./range-layout.js";
 import { trackProbe } from "./reflections.js";
 import { trafficBody } from "./traffic.js";
 import { motorPool } from "./motorpool.js";
@@ -239,16 +240,7 @@ export class World {
     this.model = null;
     this.race = race;
     const track = race.track;
-    this.sunVector = new V(
-      ...[
-        [0.44, 0.268, -0.857],
-        [0.842, 0.48, 0.246],
-        [0.792, 0.15, 0.592],
-        [-0.62, 0.51, -0.59],
-        [0.46, 0.41, -0.813],
-        [-0.64, 0.46, -0.44],
-      ][track.id],
-    ).normalize();
+    this.sunVector = new V(...sunlight[track.id]).normalize();
     this.land = buildCircuit(this.scene, track, this.sunVector);
     // Keep fine guardrail shadows on bright tracks and diffuse them under cloud.
     this.sun.shadow.radius = [1.28, 1.52, 2.45, 1.86, 1.74, 1.29][track.id];
@@ -258,13 +250,13 @@ export class World {
       .normalize();
     this.shadowAxes = [across, new V().crossVectors(this.sunVector, across)];
     this.scene.environmentIntensity = 0.59;
-    this.sun.intensity = 4.4;
+    this.sun.intensity = 3.98;
     this.sun.color.set(0xffc893);
     this.skids = tyreMarks(this.scene, track);
     if (track.id > 0) {
-      this.scene.environmentIntensity = track.id === 2 ? 0.56 : 0.72;
-      this.sun.color.set(track.id === 2 ? 0xdce8ff : 0xffc278);
-      this.sun.intensity = track.id === 2 ? 1.48 : 2.15;
+      this.scene.environmentIntensity = track.id === 2 ? 0.51 : 0.46;
+      this.sun.color.set(track.id === 2 ? 0xdce8ff : 0xffb36b);
+      this.sun.intensity = track.id === 2 ? 1.48 : 2.72;
     }
     if (track.id >= 3) {
       this.sun.color.set([0xd3eaff, 0xffdfa1, 0xfff4da][track.id - 3]);

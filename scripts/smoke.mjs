@@ -149,9 +149,15 @@ try {
         );
       }
     }
+    const ranges = [...loaded].filter((url) =>
+      /\/(zion|wasatch|yosemite|rainier|glacier|kauai)-.*\.bin$/.test(url),
+    );
+    assert.equal(ranges.length, 1);
+    assert.ok(ranges[0].includes(mobile ? "/kauai-" : "/zion-"));
     assert.ok(
       ![...loaded].some(
-        (url) => url.includes("lago_disola") || url.includes("fir-spray"),
+        (url) =>
+          url.includes("table_mountain_1_puresky") || url.includes("fir-spray"),
       ),
       "Inactive course textures should stay unloaded",
     );

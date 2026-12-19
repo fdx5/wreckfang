@@ -27,7 +27,7 @@ export function foothills(track, flora) {
       : coast
         ? [0x544c3f, 0x306347]
         : [0x202d30, 0x345139];
-  for (let i = 0; i < track.length; i += 36) {
+  for (let i = 0; i < track.length; i += textures.range ? 54 : 36) {
     const side = random(i + 34) > 0.47 ? 1 : -1;
     if (coast && side < 0 && random(i + 5) < 0.6) continue;
     const center = track.roadside(i, side * (78 + random(i) * 108));
@@ -39,16 +39,27 @@ export function foothills(track, flora) {
     const radius = Math.min(53 + random(i + 2) * 56, Math.sqrt(clear) - 27);
     if (radius < 27) continue;
     const base = coast ? -6 : snow ? -13 : -49;
-    const height = coast
+    let height = coast
       ? 7 + radius * (0.13 + random(i + 31) * 0.41)
       : center.y -
         base +
         radius * (0.21 + random(i + 21) * (desert ? 0.81 : snow ? 1.17 : 0.82));
+    // Break the middle ground into connected, low shoulders with openings
+    // onto the mountain range. Keep taller buttresses at alternating bends.
+    if (textures.range) {
+      const mass = 0.5 + 0.5 * sin(i * 0.017 + side * 1.7);
+      const envelope = coast ? 0.24 : desert ? 0.49 : snow ? 0.29 : 0.47;
+      height =
+        (coast ? -base : center.y - base) +
+        radius *
+          (0.048 + mass * mass * envelope) *
+          (0.61 + 0.6 * random(i + 21));
+    }
     const sector =
       Math.floor(center.x / 270) + "," + Math.floor(center.z / 270);
     if (!sectors.has(sector)) sectors.set(sector, []);
     const faces = sectors.get(sector);
-    const sides = 64;
+    const sides = textures.range ? 48 : 64;
     const skew = random(i + 18) * PI;
     const heel = new T.Color(colors[0]),
       crest = new T.Color(colors[1]);
@@ -80,11 +91,13 @@ export function foothills(track, flora) {
         const r = radius * bands[j] * Math.min(1, relief + spur * f);
         const warp =
           0.056 * cut + 0.083 * cos(2 * a + i) + 0.046 * random(i + j + k);
+        const warpScale = textures.range ? 0.43 : 1;
         const y =
           base +
           height *
             (f +
-              (warp * (desert ? 0.38 : 0.81) + spur * ledge - 0.063 * gully) *
+              warpScale *
+                (warp * (desert ? 0.38 : 0.81) + spur * ledge - 0.063 * gully) *
                 Math.min(1, f * 3, (1 - f) * 8));
         const luma =
           (0.56 + 0.47 * f) * (0.84 + 0.22 * cut + 0.26 * random(i + j));

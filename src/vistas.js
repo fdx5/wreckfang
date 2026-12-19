@@ -47,7 +47,7 @@ export function districts(scene, track, clock, stacks, noise) {
       vec3 slab=texture2D(concrete,tex*panelSize*.18).rgb;
       outgoingLight*=.4+3.6*slab;
       float panes=smoothstep(.018,.059,min(abs(fract(q.x*4.)-.5),abs(fract(q.y*3.)-.5)));
-      float warmth=step(.87,intensity)*(.56+.44*rust);
+      float warmth=step(.76,intensity)*(.72+.44*rust);
       vec3 glazing=mix(vec3(.016,.034,.056)*(.56+intensity*1.85),vec3(1.21,.54,.197),warmth);
       glazing+=vec3(.13,.17,.19)*smoothstep(.39,.59,fract(q.y))*(.2+intensity);
       outgoingLight=mix(outgoingLight,glazing*(.18+.82*panes),window);
@@ -75,6 +75,59 @@ export function districts(scene, track, clock, stacks, noise) {
     prop(0, x, y, z, w, h, d, color, angle);
   const metal = 0x4a4d54,
     steel = 0x948676;
+  // A luffing cable, counter-jib, cabin and travelling hook share the mill's
+  // existing box instances. Anchor each mast outside the track clearance.
+  function crane(x, y, z, angle) {
+    const ochre = 0xe79831;
+    const part = (u, v, w, h, depth, color, tilt = 0, side = 0) =>
+      prop(
+        0,
+        x + u * cos(angle) + side * sin(angle),
+        y + v,
+        z - u * sin(angle) + side * cos(angle),
+        w,
+        h,
+        depth,
+        color,
+        angle,
+        tilt,
+      );
+    function tie(u, v, a, b, r, col, side = 0) {
+      part(
+        (u + a) * 0.5,
+        (v + b) * 0.5,
+        Math.hypot(a - u, b - v),
+        r,
+        r,
+        col,
+        Math.atan2(b - v, a - u),
+        side,
+      );
+    }
+    for (const side of [-1, 1]) {
+      for (const u of [-1, 1]) part(u, -25, 0.26, 54, 0.26, ochre, 0, side);
+      for (let i = 0; i < 13; i++) {
+        const floor = -52 + 4 * i;
+        tie(-1, floor, 1, floor + 4, 0.16, ochre, side);
+        tie(1, floor, -1, floor + 4, 0.16, ochre, side);
+        part(0, floor, 2.12, 0.18, 0.18, metal, 0, side);
+      }
+      part(12, 0, 54, 0.21, 0.21, ochre, 0, side);
+      for (let i = -15; i < 39; i += 3) {
+        tie(i, 0, i + 1.5, 1.65, 0.13, ochre, side);
+        tie(i + 1.5, 1.65, i + 3, 0, 0.13, ochre, side);
+      }
+      tie(side * 1.65, 1, 0, 9, 0.27, ochre);
+    }
+    part(12, 1.65, 54, 0.22, 1.92, ochre);
+    for (const end of [-14, 19, 38]) tie(0, 9, end, 1.65, 0.105, metal);
+    part(-12, 0.7, 5.1, 3, 2.6, metal);
+    part(2, -1.3, 2.9, 2.3, 2.7, ochre);
+    part(2, -1.1, 3, 1.34, 2.78, 0x26465a);
+    for (const u of [21.7, 22.3]) part(u, -5.6, 0.079, 11, 0.079, metal);
+    part(22, -11.33, 1.04, 1.12, 0.81, ochre);
+    for (const u of [-15, 39]) part(u, 2.06, 0.5, 0.54, 0.56, 0xff340d);
+  }
   for (let i = 0; i < track.length; i += coast ? 47 : 24) {
     for (const side of [-1, 1]) {
       if (track.at(i).deck) continue;
@@ -99,6 +152,8 @@ export function districts(scene, track, clock, stacks, noise) {
       placed.push(p);
       const y = track.at(i).p.y,
         a = seed(k + 9) * PI;
+      if (!coast && placed.length % 9 === 1)
+        crane(x, y + 35 + 11 * seed(k + 63), z, a);
       if (coast) {
         // An archipelago of sea stacks with alternating lookout towers.
         if (seed(k + 4) < 0.46) continue;
