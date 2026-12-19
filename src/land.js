@@ -25,7 +25,7 @@ import { stoneMaterial, terrainBatch, textures } from "./scenery.js";
 import * as T from "three";
 import { texture } from "./car.js";
 import { tracks } from "./race.js";
-const { sin, cos, abs, floor } = Math;
+const { sin, cos, abs, floor, PI } = Math;
 const noise = (n) => abs(sin(n * 123.49 + 54) * 4724.11) % 1;
 export const assets = {};
 export async function preload() {
@@ -184,13 +184,12 @@ export function buildCircuit(scene, track, sun) {
   map.needsUpdate = true;
   scene.fog = new T.FogExp2(
     [0xd0a88a, 0xb28a69, 0x9eb6c3, 0xbfdff4, 0x879e93, 0x9adcfa][id],
-    [0.0031, 0.00345, 0.0044, 0.0034, 0.0045, 0.0028][id],
+    [0.00276, 0.00315, 0.00392, 0.0031, 0.0041, 0.00252][id],
   );
   const sky = skyBox(map, scene.fog.color, id, sun);
   scene.add(sky);
   ridges(scene, id, sun);
   const hills = foothills(track, assets.flora);
-  hills.children[0]?.layers.enable(2);
   scene.add(hills);
   const stacks = [];
   const clock = region(scene, track, sun, horizon);
@@ -265,10 +264,96 @@ export function buildCircuit(scene, track, sun) {
     );
   };
   const leaves = vegetation(assets.flora, clock);
-  const galvanized = plain.clone();
-  galvanized.metalness = 0.68;
-  galvanized.roughness = 0.345;
-  galvanized.onBeforeCompile = plain.onBeforeCompile;
+  const tank = textures.steel
+    ? new T.MeshStandardMaterial({
+        ...textures.steel,
+        vertexColors: true,
+        roughness: 0.53,
+        metalness: 0.42,
+        side: T.DoubleSide,
+        normalScale: new T.Vector2(2.2, 2.2),
+      })
+    : plain;
+  if (tank !== plain)
+    tank.onBeforeCompile = (s) => {
+      s.fragmentShader = s.fragmentShader
+        .replace(
+          "#include <map_fragment>",
+          `
+      vec3 sheet=texture2D(map,vMapUv).rgb;
+      float oxidation=smoothstep(.017,.137,sheet.r-sheet.b);
+      float runoff=texture2D(map,vMapUv*vec2(3.,.29)).g;
+      vec3 enamel=diffuseColor.rgb*(.27+sheet*2.15+runoff*.74);
+      diffuseColor.rgb=mix(enamel,sheet*vec3(.73,.47,.29),oxidation*.92);
+      float joint=abs(fract(vMapUv.x*4.)-.5);
+      float weld=1.-smoothstep(.001,.009+fwidth(joint),joint);
+      diffuseColor.rgb*=1.-.37*weld*(1.-smoothstep(.01,.09,fwidth(vMapUv.x)));
+    `,
+        )
+        .replace(
+          "#include <roughnessmap_fragment>",
+          `
+      float roughnessFactor=.34+.49*oxidation+.28*runoff;
+    `,
+        )
+        .replace(
+          "#include <metalnessmap_fragment>",
+          `
+      float metalnessFactor=mix(.52,.08,oxidation);
+    `,
+        );
+    };
+  // Galvanised steel has a continuous longitudinal grain. Use the existing
+  // road noise at two scales instead of projecting concrete onto the W-beams.
+  const galvanized = new T.MeshStandardMaterial({
+    vertexColors: true,
+    side: T.DoubleSide,
+    metalness: 0.69,
+    roughness: 0.36,
+  });
+  galvanized.onBeforeCompile = (s) => {
+    s.uniforms.zinc = { value: assets.tar };
+    s.vertexShader =
+      "varying vec2 steelUV;\n" +
+      s.vertexShader.replace(
+        "#include <begin_vertex>",
+        "#include <begin_vertex>\nsteelUV=uv;",
+      );
+    s.fragmentShader =
+      "varying vec2 steelUV;uniform sampler2D zinc;\n" +
+      s.fragmentShader
+        .replace(
+          "#include <color_fragment>",
+          `
+        #include <color_fragment>
+        vec2 coord=steelUV;
+        float roll=texture2D(zinc,coord*vec2(.39,3.2)).g;
+        float dirt=texture2D(zinc,coord*vec2(.16,.84)).r;
+        float joint=abs(mod(coord.x+3.,6.)-3.);
+        float edgeMask=1.-smoothstep(.08,.17,joint);
+        float rust=smoothstep(.223,.39,dirt+.064*edgeMask+.49*roll);
+        float detail=1.-smoothstep(.014,.08,fwidth(coord.x));
+        float lap=1.-smoothstep(.004,.019,joint);
+        diffuseColor.rgb*=.73+clamp(roll*2.2,.06,.51)-lap*.55*detail;
+        diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.16,.057,.018),rust*.86);
+        vec2 bolt=vec2(abs(joint-.053),abs(abs(coord.y-.505)-.105));
+        float screw=(1.-smoothstep(.016,.024,length(bolt)))*detail;
+        diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.049+.54*smoothstep(-.019,.02,bolt.y)),screw);
+      `,
+        )
+        .replace(
+          "#include <roughnessmap_fragment>",
+          `
+        float roughnessFactor=clamp(.25+roll*.32+rust*.42,.24,.91);
+      `,
+        )
+        .replace(
+          "#include <metalnessmap_fragment>",
+          `
+        float metalnessFactor=metalness*(1.-.9*rust);
+      `,
+        );
+  };
   const tunnelLight = new T.MeshBasicMaterial({
     vertexColors: true,
     side: T.DoubleSide,
@@ -287,10 +372,16 @@ export function buildCircuit(scene, track, sun) {
         side: T.DoubleSide,
       }),
   );
-  const arrow = texture(256, 128, (c) => {
-    c.fillStyle = "#191612";
+  const arrow = texture(768, 384, (c) => {
+    c.scale(3, 3);
+    c.fillStyle = "#c4b7a0";
     c.fillRect(0, 0, 256, 128);
-    c.fillStyle = "#ff9617";
+    c.fillStyle = "#191b1c";
+    c.fillRect(1.65, 1.65, 252.7, 124.7);
+    c.fillStyle = "#ffad23";
+    c.save();
+    c.translate(6, 3);
+    c.scale(0.95, 0.95);
     for (let i = 0; i < 3; i++) {
       c.beginPath();
       for (const [x, y] of [
@@ -304,8 +395,35 @@ export function buildCircuit(scene, track, sun) {
         c.lineTo(x + i * 85, y);
       c.fill();
     }
+    c.restore();
+    for (const x of [6, 250])
+      for (const y of [6, 122]) {
+        c.fillStyle = "#c8c0ad";
+        c.beginPath();
+        c.arc(x, y, 1.85, 0, Math.PI * 2);
+        c.fill();
+      }
   });
-  const arrows = new T.MeshBasicMaterial({ map: arrow, side: T.DoubleSide });
+  const arrows = new T.MeshStandardMaterial({
+    map: arrow,
+    side: T.DoubleSide,
+    roughness: 0.52,
+  });
+  arrows.onBeforeCompile = (s) => {
+    s.uniforms.wearMap = { value: assets.tar };
+    s.fragmentShader =
+      "uniform sampler2D wearMap;\n" +
+      s.fragmentShader.replace(
+        "#include <opaque_fragment>",
+        `
+      float dust=texture2D(wearMap,vMapUv*vec2(1.7,.44)).r;
+      float backscatter=pow(abs(dot(normalize(vViewPosition),normal)),6.);
+      float signLight=.36+.44*backscatter;
+      outgoingLight=(outgoingLight*.62+diffuseColor.rgb*signLight)*clamp(.66+dust*2.7,.63,1.05);
+      #include <opaque_fragment>
+    `,
+      );
+  };
   const glazing = new T.MeshStandardMaterial({
     color: 0x476179,
     metalness: 0.78,
@@ -580,29 +698,35 @@ export function buildCircuit(scene, track, sun) {
         );
       };
       function course(a, b, col, rad = r) {
-        for (let m = 0; m < sides; m++)
+        // The cylindrical chart closes at a whole number of panels and
+        // continues through painted stripes, rings and the stack base.
+        const repeat = Math.max(1, Math.round((2 * Math.PI * rad) / 8));
+        for (let m = 0; m < sides; m++) {
+          const u = (m * repeat) / sides + s * 0.051;
+          const v = u + repeat / sides;
           quad(
-            plain,
+            tank,
             at(m, a, rad),
             at(m, b, rad),
             at(m + 1, b, rad),
             at(m + 1, a, rad),
-            undefined,
+            [u, a / 8, u, b / 8, v, b / 8, v, a / 8],
             col,
           );
+        }
       }
       course(-5, 1, 0x432c27);
       if (stack) {
         stacks.push(at(0, h + 0.12, 0));
         for (let i = 1; i < h; i += 3) {
-          course(i, i + 3, i % 2 ? 0x983c23 : 0xbfae97);
+          course(i, i + 3, i % 2 ? 0xa44934 : 0xdfdbca);
           course(i, i + 0.14, 0x422c22, r + 0.09);
         }
         course(h, h + 0.32, 0x2e2020, r + 0.1);
       } else {
-        course(1, h - 3, 0x927366);
-        course(h - 3, h - 1.5, 0x9c381c);
-        course(h - 1.5, h, 0x967966);
+        course(1, h - 3, 0xc5c3b5);
+        course(h - 3, h - 1.5, 0xb64326);
+        course(h - 1.5, h, 0xc5c3b5);
         for (let y = 1; y < h; y += 2.1)
           course(y, y + 0.065, 0x594138, r + 0.05);
         for (let m = 0; m < sides; m++)
@@ -1033,7 +1157,7 @@ export function buildCircuit(scene, track, sun) {
               lip(1, h1, o1),
               lip(1, h2, o2),
               lip(0, h2, o2),
-              undefined,
+              [i, h1, i + 1, h2],
               [0, 0x49474a, 0x807e74, 0x4a4340, 0xb6ac96, 0x646567, 0xd4cfc0][
                 d
               ],
@@ -1067,7 +1191,7 @@ export function buildCircuit(scene, track, sun) {
             p(i, x + 1.51 * dir, 2.88),
             p(i, x - 1.51 * dir, 2.88),
           );
-          slab(i, x, 0.76, 0.13, 2, 0.13, 0x242224);
+          slab(i + 0.14, x, 0.06, 0.108, 2.68, 0.108, 0x564f47);
         }
         if (!rail && i % 48 === 0) {
           const z = i + 1;
@@ -1372,19 +1496,6 @@ export function buildCircuit(scene, track, sun) {
         }
         if (id === 1 && j % 67 === 0)
           vessel(i, side * 21, 6 + noise(j), 11 + noise(j + 1) * 7, false);
-        if (id === 1 && i % 180 === 0 && i > 0) {
-          slab(i, side * 10, -0.4, 0.61, 11.8, 0.62, 0x47362d);
-          for (let a = 0; a < 4; a++)
-            slab(
-              i + a * 0.84,
-              side * 5.5,
-              8 + side * 0.35,
-              11,
-              0.68,
-              0.68,
-              a % 2 ? 0xb1451f : 0x624738,
-            );
-        }
         if (id === 1 && j % 87 === 0) vessel(i, side * 17, 1.33, 25, true);
         if (
           !dirt &&
@@ -1427,6 +1538,98 @@ export function buildCircuit(scene, track, sun) {
             );
           }
         }
+      }
+      // A single frame across the full road width keeps couplings aligned
+      // even in a banked corner. The rack shares the existing metalwork batch.
+      if (id === 1 && i % 180 === 0 && i > 0 && !feature.deck) {
+        const beam = 0x473d36;
+        for (const side of [-1, 1]) {
+          const x = side * 10.44;
+          for (const depth of [-1.32, 1.32]) {
+            slab(i + depth, x, -1.24, 0.36, 10.94, 0.38, beam);
+            slab(i + depth, x, -0.3, 0.75, 1.56, 0.81, 0x887f72);
+            slab(i + depth, x, 1.23, 0.41, 0.59, 0.45, 0xe7a338);
+          }
+          for (const y of [3.8, 7.25, 8.43, 9.38])
+            slab(i, x, y, 0.27, 0.21, 3.01, beam);
+        }
+        for (const depth of [-1.32, 1.32]) {
+          for (const y of [7.24, 8.43])
+            slab(i + depth, 0, y, 21.14, 0.21, 0.26, beam);
+          for (let j = -10; j <= 10; j += 2) {
+            slab(i + depth, j, 7.44, 0.12, 1.01, 0.15, 0x766456);
+            if (j === 10) break;
+            const h = j % 4 === 0 ? 7.44 : 8.43;
+            const q = (x, y) => p(i + depth - 0.05, x, y);
+            quad(
+              plain,
+              q(j, h),
+              q(j + 0.18, h),
+              q(j + 2, 15.87 - h),
+              q(j + 1.82, 15.87 - h),
+              undefined,
+              0x857367,
+            );
+          }
+        }
+        for (const [z, r, color] of [
+          [-0.66, 0.34, 0xbe502a],
+          [0.09, 0.25, 0x948572],
+          [0.73, 0.3, 0x716050],
+        ]) {
+          // Use the same cross section along a pipe, independent of bends.
+          const tube = (l, u, radius, col) => {
+            const point = (x, j) =>
+              p(
+                i + z + cos((j * PI) / 5) * radius,
+                x,
+                7.56 + r + sin((j * PI) / 5) * radius,
+              );
+            for (let j = 0; j < 10; j++)
+              quad(
+                plain,
+                point(l, j),
+                point(u, j),
+                point(u, j + 1),
+                point(l, j + 1),
+                undefined,
+                col,
+              );
+          };
+          tube(-11.47, 11.47, r, color);
+          // Quarter bends return each main into the ground outside the rail.
+          for (const side of [-1, 1]) {
+            const elbow = (k, j) => {
+              const a = (Math.min(k, 4) * PI) / 8;
+              const radial = 0.81 + r * sin((j * PI) / 5);
+              return p(
+                i + z + r * cos((j * PI) / 5),
+                side * (11.47 + radial * sin(a)),
+                k === 5 ? -1.3 : 6.75 + r + radial * cos(a),
+              );
+            };
+            for (let k = 0; k < 5; k++)
+              for (let j = 0; j < 10; j++)
+                quad(
+                  plain,
+                  elbow(k, j),
+                  elbow(k + 1, j),
+                  elbow(k + 1, j + 1),
+                  elbow(k, j + 1),
+                  undefined,
+                  color,
+                );
+          }
+          for (const x of [-10, -5, 0, 5, 10])
+            tube(x - 0.086, x + 0.086, r + 0.065, 0x3a3a3b);
+        }
+        slab(i, 0, 8.56, 21.22, 0.12, 2.88, 0x584c41);
+        for (const y of [9, 9.5])
+          slab(i - 1.31, 0, y, 21, 0.057, 0.058, 0xd89634);
+        for (let n = -10; n <= 10; n += 2)
+          slab(i - 1.31, n, 8.65, 0.061, 0.91, 0.062, 0xca8333);
+        for (const x of [-7, -3, 3, 7])
+          slab(i, x, 7.11, 1.26, 0.09, 0.42, 0xffe7b2);
       }
       // Transmission lines over the canyon, steam mains in the mill and snow fences on the ridge.
       if (
@@ -1537,6 +1740,7 @@ export function buildCircuit(scene, track, sun) {
       mesh.receiveShadow = true;
       mesh.castShadow =
         material === plain ||
+        material === tank ||
         material === leaves ||
         material === fronds ||
         material === vault;

@@ -1,5 +1,6 @@
 import * as T from "three";
 import { spans } from "./regions.js";
+import { textures } from "./scenery.js";
 
 // Positions, normals and UVs retain glTF's metre scale and chart seams.
 // Each submesh starts on a four-byte boundary after the JSON directory.
@@ -132,16 +133,69 @@ export function roadworks(track) {
       metalness: glass ? 0.72 : factory && slot === 3 ? 0.44 : 0.018,
       roughness: glass ? 0.14 : name === "moss" ? 0.77 : 0.85,
     });
-    if (track.id === 3 && !isBlock)
+    if (!factory && !isBlock && textures.vault)
       mat.onBeforeCompile = (s) => {
-        s.fragmentShader = s.fragmentShader.replace(
-          "#include <map_fragment>",
-          `
+        // Project one rock scan in world metres, independent of each prop's
+        // scale and UV chart. This removes stretched texels on tall faces.
+        s.uniforms.weathered = { value: textures.vault.map };
+        s.uniforms.rockBump = { value: textures.vault.normalMap };
+        s.uniforms.district = { value: track.id };
+        s.vertexShader =
+          "varying vec3 formation;\n" +
+          s.vertexShader.replace(
+            "#include <begin_vertex>",
+            `
+          #include <begin_vertex>
+          formation=(instanceMatrix*vec4(position,1.)).xyz;
+        `,
+          );
+        s.fragmentShader =
+          "varying vec3 formation;uniform sampler2D weathered,rockBump;uniform float district;\n" +
+          s.fragmentShader
+            .replace(
+              "#include <map_fragment>",
+              `
         #include <map_fragment>
-        float cap=smoothstep(.12,.66,inverseTransformDirection(normalize(vNormal),viewMatrix).y);
-        diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.82,.94,1.),cap*.92);
+        vec3 slopeN=inverseTransformDirection(normalize(vNormal),viewMatrix);
+        vec3 axis=slopeN*slopeN;
+        axis*=axis;
+        axis/=max(.001,axis.x+axis.y+axis.z);
+        vec3 st=formation*(district==0.?.081:.129);
+        vec3 sampleRock=axis.x*texture2D(weathered,st.zy).rgb+
+          axis.y*texture2D(weathered,st.xz).rgb+axis.z*texture2D(weathered,st.xy).rgb;
+        float grit=dot(sampleRock,vec3(.28,.58,.14));
+        float line=formation.y+.37*sin(formation.x*.26+formation.z*.092)+.72*grit;
+        float deposit=texture2D(weathered,vec2(dot(formation.xz,vec2(.037,.046)),line*.39)).r;
+        float mineral=smoothstep(.065,.32,deposit*.82+grit*.65);
+        float cap=smoothstep(.13,.63,slopeN.y+.56*(grit-.18)+.13*mineral);
+        diffuseColor.rgb*=clamp(.45+1.73*grit+.42*mineral,.44,1.47);
+        if(district==3.){
+          vec3 blue=vec3(.041,.154,.24)*(.12+3.45*grit);
+          diffuseColor.rgb=mix(mix(diffuseColor.rgb,blue,.68),vec3(.74,.84,.94)*(.46+grit),cap);
+        }else if(district==0.){
+          diffuseColor.rgb=mix(diffuseColor.rgb,sampleRock*vec3(1.11,.84,.67),.53)*(.55+.68*mineral);
+        }else if(district==5.){
+          diffuseColor.rgb=mix(diffuseColor.rgb,sampleRock*vec3(.74,.81,.89),.56);
+          float tide=1.-smoothstep(-2.8,-.34,formation.y+deposit);
+          diffuseColor.rgb=mix(diffuseColor.rgb,diffuseColor.rgb*vec3(.31,.45,.42),tide);
+        }else{
+          diffuseColor.rgb=mix(diffuseColor.rgb,sampleRock*vec3(.38,.51,.38),.33+.34*cap);
+        }
       `,
-        );
+            )
+            .replace(
+              "#include <normal_fragment_maps>",
+              `
+          #include <normal_fragment_maps>
+          vec2 sx=texture2D(rockBump,st.zy).rg*2.-1.;
+          vec2 sy=texture2D(rockBump,st.xz).rg*2.-1.;
+          vec2 sz=texture2D(rockBump,st.xy).rg*2.-1.;
+          vec3 detail=axis.x*vec3(0.,sx.y,sx.x)+axis.y*vec3(sy.x,0.,sy.y)+axis.z*vec3(sz,0.);
+          float strength=(1.-smoothstep(32.,105.,length(vViewPosition)))*(1.-.54*cap);
+          normal=normalize(normal+mat3(viewMatrix)*detail*strength);
+          if(district==3.)roughnessFactor=mix(.4+.18*grit,.87,cap);
+        `,
+            );
       };
     batches.push({ key, geometry, far, mat, placements: [] });
   }

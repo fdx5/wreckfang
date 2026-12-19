@@ -707,7 +707,11 @@ export class Audio {
     const now = this.ac.currentTime;
     const p = g?.player;
     const rolling = active && !p.dead;
-    const current = rolling && p.special?.active ? p.special.spec.id : null;
+    // Each missile volley already triggers its own launch sound.
+    const current =
+      rolling && p.special?.active && p.special.spec.id !== "swarm"
+        ? p.special.spec.id
+        : null;
     if (this.specialLoop && this.specialLoop.id !== current) {
       const { src, gain, id } = this.specialLoop;
       gain.setTargetAtTime(0, now, 0.043);

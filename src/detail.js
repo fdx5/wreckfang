@@ -10,6 +10,18 @@ const zones = [
   ["kloofendal_48d_partly_cloudy_puresky", "coast_sand_01"],
 ];
 const path = (key) => new URL(`./terrain/${key}.webp`, import.meta.url).href;
+const surfaces = [
+  "cliff_side",
+  "rusty_metal_sheet",
+  "mossy_rock",
+  "marble_cliff_05",
+  "mossy_rock",
+  "marble_cliff_03",
+];
+function release(t) {
+  t.dispose();
+  t.image?.close?.();
+}
 let active;
 const skies = [
   "qwantani_sunset_puresky",
@@ -22,8 +34,13 @@ export async function loadDetail(id, renderer) {
   const stream = streamSite(id);
   const region = zones[id - 3];
   const loader = new T.TextureLoader();
-  const owned = [];
-  const anisotropy = Math.min(12, renderer.capabilities.getMaxAnisotropy());
+  const large =
+    renderer.capabilities.maxTextureSize >= 8192 &&
+    !matchMedia("(pointer:coarse)").matches;
+  const anisotropy = Math.min(
+    large ? 12 : 4,
+    renderer.capabilities.getMaxAnisotropy(),
+  );
   async function read(name, sky = false) {
     const url = path(name);
     const t = await loader
@@ -36,12 +53,31 @@ export async function loadDetail(id, renderer) {
           ),
         ),
       );
-    owned.push(t);
     t.wrapS = T.RepeatWrapping;
     if (!sky) t.wrapT = T.RepeatWrapping;
     if (name === "fern") t.flipY = false;
     if (!name.endsWith("-nor_gl")) t.colorSpace = T.SRGBColorSpace;
     t.anisotropy = sky ? 2 : anisotropy;
+    if (
+      !large &&
+      !sky &&
+      t.image.width === 2048 &&
+      t.image.height === 2048 &&
+      typeof createImageBitmap === "function"
+    ) {
+      try {
+        t.image = await createImageBitmap(t.image, {
+          resizeWidth: 1024,
+          resizeHeight: 1024,
+          resizeQuality: "high",
+          imageOrientation: "flipY",
+        });
+        t.flipY = false;
+        t.needsUpdate = true;
+      } catch {
+        // Bitmap resizing is optional on older WebGL devices.
+      }
+    }
     if (sky && id < 3) {
       // The lower half is mirrored sky. Only upload the visible hemisphere
       // and a narrow margin for atmospheric blending at the horizon.
@@ -66,8 +102,18 @@ export async function loadDetail(id, renderer) {
     }
     return t;
   }
+  // A missing normal map must not discard the sky or leak its colour map.
+  async function bundle(tasks) {
+    const results = await Promise.allSettled(tasks);
+    const failure = results.find((r) => r.status === "rejected");
+    if (failure) {
+      for (const r of results) if (r.value?.isTexture) release(r.value);
+      throw failure.reason;
+    }
+    return results.map((r) => r.value);
+  }
   const pair = async (key) => {
-    const [map, normalMap] = await Promise.all([
+    const [map, normalMap] = await bundle([
       read(key + "-Diffuse"),
       read(key + "-nor_gl"),
     ]);
@@ -82,7 +128,7 @@ export async function loadDetail(id, renderer) {
   }
   const forest = async () => {
     const uri = new URL("./fern.bin", import.meta.url).href;
-    const [bark, sprays, fern, data] = await Promise.all([
+    const [bark, sprays, fern, data] = await bundle([
       read("fir-bark"),
       read("fir-spray"),
       read("fern"),
@@ -97,10 +143,6 @@ export async function loadDetail(id, renderer) {
     ]);
     return { bark, sprays, fern, data };
   };
-  let next = [];
-  const large =
-    renderer.capabilities.maxTextureSize >= 8192 &&
-    !matchMedia("(pointer:coarse)").matches;
   const panorama = region?.[0] || (large ? skies[id] : null);
   const shared = async (slot, key) => {
     if (textures[slot]) return;
@@ -113,43 +155,40 @@ export async function loadDetail(id, renderer) {
   const common = Promise.all([
     shared("paving", "asphalt_02"),
     shared("concrete", "concrete_wall_004"),
-    shared("vault", "rock_face_03"),
   ]);
-  try {
-    next = await Promise.all([
-      panorama ? read(panorama, true) : null,
-      region ? pair(region[1]) : null,
-      id === 2 || id === 4 ? forest() : null,
-    ]);
-    active = id;
-  } catch (error) {
-    active = undefined;
-    console.warn(
-      "Using standard terrain after a detail download failed",
-      error,
-    );
-    await common;
-    for (const t of owned) {
-      if (
-        ![textures.paving, textures.concrete, textures.vault].some(
-          (pair) => pair?.map === t || pair?.normalMap === t,
-        )
-      )
-        t.dispose();
-    }
-  }
+  const wear = id === 3 ? "asphalt_snow" : "worn_asphalt";
+  const next = await Promise.allSettled([
+    panorama ? read(panorama, true) : null,
+    region ? pair(region[1]) : null,
+    id === 2 || id === 4 ? forest() : null,
+    pair(surfaces[id]).catch((e) => {
+      if (id === 1) throw e;
+      return pair("rock_face_03");
+    }),
+    read(wear + "-Diffuse"),
+  ]);
+  for (const result of next)
+    if (result.status === "rejected")
+      console.warn("Using standard terrain", result.reason);
+  active = next.every((r) => r.status === "fulfilled") ? id : undefined;
   for (const t of [
     horizon,
     grove?.bark,
     grove?.sprays,
     grove?.fern,
     ...Object.values(textures.local || {}),
+    ...Object.values(textures.vault || {}),
+    ...Object.values(textures.steel || {}),
+    textures.wear,
   ])
-    if (t) {
-      t.dispose();
-      t.image?.close?.();
-    }
-  [horizon, textures.local, grove] = next;
+    if (t) release(t);
+  const [sky, local, trees, surface, wearMap] = next.map((r) => r.value);
+  horizon = sky;
+  textures.local = local;
+  grove = trees;
+  textures.vault = id === 1 ? null : surface;
+  textures.steel = id === 1 ? surface : null;
+  textures.wear = wearMap;
   await Promise.all([common, stream]);
 }
 

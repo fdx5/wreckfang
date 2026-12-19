@@ -56,7 +56,9 @@ export function trackProbe(gl, scene, land, models) {
          ${
            material === glass
              ? `float clarity=(1.-.32*band)*(1.-.65*cracks);
-                outgoingLight=mix(outgoingLight,outgoingLight*.51+probeColor*vec3(.75,.91,1.)*(.48+fr*.56)*clarity,localMix);`
+                // Soft film tint deepens toward the roof seal.
+                vec3 film=mix(vec3(.63,.81,.91),vec3(.35,.57,.68),smoothstep(.69,.98,height));
+                outgoingLight=mix(outgoingLight,outgoingLight*.59+probeColor*film*(.39+fr*.69)*clarity,localMix);`
              : `float coat=(.106+fr*.77+.044*rain)*(1.-damage*.78)*(1.-.91*mud);
                 outgoingLight=mix(outgoingLight,outgoingLight*(.95-.56*coat)+probeColor*coat,localMix);`
          }

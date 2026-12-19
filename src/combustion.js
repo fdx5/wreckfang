@@ -27,6 +27,10 @@ export function combustion(scene, race, wake) {
  float wave=sin(fx.x*16.+p.z*4.-clock*27.);
  p.xy*=1.+.13*wave+.14*sin(13.*p.y+clock*31.+fx.x);
  p.xy+=vec2(wave,cos(clock*23.+p.z*5.))*.23*tip;
+ if(fx.z>.5){
+   p.xy*=1.14-.63*tip;
+   p.xy+=.047*tip*vec2(sin(clock*38.+p.z*8.),cos(clock*29.+fx.x));
+ }
  gl_Position=projectionMatrix*modelViewMatrix*instanceMatrix*vec4(p,1.);
  }`,
     fragmentShader: `
@@ -45,8 +49,14 @@ export function combustion(scene, race, wake) {
  float t=clamp(.51+props.y+n*1.59-.72-local.z*.41-length(local.xy)*.41,0.,1.);
  vec3 c=mix(vec3(.59,.022,.001),vec3(2.84,.25,.005),smoothstep(.12,.45,t));
  c=mix(c,vec3(2.51,.68,.038),smoothstep(.43,.77,t));
- if(props.z>.5)c=mix(vec3(.018,.038,1.),vec3(.03,1.46,3.72),t);
  c=mix(c,vec3(3.,1.88,.63),smoothstep(.91,1.,t));
+ if(props.z>.5){
+   float axial=local.z*.5+.5;
+   float cells=pow(.5+.5*cos(axial*24.-clock*7.+n*2.),3.);
+   float core=smoothstep(.42,1.04,t+.23*cells-.32*axial);
+   c=mix(vec3(.072,.043,.87),vec3(.026,.86,2.82),t);
+   c+=vec3(1.18,1.5,1.72)*core*(.62+.68*cells);
+ }
  gl_FragColor=vec4(c,props.w*smoothstep(.035,.49,t));
  #include <colorspace_fragment>
  }`,
@@ -154,7 +164,11 @@ export function combustion(scene, race, wake) {
       if (!obj.visible || c.dead) continue;
       const f = race.track.at(c.s),
         spec = builds[c.kit];
-      if (c.turbo) {
+      if (c.thrust > 0.06) {
+        const burn = c.thrust;
+        const plume =
+          (0.95 + 0.53 * burn + 0.11 * Math.sin(time * 41 + c.id)) * burn;
+        const sweep = Math.min(0.36, Math.max(-0.36, c.side * 0.016));
         for (const s of [-1, 1]) {
           const [offset, y] = spec.exhaust;
           const nozzle = obj.userData.nozzle;
@@ -162,9 +176,9 @@ export function combustion(scene, race, wake) {
           const z = nozzle || 2.405;
           const start = new V(x * s, y, z);
           const end = new V(
-            x * s,
-            y + 0.056,
-            z + (0.81 + Math.random() * 0.58) * c.thrust,
+            x * s - sweep * plume,
+            y + 0.073 * plume,
+            z + plume * (1 + s * 0.058 * Math.sin(time * 27)),
           );
           if (nozzle) {
             obj.userData.shell.localToWorld(start);
@@ -173,12 +187,20 @@ export function combustion(scene, race, wake) {
             start.applyQuaternion(obj.quaternion).add(obj.position);
             end.applyQuaternion(obj.quaternion).add(obj.position);
           }
-          jet(start, end, 0.147, 1, 0.449, 0.97, time + s);
-          jet(start, start.clone().lerp(end, 0.59), 0.103, 1, 0.91, 1, s);
+          jet(start, end, 0.164, 1, 0.449, 0.94 * burn, time + s);
+          jet(
+            start,
+            start.clone().lerp(end, 0.64),
+            0.105,
+            1,
+            0.91,
+            Math.min(1, 1.65 * burn),
+            s,
+          );
           if (!c.id) {
-            pilot.position.lerpVectors(start, obj.position, 0.03);
-            pilot.position.y += 0.17;
-            pilot.intensity = 5 + 5 * c.thrust;
+            if (s < 0) pilot.position.copy(start);
+            else pilot.position.lerp(start, 0.5).addScaledVector(f.f, -0.47);
+            pilot.intensity = (9 + 1.6 * Math.sin(time * 33)) * burn;
           }
         }
       }

@@ -159,7 +159,7 @@ export function store(main, view, driver, opts, save, audio) {
           .map((a, i) => {
             const owned = driver.owned.includes(a.id),
               using = driver.equipped[slot] === a.id;
-            return `<button data-choice="${a.id}"${selected(choice.id, a.id)}><small>0${i + 1}</small><span>${a.name}<em>${a.duration !== undefined ? (a.duration ? a.duration + tr("초 연속") : tr("4발 동시")) + tr(" · 위력 ×") + a.mult + tr(" · 대기 30초") : a.info}</em></span><b>${using ? tr("장착 중") : owned ? tr("보유") : gold(a.price)}</b></button>`;
+            return `<button data-choice="${a.id}"${selected(choice.id, a.id)}><small>0${i + 1}</small><span>${a.name}<em>${a.duration !== undefined ? (a.id === "swarm" ? tr("4발 × 3회") : a.duration + tr("초 연속")) + tr(" · 위력 ×") + a.mult + tr(" · 대기 30초") : a.info}</em></span><b>${using ? tr("장착 중") : owned ? tr("보유") : gold(a.price)}</b></button>`;
           })
           .join("") +
         "</div>";

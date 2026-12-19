@@ -58,7 +58,7 @@ function fascia(b, spec, cy, low, nose, w) {
     grid(
       color,
       [0, 0.3, 1].map((u) =>
-        sides.map((s) => [
+        [-1, 0, 1].map((s) => [
           s * (half(u) + margin),
           y(u) + margin * (1 - 2 * u),
           nose - z,
@@ -134,7 +134,7 @@ function fascia(b, spec, cy, low, nose, w) {
     trim,
     0,
     low + 0.123,
-    nose - 0.016,
+    nose - 0.039,
     w * (sport ? 0.719 : 0.865),
     0.067,
     0.037,
@@ -213,6 +213,9 @@ export function passenger(b, spec) {
         const h = deck(z),
           x = s * breadth(z),
           cut = Math.min(h - 0.104, arch(z));
+        const shoulder = Math.max(0, Math.min(1, (wind - z) / (wind - nose)));
+        const fold = 0.68 - shoulder * (sport ? 0.27 : 0.16);
+        const rise = (sport ? 0.045 : 0.026) * Math.sin(shoulder * Math.PI);
         return [
           [x * 0.922, cut, z],
           [x * 0.968, cut + 0.052, z],
@@ -220,10 +223,15 @@ export function passenger(b, spec) {
           [x, h - 0.117, z],
           [x * 0.994, h - 0.062, z],
           [x * 0.936, h, z],
-          [x * 0.69, h + 0.017, z],
+          [x * (fold + 0.085), h + 0.014 + rise * 0.49, z],
+          [x * fold, h + 0.018 + rise, z],
+          [x * (fold - 0.038), h + 0.019 + rise * 0.26, z],
           [0, h + 0.029, z],
         ];
       }),
+      0,
+      0,
+      2,
     );
     for (const axle of axles) {
       const band = [];
@@ -237,7 +245,7 @@ export function passenger(b, spec) {
           ]),
         );
       }
-      grid(tall ? trim : C, band, tall ? 1 : 0);
+      grid(tall ? trim : C, band, tall ? 1 : 0, 0, 2);
     }
     const az = axles[0] + r + 0.06,
       bz = axles[1] - r - 0.06;
@@ -280,11 +288,33 @@ export function passenger(b, spec) {
     const z = s * tail,
       h = deck(z),
       width = breadth(z) * 2;
+    // A crowned bumper skin follows the same swept cross-sections as the
+    // bonnet. The recessed volume behind it closes the wheel-well returns.
+    const face = [
+      -0.96, -0.86, -0.72, -0.52, -0.32, 0, 0.32, 0.52, 0.72, 0.86, 0.96,
+    ];
+    grid(
+      C,
+      face.map((u) => {
+        const x = u * width * 0.5,
+          edge = u * u;
+        return [
+          [x, low + 0.047, z - s * 0.024],
+          [x, low + 0.111, z + s * 0.012],
+          [x, h - 0.17, z + s * 0.004],
+          [x, h - 0.048, z + s * 0.002],
+          [x, h + 0.029 - 0.028 * edge, z],
+        ];
+      }),
+      0,
+      0,
+      2,
+    );
     box(
       C,
       0,
       (h + low) / 2,
-      z - s * 0.145,
+      z - s * 0.162,
       width,
       h - low + 0.017,
       0.297,
@@ -315,7 +345,7 @@ export function passenger(b, spec) {
       z,
     ]);
   });
-  grid(roofColor, roof, t === "roadster" ? 4 : 0);
+  grid(roofColor, roof, t === "roadster" ? 4 : 0, 0, 2);
   for (const s of sides) {
     const edge = s < 0 ? wind : screen,
       top = s < 0 ? front : back;

@@ -146,6 +146,26 @@ test("All eight cars settle earlier after releasing touch steering and reverse p
     assert.ok(run(true, true).side < run(false, true).side);
   }
 });
+test("A steering release or reversal settles promptly without steering the car by itself", () => {
+  const track = new Circuit(0);
+  for (const fps of [60, 100]) {
+    for (let kit = 0; kit < 8; kit++) {
+      for (const direction of [-1, 1]) {
+        const g = new Race(track, kit);
+        const p = g.player;
+        g.t = 5;
+        Object.assign(p, { s: 24, x: 0, v: 40 });
+        const drive = (steer) => g.advance(p, 1 / fps, { gas: true, steer });
+        for (let i = 0; i < fps * 0.25; i++) drive(direction);
+        assert.ok(p.side * direction > 4);
+        for (let i = 0; i < fps * 0.21; i++) drive(-direction);
+        assert.ok(p.side * direction < 0);
+        for (let i = 0; i < fps * 0.5; i++) drive(0);
+        assert.ok(Math.abs(p.steer) < 0.001 && Math.abs(p.side) < 1);
+      }
+    }
+  }
+});
 test("Only a crossed crate unlocks one alternate weapon and respawn restores the original", () => {
   for (let i = 0; i < 6; i++) {
     const track = new Circuit(i);

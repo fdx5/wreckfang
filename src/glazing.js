@@ -91,13 +91,13 @@ export function coatGlass(material, kit, wear) {
     shader.uniforms.wearGlass = wear;
     shader.uniforms.glassLimits = { value: new T.Vector2(belt, top) };
     shader.vertexShader =
-      "varying vec3 pane;\n" +
+      "varying vec3 pane,glassCurve;\n" +
       shader.vertexShader.replace(
         "#include <begin_vertex>",
-        "#include <begin_vertex>\npane=position;",
+        "#include <begin_vertex>\npane=position;glassCurve=mat3(modelMatrix)*vec3(.14*pane.x,.086*(pane.y-1.),0.);",
       );
     shader.fragmentShader =
-      `varying vec3 pane;
+      `varying vec3 pane,glassCurve;
  uniform vec2 glassLimits;
  uniform float wearGlass;
  float shardHash(float x){return fract(sin(x*32.271)*1334.17);}
@@ -116,6 +116,10 @@ export function coatGlass(material, kit, wear) {
           "#include <normal_fragment_maps>",
           `
  #include <normal_fragment_maps>
+ // Gentle cylindrical curvature across the rear laminate. Keep it attached
+ // to the vehicle even while the chase camera swings around a bend.
+ float aft=smoothstep(.4,.95,pane.z)*(1.-smoothstep(.58,.89,abs(pane.x)));
+ normal=normalize(normal+mat3(viewMatrix)*glassCurve*aft);
  // Rivulets bend reflections through the glass. The local chart moves with
  // the cabin and the longer axis of the droplets follows airflow at speed.
  if(rain>.01){
@@ -146,8 +150,9 @@ export function coatGlass(material, kit, wear) {
  outgoingLight=outgoingLight*.62+tint*(.49+.54*side);
  outgoingLight*=1.-.51*band-.18*edge;
  float thread=abs(fract(pane.y*21.)-.5);
- float lines=(1.-smoothstep(.014,.035+fwidth(pane.y)*5.,thread))*rear*(1.-side);
- outgoingLight+=vec3(.072,.041,.023)*lines;
+ float filterWidth=max(.01,fwidth(pane.y)*10.5);
+ float lines=(1.-smoothstep(.0,.033+filterWidth,thread))*rear*(1.-side)*(.038/(.038+filterWidth));
+ outgoingLight+=vec3(.115,.057,.024)*lines;
  vec2 plane=mix(pane.xy,pane.zy,side);
  float cracks=fracture(plane-vec2(.293,glassLimits.x+.224))*smoothstep(.19,.51,wearGlass);
  cracks+=fracture(plane-vec2(-.357,glassLimits.y-.14))*smoothstep(.46,.74,wearGlass);

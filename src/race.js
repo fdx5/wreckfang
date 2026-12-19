@@ -187,7 +187,7 @@ export const tracks = [
     ],
   ],
 ];
-export const kits = [
+const chassis = [
   ["바이퍼 GT", "머슬카  •  드리프트 특화", 76, 12.8, 1, 270],
   ["바하 V8", "픽업  •  비포장과 충각에 강함", 70, 12.3, 0.9, 373],
   ["팬텀 RS", "스포츠카  •  가속과 최고속", 81, 14.1, 1.08, 220],
@@ -197,6 +197,15 @@ export const kits = [
   ["골리앗 6×6", "헤비 트럭  •  중장갑과 충각", 65, 10.9, 0.85, 486],
   ["스위치 RX", "랠리 해치  •  복합 노면과 급선회", 78, 13.7, 1.15, 294],
 ];
+// Only racers get reinforced chassis. Equipment still adds its flat HP bonus.
+export const kits = chassis.map(([name, info, top, accel, grip, hp]) => [
+  name,
+  info,
+  top,
+  accel,
+  grip,
+  hp * 1.5,
+]);
 // Suspension, tyres, weapon mounts and lamps are shared between the simulation and renderer.
 export const builds = [
   // mass, height, dirt grip, dirt pace, response, drift, engine, default weapon, suspension travel
@@ -590,7 +599,8 @@ export class Race {
       }
     this.equipped = equipped;
     install(this.player, equipped, arsenal[builds[kit].weapon].power);
-    this.traffic = createTraffic(this);
+    const bonusHP = this.player.maxHP - kits[kit][5];
+    this.traffic = createTraffic(this, chassis[kit][5] + bonusHP);
     this.vehicles = this.cars.concat(this.traffic);
     this.bullets = [];
     this.trails = [];
@@ -1430,11 +1440,17 @@ export class Race {
       (dirt ? builds[c.kit].dirt : 1) *
       (c.off ? 0.76 : 1);
     const steering = clamp(steer, -1, 1);
-    let response =
-      (steering ? builds[c.kit].steer : 18) * (c.steeringResponse ?? 1);
-    if (control.touch)
-      response = steering * c.steer <= 0 ? 32 : response * 1.45;
-    c.steer += (steering - c.steer) * min(1, dt * response);
+    // Take up the steering quickly on direction changes. Keep the chassis'
+    // own response once loaded, especially during a sustained slide.
+    const reversing = steering * c.steer < 0;
+    const neutral = abs(steering) < 0.02;
+    const load = clamp((abs(frame.k) * c.v * c.v) / 50);
+    let response = builds[c.kit].steer * (1.1 + 0.19 * load);
+    if (control.touch) response *= 1.46;
+    if (neutral) response = control.touch ? 40 : 25;
+    else if (reversing) response = control.touch ? 46 : 29;
+    response *= c.steeringResponse ?? 1;
+    c.steer += (steering - c.steer) * -Math.expm1(-dt * response);
     c.throttle += (+!!control.gas - c.throttle) * min(1, dt * 10);
     // Allow small speed losses on loose surfaces without hunting between gears.
     const down = c.v < (c.gear - 1) * 13;
@@ -1540,11 +1556,14 @@ export class Race {
       0,
       1,
     );
-    c.slide = max(c.slide - dt * 0.76, slip);
+    const recovering =
+      (c.braking || !control.gas) && !c.drift && abs(force) < gripLimit * 0.92;
+    c.slide = max(c.slide - dt * (recovering ? 1.18 : 0.76), slip);
     const lateral =
       steeringForce * (1 - 0.39 * c.slide) - clamp(force, -148, 148);
+    const correcting = steering * c.side < -0.4;
     const damping =
-      (c.drift ? 2.68 : abs(steering) < 0.02 ? 3.89 : 3.5) *
+      (c.drift ? 2.68 : neutral ? 4.98 : correcting ? 4.46 : 3.5) *
       (1 - 0.64 * c.slide);
     c.side = clamp(c.side + dt * (lateral - damping * c.side), -27, 27);
     if (c.slide > 0.1)

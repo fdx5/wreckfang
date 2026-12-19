@@ -791,6 +791,37 @@ export function vehicle(
   } else finish(shell);
   const damage = { value: 0 };
   coatGlass(mats.glass, kit, damage);
+  // Project the trim pattern from the undeformed chassis position. Skip
+  // sub-pixel weave on distant rivals and use the same paint pass in the pit.
+  if (!id && wear)
+    mats.trim.onBeforeCompile = (shader) => {
+      shader.fragmentShader = shader.fragmentShader
+        .replace(
+          "#include <roughnessmap_fragment>",
+          `
+          #include <roughnessmap_fragment>
+          vec2 uvTwill=vec2(panel.x+.64*panel.z,panel.y-.58*panel.z);
+          vec2 tow=vec2(uvTwill.x+uvTwill.y,uvTwill.x-uvTwill.y)*64.;
+          float visibility=1.-smoothstep(.31,1.12,length(fwidth(tow)));
+          float graphite=1.-smoothstep(.019,.084,max(diffuseColor.r,max(diffuseColor.g,diffuseColor.b)));
+          vec2 thread=fract(tow);
+          float crossOver=step(2.,mod(floor(tow.x)+floor(tow.y),4.));
+          float strand=mix(thread.x,thread.y,crossOver);
+          float rib=4.*strand*(1.-strand);
+          float weave=(rib-.64)*visibility*graphite;
+          float polished=(1.-graphite)*smoothstep(.14,.33,diffuseColor.g);
+          diffuseColor.rgb*=1.+weave*.39;
+          roughnessFactor=clamp(roughnessFactor-.132*polished-.11*weave,.17,.56);
+        `,
+        )
+        .replace(
+          "#include <metalnessmap_fragment>",
+          `
+          #include <metalnessmap_fragment>
+          metalnessFactor=mix(metalnessFactor,.86,polished);
+        `,
+        );
+    };
   if (wear)
     mats.paint.onBeforeCompile = (shader) => {
       shader.uniforms.damage = damage;
@@ -847,7 +878,7 @@ export function vehicle(
         // at flake scale only inside the camera's sampling limit.
         float grazingCoat=pow(1.-clamp(dot(normal,normalize(vViewPosition)),0.,1.),2.);
         float intactCoat=1.-max(exposed,ash);
-        diffuseColor.rgb*=mix(vec3(1.),vec3(.86,.99,1.19),grazingCoat*intactCoat);
+        diffuseColor.rgb*=mix(vec3(1.),vec3(.81,.99,1.26),grazingCoat*intactCoat);
         float sparkle=smoothstep(.92,1.,flake)*detailFade*intactCoat;
         normal=normalize(normal+vec3(peel*vec2(.13,-.16),.04)*sparkle);
         #endif

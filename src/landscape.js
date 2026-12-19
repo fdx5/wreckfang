@@ -16,11 +16,12 @@ export function foothills(track, flora) {
   const pos = [],
     index = [],
     tint = [];
+  const sectors = new Map();
   const bands = desert
-    ? [1, 0.91, 0.77, 0.68, 0.53, 0.42, 0.393, 0.39, 0.358, 0.34, 0.336, 0]
-    : [1, 0.95, 0.87, 0.81, 0.69, 0.61, 0.53, 0.47, 0.37, 0.29, 0.14, 0];
+    ? [1, 0.91, 0.77, 0.68, 0.53, 0.42, 0.393, 0.39, 0.358, 0.34, 0.302, 0]
+    : [1, 0.95, 0.87, 0.82, 0.71, 0.62, 0.56, 0.51, 0.39, 0.34, 0.22, 0];
   const colors = desert
-    ? [0x5c2a18, 0xbe7042]
+    ? [0x4b3022, 0x986349]
     : snow
       ? [0x293e56, 0x95b9d6]
       : coast
@@ -43,10 +44,20 @@ export function foothills(track, flora) {
       : center.y -
         base +
         radius * (0.21 + random(i + 21) * (desert ? 0.81 : snow ? 1.17 : 0.82));
-    const sides = 80;
+    const sector =
+      Math.floor(center.x / 270) + "," + Math.floor(center.z / 270);
+    if (!sectors.has(sector)) sectors.set(sector, []);
+    const faces = sectors.get(sector);
+    const sides = 64;
     const skew = random(i + 18) * PI;
+    const heel = new T.Color(colors[0]),
+      crest = new T.Color(colors[1]);
+    const ledge = 0.23 + random(i + 93) * 0.64;
     for (let j = 0; j < bands.length; j++) {
       const f = j / (bands.length - 1);
+      const rockColor = heel
+        .clone()
+        .lerp(crest, T.MathUtils.smoothstep(f, 0.25, 0.86));
       for (let k = 0; k < sides; k++) {
         const a = (k * 2 * PI) / sides;
         const cut =
@@ -64,38 +75,34 @@ export function foothills(track, flora) {
           0.097 * cut +
           0.042 * random(i * 9 + k + 17 * j) -
           0.068 * gully;
-        const r = radius * bands[j] * Math.min(1, relief);
+        const spur =
+          Math.sin(2 * a + skew) * 0.12 + 0.071 * Math.cos(7 * a + i);
+        const r = radius * bands[j] * Math.min(1, relief + spur * f);
         const warp =
           0.056 * cut + 0.083 * cos(2 * a + i) + 0.046 * random(i + j + k);
         const y =
           base +
           height *
-            (f + warp * (desert ? 0.51 : 1) * Math.min(1, f * 3, (1 - f) * 7));
+            (f +
+              (warp * (desert ? 0.38 : 0.81) + spur * ledge - 0.063 * gully) *
+                Math.min(1, f * 3, (1 - f) * 8));
         const luma =
           (0.56 + 0.47 * f) * (0.84 + 0.22 * cut + 0.26 * random(i + j));
-        const color = new T.Color(colors[0])
-          .lerp(new T.Color(colors[1]), T.MathUtils.smoothstep(f, 0.25, 0.86))
-          .multiplyScalar(luma);
         pos.push(
           center.x + r * cos(a) + radius * 0.19 * f * sin(skew),
           y,
           center.z + r * sin(a) + radius * 0.18 * f * cos(skew),
         );
-        tint.push(...color.toArray());
+        tint.push(rockColor.r * luma, rockColor.g * luma, rockColor.b * luma);
         const p = pos.length / 3 - 1,
           q = k === sides - 1 ? p - k : p + 1;
         if (j) {
-          index.push(p - sides, p, q - sides);
-          if (j !== bands.length - 1) index.push(q - sides, p, q);
+          faces.push(p - sides, p, q - sides);
+          if (j !== bands.length - 1) faces.push(q - sides, p, q);
         }
       }
     }
   }
-  const geo = new T.BufferGeometry();
-  geo.setAttribute("position", new T.Float32BufferAttribute(pos, 3));
-  geo.setAttribute("color", new T.Float32BufferAttribute(tint, 3));
-  geo.setIndex(index);
-  geo.computeVertexNormals();
   const mat = new T.MeshStandardMaterial({
     vertexColors: true,
     roughness: 0.91,
@@ -125,28 +132,32 @@ export function foothills(track, flora) {
       vec3 w=abs(inverseTransformDirection(normalize(vNormal),viewMatrix));
       w*=w;w*=w;
       w/=max(.001,w.x+w.y+w.z);
-      vec3 p=place*.048;
+      vec3 p=place*.034;
       vec3 erosion=texture2D(stone,vec2(dot(place.xz,vec2(.007,.009)),place.y*.017)).rgb;
       p+=erosion.gbr*.106;
-      float stoneValue=dot(w,vec3(texture2D(stone,p.zy).r,texture2D(stone,p.xz).r,texture2D(stone,p.xy).r));
+      vec3 strata=w.x*texture2D(stone,p.zy).rgb+w.y*texture2D(stone,p.xz).rgb+w.z*texture2D(stone,p.xy).rgb;
+      float stoneValue=dot(strata,vec3(.28,.59,.13));
       float face=texture2D(stone,place.xz*.039+place.y*.042).r;
       float shelf=smoothstep(.28,.72,w.y+.41*stoneValue);
       vec2 fault=place.xz*.031+place.y*vec2(.0014,.0031);
       vec2 detail=texture2D(cliff,fault+stoneValue*.047).rg;
       float vein=texture2D(cliff,vec2(dot(place.xz,vec2(.046,.033)),place.y*.01+detail.g*.095)).r;
       float relief=smoothstep(.065,.45,detail.r*.5+vein*.71+face*.34);
-      diffuseColor.rgb*=(.53+stoneValue*1.69+.66*face)*(.49+relief*1.06);
+      diffuseColor.rgb*=(.44+stoneValue*1.41+.56*face)*(.43+relief*.83);
       diffuseColor.rgb+=vec3(.019,.018,.017)*shelf*relief;
       ${
         snow
-          ? `diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.72,.84,.96),smoothstep(.18,.52,w.y+.46*face+.15*stoneValue+.13*relief+.061*sin(place.y*.49+vein*7.)));`
+          ? `float drift=smoothstep(.23,.64,w.y+.25*face+.14*stoneValue+.13*relief+.081*sin(place.y*.49+vein*7.));
+          diffuseColor.rgb=mix(diffuseColor.rgb*vec3(.66,.71,.77),vec3(.67,.77,.86)*(.41+stoneValue+face*.35),drift);`
           : desert
             ? `float shale=place.y+.6*sin(place.x*.14)+1.4*sin(place.z*.077)+face*.72;
       float mineral=texture2D(stone,vec2(place.x*.013+place.z*.016,shale*.047+erosion.r*.18)).g;
       float layer=smoothstep(.04,.31,mineral+.37*stoneValue);
-      diffuseColor.rgb*=mix(vec3(.53,.49,.47),vec3(1.12,1.06,.98),layer)+.13*shelf;
+      diffuseColor.rgb=mix(diffuseColor.rgb,strata*vec3(.97,.71,.59),.54);
+      diffuseColor.rgb*=mix(vec3(.39,.41,.45),vec3(1.06,1.01,.98),layer)+.13*shelf;
       diffuseColor.rgb+=shelf*vec3(.039,.026,.016);`
-            : `diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.029,.095,.038)*(.24+2.3*stoneValue),shelf);
+            : `diffuseColor.rgb=mix(diffuseColor.rgb,strata*vec3(.29,.34,.37),.45);
+      diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.032,.081,.023)*(.24+2.3*stoneValue),shelf);
       diffuseColor.rgb*=.69+.77*smoothstep(.09,.31,face);`
       }
       ${coast ? `diffuseColor.rgb=mix(vec3(.34,.315,.224),diffuseColor.rgb,smoothstep(-3.,-.19,place.y+stoneValue));` : ""}
@@ -166,7 +177,32 @@ export function foothills(track, flora) {
     );
     valleyFog(s);
   };
-  group.add(new T.Mesh(geo, mat));
+  // Give each sector tight bounds for the main and reflection frusta.
+  // The canopy still uses the original triangle coordinates.
+  for (const faces of sectors.values()) {
+    const remap = new Map(),
+      vertices = [],
+      colors = [],
+      local = [];
+    for (const v of faces) {
+      index.push(v);
+      if (!remap.has(v)) {
+        remap.set(v, remap.size);
+        const k = v * 3;
+        vertices.push(pos[k], pos[k + 1], pos[k + 2]);
+        colors.push(tint[k], tint[k + 1], tint[k + 2]);
+      }
+      local.push(remap.get(v));
+    }
+    const geo = new T.BufferGeometry();
+    geo.setAttribute("position", new T.Float32BufferAttribute(vertices, 3));
+    geo.setAttribute("color", new T.Float32BufferAttribute(colors, 3));
+    geo.setIndex(local);
+    geo.computeVertexNormals();
+    const patch = new T.Mesh(geo, mat);
+    patch.layers.enable(2);
+    group.add(patch);
+  }
   canopy(group, track, pos, index, flora);
   return group;
 }

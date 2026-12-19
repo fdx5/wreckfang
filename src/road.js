@@ -13,6 +13,7 @@ export function roadSurface(track, macro, clock) {
   // extra point lights or draw calls for each AI car.
   const lamps = Array.from({ length: 8 }, () => new T.Vector4(0, 0, 0, 0));
   const traffic = Array.from({ length: 4 }, () => new T.Vector4());
+  const jets = new Float32Array(lamps.length);
   mat.userData.lightRoad = (race) => {
     let count = 0;
     for (const c of race.traffic) {
@@ -30,6 +31,7 @@ export function roadSurface(track, macro, clock) {
     for (const c of race.cars) {
       const s = ((c.s % track.length) + track.length) % track.length;
       const active = !c.dead && (!c.finish || c.runout < 8);
+      jets[c.id] = active ? c.thrust : 0;
       lamps[c.id].set(
         c.x,
         s,
@@ -43,6 +45,7 @@ export function roadSurface(track, macro, clock) {
     const maps = {
       macro,
       binder: textures.race.aoMap,
+      worn: textures.wear || textures.race.map,
       loose: textures.gravel.map,
       looseN: textures.gravel.normalMap,
       mud: textures.muddy_tracks.map,
@@ -60,6 +63,7 @@ export function roadSurface(track, macro, clock) {
       value: [0, 0.24, 0.76, 0.28, 0.37, 0.08][track.id],
     };
     shader.uniforms.tailLamps = { value: lamps };
+    shader.uniforms.jetPower = { value: jets };
     shader.uniforms.civilLights = { value: traffic };
     shader.uniforms.civilCount = mat.userData.civilCount;
     shader.uniforms.lapMetres = { value: track.length };
@@ -77,6 +81,7 @@ export function roadSurface(track, macro, clock) {
       `
  uniform float climate,zone,sunTime,lapMetres,freshPaving;
  uniform vec4 tailLamps[8];
+ uniform float jetPower[8];
  uniform vec4 civilLights[4];
  uniform int civilCount;
  varying vec2 vWidth;
@@ -164,6 +169,17 @@ export function roadSurface(track, macro, clock) {
  tar=mix(tar,tar*vec3(1.52,1.19,.9)+vec3(.039,.022,.008),dust*dust);
  tar*=1.-.36*smoothstep(7.45,9.36,abs(x));
  tar=mix(tar,pebble*vec3(2.3,1.67,1.17),shoulder*smoothstep(.12,.85,field));
+ // The photographed aggregate follows the road. Change the lateral offset
+ // slowly and let tyre paths and patched areas interrupt the repeat.
+ vec2 wearUV=road*vec2(.151,.136)+vec2(.185*sin(s*.072),.021*x);
+ vec3 wearSample=texture2D(worn,wearUV).rgb;
+ float looseEdge=smoothstep(5.65,9.45,abs(x)+.86*field+.53*stones);
+ float scuff=clamp(.24+.46*looseEdge+.37*drainage-.27*polish-.29*repair,0.,.84);
+ if(zone!=3.){
+   vec3 aggregate=wearSample*vec3(.67,.94,1.23);
+   tar=mix(tar,aggregate*(.71+.86*pavement.r),scuff);
+   tar*=1.-.18*trackWeight*(1.-repair);
+ }
  // Packed clay, eroded gravel, tyre cuts and standing water have independent specular response.
  vec2 rutUV=vec2((x+.39*sin(.066*s))*.37,s*.227);
  vec3 bed=texture2D(earth,road*.18).rgb;
@@ -192,6 +208,8 @@ export function roadSurface(track, macro, clock) {
     frost=pack;
     soil=mix(soil,vec3(.43,.61,.76)*(.42+localSoil.b),.19);
     tar=mix(tar*vec3(.89,1.16,1.46),glaze,.18+.52*shoulder);
+    float slush=smoothstep(.32,.85,.25+.77*looseEdge+.44*drainage+.62*wearSample.g-.41*trackWeight);
+    tar=mix(tar,vec3(.78,.9,1.)*(.043+wearSample.g*1.22),.18+.73*slush);
     puddle=mix(.16,.89-.72*pack,dirt);
  }else if(zone==4.){
     soil=mix(clay*vec3(1.54,1.46,1.22),localSoil*.76,clamp(.085+.73*shoulderMix-.33*trackWeight,.04,.9))*(.62+field*.58-rut*.41);
@@ -229,7 +247,7 @@ export function roadSurface(track, macro, clock) {
         .replace(
           "#include <roughnessmap_fragment>",
           `
- float asphaltRough=clamp(.52+.31*pavement.g+.11*dust-.29*tarWear-.18*seal,.32,.92);
+ float asphaltRough=clamp(.49+.31*pavement.g+.11*dust-.29*tarWear-.18*seal+scuff*(.06+wearSample.g),.32,.92);
  float roughnessFactor=mix(asphaltRough,.94-.28*erosion,dirt);
  roughnessFactor=mix(roughnessFactor,.38+.16*grit,max(stripe,median));
  if(zone==3.)roughnessFactor=mix(.55,.23+.65*frost,dirt);
@@ -326,6 +344,14 @@ export function roadSurface(track, macro, clock) {
      float halo=exp(-2.22*abs(along)-3.45*abs(crossRoad));
      float glint=exp(-.67*abs(along)-6.1*abs(crossRoad+.052*(field-.5)))*puddle;
      outgoingLight+=vec3(1.,.039,.009)*light.w*(halo*.29+glint*(.42+field*.61));
+     float jet=jetPower[j];
+     if(jet>.05){
+       float dx=abs(laneX-light.x+light.z*gap)-.69;
+       float spread=abs(along-.63*jet);
+       float pool=exp(-spread*1.72-dx*dx*4.35);
+       float trail=exp(-.49*spread-6.6*abs(dx+.21*(field-.5)))*puddle;
+       outgoingLight+=vec3(.019,.37,1.18)*jet*(pool*.54+trail*1.7);
+     }
    }
  }
  #include <opaque_fragment>

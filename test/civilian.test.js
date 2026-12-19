@@ -6,7 +6,8 @@ import { civilianBody } from "../src/motorpool.js";
 import { trafficMix } from "../src/acoustics.js";
 import { contactPlane } from "../src/motion.js";
 
-test("18 unranked vehicles have half the equipped speed and a quarter of the HP", () => {
+test("Racers gain 50% base HP while all 18 traffic vehicles lose 30% of their previous HP", () => {
+  const base = [270, 373, 220, 186, 239, 251, 486, 294];
   const course = new Circuit(2);
   const seen = new Set();
   for (let kit = 0; kit < 8; kit++) {
@@ -15,6 +16,10 @@ test("18 unranked vehicles have half the equipped speed and a quarter of the HP"
       armor: "armor-1",
     });
     assert.equal(r.cars.length, 8);
+    assert.equal(r.player.maxHP, base[kit] * 1.5 + 25);
+    const stock = new Race(course, kit);
+    for (const car of stock.cars) assert.equal(car.hp, base[car.kit] * 1.5);
+    assert.equal(stock.traffic[0].hp, base[kit] * 0.25 * 0.7);
     assert.equal(r.order.length, 8);
     assert.equal(r.traffic.length, 18);
     assert.equal(new Set(r.traffic.map((c) => c.name)).size, 18);
@@ -25,7 +30,7 @@ test("18 unranked vehicles have half the equipped speed and a quarter of the HP"
       seen.add(c.spec);
       assert.equal(c.top * 2, r.player.top);
       assert.equal(c.hp, c.maxHP);
-      assert.equal(c.hp * 4, r.player.maxHP);
+      assert.equal(c.hp, (base[kit] + 25) * 0.25 * 0.7);
       assert.ok(Math.abs(r.gap(r.player, c)) > 100);
       assert.ok(c.v * c.dir > 0);
       assert.ok(c.x * c.dir > 0);
@@ -127,11 +132,13 @@ test("Head-on traffic damages racers and NPCs once, interrupts pursuit, and a wr
   const p = r.player,
     c = r.traffic[1];
   r.t = 7;
-  Object.assign(c, { s: 7, x: -2.6, v: -30 });
-  Object.assign(p, { s: 2.2, x: -2.6, v: 63 });
+  Object.assign(c, { s: 6.45, x: -2.6, v: -18 });
+  Object.assign(p, { s: 2.2, x: -2.6, v: 24 });
   assert.ok(avoidTraffic(r, p, -2.6) > -1);
   stepTraffic(r, 0.01);
-  assert.ok(r.touched && p.hp < p.maxHP && c.hp < c.maxHP && p.v < 63);
+  assert.ok(
+    r.touched && p.hp < p.maxHP && c.hp > 0 && c.hp < c.maxHP && p.v < 24,
+  );
   const hp = p.hp;
   stepTraffic(r, 0.01);
   assert.equal(p.hp, hp);
@@ -197,5 +204,6 @@ test("All civilian meshes have finite indexed geometry, separate fine detail, ty
     geo.dispose();
   }
   assert.ok(bytes < 24 * 1024 * 1024, `Fleet geometry uses ${bytes} bytes`);
+  assert.ok(distant / 3 < 90000, `Distant fleet uses ${distant / 3} triangles`);
   assert.ok(distant < near * 0.35);
 });

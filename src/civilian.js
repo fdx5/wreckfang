@@ -70,7 +70,7 @@ function visibility(track, s) {
   );
 }
 
-export function createTraffic(race) {
+export function createTraffic(race, unreinforcedHP) {
   const { track, player } = race;
   const seed = race.random();
   const offset = Math.floor(seed * fleet.length);
@@ -84,7 +84,7 @@ export function createTraffic(race) {
         (i + 0.5 + 0.29 * Math.sin(i * 83 + track.id + seed * 6.28))) /
         trafficCount;
     const top = player.top * 0.5,
-      maxHP = player.maxHP * 0.25;
+      maxHP = unreinforcedHP * 0.175;
     const cruise = top * (outer ? 0.67 : 0.89);
     const alpha = visibility(track, s);
     const c = {

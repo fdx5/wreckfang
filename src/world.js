@@ -177,7 +177,11 @@ export class World {
           contactShade=max(contactShade,exp(-dot(gap,gap)));
         }
         diffuseColor.rgb=vec3(.002,.0026,.004);
-        diffuseColor.a=max(.84*diffuseColor.a,contactShade*.97);
+        // The belly pan shades the space between the axles, including the
+        // gap under the diffuser where the track used to show through.
+        vec2 shellGap=max(abs(local)-vec2(.78,1.86),vec2(0.));
+        float underbody=exp(-dot(shellGap*vec2(3.9,2.55),shellGap*vec2(3.9,2.55)));
+        diffuseColor.a=max(max(.91*diffuseColor.a,underbody*.83),contactShade*.985);
       `,
         );
     };
@@ -334,6 +338,7 @@ export class World {
     this.pull = 0;
     this.lastV = 0;
     this.rush = 0;
+    this.ignition = 0;
     this.effectsTime = 0;
     this.light = new T.PointLight(0xff6a10, 0, 18, 1.65);
     this.scene.add(this.light);
@@ -355,6 +360,7 @@ export class World {
     this.ordnance.event(name, e);
     const g = this.race,
       c = e.c;
+    if (name === "boost" && c === g.player) this.ignition = 1;
     if (name === "impact" && (e.rocket || e.kind === "shell")) {
       const distance = e.p.distanceTo(g.pos(g.player));
       if (distance < 53)
@@ -826,6 +832,8 @@ export class World {
     this.lastV = p.v;
     this.pull += (thrust - this.pull) * clamp(dt * 6);
     this.rush += (speed * speed - this.rush) * clamp(dt * 4.5);
+    this.ignition *= Math.exp(-dt * 5.3);
+    const burst = shake && !look && p.turbo ? this.ignition * p.thrust : 0;
     const damp = Math.exp(-dt * 34),
       force = this.kickRate + 34 * this.kickback;
     this.kickback = (this.kickback + dt * force) * damp;
@@ -851,6 +859,7 @@ export class World {
       1.18 * this.rush +
       0.38 * this.pull +
       p.thrust * 0.25 +
+      burst * 0.94 +
       intro * 7 +
       clamp(1.32 - camera.aspect) * 4;
     const head =
@@ -874,8 +883,11 @@ export class World {
       ),
       head,
     );
+    // Let the driver see a little further around the bend while turning in.
+    const preview =
+      !look && !p.flight && !p.inLoop ? clamp(p.steer * f.k * 84) * speed : 0;
     const target = track.point(
-      p.s + back * (11 + 5 * speed),
+      p.s + back * (11 + 5 * speed + 3.7 * preview),
       p.x * 0.965 + p.side * 0.044 - arc * 0.33,
       0.39 - 0.21 * speed,
     );
@@ -942,7 +954,8 @@ export class World {
       51 +
       19.5 * this.rush +
       3.4 * this.pull +
-      p.thrust * 11 +
+      p.thrust * 10 +
+      burst * 8 +
       max(0, 1 - camera.aspect) * 18;
     camera.fov +=
       (T.MathUtils.lerp(chaseFov, 40 + max(0, 1 - camera.aspect) * 40, slide) -
@@ -1047,7 +1060,7 @@ export class World {
     this.post(
       this.scene,
       camera,
-      (this.rush * 1.48 + p.thrust * 0.39) * (1 - slide * 0.84),
+      (this.rush * 1.48 + p.thrust * 0.52 + burst * 0.91) * (1 - slide * 0.84),
       p.damage * 3.1 * p.hitForce,
       this.gl.shadowMap.enabled,
       this.sunVector,
@@ -1065,6 +1078,7 @@ export class World {
     return [(v.x + 1) * 0.5 * this.w, (1 - v.y) * 0.5 * this.h, v.z];
   }
   effects(dt, look) {
+    this.effectsTime += dt;
     const c = this.ctx,
       w = this.w,
       h = this.h,
@@ -1184,20 +1198,34 @@ export class World {
       c.globalAlpha = 1;
     }
     this.fx = this.fx.filter((f) => f.age < f.duration);
-    if (p.turbo || p.v > 56) {
-      c.strokeStyle = p.turbo ? "#fff3ce48" : "#fff3ce20";
-      c.lineWidth = 2;
-      for (let i = 0; i < (p.turbo ? 37 : 16); i++) {
-        let angle = i * 2.45,
-          t = 0.39 + ((i * 0.215 + g.t * 2) % 1) * 0.31;
+    if (!p.dead && !p.finish && (p.thrust > 0.04 || p.v > 56)) {
+      // Streaks originate outside the driving line. Fade at both ends of
+      // their travel so a new streak never flashes across a corner marker.
+      const power = p.thrust;
+      const cx = 0.5 + (look ? 0 : this.corner * 0.046);
+      c.save();
+      c.globalCompositeOperation = "lighter";
+      c.lineWidth = max(1, h * 0.00125);
+      c.strokeStyle = power > 0.1 ? "#85dfff" : "#fff3ce";
+      for (let i = 0; i < 40; i++) {
+        const angle = i * 2.39996;
+        const dx = cos(angle),
+          dy = sin(angle);
+        const t =
+          (i * 0.61803 + this.effectsTime * (1.42 + 0.13 * (i % 5))) % 1;
+        const r = (0.33 + t * 0.22) / max(abs(dx), abs(dy));
+        const tip = r + (0.026 + 0.092 * power) * (0.66 + 0.15 * (i % 4));
+        c.globalAlpha =
+          sin(t * Math.PI) *
+          (0.043 * clamp((p.v - 56) / 22) +
+            0.17 * power +
+            0.16 * power * this.ignition);
         c.beginPath();
-        c.moveTo(w * (0.5 + cos(angle) * t), h * (0.45 + sin(angle) * t));
-        c.lineTo(
-          w * (0.5 + cos(angle) * t * 1.35),
-          h * (0.45 + sin(angle) * t * 1.35),
-        );
+        c.moveTo(w * (cx + dx * r), h * (0.45 + dy * r));
+        c.lineTo(w * (cx + dx * tip), h * (0.45 + dy * tip));
         c.stroke();
       }
+      c.restore();
     }
   }
 }

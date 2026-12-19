@@ -188,7 +188,7 @@ test("Catalog entries, paints and fitted parts carry into the player vehicle onl
 });
 for (const [special, count, seconds, mult, barrels] of [
   ["avenger", 325, 5, 3, 1],
-  ["swarm", 4, 0, 4, 4],
+  ["swarm", 12, 1, 4, 4],
   ["prism", 140, 7, 3, 2],
 ]) {
   test(
@@ -234,6 +234,41 @@ for (const [special, count, seconds, mult, barrels] of [
     },
   );
 }
+test("The regular launcher still fires one rocket with an independent 5.5 second cooldown", () => {
+  const g = new Race(course, 0, undefined, undefined, 3, { special: "swarm" });
+  const c = g.player;
+  g.t = 1;
+  g.switchWeapon(c);
+  assert.ok(g.fire(c, course.at(c.s).f, true));
+  assert.equal(g.bullets.length, 1);
+  assert.equal(g.bullets[0].weapon.power, 56);
+  assert.equal(c.rocket, 5.5);
+  assert.equal(c.special.cool, 0);
+  assert.ok(c.special.selected);
+  assert.equal(g.fire(c, course.at(c.s).f, true), false);
+});
+test("Missiles reacquire live targets every four rounds and stop when jammed", () => {
+  for (const fps of [30, 60, 120]) {
+    const g = new Race(course, 0, undefined, undefined, 3, {
+      special: "swarm",
+    });
+    const c = g.player;
+    g.t = 2;
+    g.switchWeapon(c);
+    assert.ok(g.fire(c, course.at(c.s).f));
+    const previous = g.bullets[0].target;
+    previous.dead = 1;
+    for (let i = 1; i <= fps / 3; i++) advanceSpecial(g, c, 1 / fps);
+    assert.equal(g.bullets.length, 8);
+    assert.ok(
+      g.bullets.slice(4).every((b) => b.target && b.target !== previous),
+    );
+    c.jam = 1;
+    advanceSpecial(g, c, 1);
+    assert.equal(g.bullets.length, 8);
+    assert.equal(c.special.cool, 30);
+  }
+});
 test("Legacy grants are applied once, session ownership is respected and purchases are atomic", async (t) => {
   const db = await openStore({ url: "file::memory:" });
   t.after(() => db.close());

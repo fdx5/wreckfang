@@ -7,7 +7,7 @@ import { texture } from "./car.js";
 import { fleet as catalog } from "./civilian.js";
 
 export function civilianBody(spec) {
-  const b = builder();
+  const b = builder(spec);
   const radius = spec.heavy ? commercial(b, spec) : passenger(b, spec);
   const geo = b.geometry();
   geo.setAttribute("skin", geo.attributes.position);
@@ -75,8 +75,10 @@ function enamel(map, probe, state, spec) {
       `
       varying float kind;
       varying vec3 cabinRay;
+      varying vec3 panelCurve;
       attribute float surfaceKind;
       attribute vec3 axle;
+      uniform vec4 cabin;
       uniform vec4 dynamic;
       vec3 animatePart(vec3 v,float point){
         if(axle.x<.5)return v;
@@ -105,6 +107,7 @@ function enamel(map, probe, state, spec) {
           `
       #include <begin_vertex>
       kind=surfaceKind;
+      panelCurve=normalMatrix*vec3(position.x*.12,(position.y/cabin.y-.51)*.16,position.z*.044);
       cabinRay=position-(cameraPosition-modelMatrix[3].xyz)*mat3(modelMatrix);
       transformed=animatePart(transformed,1.);
     `,
@@ -113,6 +116,7 @@ function enamel(map, probe, state, spec) {
       `
       varying float kind;
       varying vec3 cabinRay;
+      varying vec3 panelCurve;
       uniform vec4 cabin;
       uniform vec4 dynamic;
       uniform samplerCube localMap;
@@ -130,7 +134,7 @@ function enamel(map, probe, state, spec) {
         .replace(
           "#include <roughnessmap_fragment>",
           `
-      float roughnessFactor=coated?.232:pane?.067:alloy?.28:kind<1.5?.52:.79;
+      float roughnessFactor=coated?.204:pane?.058:alloy?.25:kind<1.5?.52:.79;
     `,
         )
         .replace(
@@ -151,27 +155,40 @@ function enamel(map, probe, state, spec) {
           `
       if(pane||coated){
         vec3 eye=normalize(vViewPosition);
-        vec3 ray=inverseTransformDirection(reflect(-eye,normal),viewMatrix);
+        // A slight crown on stamped panels keeps a long highlight from
+        // snapping across an entire flat door when the car passes.
+        vec3 polish=coated?normalize(normal+panelCurve):normal;
+        vec3 ray=inverseTransformDirection(reflect(-eye,polish),viewMatrix);
         float edge=pow(1.-min(1.,abs(dot(eye,normal))),3.);
         vec3 env=min(textureLod(localMap,ray,pane?.26:.65).rgb,vec3(4.));
-        float reflectance=pane?.32+.55*edge:.085+.61*edge;
+        float reflectance=pane?.37+.52*edge:.125+.68*edge;
         outgoingLight=mix(outgoingLight,env*vec3(.88,.94,1.),reflectance*localMix);
         if(pane){
           float laminate=smoothstep(.04,.35,abs(dot(normal,eye)));
           outgoingLight*=mix(vec3(.83,.89,.98),vec3(.51,.68,.76),laminate);
-          // Interior depth on tinted windshields. Project onto the seats,
-          // dashboard and opposite windows in chassis coordinates.
+          // The glass charts cover a single atlas cell. Black ceramic edging,
+          // a sun strip and a recessed parcel shelf follow each pane.
+          vec2 paneUV=vec2(vMapUv.x*4.,(1.-vMapUv.y)*9.);
+          vec2 border=min(paneUV,1.-paneUV);
+          float frame=smoothstep(.008,.04,min(border.x*1.82,border.y));
+          float skyBand=smoothstep(.72,1.,paneUV.y);
           vec3 rayIn=normalize(cabinRay);
-          vec3 seat=panel+rayIn*mix(.64,1.04,cabin.w);
+          vec3 seat=panel+rayIn*mix(.46,.84,cabin.w);
           float h=seat.y/cabin.y;
-          float headrest=length(vec2(abs(seat.x)/cabin.x-.51,h-.785)*vec2(4.6,11.));
-          float backrest=max(abs(abs(seat.x)/cabin.x-.5)*3.,(h-.54)*6.1);
-          float chair=1.-smoothstep(.91,1.05,min(headrest,backrest));
-          float tint=1.-smoothstep(.18,.49,abs(rayIn.y));
-          float dash=smoothstep(.56,.73,h);
-          float viewThrough=dash*(1.-chair)*tint;
-          outgoingLight=outgoingLight*(.62+.38*edge)+vec3(.095,.149,.17)*viewThrough*(1.-edge);
-          outgoingLight+=vec3(.024,.029,.035)*exp(-abs(h-.627)*74.);
+          float dx=abs(abs(seat.x)/cabin.x-.48);
+          vec2 pad=vec2(dx,abs(h-.756)*1.66)-vec2(.096,.042);
+          float head=length(max(pad,0.))-.052;
+          float back=max(dx-.235+.28*max(0.,h-.54),h-.695);
+          float posts=max(abs(dx-.067)-.01,h-.748);
+          float seatMask=1.-smoothstep(-.012,.014,min(head,min(back,posts)));
+          float cab=1.-smoothstep(.22,.68,abs(rayIn.y));
+          float inside=smoothstep(.55,.74,h)*(1.-seatMask)*cab;
+          float shelf=1.-smoothstep(.04,.23,paneUV.y);
+          vec3 interior=vec3(.008,.012,.016)+vec3(.042,.056,.061)*inside;
+          interior*=1.-.68*shelf;
+          vec3 tinted=outgoingLight*(.51+.32*edge)+interior;
+          tinted*=mix(vec3(1.),vec3(.46,.63,.72),skyBand);
+          outgoingLight=mix(vec3(.009,.012,.015)+outgoingLight*.26,tinted,frame);
         }
       }
       if(kind>4.5&&kind<7.5)outgoingLight+=diffuseColor.rgb*dynamic.z*(kind<5.5?5.:kind<6.5?dynamic.w:1.02);

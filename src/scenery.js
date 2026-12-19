@@ -110,10 +110,7 @@ export function terrainBatch(track) {
     m.color.multiplyScalar(track.id === 2 ? 0.83 : 1.12);
     m.onBeforeCompile = (shader) => {
       shader.uniforms.cliffMap = {
-        value:
-          track.id === 3 && textures.local
-            ? textures.local.map
-            : (textures.vault || textures.rocks_ground_05).map,
+        value: (textures.vault || textures.rocks_ground_05).map,
       };
       shader.uniforms.forestRock = {
         value: track.id === 2 || track.id === 4 ? 1 : 0,
@@ -140,28 +137,38 @@ export function terrainBatch(track) {
          vec2 p=vec2(rockCoord.x*.25+rockCoord.z*.19,h*.33);
          vec3 weights=pow(abs(inverseTransformDirection(normalize(vNormal),viewMatrix)),vec3(4.));
          weights/=max(.001,weights.x+weights.y+weights.z);
-         vec3 noise=texture2D(cliffMap,vec2(rockCoord.z*.26,h*.31)).rgb*weights.x+
-         texture2D(cliffMap,rockCoord.xz*.24).rgb*weights.y+
-         texture2D(cliffMap,vec2(rockCoord.x*.26,h*.31)).rgb*weights.z;
-         if(polarRock>.5)noise*=.52;
+         vec3 chart=vec3(rockCoord.x,h,rockCoord.z)*mix(.198,.112,strata);
+         vec3 noise=texture2D(cliffMap,chart.zy).rgb*weights.x+
+         texture2D(cliffMap,chart.xz).rgb*weights.y+
+         texture2D(cliffMap,chart.xy).rgb*weights.z;
          float ridge=smoothstep(.65,1.,sin(h*4.+sin(h*1.6)+noise.g*2.));
-         float grain=texture2D(cliffMap,p*2.31).r*(polarRock>.5?.52:1.);
+         float grain=texture2D(cliffMap,p*2.31).g;
          // Warp strata across adjacent scans instead of painting parallel lines on each rock.
          vec2 flow=rockCoord.xz*.034+vec2(h*.006,-h*.003);
          vec3 fractured=texture2D(cliffMap,flow+noise.rg*.094).rgb;
          float bed=h+sin(dot(rockCoord.xz,vec2(.32,.175)))+1.15*fractured.g+noise.r*.6;
          float sediment=texture2D(cliffMap,vec2(p.x*.17,bed*.119)).g;
          float layer=.78+.39*smoothstep(.026,.29,sediment+grain*.26);
+         // Keep bedding continuous between neighbouring rock scans. Use
+         // the same mineral samples to recess the fine seams below.
+         float strataY=bed*1.36+.51*sediment+.086*grain;
+         float gritWidth=min(.49,fwidth(strataY));
+         float fissure=(1.-smoothstep(.013,.088+gritWidth,abs(fract(strataY)-.5)))*
+            (1.-smoothstep(.17,.47,gritWidth))*smoothstep(.046,.28,fractured.g+.51*grain);
          float cavities=smoothstep(.016,.31,noise.g*.83+fractured.r*.49);
          diffuseColor.rgb*=mix(vec3(.43,.46,.55),vec3(1.26,1.17,1.12),cavities);
          if(forestRock>.5){
             float slope=inverseTransformDirection(normalize(vNormal),viewMatrix).y;
             float moss=smoothstep(.39,.93,.67*slope+noise.g+fractured.r*1.55+.34*grain);
-            diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.033,.077,.024)*(.64+.83*cavities+1.9*grain),moss);
+            diffuseColor.rgb=mix(diffuseColor.rgb,noise*vec3(.37,.56,.26),.23+.58*moss);
          }
          diffuseColor.rgb*=mix(vec3(1.),vec3(layer,layer*.89,layer*.84),strata);
+         if(strata>.9){
+            float iron=smoothstep(.07,.32,sediment+.44*fractured.r);
+            diffuseColor.rgb=mix(diffuseColor.rgb,noise*vec3(1.,.72,.57),.49)*(.69+.52*iron)*(1.-.19*fissure);
+         }
          diffuseColor.rgb*=.62+.33*smoothstep(.06,1.58,bankHeight);
-         diffuseColor.rgb*=clamp(.54+1.39*noise.r+.49*grain-.16*ridge,.42,1.92);
+         diffuseColor.rgb*=clamp(.57+1.55*noise.g+.48*grain-.08*ridge,.45,1.46);
          if(polarRock>0.){
            float ledge=inverseTransformDirection(normalize(vNormal),viewMatrix).y;
            float cap=smoothstep(.26,.69,ledge+grain*.58+ridge*.08);
@@ -175,7 +182,10 @@ export function terrainBatch(track) {
            float blue=exp(-2.7*crack)*(.3+.7*ridge);
            ice=mix(ice,vec3(.016,.126,.212),blue*.47);
            ice+=vec3(.09,.19,.24)*seam;
-           float snow=smoothstep(.12,.59,ledge+noise.g*.89+grain*.42-.16*blue);
+           float snow=smoothstep(.24,.72,ledge+noise.g*.71+grain*.32-.16*blue);
+           float ribbon=smoothstep(.2,.45,fractured.g+.22*noise.b+.04*sin(strataY));
+           ice*=mix(vec3(.45,.69,.82),vec3(1.06,1.16,1.17),ribbon);
+           ice+=vec3(.12,.19,.22)*fissure;
            diffuseColor.rgb=mix(ice,vec3(.61,.83,.95),max(cap,snow))*(.57+.52*grain+.28*noise.g-.079*ridge);
            float moraine=smoothstep(.22,.61,fractured.g+noise.r*.45+grain*.41-.52*ledge);
            diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.09,.132,.171)*(.53+1.9*noise.r),moraine*.78);
@@ -191,9 +201,13 @@ export function terrainBatch(track) {
         vec3 sx=dFdx(-vViewPosition), sy=dFdy(-vViewPosition);
         vec3 ax=cross(sy,normal), ay=cross(normal,sx);
         float det=dot(sx,ax);
-        float fineHeight=(grain*.021+noise.g*.045+fractured.r*.074)*(1.-smoothstep(20.,77.,length(vViewPosition)));
+        float fineHeight=(grain*.021+noise.g*.045+fractured.r*.074-.016*strata*fissure)*(1.-smoothstep(20.,77.,length(vViewPosition)));
         vec3 gradient=dFdx(fineHeight)*ax+dFdy(fineHeight)*ay;
         normal=normalize(normal-sign(det)*gradient/max(1e-5,abs(det)));
+        if(polarRock>.5){
+          float drift=smoothstep(.17,.72,inverseTransformDirection(normal,viewMatrix).y+grain*.3);
+          roughnessFactor=mix(.41+.18*noise.r,.85,drift);
+        }
       `,
       );
     };

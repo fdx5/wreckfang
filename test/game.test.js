@@ -234,7 +234,7 @@ test("Armour absorbs sustained fire, broken panels expose only their own hit are
   const { p, target, r, events } = grid();
   assert.deepEqual(
     r.cars.slice(0, 3).map((c) => c.hp),
-    [270, 373, 220],
+    [405, 559.5, 330],
   );
   r.t = 2;
   const hit = (part) => r.hit(target, 6, part, p, r.pos(target));
@@ -242,16 +242,16 @@ test("Armour absorbs sustained fire, broken panels expose only their own hit are
   assert.deepEqual(target.parts, []);
   hit("rear");
   assert.deepEqual(target.parts, ["rear"]);
-  assert.equal(target.hp, 343);
+  assert.equal(target.hp, 529.5);
   hit("rear");
-  assert.equal(target.hp, 335);
+  assert.equal(target.hp, 521.5);
   hit("front");
-  assert.equal(target.hp, 329);
+  assert.equal(target.hp, 515.5);
   assert.equal(events.filter(([k, e]) => k === "hit" && e.breach).length, 1);
   assert.equal(events.filter(([k]) => k === "shed").length, 1);
   target.shield = 12;
   hit("rear");
-  assert.equal(target.hp, 329);
+  assert.equal(target.hp, 515.5);
   assert.equal(target.shield, 6);
 });
 test("Unique grids and independent default loadouts for every selection", () => {

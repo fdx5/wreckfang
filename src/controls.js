@@ -122,7 +122,7 @@ export class TouchDrive {
     let steer = raw;
     if (opts.buttons && dir && !input.drift) {
       const ramp =
-        dir * c.side < -1 ? 1 : Math.min(1, (this.duration * gain) / 0.32);
+        dir * c.side < -1 ? 1 : Math.min(1, (this.duration * gain) / 0.275);
       steer *= 1 - (1 - 0.46 * gain) * (1 - ramp) ** 2;
     }
     const assisted = opts.assist && !input.drift && !c.dead && game.t >= 0;

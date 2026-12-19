@@ -16,7 +16,7 @@ function unit(key, build) {
   if (!parts.has(key)) parts.set(key, build());
   return parts.get(key);
 }
-export function builder() {
+export function builder(spec) {
   const positions = [],
     normals = [],
     colors = [],
@@ -32,7 +32,28 @@ export function builder() {
     p = new T.Vector3(),
     n = new T.Vector3();
   const detail = (yes = true) => (indices = yes ? fine : solid);
+  const curved = spec && !spec.heavy;
+  const overhang = curved ? spec.length * 0.5 : 0;
+  const sweep = curved
+    ? (spec.height < 1.36 ? 0.174 : spec.height < 1.61 ? 0.143 : 0.087) /
+      (spec.width * 0.5) ** 2
+    : 0;
   function vertex(x, y, z, nx, ny, nz, kind, u = 0, v = 0) {
+    // Carry the lamp lenses, chrome and bumper around the same corner.
+    // Apply the inverse transpose of the bend to the shading normals.
+    if (curved && !pivot[0] && Math.abs(z) > overhang - 0.48) {
+      const t = Math.min(1, (Math.abs(z) - overhang + 0.48) / 0.48);
+      const side = Math.sign(z);
+      const amplitude = sweep * (side > 0 ? 0.66 : 1);
+      const bend = amplitude * t * t * (3 - 2 * t);
+      z -= side * bend * x * x;
+      nz /= 1 - (6 / 0.48) * amplitude * t * (1 - t) * x * x;
+      nx += side * 2 * bend * x * nz;
+      const inv = 1 / (Math.hypot(nx, ny, nz) || 1);
+      nx *= inv;
+      ny *= inv;
+      nz *= inv;
+    }
     positions.push(x, y, z);
     normals.push(
       Math.round(nx * 32767),
@@ -75,7 +96,19 @@ export function builder() {
         p.applyQuaternion(q);
         n.applyQuaternion(q);
       }
-      vertex(p.x + x, p.y + y, p.z + z, n.x, n.y, n.z, kind);
+      // The bus and truck windows use box faces instead of grid patches.
+      // Keep their local window coordinates for the frit and sun strip too.
+      vertex(
+        p.x + x,
+        p.y + y,
+        p.z + z,
+        n.x,
+        n.y,
+        n.z,
+        kind,
+        kind === 2 ? a.uv.getX(i) / 4 : 0,
+        kind === 2 ? 1 - a.uv.getY(i) / 9 : 0,
+      );
     }
     for (const i of g.index.array) indices.push(start + i);
     if (indices === fine) return;
@@ -167,7 +200,7 @@ export function builder() {
     );
   }
   // A grid of connected sections, with continuous normals along the body.
-  function grid(col, rows, kind = 0, decal = 0) {
+  function grid(col, rows, kind = 0, decal = 0, farStride = 1) {
     const width = rows[0].length,
       base = positions.length / 3;
     const a = new T.Vector3(),
@@ -197,8 +230,21 @@ export function builder() {
         if (i && j) {
           const k = base + j * width + i;
           indices.push(k - width - 1, k - width, k, k, k - 1, k - width - 1);
-          if (indices === solid)
-            distant.push(k - width - 1, k - width, k, k, k - 1, k - width - 1);
+          // Keep the end rings of each grid so adjacent panels still meet.
+          if (
+            indices === solid &&
+            (j % farStride === 0 || j === rows.length - 1)
+          ) {
+            const rowOffset = (j % farStride || farStride) * width;
+            distant.push(
+              k - rowOffset - 1,
+              k - rowOffset,
+              k,
+              k,
+              k - 1,
+              k - rowOffset - 1,
+            );
+          }
         }
       }
     }
