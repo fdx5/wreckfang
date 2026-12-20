@@ -24,7 +24,7 @@ export function region(scene, track, sun, horizon) {
   if (ice || sea) {
     clock.coastline = { value: null };
     const water = new T.Mesh(
-      new T.PlaneGeometry(2200, 2200, 64, 64),
+      new T.PlaneGeometry(2200, 2200, ice ? 1 : 64, ice ? 1 : 64),
       new T.ShaderMaterial({
         uniforms: {
           t: clock,
@@ -49,6 +49,7 @@ export function region(scene, track, sun, horizon) {
         float wave=sin(.59*q.x+.37*q.y+t*1.73+1.46*swell+4.*n.x);
         float chop=cos(.39*q.x-1.25*q.y-t*2.04+3.7*n.y+wave);
         vec3 normal=normalize(vec3(n.x*.24+.058*wave+.033*swell,1.,n.y*.26+.039*chop+.041*swell));
+        normal=normalize(mix(normal,vec3(n.x*.095,1.,n.y*.085),polar));
         vec3 ray=reflect(-eye,normal);
         float cosine=max(0.,dot(ray,sunDir));
         float glint=.16*pow(cosine,58.)+1.7*pow(cosine,670.);
@@ -69,6 +70,13 @@ export function region(scene, track, sun, horizon) {
         float foam=smoothstep(1.97,2.41,wave+.73*chop+swell*.63+n.x*1.81);
         float wash=smoothstep(-6.,-2.6,bed+.64*wave)*(1.-smoothstep(-1.8,.8,bed));
         foam=max(foam,wash*smoothstep(.21,.8,caustic+.3*chop+.21*wave));
+        // Narrow breaking fronts follow the edge of the reef, rather than
+        // the camera. Wind tears the retreating foam into smaller streaks.
+        float breaker=1.-smoothstep(.09,.44,abs(sin(bed*.84-.97*t+1.7*caustic+.8*wave)));
+        float shelf=smoothstep(-9.,-3.,bed)*(1.-smoothstep(-2.1,1.4,bed));
+        float lace=smoothstep(-.19,.56,n.y+caustic*.53+.38*chop);
+        foam=max(foam,shelf*breaker*(.31+.69*lace)*(1.-polar));
+        color*=mix(vec3(1.),vec3(.45,.84,.91),.69*shelf*(1.-polar));
         color=mix(color,vec3(.8,.91,.98),foam*(1.-far)*.89);
         vec3 sky=vec3(.53,.79,.91);
         if(useSky){
@@ -491,20 +499,27 @@ export function cavern(i, p, quad, rock, glow, slab, rocks, concrete) {
 // and spacing. Caps accumulate on upward facing ledges in the material.
 export function glacier(i, side, rocks) {
   const n = i + side * 171;
-  if (i % 8 === 0 && sin(n * 0.017) > (textures.range ? 0.19 : -0.49)) {
-    const w = 1.58 + 1.38 * noise(n + 12);
+  // Broad shelves run with the valley, spurs sit at oblique angles.
+  // Expose the far skyline in the saddles between the two ice flows.
+  const flow =
+    0.59 * sin(n * 0.019) + 0.31 * cos(n * 0.049) + 0.17 * sin(n * 0.083);
+  if (i % 13 === 0 && flow > (textures.range ? -0.32 : -0.49)) {
+    const shelf = noise(n) > 0.54;
+    const rise = Math.max(0.04, flow + 0.13);
+    const width = 1.16 + 1.12 * noise(n + 12);
+    const setback = (shelf ? 22 : 18) + width * 1.6 + 5.4 * noise(n - 9);
     rocks.add(
-      noise(n) > 0.61 ? "bluff" : "crag",
+      shelf ? "bluff" : "crag",
       i,
-      side * (14.4 + w * 2.8),
-      -5.2,
-      -side * 1.58 + 0.51 * (noise(n + 4) - 0.5),
-      w,
-      (2.4 + 2.67 * noise(n * 21)) * (textures.range ? 0.65 : 1),
-      w,
+      side * setback,
+      -5.6,
+      -side * 1.57 + (shelf ? 0.33 : 0.81) * (noise(n + 4) - 0.5),
+      shelf ? 1.47 + noise(n + 23) * 0.76 : width,
+      (9.1 + rise * 12.8 + 5.2 * noise(n + 13)) / (shelf ? 7.18 : 4.96),
+      width,
     );
   }
-  if (noise(n * 4.64) < 0.178)
+  if (noise(n * 4.64) < 0.119)
     rocks.add(
       "granite",
       i,
@@ -512,7 +527,7 @@ export function glacier(i, side, rocks) {
       -1.33,
       6 * noise(n + 4),
       0.68 + 1.26 * noise(n + 42),
-      0.79 + 3.01 * noise(n + 10),
+      0.78 + (1.69 + 0.85 * flow) * noise(n + 10),
       0.91 + 1.14 * noise(n + 2),
     );
 }
@@ -559,7 +574,8 @@ export function coast(i, side, p, quad, mat, fronds) {
   // Curved palm trunks and folded fronds. Keep the seaward side open.
   const n = i + side * 361;
   if (noise(n * 17) < (side > 0 ? 0.075 : 0.033)) {
-    const h = 6.8 + noise(n + 3) * 5.2,
+    const h = 5.2 + noise(n + 3) * 6.3 + 1.3 * sin(i * 0.084),
+      spread = 0.76 + noise(n + 19) * 0.39,
       x = side * (12.2 + noise(n) * 3.7);
     const lean = 2.9 * (noise(n + 7) - 0.5),
       sway = side * (noise(n + 11) * 2.6 - 0.86);
@@ -586,16 +602,17 @@ export function coast(i, side, p, quad, mat, fronds) {
     }
     const crown = p(axis(1), offset(1), h - 1);
     for (let j = 0; j < 21; j++) {
-      const a = j * 2.4 + n;
+      const a = j * 2.4 + n + 0.41 * noise(j + n);
       const age = j / 20;
-      const len = (2.6 + 1.9 * noise(n + j)) * (0.43 + 0.71 * sin(age * 2.75));
+      const len =
+        spread * (2.6 + 1.9 * noise(n + j)) * (0.43 + 0.71 * sin(age * 2.75));
       const lift = 5.35 - 4.89 * age + 0.8 * (noise(n + j * 9) - 0.5);
       const tip = (t, b) =>
         crown
           .clone()
           .add(
             new T.Vector3(
-              len * t * cos(a) - b * sin(a),
+              len * t * cos(a) - b * sin(a) + 0.51 * t * t,
               t * lift -
                 (2.75 + age * 0.86) * t * t -
                 abs(b) * (0.68 + 0.21 * sin(a)),

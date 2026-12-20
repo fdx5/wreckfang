@@ -105,9 +105,16 @@ function tabletRoad(track, macro, traces, mask) {
  vec3 asphalt=texture2D(map,vNormalMapUv).rgb;
  vec3 chips=texture2D(map,road*.52).rgb;
  vec3 earthColor=texture2D(earth,road*.18).rgb;
- float rubber=1.-smoothstep(.06,.56,abs(abs(x-pavingData.y+.54*sin(.039*s))-1.01));
+ float groove=abs(abs(x-pavingData.y+.67*sin(.038*s)+.19*sin(.109*s))-1.01);
+ float rubber=1.-smoothstep(.06,.56,groove);
+ float ridge=1.-smoothstep(.08,.38,abs(groove-.47));
  float dirt=smoothstep(.24,.82,pavingData.x+.44*(grain-.14));
  float shoulder=smoothstep(6.4,9.34,abs(x)+grain*1.8);
+ // The long wave follows runoff. A second scale exposes aggregate between
+ // paired tyre grooves without adding a second surface or a decal pass.
+ float mottling=smoothstep(.074,.26,drainage+.31*grain+.14*chips.g);
+ float grit=smoothstep(.043,.29,chips.g*.79+grain*.61);
+ float polish=smoothstep(.072,.25,drainage+.49*grain)*rubber;
  float wet=climate*clamp(.16+.93*smoothstep(.065,.24,drainage+.21*grain)-.12*rubber,0.,1.);
  float seam=abs(mod(s+.07*sin(x*2.)+grain*.41,17.)-8.5);
  float closeDetail=1.-smoothstep(.042,.22,fwidth(s));
@@ -122,13 +129,31 @@ function tabletRoad(track, macro, traces, mask) {
  median*=1.-.41*aggregateEdge;
  asphalt*=1.-.36*shoulder*aggregateEdge;
  vec3 soil=earthColor*vec3(1.56,1.12,.83);
+ vec3 gravel=texture2D(earth,vec2(.38*x+.12*s,.38*s-.12*x)).rgb;
+ float sediment=smoothstep(.12,.47,earthColor.g+.47*gravel.g+.29*grain);
+ asphalt*=.89+.23*mottling+.097*grit*closeDetail-.12*polish;
+ asphalt=mix(asphalt,gravel*vec3(.93,.84,.72),.33*shoulder*sediment);
+ float gravelBed=clamp(.29+shoulder*.36+.31*ridge+.21*mottling-.34*rubber,0.,1.);
+ soil=mix(soil,gravel*vec3(1.52,1.21,.98),gravelBed);
+ soil*=.67+.46*mottling+.37*grit*closeDetail+.24*ridge-.17*polish;
  #if TRACK_ID == 3
- soil=vec3(.46,.57,.71)*(.62+grain+earthColor.g);
+ soil=vec3(.51,.61,.72)*(.68+grain+earthColor.g*.61+gravel.r*.48);
+ float hardpack=clamp(.52*rubber+.34*mottling+.36*grit-.22*ridge-.45*shoulder,0.,1.);
+ soil=mix(soil,vec3(.114,.21,.312)*(.67+gravel.g+grain),hardpack*.73);
+ wet=max(wet,dirt*hardpack*.72);
  asphalt=mix(asphalt,soil,.32);
  #elif TRACK_ID == 2 || TRACK_ID == 4
  asphalt*=vec3(.58,.69,.79);
+ soil*=mix(vec3(.58,.49,.44),vec3(.95,.91,.83),sediment);
+ #if TRACK_ID == 2
+ wet=max(wet,.89*smoothstep(.11,.25,drainage+.37*grain-.057*ridge));
+ soil*=1.-wet*.38;
+ #endif
  #elif TRACK_ID == 5
- soil*=vec3(1.44,1.55,1.38);
+ soil*=vec3(1.35,1.51,1.48);
+ soil*=1.-.23*smoothstep(.18,.27,drainage+grain*.4);
+ #elif TRACK_ID == 0
+ soil*=mix(vec3(.91,.69,.51),vec3(1.33,1.08,.82),sediment);
  #endif
  asphalt=mix(asphalt,vec3(.49,.47,.405),stripe*(.46+grain));
  asphalt=mix(asphalt,vec3(.76,.422,.068),median*(.55+grain));
@@ -145,7 +170,7 @@ function tabletRoad(track, macro, traces, mask) {
         .replace(
           "#include <specularmap_fragment>",
           `
- float specularStrength=(.29+wet*.87+grain*.65+.22*rubber)*(1.-.8*dirt);
+ float specularStrength=(.24+wet*1.08+grain*.65+.29*polish)*(1.-(.86-.39*wet)*dirt);
  `,
         )
         .replace(
@@ -176,7 +201,7 @@ function tabletRoad(track, macro, traces, mask) {
    }
  }
  #include <opaque_fragment>
- gl_FragColor.a=1.-wet*(1.-.74*dirt)*(.94-.26*rubber);
+ gl_FragColor.a=1.-wet*(1.-.53*dirt)*(.94-.26*rubber);
  `,
         );
   };

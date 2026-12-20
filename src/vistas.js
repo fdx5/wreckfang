@@ -341,6 +341,7 @@ export function districts(scene, track, clock, stacks, noise, compact = false) {
       mesh.setMatrixAt(i, matrix);
       mesh.setColorAt(i, color);
     });
+    mesh.name = "district";
     mesh.userData.skipProbe = compact;
     scene.add(mesh);
   });

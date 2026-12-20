@@ -1,6 +1,6 @@
 import * as T from "three";
 import { spans } from "./regions.js";
-const { sin, cos, abs } = Math;
+const { sin, cos, abs, PI } = Math;
 const hash = (i) => abs(sin(i * 13.73 + 23.67) * 43857.343) % 1;
 // Safe rectangles in the foliage atlas. Branch tips do not all stop
 // at regular grid boundaries, so give adjacent crowns their own gutters.
@@ -272,4 +272,90 @@ export function verge(
   gravel.name = "loose-gravel";
   gravel.receiveShadow = true;
   group.add(gravel);
+}
+
+// Clusters rooted at real bank vertices, so shrubs follow road elevation,
+// camber and snow drifts. Crossed cards use the existing cutout batch.
+export function bankCover(id, i, side, bank, feature, leaves, quad, compact) {
+  if (
+    i < 98 ||
+    feature.works ||
+    feature.deck ||
+    feature.gap ||
+    feature.ramp ||
+    feature.landing ||
+    feature.cave
+  )
+    return;
+  const k = i + side * 3743 + id * 637;
+  const woods = id === 2 || id === 4,
+    ice = id === 3,
+    beach = id === 5;
+  if (id === 1 && hash(k + 328) < 0.61) return;
+  const wet = sin(0.078 * i + side * 1.98) + 0.65 * cos(i * 0.19 + id);
+  const pine =
+    (woods || ice) && k % (ice ? 7 : 4) === 0 && wet > (ice ? 0.6 : -0.44);
+  if (!pine && (!compact || ice || wet + hash(k + 1) < (woods ? 0.07 : 0.49)))
+    return;
+  if (id === 2 && i % 610 < 79) return;
+  const row = pine
+    ? ice
+      ? 4
+      : 6 + Math.floor(3 * hash(k + 113))
+    : 1 + Math.floor((beach ? 2 : 4) * hash(k + 2));
+  const root = bank(i, row);
+  if (beach && root.y < -2.71) return;
+  const tile = pine
+    ? ice || hash(k + 14) > 0.28
+      ? 1
+      : 0
+    : woods
+      ? hash(k + 14) > 0.42
+        ? 4
+        : 3
+      : beach
+        ? 8
+        : hash(k + 13) > 0.37
+          ? 7
+          : 5;
+  const [l, t, r, b] = cells[tile];
+  const h = pine
+    ? (ice ? 4 : 8.5) * (1 + 0.91 * hash(k + 27))
+    : (woods ? 1.52 : 1.08) * (0.62 + hash(k + 88));
+  const w = h * (pine ? 0.54 : 1.37);
+  root.y -= h * (pine ? 0.124 : 0.19);
+  const base = ice
+    ? 0xb9d4ee
+    : pine
+      ? 0x799987
+      : woods
+        ? 0x9ead77
+        : beach
+          ? 0xa9ba72
+          : 0xd5be90;
+  const tint = new T.Color(base).multiplyScalar(0.71 + 0.48 * hash(k + 95));
+  const angle = hash(k + 37) * PI;
+  const offset = new T.Vector3(),
+    rise = new T.Vector3(0.073 * h * sin(k), h, 0.039 * h * cos(k));
+  for (let j = 0; j < 2; j++) {
+    const theta = angle + j * PI * 0.5;
+    offset.set(cos(theta), 0, sin(theta)).multiplyScalar(w * 0.5);
+    const a = root.clone().sub(offset),
+      d = root.clone().add(offset);
+    const mirror = hash(k + 4 + j) > 0.5;
+    quad(
+      leaves,
+      a,
+      d,
+      d.clone().add(rise),
+      a.clone().add(rise),
+      [
+        (mirror ? r : l) / 1254,
+        1 - b / 1254,
+        (mirror ? l : r) / 1254,
+        1 - t / 1254,
+      ],
+      tint,
+    );
+  }
 }

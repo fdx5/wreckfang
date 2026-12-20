@@ -1,0 +1,149 @@
+import { bankCover } from "../src/verge.js";
+import test from "node:test";
+import assert from "node:assert/strict";
+import * as T from "three";
+import {
+  staticBatch,
+  landscapeVisibility,
+  inSkyline,
+} from "../src/sightlines.js";
+import { foothills } from "../src/landscape.js";
+import { mountainRange } from "../src/ranges.js";
+import { textures } from "../src/scenery.js";
+import { Circuit } from "../src/race.js";
+import { columns, rings } from "../src/range-layout.js";
+
+function facing(camera, direction) {
+  camera.lookAt(direction);
+  camera.updateMatrixWorld(true);
+  return new T.Frustum().setFromProjectionMatrix(
+    new T.Matrix4().multiplyMatrices(
+      camera.projectionMatrix,
+      camera.matrixWorldInverse,
+    ),
+  );
+}
+
+test("Batch culling preserves transforms, colours and a rear-view reversal without a redundant upload", () => {
+  const mesh = new T.InstancedMesh(
+    new T.BoxGeometry(),
+    new T.MeshBasicMaterial(),
+    4,
+  );
+  [15, -45, 250, -320].forEach((z, i) => {
+    mesh.setMatrixAt(i, new T.Matrix4().makeTranslation(0, 0, z));
+    mesh.setColorAt(i, new T.Color((i + 1) * 0.25, 0, 0));
+  });
+  mesh.userData.caster = { count: 4 };
+  const update = staticBatch(mesh);
+  const camera = new T.PerspectiveCamera(56, 1, 0.15, 900);
+  const forward = facing(camera, new T.Vector3(0, 0, -1));
+  update(forward, camera.position, 0);
+  const check = (z, tint) => {
+    assert.equal(mesh.count, z.length);
+    assert.equal(mesh.userData.caster.count, z.length);
+    z.forEach((value, i) => {
+      assert.equal(mesh.instanceMatrix.array[16 * i + 14], value);
+      assert.equal(mesh.instanceColor.array[3 * i], tint[i]);
+    });
+  };
+  check([-45, -320], [0.5, 1]);
+  const version = mesh.instanceMatrix.version;
+  update(forward, camera.position, 0);
+  assert.equal(mesh.instanceMatrix.version, version);
+  update(forward, camera.position, 143);
+  check([15, -45, -320], [0.25, 0.5, 1]);
+  update(facing(camera, new T.Vector3(0, 0, 1)), camera.position, 0);
+  check([15, 250], [0.25, 0.75]);
+  update(facing(camera, new T.Vector3(1, 0, 0)), camera.position, 0);
+  check([], []);
+  update(forward, camera.position, 0);
+  check([-45, -320], [0.5, 1]);
+});
+
+test("Skyline culling ignores far depth, keeps all reflection faces, and covers every triangle", () => {
+  const camera = new T.PerspectiveCamera(56, 1.45, 0.15, 900);
+  const frustum = facing(camera, new T.Vector3(0, 0, -1));
+  const distant = new T.Box3(
+    new T.Vector3(-200, -40, -2240),
+    new T.Vector3(100, 390, -1890),
+  );
+  assert.ok(!frustum.intersectsBox(distant));
+  assert.ok(inSkyline(distant, frustum.planes));
+  const scene = new T.Scene();
+  scene.fog = new T.FogExp2();
+  const old = textures.range,
+    existing = textures.vault;
+  try {
+    textures.range = { heights: new Int16Array(columns * rings), field: null };
+    textures.vault = { map: null };
+    mountainRange(scene, 0, new T.Vector3(0, 1, 0));
+    const update = landscapeVisibility(scene);
+    camera.position.set(298, 12, -123);
+    facing(camera, new T.Vector3(298, 12, -223));
+    update(camera, false, true);
+    const visible = scene.children.filter((m) => m.layers.isEnabled(0)).length;
+    assert.ok(visible > 0 && visible < scene.children.length);
+    for (const m of scene.children) {
+      assert.ok(m.layers.isEnabled(2));
+      const p = m.geometry.attributes.position;
+      const idx = m.geometry.index.array;
+      const tri = [new T.Vector3(), new T.Vector3(), new T.Vector3()];
+      for (let i = 0; i < idx.length; i += 3) {
+        for (let j = 0; j < 3; j++) tri[j].fromBufferAttribute(p, idx[i + j]);
+        assert.ok(
+          m.userData.rangeCells.some((cell) =>
+            tri.every((v) => cell.containsPoint(v)),
+          ),
+        );
+      }
+    }
+  } finally {
+    textures.range = old;
+    textures.vault = existing;
+  }
+});
+
+test("Distant foothills reuse the full crest, position and normal buffers with fewer faces", () => {
+  for (const id of [0, 2, 3, 4, 5]) {
+    const sectors = foothills(new Circuit(id), new T.Texture()).children.filter(
+      (p) => p.userData.lod,
+    );
+    assert.ok(sectors.length);
+    for (const sector of sectors) {
+      const { near, far } = sector.userData.lod;
+      assert.equal(far.attributes.position, near.attributes.position);
+      assert.equal(far.attributes.normal, near.attributes.normal);
+      assert.ok(far.index.count < near.index.count * 0.6);
+      assert.ok(
+        far.index.array.every((i) => i < far.attributes.position.count),
+      );
+      assert.equal(far.index.count % 3, 0);
+      assert.equal(near.boundingBox.isEmpty(), false);
+    }
+  }
+});
+
+test("Roadside vegetation uses real bank rows and clears ramps and tunnels on all six courses", () => {
+  for (let id = 0; id < 6; id++) {
+    let count = 0;
+    const bank = (s, j) => {
+      assert.ok(
+        Number.isInteger(j) && j > 0 && j <= (id === 3 || id === 5 ? 6 : 8),
+      );
+      return new T.Vector3(j, 0, s);
+    };
+    const emit = (_, a, b, c, d, uv) => {
+      assert.ok([a, b, c, d].every((p) => Number.isFinite(p.length())));
+      assert.ok(uv.every((n) => n >= 0 && n <= 1));
+      assert.ok(c.y > 0 && a.y < 0);
+      count++;
+    };
+    for (let i = 100; i < 470; i++) {
+      for (const flag of ["cave", "deck", "ramp", "gap", "works", "landing"])
+        bankCover(id, i, -1, bank, { [flag]: true }, null, assert.fail, true);
+      bankCover(id, i, 1, bank, {}, null, emit, true);
+    }
+    assert.ok(count > 0);
+  }
+});

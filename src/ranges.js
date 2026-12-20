@@ -120,7 +120,10 @@ export function mountainRange(scene, id, sun) {
     vec3 lit=albedo*(bounce*skylight+key*light*1.29);
     lit*=clamp(.59+1.33*fracture.g+.58*stone.g,.62,1.41);
     float base=1.-smoothstep(0.,225.,y+grain*24.);
-    float mist=1.-exp(-dist*(.000161+.00051*base));
+    // Optical depth through the low valley layer drops as the camera
+    // climbs. Preserve the face lighting of ridges that rise above it.
+    float valley=1.-smoothstep(8.,164.,.48*cameraPosition.y+.52*y+grain*23.);
+    float mist=1.-exp(-dist*(.000121+.00036*base+.00022*valley));
     vec3 haze=mix(vec3(.23,.37,.56),air,.28+.56*base);
     #if REGION < 2
      haze=mix(vec3(.25,.185,.182),air,.32+.47*base);
@@ -128,7 +131,12 @@ export function mountainRange(scene, id, sun) {
      haze=mix(vec3(.064,.24,.4),air,.11+.29*base);
     #endif
     float ray=sunward*(.045+.115*base);
-    vec3 rgb=mix(lit,haze,mist*.78)+key*ray;
+    float gully=1.-smoothstep(.16,.51,bake.r);
+    float drift=smoothstep(.09,.36,grain+.41*fracture.g);
+    float belt=valley*gully*(.27+.73*drift)*smoothstep(250.,1380.,dist);
+    lit*=mix(vec3(.68,.74,.83),vec3(1.12,1.06,.98),smoothstep(.16,.62,bake.r));
+    vec3 rgb=mix(lit,haze,clamp(mist*.74+.13*belt,0.,.94))+key*ray;
+    rgb+=key*(.072*belt+.037*sunward)*drift;
     #if REGION >= 2
       float cloudHeight=REGION==3 ? 542. : REGION==5 ? 175. : 207.;
       float vapour=abs(y-cloudHeight+68.*grain-56.*fracture.g);
@@ -171,6 +179,24 @@ export function mountainRange(scene, id, sun) {
     geometry.setAttribute("uv", new T.Float32BufferAttribute(uv, 2));
     geometry.setIndex(indices);
     const patch = new T.Mesh(geometry, mat);
+    // An ordinary bounding sphere extends far behind the camera here.
+    // Keep tighter radial boxes for the four side planes of the view.
+    const cells = Array.from({ length: 4 }, () => new T.Box3());
+    const v = new T.Vector3();
+    for (let row = 0; row < rows; row++) {
+      // Include the shared boundary in both neighbouring boxes.
+      const band = Math.min(3, Math.floor((row * 4) / (rows - 1)));
+      const previous = Math.max(0, Math.floor(((row - 1) * 4) / (rows - 1)));
+      for (let k = 0; k <= span; k++) {
+        v.fromBufferAttribute(
+          geometry.attributes.position,
+          row * (span + 1) + k,
+        );
+        cells[band].expandByPoint(v);
+        if (previous !== band) cells[previous].expandByPoint(v);
+      }
+    }
+    patch.userData.rangeCells = cells;
     patch.matrixAutoUpdate = false;
     patch.layers.enable(2);
     patch.renderOrder = 6;

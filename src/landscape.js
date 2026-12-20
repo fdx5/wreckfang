@@ -5,11 +5,59 @@ import { textures } from "./scenery.js";
 const { sin, cos, PI } = Math;
 const random = (n) => Math.abs(sin(n * 47.271 + 2.017) * 27123.456) % 1;
 
+// Link the refinery foundations below the elevated track. A broad stepped
+// basin keeps service yards and drainage strips below the lowest road deck.
+function industrialFloor() {
+  const ground = new T.PlaneGeometry(1620, 1620, 48, 48);
+  ground.rotateX(-Math.PI / 2);
+  ground.translate(298, -24, -123);
+  const p = ground.attributes.position;
+  for (let i = 0; i < p.count; i++) {
+    const x = p.getX(i),
+      z = p.getZ(i);
+    p.setY(
+      i,
+      -26 + 1.7 * Math.cos(0.038 * x) * Math.sin(0.023 * z) + 1.1 * random(i),
+    );
+  }
+  ground.computeVertexNormals();
+  const mat = new T.MeshLambertMaterial({ color: 0x817875 });
+  mat.onBeforeCompile = (s) => {
+    s.uniforms.yardMap = {
+      value: (textures.concrete || textures.rocks_ground_05).map,
+    };
+    s.vertexShader =
+      "varying vec3 yard;\n" +
+      s.vertexShader.replace(
+        "#include <begin_vertex>",
+        "#include <begin_vertex>\nyard=position;",
+      );
+    s.fragmentShader =
+      "varying vec3 yard; uniform sampler2D yardMap;\n" +
+      s.fragmentShader.replace(
+        "#include <color_fragment>",
+        `
+  vec2 yardUV=mat2(.8,.6,-.6,.8)*yard.xz;
+  vec2 parcel=abs(fract(yardUV/vec2(74.,53.))-.5);
+  float lane=smoothstep(.406,.474,max(parcel.x,parcel.y));
+  float dust=texture2D(yardMap,yardUV*.061).g;
+  float stain=texture2D(yardMap,yardUV*.012).r;
+  diffuseColor.rgb*=vec3(.114,.091,.072)+dust*.85+stain*.41;
+  diffuseColor.rgb*=mix(vec3(.67,.66,.65),vec3(1.1,1.15,1.22),lane);
+  `,
+      );
+  };
+  return new T.Mesh(ground, mat);
+}
+
 // Fill the gaps between road cuttings and the skyline with geometry fixed in
 // world space. Measure clearance to every leg, including the other side of a hairpin.
 export function foothills(track, flora) {
   const group = new T.Group();
-  if (track.id === 1) return group;
+  if (track.id === 1) {
+    group.add(industrialFloor());
+    return group;
+  }
   const coast = track.id === 5,
     desert = track.id === 0,
     snow = track.id === 3;
@@ -57,8 +105,9 @@ export function foothills(track, flora) {
     }
     const sector =
       Math.floor(center.x / 270) + "," + Math.floor(center.z / 270);
-    if (!sectors.has(sector)) sectors.set(sector, []);
-    const faces = sectors.get(sector);
+    if (!sectors.has(sector)) sectors.set(sector, { faces: [], distant: [] });
+    const { faces, distant } = sectors.get(sector);
+    const baseIndex = pos.length / 3;
     const sides = textures.range ? 48 : 64;
     const skew = random(i + 18) * PI;
     const heel = new T.Color(colors[0]),
@@ -115,6 +164,17 @@ export function foothills(track, flora) {
         }
       }
     }
+    // Preserve the entire crest and every angular sample. Collapse only
+    // intermediate rows on the mostly buried, distant flanks.
+    const rows = [0, 3, 5, 7, 9, 10, 11];
+    for (let j = 1; j < rows.length; j++)
+      for (let k = 0; k < sides; k++) {
+        const a = baseIndex + rows[j - 1] * sides,
+          b = baseIndex + rows[j] * sides,
+          next = (k + 1) % sides;
+        distant.push(a + k, b + k, a + next);
+        if (j < rows.length - 1) distant.push(a + next, b + k, b + next);
+      }
   }
   const mat = new T.MeshStandardMaterial({
     vertexColors: true,
@@ -195,7 +255,7 @@ export function foothills(track, flora) {
   };
   // Give each sector tight bounds for the main and reflection frusta.
   // The canopy still uses the original triangle coordinates.
-  for (const faces of sectors.values()) {
+  for (const { faces, distant } of sectors.values()) {
     const remap = new Map(),
       vertices = [],
       colors = [],
@@ -216,6 +276,12 @@ export function foothills(track, flora) {
     geo.setIndex(local);
     geo.computeVertexNormals();
     const patch = new T.Mesh(geo, mat);
+    const far = new T.BufferGeometry();
+    for (const [key, attribute] of Object.entries(geo.attributes))
+      far.setAttribute(key, attribute);
+    far.setIndex(distant.map((i) => remap.get(i)));
+    geo.computeBoundingBox();
+    patch.userData.lod = { near: geo, far };
     patch.layers.enable(2);
     group.add(patch);
   }

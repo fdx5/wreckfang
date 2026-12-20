@@ -1,3 +1,4 @@
+import { landscapeVisibility } from "./sightlines.js";
 import { panelFailure, debrisCopy, buckleAxle } from "./wreck.js";
 import {
   cameraOcclusion,
@@ -438,6 +439,7 @@ export class World {
       this.sunVector,
       this.gl.capabilities.maxTextureSize,
     );
+    this.land.cull = landscapeVisibility(this.scene);
     this.courseLight = bakeCourseLight(
       this.gl,
       this.land.sky,
@@ -1276,6 +1278,16 @@ export class World {
     this.sun.position
       .copy(this.sun.target.position)
       .addScaledVector(this.sunVector, 85);
+    for (const patch of this.land.hills.children) {
+      const lod = patch.userData.lod;
+      if (!lod) continue;
+      const threshold =
+        (tablet ? 142 : 235) + (patch.geometry === lod.near ? 35 : 0);
+      patch.geometry =
+        lod.near.boundingBox.distanceToPoint(camera.position) < threshold
+          ? lod.near
+          : lod.far;
+    }
     for (const { group, first } of this.land.chunks) {
       const d =
         wrap(first - p.s + track.length / 2, track.length) - track.length / 2;
@@ -1323,6 +1335,8 @@ export class World {
                 ? range < rangeLimit - 22
                 : cliff || range < (tablet ? 172 : 313);
             } else child.castShadow = range < 137;
+          } else if (child.name === "bank-cover") {
+            child.visible = Math.abs(d + 42) < (this.leanGraphics ? 108 : 198);
           } else if (child.name === "evergreen" || child.name === "timber") {
             const range = d + child.userData.center;
             const ahead = look ? -range : range;
@@ -1346,6 +1360,11 @@ export class World {
             }
           }
     }
+    this.land.cull(
+      camera,
+      this.gl.shadowMap.enabled,
+      tablet ? !!this.profile.probe : this.gl.shadowMap.enabled,
+    );
     for (const bit of this.bits) {
       bit.age += dt;
       bit.v.y -= dt * 17;

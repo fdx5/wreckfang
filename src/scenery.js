@@ -16,8 +16,14 @@ export function setSceneryDetail(mesh, near, shadows) {
   mesh.castShadow = false;
   let caster = mesh.userData.caster;
   if (near && shadows && !caster) {
-    caster = new T.InstancedMesh(lod.far, mesh.material, mesh.count);
+    caster = new T.InstancedMesh(
+      lod.far,
+      mesh.material,
+      mesh.instanceMatrix.count,
+    );
     caster.instanceMatrix = mesh.instanceMatrix;
+    if (mesh.boundingSphere)
+      caster.boundingSphere = mesh.boundingSphere.clone();
     caster.layers.set(shadowLayer);
     caster.userData.skipProbe = true;
     caster.castShadow = true;
@@ -189,6 +195,36 @@ export function cutting(id, steep) {
       float cover=smoothstep(${steep ? ".59,.98" : ".44,.87"},level);
       vec3 stone=rock*(.56+1.86*deposit);
       vec3 loose=soil*(.67+1.65*deposit);
+      // Mix gravel and soil at two scales along the slope. Preserve the
+      // fine scanned normals while the larger bands break up repetition.
+      float wash=smoothstep(.048,.35,deposit+.39*rock.g-.17*soil.g);
+      float ledge=smoothstep(.49,.93,abs(upN.y));
+      ${
+        id === 3
+          ? `
+        float drift=smoothstep(.04,.4,ledge+.65*deposit+.23*soil.g);
+        loose=mix(loose,vec3(.65,.74,.83)*(.72+soil.g*.69),drift);
+        stone*=vec3(.49,.59,.64);
+      `
+          : id === 2 || id === 4
+            ? `
+        vec3 loam=mix(vec3(.085,.051,.024),vec3(.037,.081,.019),wash);
+        loose=mix(loose,loam*(.47+2.38*soil.g+.71*rock.g),.47+.22*ledge);
+        stone*=vec3(.68,.74,.78);
+      `
+            : id === 0
+              ? `
+        loose*=mix(vec3(.94,.67,.49),vec3(1.28,1.1,.93),wash);
+        stone*=mix(vec3(.71,.53,.48),vec3(1.03,.96,.87),wash);
+      `
+              : id === 5
+                ? `
+        loose*=mix(vec3(.92,.77,.54),vec3(1.39,1.42,1.31),wash);
+      `
+                : `
+        loose*=mix(vec3(.49,.45,.43),vec3(1.04,.92,.81),wash);
+      `
+      }
       diffuseColor.rgb*=mix(stone,loose,cover);
       ${
         id === 5
@@ -208,7 +244,7 @@ export function cutting(id, steep) {
       vec2 nz=texture2D(bedBump,p.xy).rg*2.-1.;
       vec3 bump=mix(vec3(nz,0.),vec3(0.,nx.yx),side);
       bump=mix(bump,vec3(soilN.x,0.,soilN.y),cover);
-      normal=normalize(normal+mat3(viewMatrix)*bump*1.18);
+      normal=normalize(normal+mat3(viewMatrix)*bump*${id === 3 ? ".51" : "1.18"});
       ${id === 5 ? "roughnessFactor=mix(.88,.29,soaked);" : ""}
     `,
         );
@@ -414,7 +450,14 @@ export function terrainBatch(track) {
            diffuseColor.rgb=mix(ice,vec3(.61,.83,.95),max(cap,snow))*(.57+.52*grain+.28*noise.g-.079*ridge);
            float moraine=smoothstep(.22,.61,fractured.g+noise.r*.45+grain*.41-.52*ledge);
            diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.09,.132,.171)*(.53+1.9*noise.r),moraine*.78);
-           diffuseColor.rgb*=.57+.44*smoothstep(.01,.85,bankHeight);
+           // Thin caps expose grey moraine near the foot. Glacial
+           // flour follows the compressed beds across adjacent scans.
+           float firn=smoothstep(.23,.73,ledge+.56*noise.r+.32*fractured.g-.26*blue);
+           float till=1.-smoothstep(.07,.92,bankHeight+.32*(grain-.22));
+           vec3 slate=vec3(.095,.128,.163)*(.37+2.03*noise.r+1.21*sediment);
+           diffuseColor.rgb=mix(diffuseColor.rgb*vec3(.66,.91,.94),slate,.53*(1.-firn)+.23*till);
+           diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.81,.88,.94)*(.68+grain*.54),firn*(.74-.49*till));
+           diffuseColor.rgb*=.52+.48*smoothstep(.01,.94,bankHeight);
          }
        `,
         );

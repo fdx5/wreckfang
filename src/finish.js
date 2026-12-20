@@ -155,7 +155,7 @@ export function finishPass(gl) {
    vec3 ray=mat3(cameraWorld)*reflect(normalize(point),normalize(slopeN));
    float gloss=film*probeWeight*(1.-smoothstep(40.,74.,z));
    vec3 env=textureLod(localScene,ray,1.8+2.1*(1.-film)).rgb;
-   col=mix(col,min(env,vec3(1.6)),gloss*.32*smoothstep(-.02,.14,ray.y));
+   col=mix(col,min(env,vec3(1.6)),gloss*(.31+.18*film)*smoothstep(-.02,.14,ray.y));
  }
  // Reuse the once-per-course sun atlas even when live shadows are off.
  // One hardware-filtered comparison replaces a second geometry pass.
@@ -169,7 +169,12 @@ export function finishPass(gl) {
    }
    if(!lean){
      float height=textureLod(terrainHeight,(worldPos.xz-vec2(298.,-123.))*vec2(1.,-1.)/1024.+.5,3.).r*191.25-48.;
-     col*=1.-vec3(.18,.15,.12)*smoothstep(1.,12.,height-worldPos.y);
+     // Compare two existing filtered footprints. This darkens crevices
+     // under overhangs without placing flat shadows over the entire valley.
+     float ledge=textureLod(terrainHeight,(worldPos.xz-vec2(298.,-123.))*vec2(1.,-1.)/1024.+.5,1.2).r*191.25-48.;
+     float broad=smoothstep(.8,12.,height-worldPos.y);
+     float nearby=smoothstep(.51,4.3,ledge-worldPos.y);
+     col*=1.-vec3(.205,.164,.118)*broad-vec3(.146,.117,.098)*nearby*(1.-.49*broad);
      // A single world-space density read ties sun patches on the pavement
      // to the same cloud crossing the cars and valley sides.
      vec2 sky=worldPos.xz+(94.-worldPos.y)*towardSun.xz/max(.14,towardSun.y);

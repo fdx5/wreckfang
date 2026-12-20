@@ -22,7 +22,7 @@ import { mountainRange } from "./ranges.js";
 import { districts } from "./vistas.js";
 import { foothills, steam } from "./landscape.js";
 import { gallery } from "./gallery.js";
-import { vegetation, verge } from "./verge.js";
+import { vegetation, verge, bankCover } from "./verge.js";
 import { roadSurface, roadMesh } from "./road.js";
 import { viaduct } from "./bridge.js";
 import { cutting, terrainBatch, textures } from "./scenery.js";
@@ -1174,6 +1174,8 @@ export async function buildCircuit(scene, track, sun, maxTextureSize) {
             return pt;
           };
           trees.place(i, side, bank, feature);
+          if (i < track.length - 98)
+            bankCover(id, i, side, bank, feature, leaves, quad, tablet);
           for (let n = 0; n < 6; n++)
             quad(
               earth,
@@ -1233,6 +1235,8 @@ export async function buildCircuit(scene, track, sun, maxTextureSize) {
             );
           };
           trees.place(i, side, bank, feature);
+          if (i < track.length - 98)
+            bankCover(id, i, side, bank, feature, leaves, quad, tablet);
           for (let j = 0; j < 8; j++)
             quad(
               earth,
@@ -2235,7 +2239,9 @@ export async function buildCircuit(scene, track, sun, maxTextureSize) {
       geo.setIndex(data.index);
       geo.computeVertexNormals();
       const mesh = new T.Mesh(geo, material);
-      if (material === meshWire) mesh.userData.skipProbe = true;
+      if (material === meshWire || (material === leaves && tablet))
+        mesh.userData.skipProbe = true;
+      if (material === leaves && tablet) mesh.name = "bank-cover";
       mesh.receiveShadow = material !== meshWire;
       mesh.castShadow =
         material === plain ||
@@ -2251,5 +2257,5 @@ export async function buildCircuit(scene, track, sun, maxTextureSize) {
     });
   }
   steam(scene, stacks, clock, assets.tar);
-  return { sky, chunks, panels, line, coastline: clock.coastline };
+  return { sky, hills, chunks, panels, line, coastline: clock.coastline };
 }
