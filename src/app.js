@@ -61,6 +61,7 @@ import {
   kits,
   time,
   clamp,
+  rocketCapacity,
 } from "./race.js";
 import { World } from "./world.js";
 const $ = (s) => document.querySelector(s);
@@ -530,7 +531,7 @@ function menu(next) {
       "RACE SCHOOL",
       tr("조작법"),
       `<div class="guideBody"><div class="tabs"><button data-go="pcGuide" aria-pressed="${!touchGuide}">${tr("PC 키 설정")}</button><button data-go="touchGuide" aria-pressed="${touchGuide}">${tr("터치 설정")}</button></div>
-      ${hints}<p>${tr("노면 화살표가 주황색이면 감속을 준비하고 빨간색에서 제동하세요. 8초 안에 클린 코너나 추월을 이어 가면 두 번째부터 니트로가 8씩 추가됩니다. 충돌하거나 코스를 벗어나면 연속 기록이 끊깁니다.")}</p><p>${tr("앞차 뒤에서 ‘추월 준비’가 뜨면 2.5초 안에 부딪히지 않고 앞질러 보세요. 니트로가 25 충전되고 3초 동안 니트로 가속이 강해집니다.")}</p><p>${tr("주황색 보급품으로 다른 차의 무기를 얻으세요.")} ${touchGuide ? tr("무기 이름을 눌러") : language === "en" ? "Press " + keyName("weapon") : keyName("weapon") + " 키로"} ${tr("고유 무기, 상점에서 장착한 특수 무기, 보급 무기 순으로 전환합니다. 특수 무기는 발사 종료 후 30초 동안 충전됩니다. 파괴되면 보급 무기를 잃습니다.")}</p><p>${tr("레드록 패스와 아주르 코스트에서 경사로를 밟아 점프하세요. 교량은 시속 140km 이상을 권장합니다. 착지하면 니트로 15를 받습니다. 아이언 밸리의 360° 루프에서는 가속을 유지하세요.")}</p></div>`,
+      ${hints}<p>${tr("로켓은 최대 3발까지 장전됩니다. 누를 때마다 한 발씩 발사하고, 5.5초마다 한 발씩 자동 충전됩니다.")}</p><p>${tr("노면 화살표가 주황색이면 감속을 준비하고 빨간색에서 제동하세요. 8초 안에 클린 코너나 추월을 이어 가면 두 번째부터 니트로가 8씩 추가됩니다. 충돌하거나 코스를 벗어나면 연속 기록이 끊깁니다.")}</p><p>${tr("앞차 뒤에서 ‘추월 준비’가 뜨면 2.5초 안에 부딪히지 않고 앞질러 보세요. 니트로가 25 충전되고 3초 동안 니트로 가속이 강해집니다.")}</p><p>${tr("주황색 보급품으로 다른 차의 무기를 얻으세요.")} ${touchGuide ? tr("무기 이름을 눌러") : language === "en" ? "Press " + keyName("weapon") : keyName("weapon") + " 키로"} ${tr("고유 무기, 상점에서 장착한 특수 무기, 보급 무기 순으로 전환합니다. 특수 무기는 발사 종료 후 30초 동안 충전됩니다. 파괴되면 보급 무기를 잃습니다.")}</p><p>${tr("레드록 패스와 아주르 코스트에서 경사로를 밟아 점프하세요. 교량은 시속 140km 이상을 권장합니다. 착지하면 니트로 15를 받습니다. 아이언 밸리의 360° 루프에서는 가속을 유지하세요.")}</p></div>`,
     );
   } else if (mode === "options")
     main.innerHTML = page(
@@ -637,14 +638,17 @@ function event(name, e) {
     audio.event("repair");
     return;
   }
-  if (["land", "loop", "recover", "launch"].includes(name)) {
+  if (
+    ["land", "loop", "inverted", "loopExit", "recover", "launch"].includes(name)
+  ) {
+    if (
+      name === "land" &&
+      (!e.c.id || Math.abs(game.gap(game.player, e.c)) < 55)
+    )
+      view.touchdown(e);
     if (!e.c.id) {
-      if (name === "land") {
-        view.shake = Math.max(view.shake, 0.23);
-        audio.play("smash", 0.5, 0.74);
-        audio.play("sub", 0.53, 0.96);
-      } else if (name === "recover") audio.event("repair");
-      else audio.play("jet", 0.4, name === "loop" ? 1.55 : 1.12);
+      if (name === "recover") audio.event("repair");
+      else audio.stunt(name, e);
     }
     return;
   }
@@ -1453,11 +1457,17 @@ function updateHud() {
   route.fill.style.transform = "scaleX(" + clamp(c.s / g.goal) + ")";
   updateStatus(c, g.tow);
   updateInstruments(c, g.speed);
+  const rounds = c.rockets + "/" + rocketCapacity;
+  const reload = c.rocket
+    ? (Math.ceil(c.rocket * 10) / 10).toFixed(1) + "s"
+    : "";
   set(
     "#speed .rocket",
     icon("rocket") +
       " " +
-      (c.rocket ? c.rocket.toFixed(1) + " s" : "ROCKET") +
+      "ROCKET " +
+      rounds +
+      (reload ? " · " + reload : "") +
       " <kbd>" +
       keyName("rocket") +
       "</kbd>",
@@ -1534,7 +1544,11 @@ function updateHud() {
     hud.classList.toggle("slowing", touchDrive.braking);
     set(
       "[data-key=rocket]",
-      c.rocket ? c.rocket.toFixed(1) + " s" : tr("로켓"),
+      tr("로켓") +
+        "<small>" +
+        rounds +
+        (reload ? " +" + reload : "") +
+        "</small>",
     );
   }
   if (c.v < 2 && !c.dead) note = gasHint;
@@ -1612,7 +1626,7 @@ function updateHud() {
     ? null
     : g.sight(view.direction(aim.x, aim.y, false, target));
   const rocketTarget =
-    sight.hidden || c.rocket
+    sight.hidden || !c.rockets
       ? null
       : g.sight(view.direction(aim.x, aim.y, true, target), true);
   sight.dataset.rocket = rocketTarget

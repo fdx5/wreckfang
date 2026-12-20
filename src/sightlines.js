@@ -131,24 +131,33 @@ export function landscapeVisibility(scene) {
     matrix.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse);
     frustum.setFromProjectionMatrix(matrix);
     for (const patch of horizon) {
-      // A cube has a short far plane. Cull each visible face separately.
-      if (capture) {
-        if (
-          patch.userData.rangeCells.some((box) =>
-            inSkyline(box, capture.planes),
-          )
-        )
-          patch.layers.enable(2);
-        else patch.layers.disable(2);
+      // Trim hidden rings without splitting the batch or uploading indices.
+      // A reflection face and the main camera share the contiguous range.
+      const { rangeCells, bandStarts } = patch.userData;
+      let first = rangeCells.length,
+        last = -1,
+        visible = false,
+        reflected = false;
+      for (let i = 0; i < rangeCells.length; i++) {
+        const main = inSkyline(rangeCells[i], frustum.planes);
+        const cube =
+          probe === true ||
+          (capture && inSkyline(rangeCells[i], capture.planes));
+        if (!main && !cube) continue;
+        if (main) visible = true;
+        if (cube) reflected = true;
+        first = Math.min(i, first);
+        last = i;
       }
-      let visible = false;
-      for (const box of patch.userData.rangeCells)
-        if (inSkyline(box, frustum.planes)) {
-          visible = true;
-          break;
-        }
       if (visible) patch.layers.enable(0);
       else patch.layers.disable(0);
+      if (reflected) patch.layers.enable(2);
+      else if (capture) patch.layers.disable(2);
+      if (bandStarts && last >= 0)
+        patch.geometry.setDrawRange(
+          bandStarts[first],
+          bandStarts[last + 1] - bandStarts[first],
+        );
     }
     for (const [mesh, update] of batches) {
       if (!mesh.parent.visible || !mesh.visible) continue;

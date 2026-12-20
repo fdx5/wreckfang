@@ -115,7 +115,10 @@ export function mountainRange(scene, id, sun) {
      skylight+=.034;
     #elif REGION == 5
      vec3 green=mix(vec3(.014,.05,.018),vec3(.091,.158,.038),smoothstep(.067,.37,grain));
-     albedo=mix(green,stone*vec3(.48,.47,.42),smoothstep(.25,.67,slope));
+     float rockFace=smoothstep(.35,.79,slope+.27*fracture.g-.36*grain);
+     albedo=mix(green,stone*vec3(.36,.375,.34),rockFace);
+     light=mix(light,bake.r,.27);
+     skylight+=.085;
      albedo=mix(vec3(.66,.57,.32),albedo,smoothstep(-3.,4.,y+grain*3.));
     #elif REGION == 1
      albedo=mix(vec3(.13,.092,.064),vec3(.32,.188,.106),face)*(.69+grain*1.33);
@@ -157,7 +160,8 @@ export function mountainRange(scene, id, sun) {
     #if REGION < 2
      haze=mix(vec3(.25,.185,.182),air,.32+.47*base);
     #elif REGION == 5
-     haze=mix(vec3(.064,.24,.4),air,.11+.29*base);
+     haze=mix(vec3(.124,.26,.39),air,.105+.19*base);
+     mist=1.-exp(-dist*(.00033+.00022*base+.00021*valley));
     #endif
     float ray=sunward*(.035+.078*base);
     float gully=1.-smoothstep(.16,.51,bake.r);
@@ -230,6 +234,12 @@ export function mountainRange(scene, id, sun) {
       }
     }
     patch.userData.rangeCells = cells;
+    // Each strip belongs to the band containing its first row. Its last
+    // row was also included in that box, even at a band boundary.
+    patch.userData.bandStarts = Array.from(
+      { length: cells.length + 1 },
+      (_, i) => Math.ceil((i * (rows - 1)) / cells.length) * span * 6,
+    );
     patch.matrixAutoUpdate = false;
     patch.layers.enable(2);
     patch.renderOrder = 6;

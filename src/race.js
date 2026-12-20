@@ -357,6 +357,25 @@ export const arsenal = [
     range: 72,
   },
 ];
+export const rocketCapacity = 3;
+export const rocketReload = 5.5;
+// One serial magazine. Another press spends a charge without restarting
+// the round already in the loader. Preserve fractional time on boundaries.
+export function rechargeRockets(c, dt) {
+  if (!c.rocket) return;
+  c.rocket -= dt;
+  if (c.id) {
+    c.rocket = Math.max(0, c.rocket);
+    return;
+  }
+  while (c.rocket <= 1e-9) {
+    if (++c.rockets >= rocketCapacity) {
+      c.rocket = 0;
+      break;
+    }
+    c.rocket += rocketReload;
+  }
+}
 const missile = { kind: "rocket", speed: 107, power: 56, range: 153 };
 labelFields(tracks, [0]);
 labelFields(kits, [0, 1]);
@@ -528,6 +547,8 @@ function driver(i, kit, random) {
     flight: null,
     impactTime: 0,
     inLoop: false,
+    pastCrest: false,
+    landingLoad: 0,
     wounds: {},
     burn: 0,
     weapon: builds[kit].weapon,
@@ -558,6 +579,7 @@ function driver(i, kit, random) {
     thrust: 0,
     gun: i ? 2 + random() * 5 : 0,
     rocket: 0,
+    rockets: i ? 1 : rocketCapacity,
     heat: 0,
     hot: false,
     barrel: 1,
@@ -948,7 +970,7 @@ export class Race {
     if (!rocket && c.special?.selected) return activate(this, c, direction);
     if (
       this.t < 0 ||
-      (rocket ? c.rocket > 0 : c.gun > 0 || c.hot) ||
+      (rocket ? (c.id ? c.rocket > 0 : !c.rockets) : c.gun > 0 || c.hot) ||
       c.dead ||
       c.ghost ||
       c.jam ||
@@ -960,8 +982,10 @@ export class Race {
     if (d.dot(frame.f) < 0.42) return false;
     const weapon = rocket ? missile : arsenal[c.weapon];
     const side = rocket ? 0 : c.barrel;
-    if (rocket) c.rocket = 5.5;
-    else {
+    if (rocket) {
+      if (!c.id) c.rockets--;
+      if (!c.rocket) c.rocket = rocketReload;
+    } else {
       c.barrel *= -1;
       c.heat = clamp(c.heat + weapon.heat);
       if (c.heat >= 1) c.hot = true;
@@ -1527,7 +1551,7 @@ export class Race {
     c.gun = max(0, c.gun - dt);
 
     c.cooldown = max(0, c.cooldown - dt);
-    c.rocket = max(0, c.rocket - dt);
+    rechargeRockets(c, dt);
     c.heat = max(0, c.heat - dt * (c.hot ? 0.48 : 0.27));
     if (c.heat < 0.14) c.hot = false;
     const control = c.id ? this.brain(c, dt) : input;

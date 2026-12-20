@@ -86,6 +86,18 @@ test("Skyline culling ignores far depth, keeps all reflection faces, and covers 
     assert.ok(visible > 0 && visible < scene.children.length);
     for (const m of scene.children) {
       assert.ok(m.layers.isEnabled(2));
+      assert.equal(m.geometry.drawRange.count, m.geometry.index.count);
+      const { bandStarts, rangeCells } = m.userData;
+      for (let i = 0; i < rangeCells.length; i++) {
+        const v = new T.Vector3();
+        for (let j = bandStarts[i]; j < bandStarts[i + 1]; j++) {
+          v.fromBufferAttribute(
+            m.geometry.attributes.position,
+            m.geometry.index.array[j],
+          );
+          assert.ok(rangeCells[i].containsPoint(v));
+        }
+      }
       const p = m.geometry.attributes.position;
       const idx = m.geometry.index.array;
       const tri = [new T.Vector3(), new T.Vector3(), new T.Vector3()];

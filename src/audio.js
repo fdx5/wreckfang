@@ -1,3 +1,4 @@
+import { stuntBuffers, stuntCue, mixStunt } from "./stunt-sound.js";
 import { pulseBuffers } from "./pulse.js";
 import { reflections, mixTraffic } from "./acoustics.js";
 import { asset, binaryAsset, backup } from "./assets.js";
@@ -156,6 +157,7 @@ export class Audio {
         );
       }),
       ...pulseBuffers(ac),
+      ...stuntBuffers(ac),
       torchRoar: sample(1.5, (t, r, l, m) => {
         const flutter =
           0.73 + 0.12 * sin(t * tau * 19) + 0.1 * sin(t * tau * 7);
@@ -403,6 +405,9 @@ export class Audio {
     g.gain.exponentialRampToValueAtTime(0.0001, t + duration);
     o.start(t);
     o.stop(t + duration);
+  }
+  stunt(name, e) {
+    if (this.ac) stuntCue(this, name, e);
   }
   event(k, e) {
     if (!this.ac) return;
@@ -753,13 +758,15 @@ export class Audio {
       this.specialLoop = { id: current, ...this.play(current, 0.82, 1, true) };
       this.play(current === "avenger" ? "hammer" : "flash", 0.6, 0.78);
     }
-    const dirt = rolling && g.track.at(p.s).dirt;
+    const airborne = rolling && !!p.flight;
+    mixStunt(this, g, rolling, now);
+    const dirt = rolling && !airborne && g.track.at(p.s).dirt;
     mixTraffic(this, g, rolling, now);
     const zone = g?.track.id;
     const snow = zone === 3,
       forest = zone === 4,
       beach = zone === 5;
-    const scrub = rolling ? p.scrub : 0;
+    const scrub = rolling && !airborne ? p.scrub : 0;
     const sandSpeed = dirt ? Math.min(1, p.v / 64) : 0;
     if (sandSpeed && now >= this.nextSand) {
       this.nextSand = now + 0.42 + Math.random() * 1.09;
@@ -769,7 +776,7 @@ export class Audio {
       (snow ? 0.017 : beach ? 0.051 : forest ? 0.113 : 0.15) *
         Math.sqrt(sandSpeed),
       now,
-      0.14,
+      airborne ? 0.023 : 0.14,
     );
     this.gravel.src.playbackRate.setTargetAtTime(
       (snow ? 0.29 : forest ? 0.46 : 0.59) +
@@ -794,7 +801,7 @@ export class Audio {
         ((snow ? 0.142 : beach ? 0.126 : 0.068) + 0.086 * scrub) *
         this.grain,
       now,
-      0.15,
+      airborne ? 0.023 : 0.15,
     );
     this.sand.src.playbackRate.setTargetAtTime(
       0.52 + 0.31 * sandSpeed + 0.32 / this.grain,
@@ -831,6 +838,11 @@ export class Audio {
         (0.425 - 0.174 * speed) * stage +
         0.329 * speed +
         0.092 * drive +
+        (airborne
+          ? drive * 0.14 * (1 - Math.exp(-p.flight.elapsed * 9))
+          : rolling && p.impactTime > 0
+            ? -0.09 * p.landingLoad * Math.exp(-12 * (0.4 - p.impactTime))
+            : 0) +
         0.057 * scrub +
         (braking ? revMatch * 0.78 : 0));
     this.spin =
@@ -843,7 +855,7 @@ export class Audio {
           ));
     this.lastMix = now;
     const pitch = this.spin;
-    const clutch = rolling && p.shift > 0.09 ? 0.49 : 1;
+    const clutch = airborne ? 0.58 : rolling && p.shift > 0.09 ? 0.49 : 1;
     const loop = (node, volume, rate, slew = 0.056) => {
       if (!node) return;
       node.gain.setTargetAtTime(rolling ? volume : 0, now, slew);

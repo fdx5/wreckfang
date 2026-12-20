@@ -90,6 +90,7 @@
   "니트로": "Nitro",
   "주무기": "Fire",
   "로켓": "Rocket",
+  "로켓은 최대 3발까지 장전됩니다. 누를 때마다 한 발씩 발사하고, 5.5초마다 한 발씩 자동 충전됩니다.": "Carry up to 3 rockets. Each press fires one. One rocket reloads every 5.5 seconds.",
   "아이템": "Item",
   "후방 확인": "Look back",
   "다음 무기": "Swap gun",

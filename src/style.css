@@ -2140,3 +2140,15 @@ body.play {
 #hud.touch #speed {
   font-size: clamp(10px, 1.3vw, 14px);
 }
+
+.touch #pad button[data-key="rocket"] {
+  flex-direction: column;
+  gap: 2px;
+  line-height: 1.05;
+}
+.touch #pad [data-key="rocket"] small {
+  font: 700 clamp(10px,1.2vw,13px) "Barlow Condensed", sans-serif;
+  font-variant-numeric: tabular-nums;
+  color: #ffca77;
+  pointer-events: none;
+}

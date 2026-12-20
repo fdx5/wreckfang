@@ -1,3 +1,4 @@
+import { cutProfile, engineering, relief } from "./trackside.js";
 import { formationMaterial, formBank, talus } from "./formation.js";
 import { hasRail } from "./barrier.js";
 import { tablet } from "./device.js";
@@ -809,6 +810,7 @@ export async function buildCircuit(scene, track, sun, maxTextureSize) {
 
   // Wider ribbons enclose the banked course. Chunk culling keeps distant cliffs off the GPU.
   // Let the staging UI paint between batches on slower tablet CPUs.
+  const terrain = cutProfile(track, spans[id]);
   let batchStart = performance.now();
   for (let first = 0; first < track.length; first += 84) {
     if (tablet && performance.now() - batchStart > 50) {
@@ -1010,9 +1012,17 @@ export async function buildCircuit(scene, track, sun, maxTextureSize) {
       for (const d of [-0.37, 0.37]) rail(d - 0.055, d + 0.055, 0, top + 1);
       for (let y = 0.2; y < top; y += 0.49) rail(-0.37, 0.37, y, y + 0.06);
     }
+    const furnish = engineering(track, terrain, {
+      p,
+      quad,
+      slab,
+      plain,
+      light: tunnelLight,
+    });
     for (let i = first; i < end; i++) {
       const feature = track.at(i);
       if (feature.gap) continue;
+      furnish(i, feature);
       const onSpan = spans[id].some(([a, b]) => i >= a && i < b);
       const { dirt, k, works } = track.at(i);
       const strip = (mat, l, r, y = 0, color = 0xffffff, scale = 8) =>
@@ -1030,17 +1040,20 @@ export async function buildCircuit(scene, track, sun, maxTextureSize) {
         const accent = feature.landing
           ? 0x4effc3
           : feature.deck
-            ? 0x39caff
+            ? 0x418eaa
             : 0xff7021;
         for (const side of [-1, 1]) {
           const line = (s, y) => p(s, side * 8.98, y);
-          strip(tunnelLight, side * 8.26, side * 8.45, 0.045, accent);
-          if ((feature.ramp || feature.loop) && i % 7 === 0) {
-            for (let lane = -5; lane <= 5; lane += 5) {
+          strip(tunnelLight, side * 8.35, side * 8.45, 0.045, accent);
+          if (
+            (feature.ramp && i % 9 === 0) ||
+            (feature.loop && (i - track.stunt.start) % 24 === 0)
+          ) {
+            for (const lane of feature.ramp ? [-5, 0, 5] : [-6, 6]) {
               quad(
                 tunnelLight,
-                p(i, lane + side * 1.72, 0.085),
-                p(i + 1, lane + side * 1.72, 0.085),
+                p(i, lane + side * 1.18, 0.085),
+                p(i + 1, lane + side * 1.18, 0.085),
                 p(i + 2.13, lane, 0.085),
                 p(i + 1.13, lane, 0.085),
                 undefined,
@@ -1056,7 +1069,7 @@ export async function buildCircuit(scene, track, sun, maxTextureSize) {
               line(i + 1, 0.94),
               line(i + 1, -1.32),
               undefined,
-              i % 6 < 3 ? 0xcf461c : 0x333e47,
+              i % 12 < 2 ? 0xbc5421 : 0x4b5457,
             );
             quad(
               tunnelLight,
@@ -1073,7 +1086,18 @@ export async function buildCircuit(scene, track, sun, maxTextureSize) {
         }
         if (feature.deck) {
           strip(plain, -9.1, 9.1, -0.91, 0x28303a);
-          if (i % 6 === 0) slab(i, 0, -1.6, 18.32, 0.56, 0.37, 0xd04c18);
+          if ((i - track.stunt.start) % 12 === 0)
+            quad(
+              plain,
+              p(i, -8.25, 0.03),
+              p(i, 8.25, 0.03),
+              p(i + 0.16, 8.25, 0.03),
+              p(i + 0.16, -8.25, 0.03),
+              metalUV,
+              0x514f47,
+            );
+          if ((i - track.stunt.start) % 6 === 0)
+            slab(i, 0, -1.6, 18.32, 0.56, 0.37, 0xd04c18);
           continue;
         }
       }
@@ -1236,6 +1260,7 @@ export async function buildCircuit(scene, track, sun, maxTextureSize) {
               }
           }
         }
+        const sectionProfile = terrain.profiles[side > 0 ? 1 : 0];
         if (!onSpan && (id === 5 || id === 3)) {
           const bankWidth = (s) =>
             (id === 3 ? 26 : 18) + 5 * sin(s * 0.033) + 3 * cos(s * 0.071);
@@ -1258,6 +1283,7 @@ export async function buildCircuit(scene, track, sun, maxTextureSize) {
                 0.17 * noise(s * side);
               pt.y += crest * [0, 0.76, 1, 0.52, 0.12][n];
             }
+            pt.y += relief(id, sectionProfile, s, n);
             return pt;
           };
           if (strata && i < track.length - 96 && i % 3 === 0)
@@ -1320,6 +1346,7 @@ export async function buildCircuit(scene, track, sun, maxTextureSize) {
               side * (9.29 + 14.71 * v),
               -0.046 +
                 v * h(s) +
+                relief(id, sectionProfile, s, j) +
                 sin(v * Math.PI) *
                   (0.88 * sin(s * 0.083 + v * 8) +
                     0.25 * sin(s * 0.74 + j * 1.48)),
@@ -2251,7 +2278,9 @@ export async function buildCircuit(scene, track, sun, maxTextureSize) {
           }
         }
       }
-      if (i === 0 || (i % 560 === 0 && track.length - i > 160)) {
+      // Keep overhead gantries out of the full takeoff and landing envelope.
+      const gate = id === 0 && i < 840 ? i === 480 : i % 560 === 0;
+      if (i === 0 || (gate && track.length - i > 160)) {
         for (const s of [-1, 1]) {
           // Twin uprights on bolted concrete plinths.
           slab(i, s * 9.47, -0.34, 1.04, 1.72, 1.52, 0x797975);

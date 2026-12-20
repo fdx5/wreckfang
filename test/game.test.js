@@ -44,6 +44,9 @@ test("Flight takes time. Shots miss after a lane change, direct hits damage the 
   target.x = 5;
   for (let i = 0; i < 40; i++) r.projectiles(0.01);
   assert.equal(target.hp, target.maxHP - 6);
+  assert.equal(p.rockets, 2);
+  assert(r.fire(p, aim(), true));
+  assert(r.fire(p, aim(), true));
   assert(!r.fire(p, aim(), true));
 });
 test("Barrels alternate, heat locks the gun, cooling restores it", () => {

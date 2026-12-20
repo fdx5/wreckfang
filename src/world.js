@@ -1,3 +1,4 @@
+import { stuntCamera } from "./stunt-camera.js";
 import { gridCamera } from "./grid-camera.js";
 import { landscapeVisibility } from "./sightlines.js";
 import { panelFailure, debrisCopy, buckleAxle } from "./wreck.js";
@@ -915,6 +916,35 @@ export class World {
         : this.race.muzzle(c, rocket ? 0 : c.barrel);
     return new V().subVectors(point, muzzle).normalize();
   }
+  touchdown({ c, impact, dirt }) {
+    const body = this.bodies[c.id];
+    // Wheels stay in contact. The sprung mass absorbs vertical speed.
+    body.liftRate = -1.1 - 3.27 * impact;
+    body.pitchRate = -0.26 - 0.68 * impact;
+    const frame = this.race.track.at(c.s);
+    for (const side of [-1, 1]) {
+      for (const fore of [-1, 1]) {
+        const pos = this.race.track.point(
+          c.s + fore * 1.39,
+          c.x + side * 0.89,
+          0.13,
+        );
+        const velocity = frame.r
+          .clone()
+          .multiplyScalar(side * (2 + impact * 3))
+          .addScaledVector(frame.u, 0.92 + impact * 1.44)
+          .addScaledVector(frame.f, c.v * 0.18);
+        this.wake.puff(
+          pos,
+          velocity,
+          dirt ? 2.78 : 1.64,
+          (dirt ? 0.43 : 0.21) * impact,
+          dirt ? 0xdba67a : 0xbec8d2,
+          dirt ? 0.61 : 0.33,
+        );
+      }
+    }
+  }
   draw(dt, shake, look = false) {
     this.dents.draw(1.45);
     const g = this.race,
@@ -938,11 +968,6 @@ export class World {
         .slerp(track.at(bodyPose.s + 1).q, bodyPose.s - Math.floor(bodyPose.s));
       if (c.flight) obj.rotateX(c.flight.angle - Math.asin(a.f.y));
       obj.userData.contactShadow.visible = !c.flight;
-      if (c.impactTime > 0)
-        obj.position.addScaledVector(
-          a.u,
-          -0.096 * Math.sin(c.impactTime * 15.708),
-        );
       obj.rotateY(-bodyPose.yaw);
       const sunCast = obj.userData.sunCast;
       if (sunCast) {
@@ -1070,9 +1095,13 @@ export class World {
         const radius = (w.userData.radius ??= w.position.y);
         const travel = builds[c.kit].travel;
         const station = c.s - w.position.z;
-        const uneven = dirt && track.id !== 3 ? 0.021 : 0.0035;
+        const uneven = c.flight ? 0 : dirt && track.id !== 3 ? 0.021 : 0.0035;
+        const droop = c.flight
+          ? Math.min(1, Math.max(0, c.air) * 1.38) * 0.108 * travel
+          : 0;
         w.position.y =
-          radius +
+          radius -
+          droop +
           uneven *
             min(1, c.v / 17) *
             sin(0.72 * station + 0.48 * (c.x + w.position.x)) *
@@ -1117,6 +1146,8 @@ export class World {
         .set(0x879e93)
         .multiplyScalar(1 - 0.92 * this.darkness);
     }
+    const cinematic =
+      !look && !p.finish && !p.dead && !this.reducedMotion && shake;
     const opening = g.t < -0.5 && !look && !this.reducedMotion;
     const speed = clamp(p.v / 84),
       shakeSize = shake ? this.shake + speed * (f.dirt ? 0.032 : 0.006) : 0;
@@ -1217,6 +1248,9 @@ export class World {
         target.y = pos.y;
       }
     }
+    const stunt = cinematic
+      ? stuntCamera(track, p, f, pos, origin, target, camera.aspect)
+      : null;
     const shot = opening
       ? gridCamera(track, p, g.t, camera.aspect, origin, target)
       : null;
@@ -1240,7 +1274,8 @@ export class World {
       camera.rotateY(this.recoilYaw);
     }
     camera.rotateZ(
-      -p.side * 0.0015 -
+      (stunt?.roll ?? 0) -
+        p.side * 0.0015 -
         arc * 0.018 -
         this.lean * 0.064 +
         (shake
@@ -1250,6 +1285,7 @@ export class World {
     );
     const chaseFov =
       51 +
+      (stunt?.zoom ?? 0) +
       19.5 * this.rush +
       3.4 * this.pull +
       p.thrust * 10 +

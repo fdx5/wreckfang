@@ -171,7 +171,9 @@ export function settleBody(b, c, frame, travel, dt, ice) {
   b.lastV = c.v;
   b.lastSide = c.side;
   const motion = Math.min(c.v / 19, 1);
-  const road = (c.off ? 0.045 : frame.dirt && !ice ? 0.023 : 0.004) * motion;
+  const road = c.flight
+    ? 0
+    : (c.off ? 0.045 : frame.dirt && !ice ? 0.023 : 0.004) * motion;
   const wheel = (distance, offset) =>
     road *
     (0.56 * Math.sin(distance * 0.72 + offset) +

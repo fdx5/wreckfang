@@ -234,7 +234,7 @@ for (const [special, count, seconds, mult, barrels] of [
     },
   );
 }
-test("The regular launcher still fires one rocket with an independent 5.5 second cooldown", () => {
+test("Each press spends one of three rockets independently of the selected special", () => {
   const g = new Race(course, 0, undefined, undefined, 3, { special: "swarm" });
   const c = g.player;
   g.t = 1;
@@ -245,7 +245,12 @@ test("The regular launcher still fires one rocket with an independent 5.5 second
   assert.equal(c.rocket, 5.5);
   assert.equal(c.special.cool, 0);
   assert.ok(c.special.selected);
+  assert.equal(c.rockets, 2);
+  assert.ok(g.fire(c, course.at(c.s).f, true));
+  assert.ok(g.fire(c, course.at(c.s).f, true));
   assert.equal(g.fire(c, course.at(c.s).f, true), false);
+  assert.equal(c.rockets, 0);
+  assert.equal(g.bullets.length, 3);
 });
 test("Missiles reacquire live targets every four rounds and stop when jammed", () => {
   for (const fps of [30, 60, 120]) {

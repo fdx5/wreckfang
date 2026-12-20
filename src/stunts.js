@@ -73,6 +73,7 @@ export function launch(g, c, before) {
   const grade = t.at(lip - 3).f.y;
   c.flight = {
     lip,
+    elapsed: 0,
     y: t.point(lip, c.x).y,
     vy: c.v * grade,
     angle: Math.asin(grade),
@@ -97,6 +98,7 @@ function fly(g, c, dt, input) {
   // Downforce rises quadratically at nitro speeds. Keep even a boosted
   // vehicle below the next bridge crossbar and on the landing straight.
   const gravity = 25 * Math.max(1, (c.v / (t.stunt.gap ? 69 : 68)) ** 2);
+  f.elapsed += dt;
   c.braking = false;
   c.thrust *= Math.exp(-dt * 5);
   c.side += (steer * 4 - c.side * 2.3) * dt;
@@ -117,11 +119,17 @@ function fly(g, c, dt, input) {
       c.ghost = 2;
       if (!c.id) g.message(tr("착지 실패 · 진입 구간으로 복귀"), 1.4);
     } else {
+      // Relative velocity at the contact patch, not distance flown.
+      // A descending road takes energy out of the landing.
+      const surface = t.at(c.s);
+      const speed = Math.max(0, (surface.f.y * c.v - f.vy) * surface.u.y);
+      const impact = clamp(((speed - 1.5) * Math.sqrt(c.mass)) / 21);
+      c.landingLoad = impact;
       reset(c);
       c.impactTime = 0.4;
       c.side *= 0.42;
       c.boost = Math.min(100, c.boost + 15);
-      g.emit("land", { c, distance });
+      g.emit("land", { c, distance, speed, impact, dirt: surface.dirt });
       if (!c.id)
         g.message(
           tr("착지 ") + Math.round(distance) + tr(" m　·　니트로 +15"),
@@ -159,12 +167,19 @@ export function stuntDrive(g, c, dt, input) {
   if (d >= 0 && d < st.span) {
     if (!c.inLoop) {
       c.inLoop = true;
+      c.pastCrest = false;
       g.emit("loop", { c });
+    }
+    if (!c.pastCrest && d >= st.span * 0.5) {
+      c.pastCrest = true;
+      g.emit("inverted", { c });
     }
     // Magnetic track keeps slow vehicles attached, including after a wreck.
     c.v = Math.max(36, c.v);
   } else if (c.inLoop) {
     c.inLoop = false;
+    if (d >= st.span && c.pastCrest) g.emit("loopExit", { c });
+    c.pastCrest = false;
     if (!c.id) g.message(tr("360° 루프 통과"), 1.3);
   }
   return false;

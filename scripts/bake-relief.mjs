@@ -7,6 +7,7 @@ import {
   rings,
   lightWidth,
   lightHeight,
+  radiusAt,
   rangeNames,
   sunlight,
 } from "../src/range-layout.js";
@@ -18,7 +19,7 @@ const areas = [
   [37.734, -119.606, 12, 550, 455, 448, -29, 1320, 0.211],
   [46.78, -121.867, 12, 551, 570, 448, 15, 1070, 0.307],
   [48.672, -113.8, 12, 565, 596, 413, -14, 1220, 0.276],
-  [22.211, -159.647, 12, 402, 438, 390, -103, 0, 0.276],
+  [22.211, -159.647, 12, 402, 438, 390, -103, 0, 0.196],
 ];
 const cache = ".tmp/dem";
 fs.mkdirSync(cache, { recursive: true });
@@ -143,13 +144,18 @@ async function bake(id) {
       y - j,
     );
   };
+  // The coastal mesh starts 426 m from the centre. Spreading a single
+  // summit pixel around that inner ring creates a continuous cliff wall.
+  // Sample real horizontal distances for both elevation and baked light.
+  const radius = (t) =>
+    id === 5 ? (range * radiusAt(t)) / radiusAt(1) : t * range;
   const positions = Buffer.alloc(columns * rings * 2),
     light = Buffer.alloc(lightWidth * lightHeight * 2);
   for (let i = 0; i < columns; i++) {
     const theta = (i * 2 * PI) / columns - yaw;
     for (let j = 0; j < rings; j++) {
       const t = j / (rings - 1),
-        d = t * range;
+        d = radius(t);
       const elevation = sample(cx + sin(theta) * d, cy - cos(theta) * d);
       const y =
         id === 5
@@ -198,7 +204,7 @@ async function bake(id) {
   for (let i = 0; i < lightWidth; i++) {
     const theta = ((i + 0.5) / lightWidth) * 2 * PI - yaw;
     for (let j = 0; j < lightHeight; j++) {
-      const d = ((j + 0.5) * range) / lightHeight;
+      const d = radius((j + 0.5) / lightHeight);
       const x = cx + sin(theta) * d,
         y = cy - cos(theta) * d;
       const k = ((x | 0) + (y | 0) * 1024) * 2;
