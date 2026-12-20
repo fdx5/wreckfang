@@ -355,7 +355,9 @@ export function cutting(id, steep, mask = null, lap = 1) {
       vec3 bankX=dFdx(-vViewPosition),bankY=dFdy(-vViewPosition);
       vec3 horiz=cross(bankY,normal),vert=cross(normal,bankX);
       float handed=dot(bankX,horiz);
-      normal=normalize(normal-sign(handed)*(horiz*dFdx(bankHeight)+vert*dFdy(bankHeight))/max(1e-6,abs(handed)));
+      vec3 localSlope=sign(handed)*(horiz*dFdx(bankHeight)+vert*dFdy(bankHeight))/max(1e-6,abs(handed));
+      ${id === 3 ? "localSlope*=.25*inversesqrt(1.+dot(localSlope,localSlope));" : ""}
+      normal=normalize(normal-localSlope);
       ${id === 5 ? "roughnessFactor=mix(.88,.29,soaked);" : ""}
     `,
         );

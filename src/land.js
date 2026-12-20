@@ -1536,7 +1536,10 @@ export async function buildCircuit(scene, track, sun, maxTextureSize) {
         if (strata && !onSpan && (i + (side > 0 ? 8 : 0)) % 17 === 0)
           apron(track, i, side, bank, (...face) => quad(strata, ...face));
         if (!onSpan && (id === 5 || id === 3)) {
-          if (strata && i < track.length - 96 && i % 3 === 0)
+          // Loose shards must sit behind the face of a retained snow cut.
+          const retained =
+            id === 3 && terrain.profiles[side > 0 ? 1 : 0][i] > 0;
+          if (strata && !retained && i < track.length - 96 && i % 3 === 0)
             talus(id, i, side, bank, feature, (...face) =>
               quad(strata, ...face),
             );

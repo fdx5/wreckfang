@@ -1,3 +1,4 @@
+import { icefall } from "./icefall.js";
 import * as T from "three";
 import { spans } from "./regions.js";
 import { textures } from "./scenery.js";
@@ -15,7 +16,7 @@ export function formationMaterial(id, weathering) {
     vertexColors: true,
     side: T.DoubleSide,
     roughness: 0.86,
-    normalScale: new T.Vector2(1.64, 1.64),
+    normalScale: new T.Vector2().setScalar(id === 3 ? 0.48 : 1.64),
   });
   mat.defines = { ...mat.defines, REGION: id };
   mat.onBeforeCompile = (s) => {
@@ -76,29 +77,33 @@ export function formationMaterial(id, weathering) {
        diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.59,.318,.173)*(.35+2.07*face.g),ash*(.81-.52*varnish));
        strata+=.045*ash-.058*varnish;
      #elif REGION == 3
-       float frost=smoothstep(.38,.85,up+face.g*.46+.17*chip);
-       float vein=smoothstep(.17,.44,face.g+.14*chip);
-       float grit=smoothstep(.16,.44,deposit+.13*weather);
-       vec3 split=mix(vec3(.023,.076,.135),vec3(.204,.37,.54),vein);
-       float streak=.5+.5*sin(bed*2.6+4.7*deposit+weather);
-       split=mix(split,vec3(.46,.69,.8),grit*.47+.15*streak);
-       frost=max(frost,smoothstep(.38,.71,field+.33*deposit+.09*streak));
-       // Splintered slate and compressed green ice break through the
-       // snow. Use the tilted bedding to connect adjacent fracture faces.
-       float seam=smoothstep(.19,.41,weather+.52*deposit+.16*chip+.064*sin(bed*2.));
-       vec3 slate=vec3(.061,.083,.091)*(.41+face.r*2.1+1.51*chip);
-       split=mix(split*vec3(.78,.94,.91),slate,.22+.74*seam);
-       diffuseColor.rgb*=mix(split,vec3(.91,.95,1.),frost)*(.52+1.32*face.g+.34*chip);
-       film=(1.-frost)*(1.-seam);
-       float core=(1.-frost)*inclusion*(1.-.69*seam);
-       diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.014,.29,.39)*(.29+2.*face.g+lip),core*.8);
-       diffuseColor.rgb*=.71+.29*stain+.19*frost+.37*lip;
-       film=max(film,core);
-       float flow=layer*.74+.27*field;
-       float ribbon=smoothstep(.26,.91,.47+.35*sin(flow*4.3)+.39*weather);
-       vec3 deep=mix(vec3(.015,.146,.24),vec3(.06,.44,.54),ribbon);
-       diffuseColor.rgb=mix(diffuseColor.rgb,deep*(.59+face.g*1.87),.73*(1.-frost)*(1.-.61*seam));
-       diffuseColor.rgb+=vec3(.09,.12,.134)*lip;
+       // Ice is dense and blue below the firn line. Long transparent
+       // seams reveal the older, tilted layers through adjoining blocks.
+       float foldY=shelf.y*.48+dot(shelf.xz,vec2(.061,-.084))+.17*sin(dot(shelf.xz,vec2(.22,.16)));
+       float shear=foldY+.043*face.g+.19*field+.058*weather;
+       float column=texture2D(map,vec2(dot(shelf.xz,vec2(.37,.33))+.067*field,shelf.y*.036)).g;
+       float upward=gl_FrontFacing?rockN.y:-rockN.y;
+       float snow=smoothstep(.19,.66,upward+.36*field+.23*chip);
+       float rind=smoothstep(.11,.46,column+.41*face.g+.12*deposit);
+       float dust=smoothstep(.29,.7,field+weather*.52+.14*rind+.15*sin(shear*2.9));
+       float rate=fwidth(shear);
+       float ribbon=(1.-smoothstep(.018,.073+rate,abs(fract(shear)-.5)))*(1.-smoothstep(.035,.18,rate));
+       float base=smoothstep(.15,.78,.36+.22*sin(shear*2.68)+.42*field+.24*column);
+       vec3 glass=mix(vec3(.006,.052,.098),vec3(.023,.319,.36),base);
+       vec3 cloudy=mix(vec3(.13,.36,.46),vec3(.63,.82,.89),rind);
+       vec3 shell=mix(glass,cloudy,clamp(.19+.44*dust+.38*rind,0.,1.));
+       // Intersect folded melt lines and finer stress cracks. Feather
+       // subpixel fractures in screen space to avoid crawling at speed.
+       float tear=dot(shelf.xz,vec2(.46,.21))+.103*shelf.y+.21*weather+.63*field;
+       float cut=abs(fract(tear)-.5);
+       float crack=(1.-smoothstep(.006,.026,cut))*(1.-smoothstep(.01,.14,fwidth(tear)));
+       shell*=.59+.91*face.g+.44*chip;
+       shell+=vec3(.33,.52,.64)*crack*(.28+.61*rind);
+       shell*=.69+.48*rind;
+       shell+=vec3(.19,.26,.24)*ribbon*(.46+.54*rind);
+       diffuseColor.rgb*=mix(shell,vec3(.79,.91,1.)*(.88+.37*chip),snow);
+       film=(1.-snow)*(.95-.37*dust);
+       strata=.008*ribbon-.009*parting+.012*column;
      #elif REGION == 5
        film=1.-smoothstep(-2.95,-.54,shelf.y+weather*.96);
        diffuseColor.rgb*=face*mix(vec3(.42,.46,.51),vec3(1.19,1.06,.87),smoothstep(.12,.63,weather+deposit*.56));
@@ -110,7 +115,11 @@ export function formationMaterial(id, weathering) {
        diffuseColor.rgb*=mix(granite,lichen,matting)*(.46+chip*1.87+weather);
        film=(1.-matting)*smoothstep(.1,.48,deposit);
      #endif
-     diffuseColor.rgb*=1.-.62*parting;
+     #if REGION == 3
+       diffuseColor.rgb*=1.-.23*parting*(1.-snow);
+     #else
+       diffuseColor.rgb*=1.-.62*parting;
+     #endif
      #if REGION != 0 && REGION != 3
        diffuseColor.rgb*=mix(vec3(.59,.64,.61),vec3(1.23,1.2,1.08),.51*inclusion+.49*stain);
      #endif
@@ -121,8 +130,14 @@ export function formationMaterial(id, weathering) {
      float splitLine=flaws.r*reach*(.58+.42*(1.-up));
      float peel=flaws.g*reach;
      float patina=smoothstep(.12,.37,weather+.31*face.g);
+     #if REGION == 3
+       // Scatter light on the chipped edges instead of staining them brown.
+       diffuseColor.rgb*=1.-.49*splitLine;
+       diffuseColor.rgb+=vec3(.18,.28,.32)*peel*film;
+     #else
      diffuseColor.rgb*=1.-.73*splitLine-.32*peel;
      diffuseColor.rgb*=mix(vec3(1.),vec3(.74,.68,.56),patina*(1.-up)*.51);
+     #endif
      float relief=(flaws.b*.011-.009*peel-.026*splitLine+.029*chip+strata)*reach;
    `,
         )
@@ -135,6 +150,10 @@ export function formationMaterial(id, weathering) {
         vec3 ax=cross(ty,normal),ay=cross(normal,tx);
         float det=dot(tx,ax);
         vec3 grad=(ax*dFdx(relief)+ay*dFdy(relief))*sign(det)/max(abs(det),1e-5);
+        #if REGION == 3
+          // Limit the high-frequency slope on white snow and clear ice.
+          grad*= (.18+.38*film)*inversesqrt(1.+dot(grad,grad)*1.82);
+        #endif
         normal=normalize(normalize(tbn*vec3(mix(A,B,blend)*normalScale,1.))-grad);
         `,
         )
@@ -142,6 +161,18 @@ export function formationMaterial(id, weathering) {
           "#include <roughnessmap_fragment>",
           "#include <roughnessmap_fragment>\nroughnessFactor=mix(.91,.33,film);",
         );
+    if (id === 3)
+      s.fragmentShader = s.fragmentShader.replace(
+        "#include <opaque_fragment>",
+        `
+      // Shallow forward scatter within the clear ice. The vertex tint
+      // darkens the recessed underside even under a bright winter sky.
+      float grazing=1.-abs(dot(normal,normalize(vViewPosition)));
+      float forwardIce=max(0.,dot(normalize(-vViewPosition),directionalLights[0].direction));
+      outgoingLight+=vec3(.009,.081,.093)*film*vColor.g*(.51+grazing*grazing+.91*forwardIce);
+      #include <opaque_fragment>
+    `,
+      );
   };
   return mat;
 }
@@ -201,49 +232,38 @@ export function formBank(track, s, side, emit) {
     0.19 * cos(s * 0.067 + id) +
     0.21 * r(37);
   if (mass < 0.32 || r(89) < (k > 0.004 ? 0.53 : 0.12)) return;
+  if (ice) return icefall(track, s, side, mass, r, emit);
   const height = mesa
     ? 7 + mass * 16
-    : ice
-      ? 1.65 + mass * (3.2 + 6.05 * r(610))
-      : coast
-        ? 3 + mass * 7
-        : 2 + mass * (id === 2 ? 5 : 7);
-  const radius = mesa ? 5.7 : ice ? 3.82 : coast ? 2.2 : 3.8;
-  const foot = ice || coast ? -3.4 : -1.55;
-  const pitch = (r(84) - 0.5) * (ice ? 0.52 : 0.41);
+    : coast
+      ? 3 + mass * 7
+      : 2 + mass * (id === 2 ? 5 : 7);
+  const radius = mesa ? 5.7 : coast ? 2.2 : 3.8;
+  const foot = coast ? -3.4 : -1.55;
+  const pitch = (r(84) - 0.5) * 0.41;
   const count = (mesa || wood ? 2 : coast ? 4 : 3) + Math.floor(r(279) * 3);
-  const width = mesa ? 6.1 : ice ? 4.45 + 2.23 * r(481) : coast ? 2.48 : 5.3;
+  const width = mesa ? 6.1 : coast ? 2.48 : 5.3;
   for (let j = 0; j < count; j++) {
     const key = j * 211;
     const along = (j - (count - 1) * 0.5) * width;
     const centre = s + along + (r(key + 251) - 0.5) * width * 0.62;
-    const setback =
-      (wood ? 12.78 : ice ? 13.4 : mesa ? 14.9 : 13.16) + r(key + 44) * 2.8;
+    const setback = (wood ? 12.78 : mesa ? 14.9 : 13.16) + r(key + 44) * 2.8;
     const tall = height * (0.45 + 0.59 * r(key + 2)) * (1 - 0.041 * abs(along));
     const depth = radius * (0.8 + 0.52 * r(key + 6));
     const half = width * (0.56 + 0.31 * r(key + 3));
-    const tilt = ice
-      ? pitch * 4.5 + (r(key + 79) - 0.5) * 1.43
-      : (r(key + 79) - 0.5) * (mesa ? 2.1 : 0.89);
-    const layers = ice
-      ? tall > 5.6
-        ? 3
-        : 2
-      : mesa
-        ? 3 + Math.floor(3 * r(key + 381))
-        : coast
-          ? 2
-          : 2 + Math.floor(2 * r(key + 341));
-    const edges = coast ? 8 : ice ? 10 : 14;
+    const tilt = (r(key + 79) - 0.5) * (mesa ? 2.1 : 0.89);
+    const layers = mesa
+      ? 3 + Math.floor(3 * r(key + 381))
+      : coast
+        ? 2
+        : 2 + Math.floor(2 * r(key + 341));
+    const edges = coast ? 8 : 14;
     const cuts = [];
     // A common fracture direction through the entire stack. Preserve the
     // sharp corners of a broken slab instead of tapering every bed evenly.
     const jointAngle = r(key + 61) * 2 * PI;
-    const jointDepth =
-      (mesa ? 0.31 : ice ? 0.38 : 0.24) * (0.65 + 0.56 * r(key + 63));
-    const bevel = (x) =>
-      Math.sign(x) *
-      abs(x) ** (ice ? 0.42 + 0.64 * r(key + 511) : mesa ? 0.72 : 0.84);
+    const jointDepth = (mesa ? 0.31 : 0.24) * (0.65 + 0.56 * r(key + 63));
+    const bevel = (x) => Math.sign(x) * abs(x) ** (mesa ? 0.72 : 0.84);
     for (let n = 0; n < edges; n++) {
       const q = ((n + 0.34 * r(key + n + 4)) * 2 * PI) / edges;
       const slot = Math.max(0, cos(q * 3 + jointAngle)) ** 5;
@@ -260,7 +280,7 @@ export function formBank(track, s, side, emit) {
       const fault = Math.floor(edges * (0.61 + 0.22 * r(key + 525)));
       const [z, x] = cuts[fault],
         [dz, dx] = cuts[fault + 1];
-      const depthScale = (ice ? 0.38 : 0.49) + 0.29 * r(key + 522);
+      const depthScale = 0.49 + 0.29 * r(key + 522);
       const mix = (t, scale, slot) => [
         (z + (dz - z) * t) * scale,
         (x + (dx - x) * t) * scale,
@@ -271,22 +291,14 @@ export function formBank(track, s, side, emit) {
       cuts.splice(1, 1);
     }
     const scale =
-      (ice ? 0.156 : mesa ? 0.14 : wood ? 0.28 : 0.19) *
-      (0.82 + 0.37 * r(key + 333));
+      (mesa ? 0.14 : wood ? 0.28 : 0.19) * (0.82 + 0.37 * r(key + 333));
     // The stepped cap, recessed joint and basal apron are separate
     // surfaces, including their returns when seen from behind.
     const ring = (y, radius, level, split) =>
       cuts.map(([z, x, slot], n) => {
         const t = (y - foot) / (tall - foot);
         const size =
-          radius *
-            (1 -
-              (ice
-                ? 0.11 + 0.27 * r(key + 316)
-                : mesa
-                  ? 0.26 + 0.18 * r(key + 124)
-                  : 0.24) *
-                t) +
+          radius * (1 - (mesa ? 0.26 + 0.18 * r(key + 124) : 0.24) * t) +
           // A persistent vertical fault limits unsupported overhangs.
           split *
             (0.21 * (r(key + n + level * 11) - 0.5) +
@@ -295,11 +307,9 @@ export function formBank(track, s, side, emit) {
         const vertical =
           y +
           pitch * offset -
-          slot * Math.max(0, t) * tall * (ice ? 0.31 : 0.16) +
+          slot * Math.max(0, t) * tall * 0.16 +
           (0.15 + abs(pitch) * 0.4) * x +
-          (r(key + n + 302) - 0.5) *
-            (ice ? 1.69 : mesa ? 1.29 : 0.41) *
-            (0.58 + 0.4 * t);
+          (r(key + n + 302) - 0.5) * (mesa ? 1.29 : 0.41) * (0.58 + 0.4 * t);
         const dist = Math.max(
           11.85,
           setback + depth + x * size + t * (mesa ? 1.55 : tilt),
@@ -308,11 +318,9 @@ export function formBank(track, s, side, emit) {
       });
     const stone = mesa
       ? [0xe6b89d, 0xb99783, 0xffdcbb, 0xe9b18f][j % 4]
-      : ice
-        ? 0xe9f5fa
-        : wood
-          ? 0xb8c5a4
-          : 0xaba89b;
+      : wood
+        ? 0xb8c5a4
+        : 0xaba89b;
     let prev = ring(foot - 2.4, 1.16, 0, 0.14);
     const base = prev;
     // Unwrap the entire stack as one continuous chart. Use arclength
@@ -351,10 +359,7 @@ export function formBank(track, s, side, emit) {
         (tall - foot) *
           (t / layers +
             (t === layers ? 0 : ((r(key + 122 + t) - 0.5) * 0.31) / layers));
-      const bevel = Math.min(
-        ((tall - foot) / layers) * 0.23,
-        ice ? 0.62 : 0.44,
-      );
+      const bevel = Math.min(((tall - foot) / layers) * 0.23, 0.44);
       const size = 1.03 + 0.083 * r(key + 13 + t) - (0.11 * t) / layers;
       // Break up long vertical faces with a second erosion profile.
       if (mesa && tall > 7) {
@@ -375,7 +380,7 @@ export function formBank(track, s, side, emit) {
           t,
           0.17,
         ),
-        ice ? 1.32 : 1.12,
+        1.12,
       );
       if (t < layers)
         belt(
@@ -409,7 +414,7 @@ export function formBank(track, s, side, emit) {
         prev[b],
         prev[c],
         [...uv(centreTop), ...uv(prev[a]), ...uv(prev[b]), ...uv(prev[c])],
-        ice ? 0xffffff : stone,
+        stone,
       );
     }
   }
