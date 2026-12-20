@@ -1,3 +1,4 @@
+import { landmarks, levelFrame, crossings } from "./landmarks.js";
 import { bankChart, makeShoulder } from "./shoulder.js";
 import { cutProfile, engineering } from "./trackside.js";
 import {
@@ -798,6 +799,7 @@ export async function buildCircuit(scene, track, sun, maxTextureSize) {
   };
   const rimrock = cutting(id, true);
   const chunks = [];
+  const animateSites = landmarks(scene, track, chunks);
   const rotors = [];
   const towerMat = new T.MeshStandardMaterial({
     color: 0xccc9ba,
@@ -916,6 +918,7 @@ export async function buildCircuit(scene, track, sun, maxTextureSize) {
   }
   function line(race) {
     clock.value = race.t;
+    animateSites(race.t);
     clock.updateWeather?.(race.player);
     road.userData.lightRoad(race);
     rotors.forEach((r, j) => {
@@ -954,9 +957,12 @@ export async function buildCircuit(scene, track, sun, maxTextureSize) {
     const rocks = batch(group, first);
     const span = spans[id][0] || [-200, -100];
     for (const [index, [a, b]] of spans[id].entries())
-      if (first <= a && end > a)
+      if (first <= a && end > a) {
+        const spanGroup = new T.Group();
+        scene.add(spanGroup);
+        chunks.push({ first: a, span: b - a, group: spanGroup });
         viaduct(
-          group,
+          spanGroup,
           track,
           a,
           b,
@@ -964,6 +970,7 @@ export async function buildCircuit(scene, track, sun, maxTextureSize) {
             ? [0xe7d8bb, 0x1086ac, 0xe25228, 0xe0e8e9][index]
             : [0xc03c1a, 0x996227, 0x4e656d, 0x4884b0][id],
         );
+      }
     function quad(mat, a, b, c, d, uv = [0, 0, 1, 1], col = 0xffffff) {
       if (!meshes.has(mat))
         meshes.set(mat, { pos: [], uv: [], colors: [], index: [] });
@@ -1017,13 +1024,23 @@ export async function buildCircuit(scene, track, sun, maxTextureSize) {
     // selects rolled metal or wood grain, leaving cast surfaces untagged.
     const metalUV = [-10, 0, -10, 1],
       woodUV = [-11, 0, -11, 1];
-    function slab(s, x, y, w, h, d, col, finish = metalUV) {
+    function slab(s, x, y, w, h, d, col, finish = metalUV, point = p) {
       const a = s - d / 2,
         b = s + d / 2,
         l = x - w / 2,
         r = x + w / 2;
-      const corners = [p(a, l, y), p(a, r, y), p(b, r, y), p(b, l, y)],
-        top = [p(a, l, y + h), p(a, r, y + h), p(b, r, y + h), p(b, l, y + h)];
+      const corners = [
+          point(a, l, y),
+          point(a, r, y),
+          point(b, r, y),
+          point(b, l, y),
+        ],
+        top = [
+          point(a, l, y + h),
+          point(a, r, y + h),
+          point(b, r, y + h),
+          point(b, l, y + h),
+        ];
       for (let j = 0; j < 4; j++) {
         const k = (j + 1) % 4;
         quad(plain, corners[j], corners[k], top[k], top[j], finish, col);
@@ -1348,11 +1365,14 @@ export async function buildCircuit(scene, track, sun, maxTextureSize) {
       }
       // Steel rail crossing. Use the common batch and its shadow pass;
       // keep all piers outside the guards, even on the widest section.
-      if (i === [706, 818, 1430][id]) {
+      if (i === crossings[id]) {
+        const p = levelFrame(track, i).point;
+        const piece = (s, x, y, w, h, d, col, finish) =>
+          slab(s, x, y, w, h, d, col, finish, p);
         const rust = [0x713724, 0x83551f, 0x3f5259][id];
         const deck = 10.1;
         // Plate girders carry the rail sleepers across the live road.
-        // Add both flanges and the soffit: slab() leaves its bottom open.
+        // Add both flanges and the soffit: piece() leaves its bottom open.
         const underside = (z, y, half, color) =>
           quad(
             plain,
@@ -1364,21 +1384,50 @@ export async function buildCircuit(scene, track, sun, maxTextureSize) {
             color,
           );
         underside(0, deck, 2.55, 0x303037);
-        slab(i, 0, deck, 82, 0.56, 5.1, 0x393335);
+        piece(i, 0, deck, 82, 0.56, 5.1, 0x393335);
         for (const sign of [-1, 1]) {
           const z = i + sign * 2.38;
-          slab(z, 0, deck - 0.76, 82, 0.74, 0.19, rust);
-          slab(z, 0, deck - 0.84, 82, 0.12, 0.62, 0x725e4c);
+          // Galleries enclose the train turnaround at the abutments.
+          const castWall = [0, 0, 1, 1],
+            x = sign * 38.5;
+          piece(i, x, 16.14, 19, 1.45, 8.8, 0x887968, castWall);
+          piece(i, x, 17.58, 19.4, 0.38, 9.48, 0xb9aa97, castWall);
+          piece(i, sign * 47, -21, 2, 37.2, 8.8, 0x766f61, castWall);
+          for (const side of [-1, 1]) {
+            piece(i + side * 3.55, x, -21, 19, 37.25, 1.44, 0x897c6f, castWall);
+            for (let j = 0; j < 4; j++)
+              piece(
+                i + side * 4.24,
+                sign * (29.85 + j * 5.62),
+                -21,
+                1.45,
+                38.4,
+                1.2,
+                0xaea393,
+                castWall,
+              );
+            piece(
+              i + side * 2.58,
+              sign * 29.32,
+              15.08,
+              0.9,
+              0.51,
+              0.44,
+              0xe89b43,
+            );
+          }
+          piece(z, 0, deck - 0.76, 82, 0.74, 0.19, rust);
+          piece(z, 0, deck - 0.84, 82, 0.12, 0.62, 0x725e4c);
           underside(z - i, deck - 0.84, 0.31, 0x3b3637);
           for (let j = -13; j <= 13; j++) {
-            slab(z, j * 3, deck - 0.75, 0.093, 0.71, 0.47, 0x62514b);
+            piece(z, j * 3, deck - 0.75, 0.093, 0.71, 0.47, 0x62514b);
             if (j % 2 === 0)
-              slab(i, j * 3, deck - 0.55, 0.24, 0.55, 4.62, 0x484042);
+              piece(i, j * 3, deck - 0.55, 0.24, 0.55, 4.62, 0x484042);
           }
           // Exposed utility run on the outside of each beam.
-          slab(z + sign * 0.28, 0, deck - 0.31, 82, 0.126, 0.14, 0x938272);
+          piece(z + sign * 0.28, 0, deck - 0.31, 82, 0.126, 0.14, 0x938272);
           for (let j = -6; j <= 6; j++)
-            slab(
+            piece(
               z + sign * 0.28,
               j * 6,
               deck - 0.38,
@@ -1387,11 +1436,11 @@ export async function buildCircuit(scene, track, sun, maxTextureSize) {
               0.25,
               0x393839,
             );
-          for (const h of [0, 3.5]) slab(z, 0, deck + h, 82, 0.34, 0.42, rust);
-          slab(i + sign * 0.83, 0, deck + 0.71, 82, 0.16, 0.153, 0x625751);
+          for (const h of [0, 3.5]) piece(z, 0, deck + h, 82, 0.34, 0.42, rust);
+          piece(i + sign * 0.83, 0, deck + 0.71, 82, 0.16, 0.153, 0x625751);
           for (let j = -10; j <= 10; j++) {
             const x = j * 4;
-            slab(z, x, deck, 0.29, 3.59, 0.29, rust);
+            piece(z, x, deck, 0.29, 3.59, 0.29, rust);
             if (j === 10) continue;
             const y = deck + (j % 2 ? 0 : 3.5),
               endY = deck + (j % 2 ? 3.5 : 0);
@@ -1402,13 +1451,8 @@ export async function buildCircuit(scene, track, sun, maxTextureSize) {
               at(0.134, 1),
               at(0.134, 0),
             ];
-            const top = ends.map((v, n) =>
-              v
-                .clone()
-                .addScaledVector(
-                  track.at(z + (n > 1 ? 0.134 : -0.134)).u,
-                  0.36,
-                ),
+            const top = ends.map((v) =>
+              v.clone().add(new T.Vector3(0, 0.36, 0)),
             );
             for (let n = 0; n < 4; n++) {
               const m = (n + 1) % 4;
@@ -1417,16 +1461,16 @@ export async function buildCircuit(scene, track, sun, maxTextureSize) {
             }
             quad(plain, ...ends, metalUV, 0x3a3030);
             quad(plain, ...top, metalUV, 0x805349);
-            slab(z, x, deck + 3.33, 0.67, 0.59, 0.37, 0x55463d);
+            piece(z, x, deck + 3.33, 0.67, 0.59, 0.37, 0x55463d);
           }
           for (const d of [13, 29, 39]) {
             const pier = sign * d,
               cast = [0, 0, 1, 1];
-            slab(i, pier, -18, 1.89, 26.12, 4.18, 0x958878, cast);
-            slab(i, pier, deck - 1.98, 2.76, 0.78, 5.88, 0xb0a08b, cast);
-            slab(i, pier, deck - 1.28, 2.91, 0.11, 5.96, 0x655c51, cast);
+            piece(i, pier, -18, 1.89, 26.12, 4.18, 0x958878, cast);
+            piece(i, pier, deck - 1.98, 2.76, 0.78, 5.88, 0xb0a08b, cast);
+            piece(i, pier, deck - 1.28, 2.91, 0.11, 5.96, 0x655c51, cast);
             for (const end of [-1, 1]) {
-              slab(
+              piece(
                 i + end * 2.38,
                 pier,
                 deck - 1.17,
@@ -1435,7 +1479,7 @@ export async function buildCircuit(scene, track, sun, maxTextureSize) {
                 0.96,
                 0x33383a,
               );
-              slab(
+              piece(
                 i + end * 2.38,
                 pier,
                 deck - 0.96,
@@ -1446,11 +1490,11 @@ export async function buildCircuit(scene, track, sun, maxTextureSize) {
               );
             }
             for (let level = 0.93; level < 8; level += 1.62)
-              slab(i, pier, level, 1.91, 0.052, 4.22, 0x5e564f, cast);
+              piece(i, pier, level, 1.91, 0.052, 4.22, 0x5e564f, cast);
           }
         }
         for (let n = -39; n < 40; n++)
-          slab(i, n, deck + 0.52, 0.23, 0.19, 2.93, 0x43332a);
+          piece(i, n, deck + 0.52, 0.23, 0.19, 2.93, 0x43332a);
       }
       if (i >= track.length - 40 && i % 4 === 0) {
         for (let side of [-1, 1]) {

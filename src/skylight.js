@@ -78,6 +78,7 @@ export function bakeSkylight(gl, scene, sun, compact = false) {
       originals.push([o, m, o.geometry]);
       if (
         !o.isMesh ||
+        o.userData.movingScenery ||
         m.isShaderMaterial ||
         m.transparent ||
         o.name === "grass" ||

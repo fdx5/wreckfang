@@ -34,6 +34,7 @@ export async function castCover(id, rows) {
     group.traverseVisible((o) => {
       if (!o.isMesh) return;
       if (
+        o.userData.movingScenery ||
         o.material.transparent ||
         o.material.isShaderMaterial ||
         o.geometry.attributes.surface ||

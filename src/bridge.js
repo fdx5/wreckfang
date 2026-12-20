@@ -134,6 +134,30 @@ export function viaduct(group, track, start, end, paint) {
     }
   }
   const mesh = finish();
+  // Pack triangles along the span once, so the camera and reflection
+  // probe can each trim hidden sections without splitting the draw call.
+  const { index, attributes } = mesh.geometry;
+  const origin = track.at(start).p;
+  const axis = track.at(end).p.clone().sub(origin);
+  axis.multiplyScalar(1 / Math.max(1, axis.lengthSq()));
+  const bins = Array.from({ length: 32 }, () => []);
+  const point3 = new T.Vector3();
+  const indices = index.array;
+  for (let j = 0; j < indices.length; j += 3) {
+    const t = point3
+      .fromBufferAttribute(attributes.position, indices[j])
+      .sub(origin)
+      .dot(axis);
+    bins[
+      T.MathUtils.clamp(Math.floor(t * bins.length), 0, bins.length - 1)
+    ].push(indices[j], indices[j + 1], indices[j + 2]);
+  }
+  let cursor = 0;
+  for (const bin of bins) {
+    indices.set(bin, cursor);
+    cursor += bin.length;
+  }
+  mesh.userData.trackStrip = true;
   mesh.name = "suspension-span";
   group.add(mesh);
 }

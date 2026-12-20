@@ -1,3 +1,4 @@
+import { landmarks, levelFrame, crossings } from "../src/landmarks.js";
 import test from "node:test";
 import assert from "node:assert/strict";
 import * as T from "three";
@@ -28,6 +29,7 @@ test("the suspension spans use one textured batch with normalized cable and plat
       const group = new T.Group();
       viaduct(group, track, start, end, 0xcc4422);
       assert.equal(group.children.length, 1);
+      assert.equal(group.children[0].userData.trackStrip, true);
       const { geometry: g, material: m } = group.children[0];
       assert.equal(m.normalMap, textures.bridgeSteel.normalMap);
       checkGeometry(g);
@@ -119,4 +121,85 @@ test("Tablet industrial skyline keeps the beacons while reducing submitted trian
     );
   }
   assert.ok(count(true) < count(false) * 0.3);
+});
+
+test("Rail beds and moving loads stay level on banked track and stop updating off screen", (t) => {
+  textures.bridgeSteel = { map: new T.Texture(), normalMap: new T.Texture() };
+  t.after(() => {
+    delete textures.bridgeSteel;
+  });
+  for (const [id, s] of crossings.entries()) {
+    const track = new Circuit(id),
+      scene = new T.Scene(),
+      chunks = [];
+    const { basis, point } = levelFrame(track, s);
+    assert.ok(Math.abs(basis.determinant() - 1) < 1e-6);
+    assert.equal(point(s - 2, 41, 10).y, point(s + 2, -41, 10).y);
+    const update = landmarks(scene, track, chunks);
+    const [{ group }] = chunks;
+    const [fleet] = group.children;
+    assert.equal(fleet.count, 6);
+    const before = fleet.instanceMatrix.array.slice();
+    update(4);
+    assert.notDeepEqual(fleet.instanceMatrix.array, before);
+    group.visible = false;
+    const version = fleet.instanceMatrix.version;
+    update(5);
+    assert.equal(fleet.instanceMatrix.version, version);
+    group.visible = true;
+    update(0);
+    assert.deepEqual(fleet.instanceMatrix.array, before);
+  }
+});
+
+test("Each course keeps static batches and moving loads within their bounds and outside the road", (t) => {
+  textures.bridgeSteel = { map: new T.Texture(), normalMap: new T.Texture() };
+  t.after(() => {
+    delete textures.bridgeSteel;
+  });
+  for (let id = 0; id < 6; id++) {
+    const track = new Circuit(id),
+      scene = new T.Scene(),
+      chunks = [];
+    const update = landmarks(scene, track, chunks);
+    scene.updateMatrixWorld(true);
+    assert.ok(chunks.length >= 1);
+    for (const { group } of chunks) {
+      assert.ok(group.children.length <= 2);
+      for (const mesh of group.children) {
+        const g = mesh.geometry;
+        checkGeometry(g);
+        const p = new T.Vector3();
+        if (mesh.isInstancedMesh) {
+          assert.equal(mesh.userData.movingScenery, true);
+          assert.equal(mesh.castShadow, false);
+          g.computeBoundingBox();
+          const m = new T.Matrix4();
+          for (let t = 0; t < 36; t += 0.25) {
+            update(t);
+            for (let i = 0; i < mesh.count; i++) {
+              mesh.getMatrixAt(i, m);
+              const box = g.boundingBox.clone().applyMatrix4(m);
+              assert.ok(box.min.y > 8);
+              assert.ok(
+                mesh.boundingSphere.containsPoint(box.min) &&
+                  mesh.boundingSphere.containsPoint(box.max),
+              );
+            }
+          }
+        } else {
+          for (let i = 0; i < g.attributes.position.count; i++) {
+            p.fromBufferAttribute(g.attributes.position, i).applyMatrix4(
+              mesh.matrixWorld,
+            );
+            for (let j = 0; j < track.length; j += 3) {
+              const q = track.frames[j].p;
+              if (Math.abs(p.y - q.y - 2) < 5)
+                assert.ok((q.x - p.x) ** 2 + (q.z - p.z) ** 2 > 11 ** 2);
+            }
+          }
+        }
+      }
+    }
+  }
 });

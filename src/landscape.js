@@ -167,17 +167,37 @@ export function foothills(track, flora) {
         }
       }
     }
-    // Preserve the entire crest and every angular sample. Collapse only
-    // intermediate rows on the mostly buried, distant flanks.
+    // Retain every crest sample. Below the skyline, connect the full
+    // upper ring to half-density flanks with a stitched transition.
+    // Store radial wedges together for frustum trimming in both views.
     const rows = [0, 4, 7, 9, 10, 11];
-    for (let j = 1; j < rows.length; j++)
-      for (let k = 0; k < sides; k++) {
+    for (let k = 0; k < sides; k += 2) {
+      const mid = k + 1,
+        next = (k + 2) % sides;
+      for (let j = 1; j < rows.length; j++) {
         const a = baseIndex + rows[j - 1] * sides,
-          b = baseIndex + rows[j] * sides,
-          next = (k + 1) % sides;
-        distant.push(a + k, b + k, a + next);
-        if (j < rows.length - 1) distant.push(a + next, b + k, b + next);
+          b = baseIndex + rows[j] * sides;
+        if (j <= 2)
+          distant.push(a + k, b + k, a + next, a + next, b + k, b + next);
+        else if (j === 3)
+          distant.push(
+            a + k,
+            b + k,
+            b + mid,
+            a + k,
+            b + mid,
+            a + next,
+            a + next,
+            b + mid,
+            b + next,
+          );
+        else {
+          distant.push(a + k, b + k, a + mid, a + mid, b + mid, a + next);
+          if (j !== rows.length - 1)
+            distant.push(a + mid, b + k, b + mid, a + next, b + mid, b + next);
+        }
       }
+    }
   }
   const mat = new T.MeshStandardMaterial({
     vertexColors: true,

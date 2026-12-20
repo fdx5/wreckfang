@@ -551,6 +551,12 @@ export class World {
       }
       prepareImpacts(car.userData.shell);
       this.shadow(car, c);
+      // Fill depth under the chase camera before shading the road and
+      // terrain hidden by the player's car. Keep glass in the transparent pass.
+      if (!c.id)
+        car.traverse((o) => {
+          if (o.isMesh && !o.material.transparent) o.renderOrder = -1;
+        });
       this.scene.add(car);
       this.models.push(car);
     }
@@ -1344,17 +1350,17 @@ export class World {
           ? lod.near
           : lod.far;
     }
-    for (const { group, first } of this.land.chunks) {
+    for (const { group, first, span = 0 } of this.land.chunks) {
       const d =
         wrap(first - p.s + track.length / 2, track.length) - track.length / 2;
       const rangeLimit = this.profile?.reach;
       group.visible = tablet
         ? look
-          ? d > -rangeLimit - 53 && d < 75
-          : d > -111 && d < rangeLimit
+          ? d > -rangeLimit - 53 - span && d < 75
+          : d > -111 - span && d < rangeLimit
         : look
-          ? d > -520 && d < 90
-          : d > -156 && d < 490;
+          ? d > -520 - span && d < 90
+          : d > -156 - span && d < 490;
       if (
         track.stunt?.span &&
         (track.at(first).deck || track.at(first + 83).deck) &&
