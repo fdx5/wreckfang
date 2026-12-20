@@ -1,0 +1,294 @@
+import * as T from "three";
+import { spans } from "./regions.js";
+import { textures } from "./scenery.js";
+
+const { sin, cos, PI, abs } = Math;
+const hash = (i) => abs(sin(i * 39.41 + 2.29) * 19882.422) % 1;
+
+// Give each face its own chart in metres. The normal map follows the
+// bevels and bedding, while the larger mineral streaks continue in world space.
+export function formationMaterial(id) {
+  if (id === 1) return null;
+  const stone = textures.vault || textures.rocks_ground_05;
+  const mat = new T.MeshStandardMaterial({
+    ...stone,
+    vertexColors: true,
+    side: T.DoubleSide,
+    roughness: 0.86,
+    normalScale: new T.Vector2(1.64, 1.64),
+  });
+  mat.defines = { ...mat.defines, REGION: id };
+  mat.onBeforeCompile = (s) => {
+    s.vertexShader =
+      "varying vec3 shelf;\n" +
+      s.vertexShader.replace(
+        "#include <begin_vertex>",
+        "#include <begin_vertex>\nshelf=position;",
+      );
+    s.fragmentShader =
+      "varying vec3 shelf;\n" +
+      s.fragmentShader
+        .replace(
+          "#include <map_fragment>",
+          `
+     // Crossfade two differently scaled charts over broad erosion patches.
+     // Keep a common weight for the pigment and the relief.
+     float field=texture2D(map,shelf.xz*.058+shelf.y*.022).g;
+     float blend=smoothstep(.07,.33,field);
+     vec2 altUV=vMapUv*vec2(-.68,1.24)+vec2(.381,.647);
+     vec3 face=mix(texture2D(map,vMapUv).rgb,texture2D(map,altUV).rgb,blend);
+     vec2 root=shelf.xz*.026;
+     vec2 grainUV=vec2(root.x-.7*root.y,shelf.y*.075);
+     float chip=texture2D(map,vMapUv*3.71+root).g;
+     float weather=texture2D(map,grainUV+face.rg*.064).g;
+     float bed=shelf.y+.48*sin(dot(root,vec2(2.16,3.25)))+.47*weather+.32*face.g;
+     float deposit=texture2D(map,vec2(root.x+root.y,bed*.29)).r;
+     vec3 rockN=inverseTransformDirection(normalize(vNormal),viewMatrix);
+     float up=abs(rockN.y);
+     float film=0.;
+     #if REGION == 0
+       float oxide=smoothstep(.08,.48,deposit+.37*chip);
+       vec3 beds=mix(vec3(.48,.28,.22),vec3(1.35,1.17,.92),oxide);
+       diffuseColor.rgb*=face*beds*(.59+weather*2.24+chip*.96);
+     #elif REGION == 3
+       float frost=smoothstep(.38,.85,up+face.g*.46+.17*chip);
+       float vein=smoothstep(.17,.44,face.g+.14*chip);
+       float grit=smoothstep(.16,.44,deposit+.13*weather);
+       vec3 split=mix(vec3(.023,.076,.135),vec3(.204,.37,.54),vein);
+       float streak=.5+.5*sin(bed*2.6+4.7*deposit+weather);
+       split=mix(split,vec3(.46,.69,.8),grit*.47+.15*streak);
+       frost=max(frost,smoothstep(.38,.71,field+.33*deposit+.09*streak));
+       diffuseColor.rgb*=mix(split,vec3(.87,.94,1.),frost)*(.35+1.39*face.g+.48*chip);
+       film=1.-frost;
+     #elif REGION == 5
+       film=1.-smoothstep(-2.95,-.54,shelf.y+weather*.96);
+       diffuseColor.rgb*=face*mix(vec3(.42,.46,.51),vec3(1.19,1.06,.87),smoothstep(.12,.63,weather+deposit*.56));
+       diffuseColor.rgb*=mix(vec3(1.),vec3(.23,.35,.37),film);
+     #else
+       float matting=smoothstep(.31,.78,.53*up+weather+.46*deposit+chip*.6);
+       vec3 granite=vec3(.75,.81,.86)*dot(face,vec3(.27,.6,.13));
+       vec3 lichen=face*vec3(.57,1.03,.32);
+       diffuseColor.rgb*=mix(granite,lichen,matting)*(.46+chip*1.87+weather);
+       film=(1.-matting)*smoothstep(.1,.48,deposit);
+     #endif
+   `,
+        )
+        .replace(
+          "#include <normal_fragment_maps>",
+          `
+        vec2 A=texture2D(normalMap,vMapUv).rg*2.-1.;
+        vec2 B=(texture2D(normalMap,altUV).rg*2.-1.)*vec2(-1.,1.);
+        normal=normalize(tbn*vec3(mix(A,B,blend)*normalScale,1.));
+        `,
+        )
+        .replace(
+          "#include <roughnessmap_fragment>",
+          "#include <roughnessmap_fragment>\nroughnessFactor=mix(.91,.33,film);",
+        );
+  };
+  return mat;
+}
+
+// A stack of irregular, broken rock beds. Radius changes independently
+// at each corner. Project into the banked road frame only after cutting the
+// profile so the toe cannot push past the guardrail on the inside of a bend.
+export function formBank(track, s, side, emit) {
+  const id = track.id,
+    ice = id === 3,
+    coast = id === 5,
+    mesa = id === 0,
+    wood = id === 2 || id === 4;
+  if (id === 1 || s < 117 || s > track.length - 114) return;
+  const seed = s + side * 1367 + id * 7149;
+  const r = (n) => hash(n + seed);
+  s += Math.floor(11 * r(951)) - 5;
+  const k = track.at(s).k * side;
+  if (k > 0.018 || spans[id].some(([l, h]) => s > l - 13 && s < h + 13)) return;
+  for (let j = -12; j <= 12; j += 2) {
+    const a = track.at(s + j);
+    if (
+      a.cave ||
+      a.gap ||
+      a.ramp ||
+      a.deck ||
+      a.loop ||
+      a.landing ||
+      a.works * side > 0 ||
+      (id === 2 && (s + j) % 610 < 76)
+    )
+      return;
+  }
+  // Keep the sea and the inside of hairpins open.
+  if (coast && side < 0) return;
+  const mass =
+    0.49 +
+    0.29 * sin(s * 0.037 + side * 2.5) +
+    0.19 * cos(s * 0.067 + id) +
+    0.21 * r(37);
+  if (mass < 0.32 || r(89) < (k > 0.004 ? 0.53 : 0.12)) return;
+  const height = mesa
+    ? 7 + mass * 16
+    : ice
+      ? 4 + mass * 10
+      : coast
+        ? 3 + mass * 7
+        : 2 + mass * (id === 2 ? 5 : 7);
+  const radius = mesa ? 5.7 : ice ? 2.46 : coast ? 2.2 : 3.8;
+  const foot = ice || coast ? -3.4 : -1.55;
+  const pitch = (r(84) - 0.5) * (ice ? 0.84 : 0.41);
+  const count = (mesa || wood ? 2 : coast ? 4 : 3) + Math.floor(r(279) * 3);
+  const width = mesa ? 6.1 : ice ? 2.84 : coast ? 2.48 : 5.3;
+  for (let j = 0; j < count; j++) {
+    const key = j * 211;
+    const along = (j - (count - 1) * 0.5) * width;
+    const centre = s + along + (r(key + 251) - 0.5) * width * 0.62;
+    const setback =
+      (wood ? 12.78 : ice ? 13.4 : mesa ? 14.9 : 13.16) + r(key + 44) * 2.8;
+    const tall = height * (0.45 + 0.59 * r(key + 2)) * (1 - 0.041 * abs(along));
+    const depth = radius * (0.8 + 0.52 * r(key + 6));
+    const half = width * (0.56 + 0.31 * r(key + 3));
+    const tilt = (r(key + 79) - 0.5) * (ice ? 2.65 : mesa ? 2.1 : 0.89);
+    const layers = ice
+      ? 2
+      : mesa
+        ? 3 + Math.floor(3 * r(key + 381))
+        : coast
+          ? 2
+          : 2 + Math.floor(2 * r(key + 341));
+    const edges = coast ? 8 : ice ? 10 : 14;
+    const cuts = [];
+    for (let n = 0; n < edges; n++) {
+      const q = ((n + 0.34 * r(key + n + 4)) * 2 * PI) / edges;
+      cuts.push([
+        cos(q) * half * (0.79 + 0.32 * r(key + n + 68)),
+        sin(q) * depth * (0.78 + 0.32 * r(key + n + 93)),
+      ]);
+    }
+    const scale =
+      (ice ? 0.156 : mesa ? 0.14 : wood ? 0.28 : 0.19) *
+      (0.82 + 0.37 * r(key + 333));
+    // The stepped cap, recessed joint and basal apron are separate
+    // surfaces, including their returns when seen from behind.
+    const ring = (y, radius, level, split, cap = false) =>
+      cuts.map(([z, x], n) => {
+        const t = (y - foot) / (tall - foot);
+        const size =
+          radius *
+            (1 - (ice ? 0.46 : mesa ? 0.38 + 0.17 * r(key + 124) : 0.24) * t) +
+          split * (r(key + n + level * 11) - 0.5);
+        const offset = z * size + tilt * t + (r(key + 453) - 0.5) * half * t;
+        const vertical =
+          y +
+          pitch * offset +
+          (0.15 + abs(pitch) * 0.4) * x +
+          (r(key + n + level * 4) - 0.5) *
+            (ice ? 1.18 : mesa ? 0.84 : 0.41) *
+            (cap ? 1 : 0.62);
+        const dist = Math.max(
+          11.85,
+          setback + depth + x * size + t * (mesa ? 1.55 : tilt),
+        );
+        return track.roadside(centre + offset, dist * side, vertical);
+      });
+    const stone = mesa
+      ? [0xe6b89d, 0xb99783, 0xffdcbb, 0xe9b18f][j % 4]
+      : ice
+        ? 0xd4f4ff
+        : wood
+          ? 0xb8c5a4
+          : 0xaba89b;
+    let prev = ring(foot - 2.4, 1.16, 0, 0.14);
+    const base = prev;
+    function belt(row, tint) {
+      let u = r(key);
+      const colour = new T.Color(stone).multiplyScalar(tint);
+      for (let a = 0; a < edges; a++) {
+        const b = (a + 1) % edges;
+        const v =
+          u +
+          scale *
+            0.5 *
+            (prev[a].distanceTo(prev[b]) + row[a].distanceTo(row[b]));
+        const y1 = prev[a].y * scale,
+          y2 = prev[b].y * scale;
+        emit(
+          prev[a],
+          prev[b],
+          row[b],
+          row[a],
+          [
+            u,
+            y1,
+            v,
+            y2,
+            v,
+            y2 + scale * row[b].distanceTo(prev[b]),
+            u,
+            y1 + scale * row[a].distanceTo(prev[a]),
+          ],
+          colour,
+        );
+        u = v;
+      }
+      prev = row;
+    }
+    for (let t = 1; t <= layers; t++) {
+      const end =
+        foot +
+        (tall - foot) *
+          (t / layers +
+            (t === layers ? 0 : ((r(key + 122 + t) - 0.5) * 0.31) / layers));
+      const bevel = Math.min(
+        ((tall - foot) / layers) * 0.23,
+        ice ? 0.62 : 0.44,
+      );
+      const size = 0.86 + 0.27 * r(key + 13 + t);
+      // Break up long vertical faces with a second erosion profile.
+      if (mesa && tall > 7) {
+        const middle = end - ((tall - foot) / layers) * 0.45;
+        belt(
+          ring(middle, size + 0.06, t + 13, 0.42),
+          0.72 + 0.4 * r(key + t + 41),
+        );
+      }
+      belt(
+        ring(end - bevel, size, t, 0.43),
+        (0.78 + 0.43 * r(key + 42 + t)) * (t === 1 ? 0.78 : 1),
+      );
+      belt(
+        ring(end, size - (t === layers ? 0.34 : 0.13), t, 0.23, true),
+        ice ? 1.32 : 1.12,
+      );
+      if (t < layers) belt(ring(end + 0.064, size - 0.19, t, 0.21, true), 0.36);
+    }
+    const bottom = base
+      .reduce((v, p) => v.add(p), new T.Vector3())
+      .multiplyScalar(1 / edges);
+    bottom.y -= 0.36;
+    const centreTop = prev
+      .reduce((v, p) => v.add(p), new T.Vector3())
+      .multiplyScalar(1 / edges);
+    centreTop.y += 0.25;
+    const uv = (p) => [p.x * scale, p.z * scale];
+    for (let a = 0; a < edges; a += 2) {
+      const b = (a + 1) % edges,
+        c = (a + 2) % edges;
+      emit(
+        bottom,
+        base[c],
+        base[b],
+        base[a],
+        [...uv(bottom), ...uv(base[c]), ...uv(base[b]), ...uv(base[a])],
+        stone,
+      );
+      emit(
+        centreTop,
+        prev[a],
+        prev[b],
+        prev[c],
+        [...uv(centreTop), ...uv(prev[a]), ...uv(prev[b]), ...uv(prev[c])],
+        ice ? 0xffffff : stone,
+      );
+    }
+  }
+}

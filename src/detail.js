@@ -44,7 +44,7 @@ export let horizon, grove;
 export async function loadDetail(id, renderer) {
   if (active === id) return;
   const large = largeSurfaces(renderer);
-  const stream = tablet ? null : streamSite(id, large);
+  const stream = streamSite(id, large, tablet);
   const region = zones[id - 3];
   const loader = new T.TextureLoader();
   const anisotropy = Math.min(
@@ -175,7 +175,7 @@ export async function loadDetail(id, renderer) {
     }
   };
   const common = tablet
-    ? null
+    ? shared("concrete", "concrete_wall_004")
     : Promise.all([
         shared("paving", "asphalt_02"),
         shared("concrete", "concrete_wall_004"),
@@ -189,7 +189,7 @@ export async function loadDetail(id, renderer) {
       if (tablet || id === 1) throw e;
       return pair("rock_face_03");
     }),
-    tablet ? null : read(wear + "-Diffuse"),
+    read(wear + "-Diffuse"),
     readRange(id),
     !tablet && id !== 1 && id !== 4 ? pair("rusty_metal_sheet") : null,
   ]);

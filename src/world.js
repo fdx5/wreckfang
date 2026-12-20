@@ -1323,13 +1323,20 @@ export class World {
             child.name.startsWith("site-")
           ) {
             const lod = child.userData.lod;
-            const range = Math.abs(d + 42);
+            const range = Math.abs(d + (child.userData.center ?? 42));
             if (lod) {
               const cliff =
                 child.name === "outcrop" || child.name === "site-headland0";
-              const near =
-                !tablet &&
-                range < (this.gl.shadowMap.enabled ? (cliff ? 120 : 99) : 82);
+              // A tablet used to show the distant silhouette even next
+              // to the car. Limit the detailed rock pass to the adjacent
+              // section and don't thrash between levels near the threshold.
+              const near = tablet
+                ? !this.leanGraphics &&
+                  !!lod.near.attributes.rockReturn &&
+                  range <
+                    (child.name === "outcrop" ? 38 : 58) +
+                      (child.geometry === lod.near ? 9 : 0)
+                : range < (this.gl.shadowMap.enabled ? (cliff ? 120 : 99) : 82);
               setSceneryDetail(child, near, this.gl.shadowMap.enabled);
               child.visible = this.leanGraphics
                 ? range < rangeLimit - 22

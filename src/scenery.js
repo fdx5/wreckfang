@@ -1,4 +1,5 @@
 import { textureAsset, binaryAsset } from "./assets.js";
+import { closeRock, rockMaterial } from "./rock-shell.js";
 import { tablet } from "./device.js";
 import indices from "./rock-indices.js";
 import * as T from "three";
@@ -133,6 +134,10 @@ export async function scenery(large) {
         geo.translate(-center.x, -b.min.y, -center.z);
         scans[key] = geo;
         distant[key] = reducedRock(key, geo);
+        if (key === "crag" || key === "bluff") {
+          geo.userData.faceBounds = geo.boundingBox.clone();
+          closeRock(geo, distant[key]);
+        }
       }
     }),
   ]);
@@ -488,9 +493,11 @@ export function terrainBatch(track) {
       `,
       );
     };
+    if (scans[k].attributes.rockReturn)
+      rockMaterial(m, textures.vault || textures.rocks_ground_05, track.id);
   }
-  return (group) => {
-    const placements = {};
+  return (group, first = 0) => {
+    const placements = new Map();
     function add(key, s, x, base, rotation, sx, sy, sz) {
       const dummy = new T.Object3D();
       dummy.position.copy(track.roadside(s, x, base));
@@ -498,21 +505,41 @@ export function terrainBatch(track) {
       dummy.rotateY(rotation);
       dummy.scale.set(sx, sy, sz);
       dummy.updateMatrix();
-      (placements[key] ??= []).push(dummy.matrix);
+      // Keep the ordinary 84 m draw batches for pebbles and distant
+      // scenery. Separate large tablet scans by thirds so a single close
+      // cliff doesn't switch the full track section to the dense mesh.
+      const split = tablet && scans[key].attributes.rockReturn;
+      const cell = split
+        ? Math.max(0, Math.min(2, Math.floor((s - first) / 28)))
+        : 0;
+      const bucket = key + cell;
+      if (!placements.has(bucket))
+        placements.set(bucket, {
+          key,
+          center: split ? cell * 28 + 14 : 42,
+          matrices: [],
+        });
+      placements.get(bucket).matrices.push(dummy.matrix);
     }
     function finish(shoulder) {
-      for (const [key, matrices] of Object.entries(placements)) {
+      for (const { key, center, matrices } of placements.values()) {
         const list =
           track.id === 0 && key !== "granite"
             ? matrices.filter(
                 (matrix) =>
                   new T.Vector3().setFromMatrixScale(matrix).y <= 3.6 ||
-                  !sandstone(track, matrix, scans[key].boundingBox, shoulder),
+                  !sandstone(
+                    track,
+                    matrix,
+                    scans[key].userData.faceBounds,
+                    shoulder,
+                  ),
               )
             : matrices;
         if (!list.length) continue;
         const mesh = new T.InstancedMesh(scans[key], mats[key], list.length);
         mesh.name = "outcrop";
+        mesh.userData.center = center;
         mesh.userData.lod = { near: scans[key], far: distant[key] };
         list.forEach((matrix, i) => mesh.setMatrixAt(i, matrix));
         mesh.receiveShadow = true;

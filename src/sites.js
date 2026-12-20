@@ -1,7 +1,35 @@
 import * as T from "three";
+import { closeRock, rockMaterial } from "./rock-shell.js";
 import { spans } from "./regions.js";
 import { textures } from "./scenery.js";
 import { steelwork } from "./steel.js";
+
+// The original window has bevels on individual panes. The compact
+// version retains the recess, lintel and mullions for 120 triangles.
+export function millWindow() {
+  const pos = [],
+    normal = [],
+    uv = [],
+    indices = [];
+  function beam(x, y, w, h, d) {
+    const box = new T.BoxGeometry(w, h, d).translate(x, y, -0.121);
+    const first = pos.length / 3;
+    for (const i of box.index.array) indices.push(first + i);
+    pos.push(...box.attributes.position.array);
+    normal.push(...box.attributes.normal.array);
+    uv.push(...box.attributes.uv.array);
+  }
+  for (const x of [-2.54, -0.46]) beam(x, 1.47, 0.16, 1.77, 0.205);
+  for (const y of [0.673, 2.26]) beam(-1.5, y, 1.95, 0.184, 0.238);
+  for (let j = 1; j < 5; j++) beam(-2.47 + j * 0.388, 1.47, 0.039, 1.44, 0.078);
+  for (const y of [1.23, 1.71]) beam(-1.5, y, 1.96, 0.043, 0.092);
+  const geo = new T.BufferGeometry();
+  geo.setAttribute("position", new T.Float32BufferAttribute(pos, 3));
+  geo.setAttribute("normal", new T.Float32BufferAttribute(normal, 3));
+  geo.setAttribute("uv", new T.Float32BufferAttribute(uv, 2));
+  geo.setIndex(indices);
+  return geo;
+}
 
 // Factory fronts use the door kit's six-metre grid. The clerestories and
 // service lines follow its anchor instead of bending with the road below.
@@ -150,12 +178,14 @@ const fallback = (url) =>
     "https://fastly.jsdelivr.net/gh/",
   );
 let active;
-export async function streamSite(id, large) {
+export async function streamSite(id, large, compact = false) {
   const loader = new T.TextureLoader();
   const maps = new Map();
   const pack = regional[id];
   async function texture(key) {
-    const path = new URL(`./sites/${key}.webp`, import.meta.url).href;
+    const path = compact
+      ? new URL(`./scenic/${key}.jpg`, import.meta.url).href
+      : new URL(`./sites/${key}.webp`, import.meta.url).href;
     const t = await loader
       .loadAsync(path)
       .catch(() => loader.loadAsync(fallback(path)));
@@ -176,7 +206,7 @@ export async function streamSite(id, large) {
         // Retain the original image if the browser cannot resize it.
       }
     }
-    t.anisotropy = 6;
+    t.anisotropy = compact ? 3 : 6;
     t.wrapS = t.wrapT = T.RepeatWrapping;
     if (key.endsWith("-diff")) t.colorSpace = T.SRGBColorSpace;
     return t;
@@ -193,15 +223,22 @@ export async function streamSite(id, large) {
     async function read(url) {
       const res = await fetch(url);
       if (!res.ok) throw Error("Missing " + name);
-      return unpackSite(await res.arrayBuffer());
+      const pieces = unpackSite(await res.arrayBuffer());
+      if (name === "headland")
+        for (const { geometry, far } of pieces) closeRock(geometry, far);
+      return pieces;
     }
     return read(uri).catch(() => read(fallback(uri)));
   }
   const [block, forms, ...results] = await Promise.allSettled([
-    mesh("block"),
+    compact ? [] : mesh("block"),
     mesh(pack),
     ...Array.from(
-      new Set(["block", "cast", ...(pack === "works" ? tiles : [pack])]),
+      new Set([
+        ...(compact ? [] : ["block"]),
+        "cast",
+        ...(pack === "works" ? tiles : [pack]),
+      ]),
     ).map(material),
   ]);
   for (const m of active?.maps.values() || []) {
@@ -214,6 +251,7 @@ export async function streamSite(id, large) {
     console.warn("Some roadside assets unavailable");
   active = {
     id,
+    compact,
     maps,
     components: [...(block.value || []), ...(forms.value || [])],
   };
@@ -226,7 +264,7 @@ export function millStation(i, side) {
 
 export function roadworks(track) {
   if (active?.id !== track.id) return null;
-  const { maps, components } = active;
+  const { maps, components, compact } = active;
   const batches = [];
   for (const { geometry, far, key, material: slot } of components) {
     const isBlock = key === "block0";
@@ -234,6 +272,21 @@ export function roadworks(track) {
     const name = isBlock ? "block" : factory ? tiles[slot] : regional[track.id];
     if (!maps.has(name)) continue;
     const glass = factory && slot === 2;
+    if (compact && key === "casement" && slot === 1) {
+      const frame = millWindow();
+      batches.push({
+        key,
+        geometry: frame,
+        far: frame,
+        mat: new T.MeshStandardMaterial({
+          color: 0x776e5c,
+          metalness: 0.38,
+          roughness: 0.47,
+        }),
+        placements: [],
+      });
+      continue;
+    }
     const mat = new T.MeshStandardMaterial({
       ...maps.get(name),
       side: T.DoubleSide,
@@ -247,7 +300,12 @@ export function roadworks(track) {
       metalness: glass ? 0.72 : factory && slot === 3 ? 0.44 : 0.018,
       roughness: glass ? 0.14 : name === "moss" ? 0.77 : 0.85,
     });
-    if (!factory && !isBlock && textures.vault)
+    if (
+      !factory &&
+      !isBlock &&
+      textures.vault &&
+      (!compact || name === "headland")
+    )
       mat.onBeforeCompile = (s) => {
         // Project one rock scan in world metres, independent of each prop's
         // scale and UV chart. This removes stretched texels on tall faces.
@@ -311,6 +369,8 @@ export function roadworks(track) {
         `,
             );
       };
+    if (geometry.attributes.rockReturn)
+      rockMaterial(mat, textures.vault || textures.rocks_ground_05, track.id);
     batches.push({ key, geometry, far, mat, placements: [] });
   }
   const concrete = maps.has("cast")
@@ -347,7 +407,7 @@ export function roadworks(track) {
       if (track.at(i).deck || track.at(i).gap) continue;
       const f = track.at(i);
       if (f.cave || spans[track.id].some(([l, r]) => i >= l && i < r)) continue;
-      if (f.works && i % 2 === 0) {
+      if (!compact && f.works && i % 2 === 0) {
         const side = Math.sign(f.works);
         const slope = track.at(i + 1).works - f.works;
         place(
@@ -429,26 +489,29 @@ export function roadworks(track) {
             );
           }
         }
-        if (track.id === 0 && j % 11 === 0)
+        if (track.id === 0 && j % (compact ? 15 : 11) === 0)
           place(
             "mesa0",
-            i,
-            side * (11.93 + noise(j) * 2),
+            i + noise(j + 781) * 5 - 2.5,
+            side * (13.24 + noise(j) * 3.2),
             -0.54,
             j * 4,
             0.87 + noise(j),
-            1.31 + noise(j + 4) * 1.64,
+            0.68 + noise(j + 4) * 1.21,
             1.16,
           );
-        if ((track.id === 4 || track.id === 2) && j % 8 === 1) {
+        if (
+          (track.id === 4 || track.id === 2) &&
+          j % (compact ? 11 : 8) === 1
+        ) {
           place(
             "moss" + (j % 3),
-            i,
-            side * (11.92 + noise(j) * 2.74),
+            i + noise(j + 471) * 4 - 2,
+            side * (12.36 + noise(j) * 2.74),
             -0.33,
             j * 7,
             0.85,
-            1.1 + 1.25 * noise(j + 87),
+            0.87 + 1.18 * noise(j + 87),
             1.11,
           );
         }
@@ -493,5 +556,9 @@ export function roadworks(track) {
       list.length = 0;
     }
   }
-  return { chunk, concrete };
+  return {
+    chunk,
+    concrete,
+    cast: maps.get("cast"),
+  };
 }

@@ -24,8 +24,8 @@ const browser = await chromium.launch({ channel: "chrome" });
 try {
   const page = await browser.newPage();
   await mkdir("src/scenic", { recursive: true });
-  async function bake(name, width, hemisphere = false) {
-    const src = await readFile("src/terrain/" + name + ".webp");
+  async function bake(name, width, hemisphere = false, folder = "terrain") {
+    const src = await readFile("src/" + folder + "/" + name + ".webp");
     const result = await page.evaluate(
       async ({ source, width, hemisphere, normal }) => {
         const img = new Image();
@@ -56,11 +56,33 @@ try {
     await writeFile("src/scenic/" + name + ".jpg", bytes);
     console.log(name, width, result[0], bytes.length);
   }
-  for (const [index, key] of skies.entries()) await bake(key, 3072, index < 3);
-  for (const name of surfaces) {
-    await bake(name + "-Diffuse", 768);
-    await bake(name + "-nor_gl", 768);
+  if (!process.argv.includes("--sites-only")) {
+    for (const [index, key] of skies.entries())
+      await bake(key, 3072, index < 3);
+    for (const name of surfaces) {
+      await bake(name + "-Diffuse", 768);
+      await bake(name + "-nor_gl", 768);
+    }
   }
+  // Keep the tablet's peak decode size bounded. Only the current
+  // course's formation or mill materials are loaded at run time.
+  for (const [key, size] of Object.entries({
+    cast: 512,
+    mesa: 768,
+    moss: 768,
+    headland: 768,
+    brick: 768,
+    window: 384,
+    shutter: 384,
+    lintel: 256,
+  })) {
+    for (const suffix of ["-diff", "-nor_gl"])
+      await bake(key + suffix, size, false, "sites");
+  }
+  for (const suffix of ["-Diffuse", "-nor_gl"])
+    await bake("concrete_wall_004" + suffix, 512);
+  for (const name of ["asphalt_snow", "worn_asphalt"])
+    await bake(name + "-Diffuse", 1024);
 } finally {
   await browser.close();
 }

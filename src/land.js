@@ -1,3 +1,4 @@
+import { formationMaterial, formBank } from "./formation.js";
 import { hasRail } from "./barrier.js";
 import { tablet } from "./device.js";
 import { roadworks, millStation } from "./sites.js";
@@ -227,7 +228,8 @@ export async function buildCircuit(scene, track, sun, maxTextureSize) {
   const grass = groundCover(track, clock, tablet);
   const stand = woodland(track, grove, clock);
   const batch = terrainBatch(track);
-  const sites = tablet ? null : roadworks(track);
+  const sites = roadworks(track);
+  const strata = formationMaterial(id);
   // Only the current circuit needs a mask. Keep it linear and one byte per texel.
   const mask = await new T.TextureLoader()
     .loadAsync(new URL(`./sun-${id}.png`, import.meta.url).href)
@@ -240,7 +242,7 @@ export async function buildCircuit(scene, track, sun, maxTextureSize) {
   const earth = cutting(id, false);
   const fronds = id === 5 ? palmLeaves(clock) : null;
   const vault = id === 4 ? caveStone() : null;
-  const concrete = textures.concrete || textures.rocks_ground_05;
+  const concrete = textures.concrete || sites?.cast || textures.rocks_ground_05;
   const plain = tablet
     ? new T.MeshLambertMaterial({ vertexColors: true, side: T.DoubleSide })
     : new T.MeshStandardMaterial({
@@ -251,6 +253,8 @@ export async function buildCircuit(scene, track, sun, maxTextureSize) {
   if (tablet) {
     plain.onBeforeCompile = (shader) => {
       shader.uniforms.grunge = { value: assets.tar };
+      shader.uniforms.castMap = { value: concrete.map };
+      shader.uniforms.castBump = { value: concrete.normalMap };
       shader.vertexShader =
         "varying vec3 wall;varying vec2 railUV;\n" +
         shader.vertexShader.replace(
@@ -258,7 +262,7 @@ export async function buildCircuit(scene, track, sun, maxTextureSize) {
           "#include <begin_vertex>\n wall=position;railUV=uv;",
         );
       shader.fragmentShader =
-        "varying vec3 wall;varying vec2 railUV;uniform sampler2D grunge;\n" +
+        "varying vec3 wall;varying vec2 railUV;uniform sampler2D grunge,castMap,castBump;\n" +
         shader.fragmentShader
           .replace(
             "#include <color_fragment>",
@@ -266,7 +270,16 @@ export async function buildCircuit(scene, track, sun, maxTextureSize) {
         #include <color_fragment>
         vec3 across=abs(inverseTransformDirection(normalize(vNormal),viewMatrix));
         vec2 form=across.y>.72?wall.xz:vec2(across.x>across.z?wall.z:wall.x,wall.y)*2.31;
+        vec2 formwork=across.y>.72?form*.37:form*.16;
+        vec3 cement=texture2D(castMap,formwork).rgb;
         float grit=texture2D(grunge,form*.46).r;
+        float pits=smoothstep(.029,.26,cement.g);
+        bool rolled=railUV.x < -9.5||railUV.y<0.;
+        bool timber=railUV.x < -10.5;
+        if(timber){
+          float fibre=texture2D(grunge,formwork*vec2(6.,.29)).r;
+          diffuseColor.rgb*=.36+clamp(fibre*4.,.1,1.06);
+        }else if(!rolled) diffuseColor.rgb*=mix(.47,1.31,pits);
         float runoff=texture2D(grunge,wall.xz*.142+wall.y*.008).r;
         float chip=smoothstep(.24,.39,grit+runoff*.26);
         diffuseColor.rgb*=clamp(.45+runoff*1.75+grit*1.81,.46,1.19);
@@ -276,16 +289,25 @@ export async function buildCircuit(scene, track, sun, maxTextureSize) {
         `,
           )
           .replace(
+            "#include <normal_fragment_maps>",
+            `
+        vec2 relief=texture2D(castBump,formwork).rg*2.-1.;
+        vec3 reliefNormal=across.y>.72?vec3(relief.x,0.,relief.y):across.x>across.z?vec3(0.,relief.yx):vec3(relief,0.);
+        normal=normalize(normal+mat3(viewMatrix)*reliefNormal*(rolled?.08:.72));
+        `,
+          )
+          .replace(
             "#include <opaque_fragment>",
             `
           // A folded zinc rail reflects the sky along the upper lips
           // and picks up warm road bounce on downward facing folds.
-          if(railUV.y<0.){
+          if(rolled&&!timber){
             vec3 r=inverseTransformDirection(reflect(-normalize(vViewPosition),normal),viewMatrix);
             vec3 stripLight=mix(vec3(.062,.044,.03),vec3(.32,.43,.57),smoothstep(-.25,.35,r.y));
             float glint=pow(max(dot(reflect(-normalize(vViewPosition),normal),directionalLights[0].direction),0.),32.);
             float edge=1.-smoothstep(.0,.024,abs(railUV.y+.51));
-            outgoingLight=outgoingLight*.81+(stripLight+glint*.68)*clamp(.56+grit-wash*.32,.22,.83);
+            float shine=railUV.y<0.?1.:.18;
+            outgoingLight=outgoingLight*(1.-.19*shine)+(stripLight+glint*.68)*clamp(.56+grit-wash*.32,.22,.83)*shine;
             outgoingLight*=1.-edge*.23;
           }
           #include <opaque_fragment>
@@ -298,13 +320,13 @@ export async function buildCircuit(scene, track, sun, maxTextureSize) {
       shader.uniforms.castMap = { value: concrete.map };
       shader.uniforms.castNormal = { value: concrete.normalMap };
       shader.vertexShader =
-        "varying vec3 surfacePos;\n" +
+        "varying vec3 surfacePos;varying float fixture;\n" +
         shader.vertexShader.replace(
           "#include <begin_vertex>",
-          "#include <begin_vertex>\nsurfacePos=position;",
+          "#include <begin_vertex>\nsurfacePos=position;fixture=uv.x;",
         );
       shader.fragmentShader =
-        "varying vec3 surfacePos;uniform sampler2D grunge,castMap,castNormal;\n" +
+        "varying vec3 surfacePos;varying float fixture;uniform sampler2D grunge,castMap,castNormal;\n" +
         shader.fragmentShader.replace(
           "#include <color_fragment>",
           `
@@ -313,7 +335,10 @@ export async function buildCircuit(scene, track, sun, maxTextureSize) {
  vec2 formUV=faceNormal.y>.72?surfacePos.xz:vec2(faceNormal.x>faceNormal.z?surfacePos.z:surfacePos.x,surfacePos.y);
  formUV*=.385;
  vec3 form=texture2D(castMap,formUV).rgb;
- diffuseColor.rgb*=clamp(.39+form*4.6,.48,1.32);
+ if(fixture< -10.5){
+   float fibre=texture2D(grunge,formUV*vec2(6.,.29)).r;
+   diffuseColor.rgb*=.41+clamp(fibre*3.93,.09,1.04);
+ }else if(fixture> -9.5)diffuseColor.rgb*=clamp(.39+form*4.6,.48,1.32);
  float grit=texture2D(grunge,(surfacePos.xz+surfacePos.y*vec2(.86,.32))*.21).r;
  float grime=texture2D(grunge,(surfacePos.xz*.294+surfacePos.y*.016)).r;
  diffuseColor.rgb*=.64+clamp(grime*3.8,.015,.52);
@@ -334,7 +359,8 @@ export async function buildCircuit(scene, track, sun, maxTextureSize) {
         `
       vec2 d=texture2D(castNormal,formUV).rg*2.-1.;
       vec3 relief=faceNormal.y>.72?vec3(d.x,0.,d.y):faceNormal.x>faceNormal.z?vec3(0.,d.y,d.x):vec3(d,0.);
-      normal=normalize(normal+mat3(viewMatrix)*relief*.83);
+      normal=normalize(normal+mat3(viewMatrix)*relief*(fixture< -9.5?.11:.83));
+ if(fixture< -9.5&&fixture> -10.5){roughnessFactor=clamp(.29+grit+weather*.36,.27,.89);metalnessFactor=.48-.37*weather;}
     `,
       );
     };
@@ -784,7 +810,7 @@ export async function buildCircuit(scene, track, sun, maxTextureSize) {
     chunks.push({ first, group });
     scene.add(group);
     group.add(roadMesh(track, road, first, end));
-    const rocks = batch(group);
+    const rocks = batch(group, first);
     const span = spans[id][0] || [-200, -100];
     for (const [index, [a, b]] of spans[id].entries())
       if (first <= a && end > a)
@@ -841,7 +867,11 @@ export async function buildCircuit(scene, track, sun, maxTextureSize) {
       data.index.push(k, k + 1, k + 2, k, k + 2, k + 3);
     }
     const p = (z, x, y) => track.roadside(z, x, y);
-    function slab(s, x, y, w, h, d, col) {
+    // Structural members share the static batch. The unused U range
+    // selects rolled metal or wood grain, leaving cast surfaces untagged.
+    const metalUV = [-10, 0, -10, 1],
+      woodUV = [-11, 0, -11, 1];
+    function slab(s, x, y, w, h, d, col, finish = metalUV) {
       const a = s - d / 2,
         b = s + d / 2,
         l = x - w / 2,
@@ -850,9 +880,9 @@ export async function buildCircuit(scene, track, sun, maxTextureSize) {
         top = [p(a, l, y + h), p(a, r, y + h), p(b, r, y + h), p(b, l, y + h)];
       for (let j = 0; j < 4; j++) {
         const k = (j + 1) % 4;
-        quad(plain, corners[j], corners[k], top[k], top[j], undefined, col);
+        quad(plain, corners[j], corners[k], top[k], top[j], finish, col);
       }
-      quad(plain, ...top, undefined, col);
+      quad(plain, ...top, finish, col);
     }
     // Set the face just ahead of the folded backing. Reuse the static
     // scenery batch for the rim, steel stanchions and mounting feet.
@@ -1139,6 +1169,12 @@ export async function buildCircuit(scene, track, sun, maxTextureSize) {
           strip(plain, a, a + 1, 0.019, (a + i) % 2 ? 0xe8e0c9 : 0x15191e);
       for (const side of [-1, 1]) {
         const x = side * 9.3;
+        if (
+          strata &&
+          (i + (side > 0 ? 11 : 0)) % [31, 1, 26, 28, 24, 29][id] === 0
+        ) {
+          formBank(track, i, side, (...face) => quad(strata, ...face));
+        }
         if (!dirt) {
           const paint = i % 6 < 3 ? 0xb42619 : 0xd2c8b7;
           if (Math.abs(k) > 0.004 && !works) {
@@ -1874,9 +1910,9 @@ export async function buildCircuit(scene, track, sun, maxTextureSize) {
           }
         } else if (id === 0 && i % 37 === 0 && i > 144 && abs(k) < 0.009) {
           const tx = side * 14;
-          slab(i, tx, -2, 0.231, 12, 0.23, 0x4e2b15);
+          slab(i, tx, -2, 0.231, 12, 0.23, 0x4e2b15, woodUV);
           for (const y of [6.8, 8.88]) {
-            slab(i, tx, y, 3.46, 0.18, 0.24, 0x483125);
+            slab(i, tx, y, 3.46, 0.18, 0.24, 0x483125, woodUV);
             for (const f of [-1, 1]) {
               const x = tx + 1.44 * f;
               slab(i, x, y + 0.1, 0.245, 0.36, 0.245, 0x242c33);
@@ -2275,8 +2311,13 @@ export async function buildCircuit(scene, track, sun, maxTextureSize) {
       if (material === meshWire || (material === leaves && tablet))
         mesh.userData.skipProbe = true;
       if (material === leaves && tablet) mesh.name = "bank-cover";
+      if (material === strata) {
+        mesh.name = "strata";
+        mesh.userData.skipProbe = tablet;
+      }
       mesh.receiveShadow = material !== meshWire;
       mesh.castShadow =
+        material === strata ||
         material === plain ||
         material === tank ||
         material === leaves ||

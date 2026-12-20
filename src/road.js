@@ -63,6 +63,8 @@ function tabletRoad(track, macro, traces, mask) {
       macro: { value: macro },
       traceMap: { value: traces.map },
       earth: { value: textures.rally.map },
+      worn: { value: textures.wear || textures.race.map },
+      surfaceBump: { value: (textures.local || textures.rally).normalMap },
       lapMetres: { value: track.length },
     });
     shader.vertexShader =
@@ -81,7 +83,7 @@ function tabletRoad(track, macro, traces, mask) {
     shader.fragmentShader =
       `
  varying vec4 pavingData;
- uniform sampler2D macro,traceMap,earth;
+ uniform sampler2D macro,traceMap,earth,worn,surfaceBump;
  uniform float lapMetres,climate;
  ${mask ? shadowCode : ""}
  uniform vec4 tailLamps[4];
@@ -155,6 +157,27 @@ function tabletRoad(track, macro, traces, mask) {
  #elif TRACK_ID == 0
  soil*=mix(vec3(.91,.69,.51),vec3(1.33,1.08,.82),sediment);
  #endif
+ // A worn surface scan supplies exposed stones. Break up the repeat
+ // with staggered repair strips and silt along the softened joins.
+ vec2 wearUV=road*vec2(.163,.138)+vec2(.142*sin(.083*s),.024*x);
+ vec3 wornBed=texture2D(worn,wearUV).rgb;
+ float scoured=smoothstep(.025,.118,wornBed.g+.077*grain);
+ float jointX=abs(mod(x+1.92+grain*.23+.037*sin(s*.86),3.89)-1.945);
+ float jointMask=1.-smoothstep(.018,.055+fwidth(x),jointX);
+ float fill=step(.58,fract(floor((s+8.5)/17.)*.754+floor((x+2.)/3.89)*.424));
+ float repairPatch=fill*closeDetail*(1.-smoothstep(.29,.86,grain+drainage));
+ #if TRACK_ID==3
+ float salt=smoothstep(.045,.31,wornBed.g);
+ soil*=.67+.49*salt+.36*wornBed.g;
+ soil=mix(soil,vec3(.092,.213,.336)*(wornBed.b+.41),rubber*(.37+.38*hardpack));
+ asphalt=mix(asphalt,wornBed*vec3(.91,1.1,1.31),.46);
+ #else
+ vec3 stoneGrain=wornBed*vec3(1.04,1.31,1.62);
+ asphalt=mix(asphalt,stoneGrain,clamp(.27+.29*shoulder+.19*scoured-.19*polish,.09,.79));
+ asphalt*=1.-.18*repairPatch-.44*jointMask*closeDetail*(.42+repairPatch);
+ soil*=.83+.41*scoured+.25*ridge-.18*rubber;
+ #endif
+ stripe*=1.-.35*closeDetail*scoured;
  asphalt=mix(asphalt,vec3(.49,.47,.405),stripe*(.46+grain));
  asphalt=mix(asphalt,vec3(.76,.422,.068),median*(.55+grain));
  vec4 marks=texture2D(traceMap,vec2(.5+lane/24.,s/lapMetres));
@@ -165,6 +188,17 @@ function tabletRoad(track, macro, traces, mask) {
  wet*=1.-.43*marks.b;
  diffuseColor.rgb*=mix(asphalt,soil*(.89+grain-.21*rubber),dirt)*(1.-wear);
  diffuseColor.rgb*=1.-.48*smoothstep(8.3,9.47,abs(x));
+ `,
+        )
+        .replace(
+          "#include <normal_fragment_maps>",
+          `
+ #include <normal_fragment_maps>
+ // Match the normal to the loose material in dirt sections, rather
+ // than reflecting the underlying asphalt through snow and gravel.
+ vec3 ground=texture2D(surfaceBump,road*.21).xyz*2.-1.;
+ vec3 nSoil=normalize(tbn*vec3(ground.xy*1.34,max(.24,ground.z)));
+ normal=normalize(mix(normal,nSoil,dirt*.88));
  `,
         )
         .replace(
