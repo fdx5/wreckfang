@@ -159,7 +159,7 @@ export function stoneMaterial(key, color, roughness, normal) {
 }
 // The road cut has no scan UVs. Project a tiling rock face in metres, with
 // loose sediment settling on shelves. The same blend drives colour and relief.
-export function cutting(id, steep) {
+export function cutting(id, steep, mask = null, lap = 1) {
   const ground = textures.local || textures.rocks_ground_05;
   const cliff = textures.vault || textures.rocks_ground_05;
   const m = new T.MeshStandardMaterial({
@@ -167,22 +167,40 @@ export function cutting(id, steep) {
     roughness: 0.88,
     color: [0xffc296, 0xd5b6a0, 0x999d85, 0xe4f5ff, 0xbdc78a, 0xfff3da][id],
   });
-  m.customProgramCacheKey = () => "cut-" + id + "-" + steep;
+  if (mask) m.defines = { ...m.defines, BANK_LIGHT: 1 };
+  m.customProgramCacheKey = () => "cut-" + id + "-" + steep + "-" + !!mask;
   m.onBeforeCompile = (s) => {
+    if (mask) {
+      s.uniforms.bankSun = { value: mask };
+      s.uniforms.lapMetres = { value: lap };
+    }
     s.uniforms.soilMap = { value: ground.map };
     s.uniforms.soilBump = { value: ground.normalMap };
     s.uniforms.bedMap = { value: cliff.map };
     s.uniforms.bedBump = { value: cliff.normalMap };
     s.vertexShader =
-      "varying vec3 bank;\n" +
+      "varying vec3 bank; varying vec2 bankUV;\n" +
       s.vertexShader.replace(
         "#include <begin_vertex>",
-        "#include <begin_vertex>\nbank=position;",
+        "#include <begin_vertex>\nbank=position;bankUV=uv;",
       );
     s.fragmentShader =
       `
       varying vec3 bank;
+      varying vec2 bankUV;
       uniform sampler2D soilMap,soilBump,bedMap,bedBump;
+      #ifdef BANK_LIGHT
+      uniform sampler2D bankSun;
+      uniform float lapMetres;
+      float shelter(){
+        vec2 size=vec2(textureSize(bankSun,0));
+        float strip=bankUV.y*8./lapMetres;
+        vec2 grad=vec2(bankUV.x,strip*(size.y-16.))/size;
+        vec2 coord=vec2((floor(strip)+.5)*size.x*.125+bankUV.x,8.+fract(strip)*(size.y-16.))/size;
+        float shadow=textureGrad(bankSun,coord,dFdx(grad),dFdy(grad)).r;
+        return shadow*step(98.,abs(bankUV.x))*(1.-smoothstep(44.,142.,distance(bank,cameraPosition)));
+      }
+      #endif
     ` +
       s.fragmentShader
         .replace(
@@ -191,11 +209,23 @@ export function cutting(id, steep) {
       vec3 upN=inverseTransformDirection(normalize(vNormal),viewMatrix);
       vec2 weight=upN.xz*upN.xz;
       float side=weight.x/max(.0001,weight.x+weight.y);
-      vec2 dirtUV=bank.xz*.222;
+      // Bend both albedo and normals in metres, so the grain follows
+      // rock folds and keeps its scale at grazing angles.
+      vec2 fold=sin(mat2(.146,.083,-.104,.129)*bank.xz+bank.y*.13);
+      vec2 dirtUV=mat2(.187,-.119,.119,.187)*bank.xz+.21*fold;
+      float deposit=texture2D(soilMap,bank.xz*.026+bank.y*.009).g;
       vec3 soil=texture2D(soilMap,dirtUV).rgb;
       vec3 p=bank*${steep ? ".072" : ".147"};
+      p.xz+=.103*fold;
+      p.y+=.054*fold.x-.09*fold.y;
       vec3 rock=mix(texture2D(bedMap,p.xy).rgb,texture2D(bedMap,p.zy).rgb,side);
-      float deposit=texture2D(soilMap,bank.xz*.026+bank.y*.009).g;
+      float pockets=smoothstep(.08,.4,deposit+.26*rock.g+.12*soil.r);
+      float scar=smoothstep(.04,.24,soil.g+.43*rock.r-.23*deposit);
+      float silt=pockets*(1.-scar);
+      float shade=0.;
+      #ifdef BANK_LIGHT
+       shade=shelter();
+      #endif
       float level=abs(upN.y)+.72*(deposit-.18)+.5*(soil.g-rock.g);
       float cover=smoothstep(${steep ? ".59,.98" : ".44,.87"},level);
       vec3 stone=rock*(.56+1.86*deposit);
@@ -230,7 +260,12 @@ export function cutting(id, steep) {
         loose*=mix(vec3(.49,.45,.43),vec3(1.04,.92,.81),wash);
       `
       }
-      diffuseColor.rgb*=mix(stone,loose,cover);
+      cover=clamp(cover+.27*silt-.13*scar*(1.-ledge),0.,1.);
+      vec3 base=mix(stone,loose,cover);
+      base*=mix(vec3(.71,.67,.61),vec3(1.19,1.14,1.07),scar);
+      diffuseColor.rgb*=base*mix(vec3(1.07,1.045,1.015),vec3(.41,.49,.63),shade);
+      diffuseColor.rgb*=1.-.25*shade*silt;
+      ${id === 2 || id === 4 ? "float wetBed=smoothstep(.19,.77,deposit+shade*.27+silt*.39+soil.r*.17);diffuseColor.rgb*=mix(vec3(1.),vec3(.63,.74,.73),wetBed);" : ""}
       ${
         id === 5
           ? `
@@ -248,7 +283,10 @@ export function cutting(id, steep) {
       vec2 nx=texture2D(bedBump,p.zy).rg*2.-1.;
       vec2 nz=texture2D(bedBump,p.xy).rg*2.-1.;
       vec3 bump=mix(vec3(nz,0.),vec3(0.,nx.yx),side);
-      bump=mix(bump,vec3(soilN.x,0.,soilN.y),cover);
+      vec2 localN=mat2(.842,.538,-.538,.842)*soilN;
+      bump=mix(bump,vec3(localN.x,0.,localN.y),cover);
+      roughnessFactor=clamp(.94-.12*scar-.14*silt,.46,1.);
+      ${id === 2 || id === 4 ? "roughnessFactor=mix(roughnessFactor,.37,wetBed);" : ""}
       normal=normalize(normal+mat3(viewMatrix)*bump*${id === 3 ? ".51" : "1.18"});
       ${id === 5 ? "roughnessFactor=mix(.88,.29,soaked);" : ""}
     `,

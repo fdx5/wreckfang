@@ -497,7 +497,7 @@ export function cavern(i, p, quad, rock, glow, slab, rocks, concrete) {
 }
 // Layer irregular ice shelves on the same scanned surfaces, varying slope
 // and spacing. Caps accumulate on upward facing ledges in the material.
-export function glacier(i, side, rocks) {
+export function glacier(i, side, rocks, ground) {
   const n = i + side * 171;
   // Broad shelves run with the valley, spurs sit at oblique angles.
   // Expose the far skyline in the saddles between the two ice flows.
@@ -512,24 +512,27 @@ export function glacier(i, side, rocks) {
       shelf ? "bluff" : "crag",
       i,
       side * setback,
-      -5.6,
+      Math.min(-4.4, ground(i, setback) - 2.15),
       -side * 1.57 + (shelf ? 0.33 : 0.81) * (noise(n + 4) - 0.5),
       shelf ? 1.47 + noise(n + 23) * 0.76 : width,
       (9.1 + rise * 12.8 + 5.2 * noise(n + 13)) / (shelf ? 7.18 : 4.96),
       width,
     );
   }
-  if (noise(n * 4.64) < 0.119)
+  if (noise(n * 4.64) < 0.105) {
+    const x = 13.4 + noise(n) * 7,
+      height = 0.78 + (1.69 + 0.85 * flow) * noise(n + 10);
     rocks.add(
       "granite",
       i,
-      side * (13.4 + noise(n) * 7),
-      -1.33,
+      side * x,
+      ground(i, x) - height * 0.86,
       6 * noise(n + 4),
       0.68 + 1.26 * noise(n + 42),
-      0.78 + (1.69 + 0.85 * flow) * noise(n + 10),
+      height,
       0.91 + 1.14 * noise(n + 2),
     );
+  }
 }
 export function palmLeaves(clock) {
   const mat = new T.MeshStandardMaterial({

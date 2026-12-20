@@ -184,10 +184,13 @@ export const optics = `
     float shoulder=max(0.,peak-.46);
     c*=min(1.,(.46+.54*shoulder/(shoulder+.54))/max(peak,.00001));
     float y=dot(c,vec3(.2126,.7152,.0722));
-    c=mix(vec3(y),c,1.012-.36*smoothstep(1.45,5.,peak));
-    c*=mix(vec3(.85,.99,1.16),vec3(1.046,1.012,.969),smoothstep(.005,.38,y));
+    // Cross-channel compression keeps blue snow and orange rock neutral
+    // in strong sunlight without washing out brake lamps and race paint.
+    float sat=1.-min(c.r,min(c.g,c.b))/max(.005,max(c.r,max(c.g,c.b)));
+    c=mix(vec3(y),c,1.-.11*smoothstep(.18,.69,sat)-.31*smoothstep(.99,4.8,peak));
+    c*=mix(vec3(.938,.994,1.054),vec3(1.031,1.008,.985),smoothstep(.005,.38,y));
     // S-curve with a shallow toe to keep rubber and shaded metal distinct.
-    c*=.924+.15*smoothstep(.019,.33,y);
+    c*=.913+.197*smoothstep(.016,.34,y);
     return pow(max(c,vec3(0.)),vec3(1.075,1.072,1.066))+.0015;
  }
 `;

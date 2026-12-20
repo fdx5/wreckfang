@@ -1,3 +1,4 @@
+import { roadWidth, stripWidth } from "../src/shoulder.js";
 // Offline only. Draw the actual static cutouts and silhouettes from the sun,
 // then unwrap their depth onto the banked track. No extra pass during racing.
 import * as T from "three";
@@ -26,6 +27,7 @@ export async function castCover(id, rows) {
     sun,
     gl.capabilities.maxTextureSize,
   );
+  const cuts = [];
   const casters = new T.Scene(),
     materials = new Map();
   for (const { group } of chunks) {
@@ -41,6 +43,7 @@ export async function castCover(id, rows) {
         o.visible = false;
         return;
       }
+      if (o.name === "cut-bank") cuts.push(o.geometry);
       const mat = o.material;
       if (!materials.has(mat))
         materials.set(
@@ -98,18 +101,81 @@ export async function castCover(id, rows) {
      gl_FragColor=vec4(1.-open,0.,0.,1.);
    }`,
   });
-  const width = 192,
+  const width = roadWidth,
     total = 8 * rows;
-  const output = new Uint8Array(width * total);
+
+  const output = new Uint8Array(stripWidth * total);
+  // The receivers are the exact bank triangles, including the foot of a
+  // retaining wall. Keep both sides of an overpass in separate UV charts.
+  const banks = new T.Scene();
+  const windowUV = new T.Vector2();
+  const bankPass = pass.clone();
+  bankPass.uniforms = { ...pass.uniforms, windowUV: { value: windowUV } };
+  bankPass.vertexShader = `
+    uniform mat4 sunVP;
+    uniform vec2 windowUV;
+    varying vec3 shade;
+    void main(){
+      shade=(sunVP*vec4(position,1.)).xyz*.5+.5;
+      gl_Position=vec4(uv.x*2./${stripWidth}.,2.*(uv.y-windowUV.x)*windowUV.y-1.,0.,1.);
+    }`;
+  bankPass.fragmentShader = pass.fragmentShader.replace(
+    "vec3 q=shade",
+    "if(max(abs(shade.x-.5),abs(shade.y-.5))>.499)discard;vec3 q=shade",
+  );
+  for (const g of cuts) {
+    const receiver = new T.Mesh(g, bankPass);
+    receiver.frustumCulled = false;
+    banks.add(receiver);
+  }
+  const directions = [
+    sun,
+    ...[0, 1, 2].map((j) =>
+      new T.Vector3(Math.sin(j * 2.094), 0.84, Math.cos(j * 2.094)).normalize(),
+    ),
+  ];
+
   for (let part = 0; part < 16; part++) {
     const first = Math.floor((total * part) / 16),
       end = Math.floor((total * (part + 1)) / 16);
     const center = track.point(((first + end) * 0.5 * track.length) / total);
-    cam.position.copy(center).addScaledVector(sun, 155);
-    cam.lookAt(center);
-    gl.setRenderTarget(shadow);
-    gl.render(casters, cam);
-    matrix.multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse);
+    const bankPixels = new Uint8Array(stripWidth * (end - first) * 4);
+    const targetBank = new T.WebGLRenderTarget(stripWidth, end - first);
+    windowUV.set(
+      (first * track.length) / total,
+      total / (track.length * (end - first)),
+    );
+    // Offline sky exposure and the key light share a single byte. Keep
+    // the sun last so the unchanged road pass reuses its depth texture.
+    for (const d of [directions[1], directions[2], directions[3], sun]) {
+      cam.position.copy(center).addScaledVector(d, 155);
+      cam.lookAt(center);
+      gl.setRenderTarget(shadow);
+      gl.render(casters, cam);
+      matrix.multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse);
+      pass.uniforms.bias.value = (d === sun ? 0.117 : 0.16) / d.y / 299;
+      gl.setRenderTarget(targetBank);
+      gl.render(banks, clip);
+      gl.readRenderTargetPixels(
+        targetBank,
+        0,
+        0,
+        stripWidth,
+        end - first,
+        bankPixels,
+      );
+      for (let i = 0; i < bankPixels.length; i += 4) {
+        const x = (i / 4) % stripWidth;
+        if (x >= 32 && x < stripWidth - 32) continue;
+        const idx = first * stripWidth + i / 4;
+        const combined =
+          output[idx] + Math.round(bankPixels[i] * (d === sun ? 0.64 : 0.12));
+        output[idx] =
+          d === sun ? Math.min(255, Math.round(combined / 16) * 16) : combined;
+      }
+    }
+    pass.uniforms.bias.value = 0.26 / sun.y / 299;
+    targetBank.dispose();
     const geo = new T.BufferGeometry(),
       pos = [],
       uv = [],
@@ -135,7 +201,11 @@ export async function castCover(id, rows) {
     const bytes = new Uint8Array(width * (end - first) * 4);
     gl.readRenderTargetPixels(target, 0, 0, width, end - first, bytes);
     for (let i = 0; i < bytes.length; i += 4)
-      output[first * width + i / 4] = bytes[i];
+      output[
+        (first + Math.floor(i / 4 / width)) * stripWidth +
+          (stripWidth - width) / 2 +
+          ((i / 4) % width)
+      ] = bytes[i];
     strip.remove(mesh);
     geo.dispose();
     target.dispose();

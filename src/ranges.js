@@ -233,6 +233,9 @@ export function mountainRange(scene, id, sun) {
         if (previous !== band) cells[previous].expandByPoint(v);
       }
     }
+    // The GPU remaps depth for the skyline and the 125 m reflection
+    // probe. A second CPU far-plane test would drop whole mountain slices.
+    patch.frustumCulled = false;
     patch.userData.rangeCells = cells;
     // Each strip belongs to the band containing its first row. Its last
     // row was also included in that box, even at a band boundary.

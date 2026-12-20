@@ -16,10 +16,37 @@ function label(type) {
     c.lineCap = "round";
     c.lineWidth = 9;
     c.strokeStyle = ink;
-    c.fillStyle = "#05131eee";
+    const panel = c.createLinearGradient(0, 20, 24, 173);
+    panel.addColorStop(0, "#36495b");
+    panel.addColorStop(0.46, "#101d29");
+    panel.addColorStop(0.49, "#0a121d");
+    panel.addColorStop(1, "#182536");
+    c.fillStyle = panel;
     const path = new Path2D("M88 7 L164 50 V126 L88 169 L12 126 V50 Z");
     c.fill(path);
+    c.lineWidth = 5;
     c.stroke(path);
+    c.save();
+    c.clip(path);
+    c.fillStyle = "#0004";
+    for (let y = 8; y < 172; y += 5) c.fillRect(8, y, 159, 1.24);
+    for (let i = 0; i < 6; i++) {
+      const a = (i * Math.PI) / 3,
+        x = 88 + 68 * Math.sin(a),
+        y = 88 + 68 * Math.cos(a);
+      c.beginPath();
+      c.arc(x, y, 4.15, 0, Math.PI * 2);
+      c.fillStyle = "#030a12";
+      c.fill();
+      c.beginPath();
+      c.arc(x, y - 0.65, 2.33, 0, Math.PI * 2);
+      c.fillStyle = "#909fa8";
+      c.fill();
+    }
+    c.restore();
+    c.shadowColor = ink;
+    c.shadowBlur = 8;
+    c.lineWidth = 9;
     c.fillStyle = ink;
     const glyph = new Path2D(
       {
@@ -34,18 +61,58 @@ function label(type) {
     else c.fill(glyph);
   });
 }
+// The case casts a soft contact pool. Composite the luminous rim, moving
+// wave and approach marks in that same footprint instead of three meshes.
+function projector(color, cycle) {
+  const geometry = new T.PlaneGeometry(4.56, 6.84);
+  geometry.rotateX(-Math.PI / 2);
+  geometry.translate(0, 0, 1.14);
+  const mat = new T.ShaderMaterial({
+    transparent: true,
+    depthWrite: false,
+    side: T.DoubleSide,
+    forceSinglePass: true,
+    uniforms: { cycle, ink: { value: new T.Color(color) } },
+    vertexShader: `
+      varying vec2 road;
+      void main(){
+        road=position.xz;
+        gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);
+      }`,
+    fragmentShader: `
+      varying vec2 road;
+      uniform float cycle;
+      uniform vec3 ink;
+      void main(){
+        float r=length(road);
+        float aa=clamp(fwidth(r),.01,.15);
+        float lit=1.-smoothstep(.045,.09+aa,abs(r-1.09));
+        float fade=1.-smoothstep(1.78,2.21,r);
+        float pulse=1.-smoothstep(.016,.062+aa,abs(r-1.16-cycle*.96));
+        float x=abs(road.x);
+        float z=road.y-.66*x;
+        float stripe=1.-smoothstep(.053,.124+aa,abs(mod(z-.8+.53,1.06)-.53));
+        float marks=stripe*smoothstep(1.08,1.22,x)*(1.-smoothstep(1.79,1.93,x))*
+          smoothstep(.43,.58,z)*(1.-smoothstep(3.16,3.27,z));
+        float beam=max(lit,max(marks*.91,pulse*(1.-cycle)*fade*.71));
+        float glow=fade*(.09+.2/(1.+42.*(r-1.09)*(r-1.09)));
+        float contact=.62*(1.-smoothstep(.15,1.12,length(road*vec2(.91,1.48))));
+        float alpha=clamp(beam*.83+glow+contact,0.,.95);
+        gl_FragColor=vec4(ink*(beam*.94+glow*.84)/max(alpha,.01),alpha);
+        #include <colorspace_fragment>
+      }`,
+  });
+  return new T.Mesh(geometry, mat);
+}
 export function suppliesFX(scene, g, models) {
+  const cycle = { value: 0 };
   const icons = Object.fromEntries(
     Object.keys(supplies).map((k) => [k, label(k)]),
   );
   const pads = g.pads.map((p) => {
     const color = supplies[p.type][1];
     const group = new T.Group();
-    const base = new T.Mesh(
-      new T.RingGeometry(1, 1.19, 36),
-      new T.MeshBasicMaterial({ color, side: T.DoubleSide }),
-    );
-    base.rotation.x = -Math.PI / 2;
+    const base = projector(color, cycle);
     const icon = new T.Mesh(
       new T.PlaneGeometry(1.98, 1.98),
       new T.MeshBasicMaterial({
@@ -59,7 +126,7 @@ export function suppliesFX(scene, g, models) {
     group.quaternion.copy(g.track.at(p.s).q);
     const dock = new T.Group();
     const alloy = new T.MeshStandardMaterial({
-      color: 0x384454,
+      color: 0x5d6369,
       metalness: 0.72,
       roughness: 0.28,
     });
@@ -82,51 +149,12 @@ export function suppliesFX(scene, g, models) {
     );
     body.position.z = -0.21;
     body.castShadow = true;
-    const bezel = new T.Mesh(new T.TorusGeometry(0.936, 0.044, 5, 6), lit);
+    const bezel = new T.Mesh(new T.TorusGeometry(0.936, 0.024, 5, 6), lit);
     bezel.rotation.z = Math.PI / 6;
     bezel.position.z = 0.25;
     icon.position.z = 0.288;
     dock.add(body, bezel, icon);
-    const halo = new T.Mesh(
-      new T.RingGeometry(1.49, 1.56, 48),
-      new T.MeshBasicMaterial({
-        color,
-        transparent: true,
-        opacity: 0.64,
-        depthWrite: false,
-      }),
-    );
-    halo.rotation.x = -Math.PI / 2;
-    const chevrons = [];
-    for (let i = 0; i < 3; i++)
-      for (const side of [-1, 1]) {
-        const x = side * 1.92,
-          z = 2 + i * 1.06;
-        chevrons.push(
-          x,
-          0.105,
-          z,
-          x * 0.6,
-          0.105,
-          z - 0.51,
-          x * 0.6,
-          0.105,
-          z - 0.21,
-          x,
-          0.105,
-          z,
-          x * 0.6,
-          0.105,
-          z - 0.21,
-          x,
-          0.105,
-          z + 0.3,
-        );
-      }
-    const guide = new T.BufferGeometry();
-    guide.setAttribute("position", new T.Float32BufferAttribute(chevrons, 3));
-    const approach = new T.Mesh(guide, base.material);
-    group.add(dock, base, halo, approach);
+    group.add(dock, base);
     if (p.type === "weapon") {
       const paintLabel = (ctx) => {
         ctx.fillStyle = "#140e08fa";
@@ -161,7 +189,7 @@ export function suppliesFX(scene, g, models) {
       dock.add(plate);
     }
     scene.add(group);
-    return { group, dock, halo, p };
+    return { group, dock, p };
   });
   const shields = models.map((obj) => {
     const mat = new T.ShaderMaterial({
@@ -211,7 +239,8 @@ export function suppliesFX(scene, g, models) {
       fx.wave.material.color.set(supplies[type][1]);
     },
     update(dt) {
-      for (const { group, dock, halo, p } of pads) {
+      cycle.value = (g.t * 1.38) % 1;
+      for (const { group, dock, p } of pads) {
         group.visible =
           !g.player.finish &&
           (p.type === "weapon"
@@ -228,9 +257,6 @@ export function suppliesFX(scene, g, models) {
         dock.position.y = 1.35 + 0.14 * Math.sin(phase);
         dock.rotation.y = 0.48 * Math.sin(phase * 0.67);
         dock.rotation.x = -0.15 + 0.052 * Math.cos(phase);
-        const pulse = (g.t * 1.38) % 1;
-        halo.scale.setScalar(0.74 + 0.62 * pulse);
-        halo.material.opacity = 0.75 * (1 - pulse);
       }
       shields.forEach((fx, i) => {
         const { bubble, wave } = fx,

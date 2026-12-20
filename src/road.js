@@ -21,6 +21,31 @@ const pooling = `
  #endif
 `;
 
+// Route-space frost and fatigue damage. Broad offsets pick the repairs,
+// finer aggregate breaks the edges. Width fades with pixel coverage.
+const resealing = `
+ vec3 binderLine(vec2 metres,float grit,float noise){
+   vec2 tile=floor((metres+vec2(1.6,4.))/vec2(5.6,21.));
+   vec2 at=metres+vec2(1.6,4.)-(tile+.5)*vec2(5.6,21.);
+   vec3 seed=fract(vec3(tile.xyx)*vec3(.163,.147,.119));
+   seed+=dot(seed,seed.yzx+18.37);
+   seed=fract((seed.xxy+seed.yzz)*seed.zyx);
+   float footprint=clamp(fwidth(metres.x)+.22*fwidth(metres.y),.006,.36);
+   float close=1.-smoothstep(.058,.19,footprint);
+   float x=at.x+(seed.x-.5)*1.82+at.y*(seed.y-.5)*.23;
+   float y=at.y+(seed.z-.5)*6.3;
+   vec2 cut=abs(vec2(x,y))-vec2(.52+.91*seed.y,1.17+seed.x*4.9);
+   float rim=max(cut.x,cut.y)+.32*(grit-.15)+.098*(noise-.21);
+   float activePatch=smoothstep(.39,.51,seed.z);
+   float fresh=(1.-smoothstep(-footprint,footprint,rim))*activePatch;
+   float strip=abs(x+.31*sin(at.y*1.62+seed.z*17.)+.63*(noise-.16)+.33*(grit-.13));
+   float split=max(strip,.59*(abs(y)-4.3));
+   float tar=min(abs(rim)+(1.-activePatch),abs(split)+activePatch);
+   float line=(1.-smoothstep(.012,.048+footprint,tar))*.05/(.05+footprint);
+   return vec3(fresh*mix(.43,1.,close),line*close,seed.y);
+ }
+`;
+
 // Eight strips of road share a single filtered shadow texture. Use gradients
 // before folding the coordinates so a tile boundary never selects a coarse mip.
 const shadowCode = `
@@ -29,7 +54,7 @@ const shadowCode = `
    vec2 size=vec2(textureSize(sunMask,0));
    float row=metres.y*8./lapMetres;
    vec2 p=vec2(metres.x*9.,row*(size.y-16.))/size;
-   vec2 coord=(vec2((floor(row)+.5)*192.+metres.x*9.,8.+fract(row)*(size.y-16.)))/size;
+   vec2 coord=(vec2((floor(row)+.5)*size.x*.125+metres.x*9.,8.+fract(row)*(size.y-16.)))/size;
    float blocker=textureGrad(sunMask,coord,dFdx(p),dFdy(p)).r;
    float edge=smoothstep(7.32,9.35,abs(metres.x));
    return (1.-edge*edge*.29)*(1.-blocker*vec3(.49,.404,.318));
@@ -104,6 +129,7 @@ function tabletRoad(track, macro, traces, mask) {
  uniform sampler2D macro,traceMap,earth,worn,surfaceBump;
  uniform float lapMetres,climate;
  ${mask ? shadowCode : ""}
+ ${resealing}
  ${pooling}
  uniform vec4 tailLamps[4];
  uniform float exhaustPower[4];
@@ -184,10 +210,9 @@ function tabletRoad(track, macro, traces, mask) {
  vec2 wearUV=road*vec2(.163,.138)+vec2(.142*sin(.083*s),.024*x);
  vec3 wornBed=texture2D(worn,wearUV).rgb;
  float scoured=smoothstep(.025,.118,wornBed.g+.077*grain);
- float jointX=abs(mod(x+1.92+grain*.23+.037*sin(s*.86),3.89)-1.945);
- float jointMask=1.-smoothstep(.018,.055+fwidth(x),jointX);
- float fill=step(.58,fract(floor((s+8.5)/17.)*.754+floor((x+2.)/3.89)*.424));
- float repairPatch=fill*closeDetail*(1.-smoothstep(.29,.86,grain+drainage));
+ vec3 repaired=binderLine(road,grain,drainage);
+ float repairPatch=repaired.x;
+ float jointMask=repaired.y;
  #if TRACK_ID==3
  float salt=smoothstep(.045,.31,wornBed.g);
  soil*=.67+.49*salt+.36*wornBed.g;
@@ -196,7 +221,9 @@ function tabletRoad(track, macro, traces, mask) {
  #else
  vec3 stoneGrain=wornBed*vec3(1.04,1.31,1.62);
  asphalt=mix(asphalt,stoneGrain,clamp(.27+.29*shoulder+.19*scoured-.19*polish,.09,.79));
- asphalt*=1.-.18*repairPatch-.44*jointMask*closeDetail*(.42+repairPatch);
+ asphalt=mix(asphalt,asphalt.bgr*vec3(.80,.85,.87),.29*repairPatch);
+ asphalt*=1.-(.23+.25*repaired.z)*repairPatch-.63*jointMask;
+ wet=clamp(wet+.32*jointMask+.074*repairPatch,0.,1.);
  soil*=.83+.41*scoured+.25*ridge-.18*rubber;
  #endif
  float sweep=texture2D(macro,vec2(x*.41+drainage*.23,s*.038)).r;
@@ -255,7 +282,7 @@ function tabletRoad(track, macro, traces, mask) {
         .replace(
           "#include <specularmap_fragment>",
           `
- float specularStrength=(.24+wet*1.08+grain*.65+.29*polish)*(1.-(.86-.39*wet)*dirt);
+ float specularStrength=(.24+wet*1.08+grain*.65+.29*polish+jointMask*.41*(1.-dirt))*(1.-(.86-.39*wet)*dirt);
  `,
         )
         .replace(
@@ -264,7 +291,7 @@ function tabletRoad(track, macro, traces, mask) {
  vec3 eye=normalize(vViewPosition);
  float fresnel=pow(1.-clamp(dot(eye,normal),0.,1.),4.);
  outgoingLight+=vec3(.28,.41,.58)*(.128+.28*wet)*fresnel*(1.-.83*dirt);
- float aggregate=clamp(.72+2.9*grain,.68,1.48);
+ float aggregate=clamp(.77+2.13*grain,.71,1.37);
  outgoingLight*=mix(aggregate,1.,smoothstep(17.,56.,vViewPosition.z));
  ${mask ? "outgoingLight*=sunTransmission(road);" : ""}
  if(vViewPosition.z<60.){
@@ -830,5 +857,6 @@ export function roadMesh(track, mat, first, end) {
   g.setIndex(idx);
   const mesh = new T.Mesh(g, mat);
   mesh.receiveShadow = true;
+  mesh.userData.trackStrip = true;
   return mesh;
 }

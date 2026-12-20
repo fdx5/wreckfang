@@ -303,7 +303,7 @@ export function bankCover(id, i, side, bank, feature, leaves, quad, compact) {
       ? 4
       : 6 + Math.floor(3 * hash(k + 113))
     : 1 + Math.floor((beach ? 2 : 4) * hash(k + 2));
-  const root = bank(i, row);
+  const root = bank(i, row).clone();
   if (beach && root.y < -2.71) return;
   const tile = pine
     ? ice || hash(k + 14) > 0.28

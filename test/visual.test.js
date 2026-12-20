@@ -1,3 +1,4 @@
+import { stripWidth } from "../src/shoulder.js";
 import { readFileSync } from "node:fs";
 import { PNG } from "pngjs";
 import { axleStations } from "../src/underframe.js";
@@ -171,11 +172,11 @@ test("Banked sun masks align through all eight folds and the lap seam", () => {
     const { width, height, data } = PNG.sync.read(
       readFileSync(new URL("../src/sun-" + id + ".png", import.meta.url)),
     );
-    assert.equal(width, 192 * 8);
+    assert.equal(width, stripWidth * 8);
     assert.equal(height, Math.ceil((track.length * 6) / 8) + 16);
     const row = (tile, y) => {
-      const from = 4 * (width * y + 192 * tile);
-      return data.subarray(from, from + 4 * 192);
+      const from = 4 * (width * y + stripWidth * tile);
+      return data.subarray(from, from + 4 * stripWidth);
     };
     for (let tile = 0; tile < 8; tile++) {
       for (let i = 0; i < 16; i++)
@@ -188,7 +189,7 @@ test("Banked sun masks align through all eight folds and the lap seam", () => {
     for (let tile = 0; tile < 8; tile++) {
       for (let y = 8; y < height - 8; y += 6) {
         const r = row(tile, y);
-        for (let x = 60; x <= 132; x += 9) {
+        for (let x = stripWidth / 2 - 36; x <= stripWidth / 2 + 36; x += 9) {
           const shade = r[x * 4];
           if (!shade) open++;
           if (shade > 0 && shade < 255 && shade % 24 === 0) soft++;

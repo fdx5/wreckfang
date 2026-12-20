@@ -209,7 +209,9 @@ export function finishPass(gl) {
      col*=mix(vec3(1.),radiance,coverStrength*falloff*(1.-smoothstep(.54,1.35,col.g)));
      vec3 dir=mat3(cameraWorld)*normalize(point);
      float forward=pow(max(dot(dir,towardSun),0.),10.);
-     float mist=hazeStrength*smoothstep(15.,126.,z)*falloff*(1.-smoothstep(.04,.36,dir.y));
+     float elevation=dir.y*min(128.,z);
+     float lowAir=1.-smoothstep(2.,39.,elevation);
+     float mist=hazeStrength*smoothstep(13.,135.,z)*falloff*(.37+.87*lowAir)*(.79+.61*cover);
      col=mix(col,airTint*vec3(.69,.84,1.06),mist*(.55-.5*forward));
      col+=mist*forward*vec3(1.,.68,.38)*(.51+.89*lit);
    }
@@ -312,7 +314,11 @@ export function finishPass(gl) {
  #include <colorspace_fragment>
  #ifdef TABLET
  // Keep the centre clear and darken only behind the instruments and pad.
- float hudShade=.79*(1.-smoothstep(-.03,.19,v.y))+.66*smoothstep(.79,1.03,v.y);
+ // Protect control contrast at the edges without dimming the horizon
+ // or the tyres in the open strip between the touch buttons.
+ float corners=smoothstep(.12,.43,abs(v.x-.5));
+ float hudShade=(.16+.63*corners)*(1.-smoothstep(-.03,.22,v.y))+
+                (.23+.41*corners)*smoothstep(.85,1.03,v.y);
  gl_FragColor.rgb=mix(gl_FragColor.rgb,vec3(.015,.024,.046),hudShade);
  #endif
  }`,

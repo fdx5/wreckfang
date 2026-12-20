@@ -1,3 +1,4 @@
+import { roadWidth, stripWidth } from "../src/shoulder.js";
 // Project the actual suspension steel and trackside barriers onto the banked road.
 // Run node scripts/bake-sun.mjs after changing static scenery or sunlight.
 // Uses local Chrome (or set BROWSER to a Playwright Chromium channel).
@@ -15,7 +16,7 @@ import { sunlight } from "../src/range-layout.js";
 
 textures.bridgeSteel = { map: null, normalMap: null };
 const tiles = 8,
-  width = 192,
+  width = roadWidth,
   pad = 8,
   density = 6;
 function bake(id) {
@@ -124,22 +125,29 @@ function bake(id) {
 function combine(id, png, coverage) {
   const height = png.height - 2 * pad,
     total = height * tiles;
-  if (coverage.length !== total * width) throw Error("Invalid shadow field");
+  const packed = new PNG({ width: stripWidth * tiles, height: png.height });
+  const inset = (stripWidth - width) / 2;
+  if (coverage.length !== total * stripWidth)
+    throw Error("Invalid shadow field");
   const density = [0.75, 0.68, 0.46, 0.61, 0.83, 0.77][id];
   for (let tile = 0; tile < tiles; tile++)
     for (let j = -pad; j < height + pad; j++) {
       const row = (tile * height + j + total) % total;
-      for (let x = 0; x < width; x++) {
-        const k = 4 * ((j + pad) * png.width + tile * width + x);
-        const value =
-          Math.round((coverage[width * row + x] * density) / 24) * 24;
-        const shade = Math.max(value, png.data[k]);
-        png.data.fill(shade, k, k + 3);
+      for (let x = 0; x < stripWidth; x++) {
+        const b = 4 * ((j + pad) * packed.width + tile * stripWidth + x);
+        const baked = coverage[stripWidth * row + x];
+        const k = 4 * ((j + pad) * png.width + tile * width + x - inset);
+        const shade =
+          x < inset || x >= stripWidth - inset
+            ? baked
+            : Math.max(Math.round((baked * density) / 24) * 24, png.data[k]);
+        packed.data.fill(shade, b, b + 3);
+        packed.data[b + 3] = 255;
       }
     }
-  const file = PNG.sync.write(png, { colorType: 0 });
+  const file = PNG.sync.write(packed, { colorType: 0 });
   writeFileSync("src/sun-" + id + ".png", file);
-  console.log(id, png.width, png.height, file.length);
+  console.log(id, packed.width, packed.height, file.length);
 }
 const server = await createServer({
   mode: "qa",

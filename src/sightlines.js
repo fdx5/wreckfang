@@ -94,13 +94,55 @@ export function inSkyline(box, planes) {
   }
   return true;
 }
+// These indexed strips are built in world coordinates along the track.
+// Trim both ends against the camera and the active reflection face. A
+// draw range is enough: no index upload and no extra renderer submissions.
+export function stripVisibility(geometry) {
+  const index = geometry.index.array,
+    pos = geometry.attributes.position;
+  const stride = 3 * 256,
+    boxes = [],
+    point = new T.Vector3();
+  for (let start = 0; start < index.length; start += stride) {
+    const box = new T.Box3();
+    const stop = Math.min(start + stride, index.length);
+    for (let j = start; j < stop; j++)
+      box.expandByPoint(point.fromBufferAttribute(pos, index[j]));
+    boxes.push(box.expandByScalar(0.15));
+  }
+  return (frustum, capture, keepAll) => {
+    if (keepAll) {
+      geometry.setDrawRange(0, index.length);
+      return;
+    }
+    let a = 0,
+      b = boxes.length;
+    while (
+      a < b &&
+      !frustum.intersectsBox(boxes[a]) &&
+      !capture?.intersectsBox(boxes[a])
+    )
+      a++;
+    while (
+      b > a &&
+      !frustum.intersectsBox(boxes[b - 1]) &&
+      !capture?.intersectsBox(boxes[b - 1])
+    )
+      b--;
+    const start = Math.min(index.length, a * stride);
+    geometry.setDrawRange(start, Math.min(b * stride, index.length) - start);
+  };
+}
 export function landscapeVisibility(scene) {
+  const strips = [];
   const horizon = [];
   const batches = [],
     matrix = new T.Matrix4(),
     frustum = new T.Frustum();
   scene.traverse((mesh) => {
     if (mesh.userData.rangeCells) horizon.push(mesh);
+    if (mesh.userData.trackStrip && mesh.geometry.index.count > 768)
+      strips.push([mesh, stripVisibility(mesh.geometry)]);
     if (
       mesh.isInstancedMesh &&
       (mesh.name.startsWith("site-") ||
@@ -158,6 +200,15 @@ export function landscapeVisibility(scene) {
           bandStarts[first],
           bandStarts[last + 1] - bandStarts[first],
         );
+    }
+    for (const [mesh, trim] of strips) {
+      if (!mesh.parent.visible || !mesh.visible) continue;
+      const mirror = mesh.layers.isEnabled(2);
+      trim(
+        frustum,
+        mirror ? capture : null,
+        (mesh.castShadow && shadows) || (mirror && probe === true),
+      );
     }
     for (const [mesh, update] of batches) {
       if (!mesh.parent.visible || !mesh.visible) continue;

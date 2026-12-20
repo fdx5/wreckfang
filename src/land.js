@@ -1,4 +1,5 @@
-import { cutProfile, engineering, relief } from "./trackside.js";
+import { bankChart, makeShoulder } from "./shoulder.js";
+import { cutProfile, engineering } from "./trackside.js";
 import { formationMaterial, formBank, talus } from "./formation.js";
 import { hasRail } from "./barrier.js";
 import { tablet } from "./device.js";
@@ -240,7 +241,7 @@ export async function buildCircuit(scene, track, sun, maxTextureSize) {
     mask.flipY = false;
   }
   const road = roadSurface(track, assets.tar, clock, maxTextureSize, mask);
-  const earth = cutting(id, false);
+  const earth = cutting(id, false, mask, track.length);
   const fronds = id === 5 ? palmLeaves(clock) : null;
   const vault = id === 4 ? caveStone() : null;
   const concrete = textures.concrete || sites?.cast || textures.rocks_ground_05;
@@ -563,6 +564,13 @@ export async function buildCircuit(scene, track, sun, maxTextureSize) {
         "#include <opaque_fragment>",
         `
       float dust=texture2D(wearMap,vMapUv*vec2(1.7,.44)).r;
+      vec2 rim=min(vMapUv,1.-vMapUv)*vec2(2.,1.);
+      float rolled=1.-smoothstep(.01,.021,min(rim.x,rim.y));
+      float rain=smoothstep(.11,.39,texture2D(wearMap,vMapUv*vec2(4.7,.24)).g);
+      float bolt=length(rim-vec2(.055,.046));
+      outgoingLight*=1.-.41*rain*(1.-vMapUv.y);
+      outgoingLight=mix(outgoingLight,vec3(.32,.30,.26),.79*rolled);
+      outgoingLight=mix(outgoingLight,vec3(.097+.58*smoothstep(.039,.051,rim.y)),1.-smoothstep(.011,.024,bolt));
       float backscatter=pow(abs(dot(normalize(vViewPosition),normal)),6.);
       float grit=texture2D(wearMap,vMapUv*vec2(.96,2.34)).g;
       float film=(1.-smoothstep(.0,.35,vMapUv.y+grit*.47))*.45;
@@ -811,6 +819,9 @@ export async function buildCircuit(scene, track, sun, maxTextureSize) {
   // Wider ribbons enclose the banked course. Chunk culling keeps distant cliffs off the GPU.
   // Let the staging UI paint between batches on slower tablet CPUs.
   const terrain = cutProfile(track, spans[id]);
+  const shoulders = terrain.profiles.map((profile, n) =>
+    makeShoulder(track, n ? 1 : -1, profile, noise),
+  );
   let batchStart = performance.now();
   for (let first = 0; first < track.length; first += 84) {
     if (tablet && performance.now() - batchStart > 50) {
@@ -1151,9 +1162,42 @@ export async function buildCircuit(scene, track, sun, maxTextureSize) {
       if (i === [706, 818, 1430][id]) {
         const rust = [0x713724, 0x83551f, 0x3f5259][id];
         const deck = 10.1;
+        // Plate girders carry the rail sleepers across the live road.
+        // Add both flanges and the soffit: slab() leaves its bottom open.
+        const underside = (z, y, half, color) =>
+          quad(
+            plain,
+            p(i + z - half, -41, y),
+            p(i + z + half, -41, y),
+            p(i + z + half, 41, y),
+            p(i + z - half, 41, y),
+            metalUV,
+            color,
+          );
+        underside(0, deck, 2.55, 0x303037);
         slab(i, 0, deck, 82, 0.56, 5.1, 0x393335);
         for (const sign of [-1, 1]) {
           const z = i + sign * 2.38;
+          slab(z, 0, deck - 0.76, 82, 0.74, 0.19, rust);
+          slab(z, 0, deck - 0.84, 82, 0.12, 0.62, 0x725e4c);
+          underside(z - i, deck - 0.84, 0.31, 0x3b3637);
+          for (let j = -13; j <= 13; j++) {
+            slab(z, j * 3, deck - 0.75, 0.093, 0.71, 0.47, 0x62514b);
+            if (j % 2 === 0)
+              slab(i, j * 3, deck - 0.55, 0.24, 0.55, 4.62, 0x484042);
+          }
+          // Exposed utility run on the outside of each beam.
+          slab(z + sign * 0.28, 0, deck - 0.31, 82, 0.126, 0.14, 0x938272);
+          for (let j = -6; j <= 6; j++)
+            slab(
+              z + sign * 0.28,
+              j * 6,
+              deck - 0.38,
+              0.16,
+              0.28,
+              0.25,
+              0x393839,
+            );
           for (const h of [0, 3.5]) slab(z, 0, deck + h, 82, 0.34, 0.42, rust);
           slab(i + sign * 0.83, 0, deck + 0.71, 82, 0.16, 0.153, 0x625751);
           for (let j = -10; j <= 10; j++) {
@@ -1162,19 +1206,58 @@ export async function buildCircuit(scene, track, sun, maxTextureSize) {
             if (j === 10) continue;
             const y = deck + (j % 2 ? 0 : 3.5),
               endY = deck + (j % 2 ? 3.5 : 0);
-            quad(
-              plain,
-              p(z, x, y),
-              p(z, x + 4, endY),
-              p(z, x + 4, endY + 0.29),
-              p(z, x, y + 0.29),
-              undefined,
-              0x633728,
+            const at = (t, h) => p(z + t, x + 4 * h, y + (endY - y) * h);
+            const ends = [
+              at(-0.134, 0),
+              at(-0.134, 1),
+              at(0.134, 1),
+              at(0.134, 0),
+            ];
+            const top = ends.map((v, n) =>
+              v
+                .clone()
+                .addScaledVector(
+                  track.at(z + (n > 1 ? 0.134 : -0.134)).u,
+                  0.36,
+                ),
             );
+            for (let n = 0; n < 4; n++) {
+              const m = (n + 1) % 4;
+              if (n % 2 === 0)
+                quad(plain, ends[n], ends[m], top[m], top[n], metalUV, rust);
+            }
+            quad(plain, ...ends, metalUV, 0x3a3030);
+            quad(plain, ...top, metalUV, 0x805349);
+            slab(z, x, deck + 3.33, 0.67, 0.59, 0.37, 0x55463d);
           }
           for (const d of [13, 29, 39]) {
-            slab(i, sign * d, -18, 1.47, 28.1, 4.38, 0x70655b);
-            slab(i, sign * d, deck - 1, 2.76, 1, 5.35, 0x544842);
+            const pier = sign * d,
+              cast = [0, 0, 1, 1];
+            slab(i, pier, -18, 1.89, 26.12, 4.18, 0x958878, cast);
+            slab(i, pier, deck - 1.98, 2.76, 0.78, 5.88, 0xb0a08b, cast);
+            slab(i, pier, deck - 1.28, 2.91, 0.11, 5.96, 0x655c51, cast);
+            for (const end of [-1, 1]) {
+              slab(
+                i + end * 2.38,
+                pier,
+                deck - 1.17,
+                1.24,
+                0.34,
+                0.96,
+                0x33383a,
+              );
+              slab(
+                i + end * 2.38,
+                pier,
+                deck - 0.96,
+                1.41,
+                0.098,
+                1.1,
+                0x927f59,
+              );
+            }
+            for (let level = 0.93; level < 8; level += 1.62)
+              slab(i, pier, level, 1.91, 0.052, 4.22, 0x5e564f, cast);
           }
         }
         for (let n = -39; n < 40; n++)
@@ -1260,32 +1343,8 @@ export async function buildCircuit(scene, track, sun, maxTextureSize) {
               }
           }
         }
-        const sectionProfile = terrain.profiles[side > 0 ? 1 : 0];
+        const { bank, h, ground } = shoulders[side > 0 ? 1 : 0];
         if (!onSpan && (id === 5 || id === 3)) {
-          const bankWidth = (s) =>
-            (id === 3 ? 26 : 18) + 5 * sin(s * 0.033) + 3 * cos(s * 0.071);
-          const bank = (s, n) => {
-            // Ploughed snow piles up at the fence and tails off into the moraine.
-            const v =
-              id === 3 ? [0, 0.045, 0.086, 0.17, 0.36, 0.62, 1][n] : n / 6;
-            const pt = p(s, side * (9.29 + v * bankWidth(s)), -0.09);
-            const seaLevel = id === 5 ? -3 : -8;
-            const y = pt.y;
-            pt.y =
-              T.MathUtils.lerp(y, seaLevel - 1.3, v * v) +
-              sin(v * Math.PI) *
-                (0.65 * sin(s * 0.12) + 0.19 * sin(s * 0.82 + n * 1.3));
-            if (id === 3 && n > 0 && n < 5) {
-              const crest =
-                0.92 +
-                0.42 * sin(s * 0.117 + side) +
-                0.26 * cos(0.032 * s) +
-                0.17 * noise(s * side);
-              pt.y += crest * [0, 0.76, 1, 0.52, 0.12][n];
-            }
-            pt.y += relief(id, sectionProfile, s, n);
-            return pt;
-          };
           if (strata && i < track.length - 96 && i % 3 === 0)
             talus(id, i, side, bank, feature, (...face) =>
               quad(strata, ...face),
@@ -1300,26 +1359,14 @@ export async function buildCircuit(scene, track, sun, maxTextureSize) {
               bank(i, n + 1),
               bank(i + 1, n + 1),
               bank(i + 1, n),
-              [n * 0.4, i * 0.12, (n + 1) * 0.4, (i + 1) * 0.12],
+              bankChart(i, side, n, 6),
             );
           if (i > 80 && i < track.length - 85) {
-            if (id === 3) glacier(i, side, rocks);
+            if (id === 3) glacier(i, side, rocks, ground);
             else {
               coast(i, side, p, quad, plain, fronds);
               if (i % 16 === 0 && noise(i + side * 112) > 0.52) {
-                // Use the two actual vertices under the scan. Road elevation
-                // can be several metres above a steep stretch of foreshore.
-                const n = (6 * (17 - 9.29)) / bankWidth(i),
-                  row = Math.floor(n);
-                const ground = T.MathUtils.lerp(
-                  bank(i, row).y,
-                  bank(i, row + 1).y,
-                  n - row,
-                );
-                const base = Math.min(
-                  -2.7,
-                  ground - p(i, side * 17, 0).y - 1.52,
-                );
+                const base = ground(i, 17) - 1.62;
                 rocks.add(
                   "granite",
                   i,
@@ -1334,24 +1381,6 @@ export async function buildCircuit(scene, track, sun, maxTextureSize) {
             }
           }
         } else if (!onSpan) {
-          const h = (z) =>
-            1.34 * sin(z * 0.048) +
-            0.86 * sin(z * 0.149) +
-            0.59 +
-            (id === 2 ? 1.55 : id === 4 ? 2.65 + 1.65 * sin(z * 0.037) : 0);
-          const bank = (s, j) => {
-            const v = j / 8;
-            return p(
-              s,
-              side * (9.29 + 14.71 * v),
-              -0.046 +
-                v * h(s) +
-                relief(id, sectionProfile, s, j) +
-                sin(v * Math.PI) *
-                  (0.88 * sin(s * 0.083 + v * 8) +
-                    0.25 * sin(s * 0.74 + j * 1.48)),
-            );
-          };
           if (strata && i < track.length - 96 && i % 3 === 0)
             talus(id, i, side, bank, feature, (...face) =>
               quad(strata, ...face),
@@ -1366,7 +1395,7 @@ export async function buildCircuit(scene, track, sun, maxTextureSize) {
               bank(i, j + 1),
               bank(i + 1, j + 1),
               bank(i + 1, j),
-              [j * 0.53, i / 4.6, (j + 1) * 0.53, (i + 1) / 4.6],
+              bankChart(i, side, j, 8),
             );
 
           const slope = (s, t) =>
@@ -1653,8 +1682,23 @@ export async function buildCircuit(scene, track, sun, maxTextureSize) {
             slab(i, x + side * 0.31, 1.09, 0.19, 0.12, 0.19, 0xffba34);
           }
         }
-        if (i % 12 === 0 && Math.abs(k) > 0.006 && k * side < 0) {
-          chevron(i, x + side * 1.22, Math.sign(k), 1.29, 2.54, 1.28);
+        // Denser arrow banks on hairpins. Give gentler bends a wider
+        // interval so the scenery remains readable through the turn.
+        const severe = abs(k) > 0.012;
+        if (
+          i % (severe ? 12 : 18) === 0 &&
+          Math.abs(k) > 0.006 &&
+          k * side < 0
+        ) {
+          const w = severe ? 2.54 : 2.19;
+          chevron(
+            i,
+            x + side * (w * 0.5 + 0.12),
+            Math.sign(k),
+            1.23 + 0.16 * noise(i),
+            w,
+            w * 0.5,
+          );
         }
         if (!rail && i % 48 === 0) {
           const z = i + 1;
@@ -2016,7 +2060,7 @@ export async function buildCircuit(scene, track, sun, maxTextureSize) {
               "granite",
               i,
               side * (12.6 + noise(j) * 8),
-              -1.06,
+              ground(i, 12.6 + noise(j) * 8) - size * 0.79,
               noise(j + 1) * 6.28,
               size,
               size * 1.27,
@@ -2359,6 +2403,13 @@ export async function buildCircuit(scene, track, sun, maxTextureSize) {
       if (material === meshWire || (material === leaves && tablet))
         mesh.userData.skipProbe = true;
       if (material === leaves && tablet) mesh.name = "bank-cover";
+      if (material === earth) mesh.name = "cut-bank";
+      mesh.userData.trackStrip =
+        material === plain ||
+        material === strata ||
+        material === earth ||
+        material === rimrock ||
+        material === galvanized;
       if (material === strata) {
         mesh.name = "strata";
         mesh.userData.skipProbe = tablet;
