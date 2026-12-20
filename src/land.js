@@ -1,4 +1,4 @@
-import { formationMaterial, formBank } from "./formation.js";
+import { formationMaterial, formBank, talus } from "./formation.js";
 import { hasRail } from "./barrier.js";
 import { tablet } from "./device.js";
 import { roadworks, millStation } from "./sites.js";
@@ -303,12 +303,23 @@ export async function buildCircuit(scene, track, sun, maxTextureSize) {
           // and picks up warm road bounce on downward facing folds.
           if(rolled&&!timber){
             vec3 r=inverseTransformDirection(reflect(-normalize(vViewPosition),normal),viewMatrix);
-            vec3 stripLight=mix(vec3(.062,.044,.03),vec3(.32,.43,.57),smoothstep(-.25,.35,r.y));
+            vec3 stripLight=mix(vec3(.056,.042,.035),vec3(.19,.25,.33),smoothstep(-.08,.51,r.y));
+            // Road grime settles under the returns. The zinc remains
+            // exposed on the crowns, with oxidised seams at the lap.
+            float overlap=abs(mod(railUV.x+3.,6.)-3.);
+            float fine=1.-smoothstep(.016,.11,fwidth(railUV.x));
+            float lap=1.-smoothstep(.012,.037,overlap);
+            float nut=length(vec2(overlap-.065,abs(railUV.y+.51)-.105));
+            float bolts=(1.-smoothstep(.013,.027,nut))*fine;
+            float salt=smoothstep(.14,.29,grit+runoff*.35+.06*lap);
+            float weather=clamp(.72+grit-.29*salt-.42*lap*fine,.19,1.);
             float glint=pow(max(dot(reflect(-normalize(vViewPosition),normal),directionalLights[0].direction),0.),32.);
             float edge=1.-smoothstep(.0,.024,abs(railUV.y+.51));
             float shine=railUV.y<0.?1.:.18;
             outgoingLight=outgoingLight*(1.-.19*shine)+(stripLight+glint*.68)*clamp(.56+grit-wash*.32,.22,.83)*shine;
-            outgoingLight*=1.-edge*.23;
+            outgoingLight*=mix(1.,weather*(1.-edge*.35),shine);
+            outgoingLight=mix(outgoingLight,vec3(.081,.044,.021),salt*shine*(.16+.4*lap));
+            outgoingLight=mix(outgoingLight,vec3(.035+.39*smoothstep(.004,.017,nut)),bolts*shine);
           }
           #include <opaque_fragment>
         `,
@@ -1249,6 +1260,10 @@ export async function buildCircuit(scene, track, sun, maxTextureSize) {
             }
             return pt;
           };
+          if (strata && i < track.length - 96 && i % 3 === 0)
+            talus(id, i, side, bank, feature, (...face) =>
+              quad(strata, ...face),
+            );
           trees.place(i, side, bank, feature);
           if (i < track.length - 98)
             bankCover(id, i, side, bank, feature, leaves, quad, tablet);
@@ -1310,6 +1325,10 @@ export async function buildCircuit(scene, track, sun, maxTextureSize) {
                     0.25 * sin(s * 0.74 + j * 1.48)),
             );
           };
+          if (strata && i < track.length - 96 && i % 3 === 0)
+            talus(id, i, side, bank, feature, (...face) =>
+              quad(strata, ...face),
+            );
           trees.place(i, side, bank, feature);
           if (i < track.length - 98)
             bankCover(id, i, side, bank, feature, leaves, quad, tablet);
@@ -1386,7 +1405,7 @@ export async function buildCircuit(scene, track, sun, maxTextureSize) {
               vertex(1, j),
               vertex(edge, j),
               // Negative V encodes rail height within the shared tablet batch.
-              rail ? [0, -section[j - 1][0], 1, -section[j][0]] : undefined,
+              rail ? [i, -section[j - 1][0], i + 1, -section[j][0]] : undefined,
               section[j][2],
             );
             if (edge)

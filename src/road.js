@@ -3,6 +3,24 @@ import { tablet } from "./device.js";
 import { wheelTraces } from "./traces.js";
 import { stoneMaterial, textures } from "./scenery.js";
 
+// Smooth the asphalt scan over a wider footprint before finding pools.
+// The two scales trace irregular basins in road space. Fine grit only
+// breaks the waterline, so shallow pools don't shimmer in motion.
+const pooling = `
+ #if TRACK_ID==2 || TRACK_ID==4 || TRACK_ID==1
+ float impound(vec2 road,float grit,float rut,float dirt,float shoulder,float distanceZ){
+   vec2 basin=road*vec2(.091,.044);
+   float depth=textureLod(macro,basin,4.6).r;
+   vec2 runoff=vec2(.211*road.x+.039*road.y,.073*road.y);
+   float drainage=textureLod(macro,runoff+depth*.34,3.3).g;
+   float head=depth*.91+drainage*.64+.008*shoulder+.009*rut*dirt;
+   float rim=.005+.024*smoothstep(16.,48.,distanceZ);
+   float level=TRACK_ID==2?.137:TRACK_ID==4?.153:.158;
+   return smoothstep(level-rim,level+rim,head+.052*(grit-.08));
+ }
+ #endif
+`;
+
 // Eight strips of road share a single filtered shadow texture. Use gradients
 // before folding the coordinates so a tile boundary never selects a coarse mip.
 const shadowCode = `
@@ -86,6 +104,7 @@ function tabletRoad(track, macro, traces, mask) {
  uniform sampler2D macro,traceMap,earth,worn,surfaceBump;
  uniform float lapMetres,climate;
  ${mask ? shadowCode : ""}
+ ${pooling}
  uniform vec4 tailLamps[4];
  uniform float exhaustPower[4];
  ` +
@@ -110,6 +129,9 @@ function tabletRoad(track, macro, traces, mask) {
  float groove=abs(abs(x-pavingData.y+.67*sin(.038*s)+.19*sin(.109*s))-1.01);
  float rubber=1.-smoothstep(.06,.56,groove);
  float ridge=1.-smoothstep(.08,.38,abs(groove-.47));
+ float paired=abs(abs(x+3.68*sign(-x)+.49*sin(s*.091)+.29*sin(s*.033))-1.03);
+ float winding=min(groove,paired+.028);
+ float trackBed=(1.-smoothstep(.075,.32,winding+.09*grain));
  float dirt=smoothstep(.24,.82,pavingData.x+.44*(grain-.14));
  float shoulder=smoothstep(6.4,9.34,abs(x)+grain*1.8);
  // The long wave follows runoff. A second scale exposes aggregate between
@@ -177,6 +199,30 @@ function tabletRoad(track, macro, traces, mask) {
  asphalt*=1.-.18*repairPatch-.44*jointMask*closeDetail*(.42+repairPatch);
  soil*=.83+.41*scoured+.25*ridge-.18*rubber;
  #endif
+ float sweep=texture2D(macro,vec2(x*.41+drainage*.23,s*.038)).r;
+ float crackle=smoothstep(.027,.119,wornBed.g+.21*grain);
+ asphalt*=.65+.69*crackle+.18*closeDetail*grit;
+ float binderWear=smoothstep(.052,.166,sweep+.32*grain);
+ float pebbles=smoothstep(.064,.198,grain+.42*chips.g+.21*gravel.r);
+ float loose=clamp(.13+.67*shoulder+.28*ridge+.39*binderWear-.27*trackBed,0.,1.);
+ // Torn edges of compacted lines and a broken lip against the loose bed.
+ float trackLip=1.-smoothstep(.012,.088,abs(winding-.21+grain*.081));
+ float stamp=abs(fract(s*5.6+winding*2.7+.11*grain)-.5);
+ float printFade=1.-smoothstep(.041,.119,fwidth(s));
+ float stampMask=trackBed*(1.-smoothstep(.11,.26,stamp))*printFade;
+ soil*=.76+.43*loose+.28*pebbles+.17*trackLip-.31*stampMask-.22*trackBed;
+ asphalt*=.81+.29*binderWear+.13*pebbles-.15*trackBed;
+ #if TRACK_ID==2 || TRACK_ID==4 || TRACK_ID==1
+ float pool=impound(road,grain,trackBed,dirt,shoulder,vViewPosition.z);
+ #if TRACK_ID==2
+ wet=clamp(.21+.26*wet+.61*pool-.12*trackBed,0.,1.);
+ soil=mix(soil,vec3(.034,.031,.027)*(.36+pebbles+gravel.g),.46);
+ #else
+ wet=mix(wet,.85,pool);
+ #endif
+ asphalt*=1.-.39*pool;
+ soil*=1.-.39*pool;
+ #endif
  stripe*=1.-.35*closeDetail*scoured;
  asphalt=mix(asphalt,vec3(.49,.47,.405),stripe*(.46+grain));
  asphalt=mix(asphalt,vec3(.76,.422,.068),median*(.55+grain));
@@ -197,8 +243,13 @@ function tabletRoad(track, macro, traces, mask) {
  // Match the normal to the loose material in dirt sections, rather
  // than reflecting the underlying asphalt through snow and gravel.
  vec3 ground=texture2D(surfaceBump,road*.21).xyz*2.-1.;
+ ground.x+=.26*sign(x-pavingData.y)*(trackLip-trackBed)*closeDetail;
+ ground.y+=stampMask*(stamp-.11)*2.;
  vec3 nSoil=normalize(tbn*vec3(ground.xy*1.34,max(.24,ground.z)));
  normal=normalize(mix(normal,nSoil,dirt*.88));
+ #if TRACK_ID==2 || TRACK_ID==4 || TRACK_ID==1
+ normal=normalize(mix(normal,normalize(vNormal),pool*.92));
+ #endif
  `,
         )
         .replace(
@@ -236,6 +287,9 @@ function tabletRoad(track, macro, traces, mask) {
  }
  #include <opaque_fragment>
  gl_FragColor.a=1.-wet*(1.-.53*dirt)*(.94-.26*rubber);
+ #if TRACK_ID==2 || TRACK_ID==4 || TRACK_ID==1
+ gl_FragColor.a=min(gl_FragColor.a,1.-pool*(.97-.17*trackBed-.14*pebbles-.18*marks.b));
+ #endif
  `,
         );
   };
@@ -334,6 +388,7 @@ export function roadSurface(track, macro, clock, maxTextureSize, mask) {
  const float zone=float(TRACK_ID),freshPaving=float(HAS_PAVING);
  uniform float climate,sunTime,lapMetres;
  ${mask ? shadowCode : ""}
+ ${pooling}
  uniform vec4 tailLamps[8];
  uniform float jetPower[8];
  uniform vec4 civilLights[4];
@@ -481,6 +536,10 @@ export function roadSurface(track, macro, clock, maxTextureSize, mask) {
     puddle=wetLine*.26;
     tar=mix(tar,soil,.59*shoulder);
  }
+ #if TRACK_ID==2 || TRACK_ID==4 || TRACK_ID==1
+ float standing=impound(road,grit,rut,dirt,shoulder,vViewPosition.z);
+ puddle=mix(puddle*(zone==2.?.68:.8),.98,standing);
+ #endif
  // Filled longitudinal saw-cuts follow the paving lanes. Small pools collect at the seam.
  float joint=abs(abs(x+.013*sin(s*2.4)+.04*(field-.5))-3.29);
  float sealLine=(1.-smoothstep(.012,.053,joint))*(1.-smoothstep(14.,42.,length(vViewPosition)));
@@ -682,6 +741,11 @@ export function roadMesh(track, mat, first, end) {
     uv = [],
     idx = [];
   const columns = tablet ? 14 : 34;
+  // Paved strips are straight across the width. Keep the full row on
+  // dirt and either side of transitions. A zipper triangulation shares
+  // the exact same edge on consecutive rows, including chunk boundaries.
+  const stride = (wetSoil) => (wetSoil > 0 ? 1 : 2);
+  let previous = 1;
   const weight = (s) => {
     let value = 0;
     for (let j = -6; j <= 6; j++) if (track.at(s + j).dirt) value += 1 / 13;
@@ -693,6 +757,7 @@ export function roadMesh(track, mat, first, end) {
       bend = track.at(i + 9).k;
     const apex = T.MathUtils.clamp(bend * 156, -3.4, 3.4);
     const load = Math.min(1, Math.abs(bend) * 65);
+    const current = stride(dirt);
     for (let j = 0; j <= columns; j++) {
       const x = (j / columns - 0.5) * 18.94;
       const offset =
@@ -705,7 +770,6 @@ export function roadMesh(track, mat, first, end) {
           0.008 * Math.sin(x * 2 - i * 0.5) -
           0.04 * Math.exp(-groove * groove * 6) +
           mound * (0.126 + 0.083 * Math.sin(i * 0.42 + x)));
-      const k = pos.length / 3;
       pos.push(...track.roadside(i, x, height).toArray());
       // Differentiate the wheel rut and shoulder profile in track space.
       const slope =
@@ -722,16 +786,41 @@ export function roadMesh(track, mat, first, end) {
       surface.push(dirt, apex, load, a.cave ? 1 : 0);
       width.push(1 + a.widthDelta / 9.3, a.works);
       uv.push(x, i);
-      if (i > first && j > 0 && !track.at(i - 1).gap)
-        idx.push(
-          k - columns - 2,
-          k - columns - 1,
-          k,
-          k - columns - 2,
-          k,
-          k - 1,
-        );
     }
+    if (i > first && !track.at(i - 1).gap) {
+      const row = pos.length / 3 - columns - 1,
+        prior = row - columns - 1;
+      let above = 0,
+        below = 0;
+      while (above < columns || below < columns) {
+        if (
+          above + previous === below + current &&
+          above < columns &&
+          below < columns
+        ) {
+          idx.push(
+            prior + above,
+            prior + above + previous,
+            row + below + current,
+            prior + above,
+            row + below + current,
+            row + below,
+          );
+          above += previous;
+          below += current;
+        } else if (
+          below === columns ||
+          (above < columns && above + previous < below + current)
+        ) {
+          idx.push(prior + above, prior + above + previous, row + below);
+          above += previous;
+        } else {
+          idx.push(prior + above, row + below + current, row + below);
+          below += current;
+        }
+      }
+    }
+    previous = current;
   }
   g.setAttribute("position", new T.Float32BufferAttribute(pos, 3));
   g.setAttribute("uv", new T.Float32BufferAttribute(uv, 2));

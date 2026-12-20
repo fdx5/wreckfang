@@ -124,7 +124,7 @@ export function trackProbe(gl, scene, land, models) {
   const last = new T.Vector3();
   const restore = [];
   let captureCredit = 0;
-  function capture(pos, frequency, dt = 1 / 60) {
+  function capture(pos, frequency, dt = 1 / 60, mainCamera) {
     if (!frequency) {
       weight.value = 0;
       frame = 0;
@@ -146,6 +146,8 @@ export function trackProbe(gl, scene, land, models) {
     last.copy(pos);
     probe.position.copy(pos);
     probe.updateMatrixWorld(true);
+    const view = probe.children[frame % 6];
+    if (mainCamera) land.cull(mainCamera, gl.shadowMap.enabled, view);
     const update = gl.shadowMap.autoUpdate;
     gl.shadowMap.autoUpdate = false;
     try {
@@ -163,7 +165,7 @@ export function trackProbe(gl, scene, land, models) {
       const side = frame++ % 6;
       target.texture.mipmapsAutoUpdate = side === 5;
       gl.setRenderTarget(target, side);
-      gl.render(scene, probe.children[side]);
+      gl.render(scene, view);
       weight.value = Math.min(1, Math.max(0, frame - 5) * 0.17);
     } finally {
       for (const mesh of restore) mesh.geometry = mesh.userData.lod.near;
@@ -171,6 +173,7 @@ export function trackProbe(gl, scene, land, models) {
       gl.setRenderTarget(null);
       gl.shadowMap.autoUpdate = update;
     }
+    return true;
   }
   let idle = 0;
   return {

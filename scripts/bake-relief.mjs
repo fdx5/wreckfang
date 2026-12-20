@@ -63,11 +63,71 @@ async function mosaic(lat, lon, z) {
     );
   return dem;
 }
+// Derive catchment area on the source height field in descending order.
+// Spread each cell's flow among descending neighbours. Unlike a random
+// displacement, narrow cuts join the main gullies, avoiding a tiled pattern.
+// Bake this into BOTH silhouette and illumination at the original byte size.
+export function weatherSlopes(dem, pitch, id, width = 1024) {
+  const order = Uint32Array.from(dem, (_, i) => i);
+  order.sort((a, b) => dem[b] - dem[a]);
+  const dirs = [
+    1,
+    -1,
+    width,
+    -width,
+    width + 1,
+    width - 1,
+    1 - width,
+    -1 - width,
+  ];
+  const runoff = new Float32Array(dem.length).fill(1);
+  const weights = new Float32Array(8);
+  const relief = new Float32Array(dem.length);
+  for (const i of order) {
+    const x = i % width,
+      y = (i / width) | 0;
+    if (x < 1 || x >= width - 1 || y < 1 || y >= width - 1) continue;
+    const h = dem[i];
+    let total = 0,
+      slope = 0;
+    for (let k = 0; k < 8; k++) {
+      const descent =
+        Math.max(0, h - dem[i + dirs[k]]) * (k < 4 ? 1 : Math.SQRT1_2);
+      slope = Math.max(slope, descent);
+      total += weights[k] = descent ** 2;
+    }
+    if (!total) continue;
+    const flow = runoff[i] / total;
+    for (let k = 0; k < 8; k++) runoff[i + dirs[k]] += weights[k] * flow;
+    const steep = ease((slope / pitch - 0.045) / 0.72);
+    const cut = Math.min(3.5, Math.log2(1 + runoff[i]) * 0.56);
+    // Preserve rock shelves and the coastal waterline. Asymmetry in the
+    // local cross section sharpens ridges without spiking individual tips.
+    const convex = clamp(
+      0.5 +
+        (4 * h - dem[i + 1] - dem[i - 1] - dem[i + width] - dem[i - width]) /
+          (pitch * 2.8),
+    );
+    const coast = id === 5 ? ease((h - 1) / 38) : 1;
+    const bedding =
+      id === 0 ? 0.83 * Math.sin(h * 0.125 + 0.5 * sin(x * 0.17)) : 0;
+    const scale = [1.18, 0.87, 1.18, 1.06, 1.28, 1.42][id];
+    relief[i] =
+      coast *
+      steep *
+      pitch *
+      scale *
+      (0.87 + 1.95 * (convex - 0.5) - cut + bedding);
+  }
+  for (let i = 0; i < dem.length; i++) dem[i] += relief[i];
+}
+
 async function bake(id) {
   const [lat, lon, z, cx, cy, range, degrees, base, scale] = areas[id];
   const dem = await mosaic(lat, lon, z);
   const yaw = (degrees * PI) / 180;
   const pitch = (40075017 * cos((lat * PI) / 180)) / 256 / 2 ** z;
+  weatherSlopes(dem, pitch, id);
   const [sx, sy, sz] = sunlight[id];
   const ax = sx * cos(yaw) + sz * sin(yaw),
     ay = sz * cos(yaw) - sx * sin(yaw);
@@ -128,10 +188,10 @@ async function bake(id) {
       }
       const normalY = 1 / Math.hypot(dx, dy, 1);
       const sun = clamp((sy - ax * dx - ay * dy) * normalY);
-      const ambient = clamp(0.36 - 0.058 * pocket);
+      const ambient = clamp(0.355 - 0.092 * pocket);
       const k = (x + y * 1024) * 2;
       field[k] = Math.round(
-        255 * clamp(ambient * 0.62 + sun * (0.76 - 0.62 * shadow)),
+        255 * clamp(ambient * 0.62 + sun * (0.83 - 0.72 * shadow)),
       );
       field[k + 1] = Math.round(255 * clamp(1.43 * (1 - normalY)));
     }
@@ -160,4 +220,4 @@ async function bake(id) {
   );
   console.log(rangeNames[id], positions.length + light.length);
 }
-for (const id of areas.keys()) await bake(id);
+if (import.meta.main) for (const id of areas.keys()) await bake(id);

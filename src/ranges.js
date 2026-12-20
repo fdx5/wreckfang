@@ -58,7 +58,11 @@ export function mountainRange(scene, id, sun) {
     chart=uv;terrain=position;
     vec4 eye=viewMatrix*vec4(position,1.);
     float depth=-eye.z;
-    if(depth>420.){
+    // The road probe only reaches 125 m. Reserve its last metre
+    // for the distant skyline so glass reflects ridges, not empty sky.
+    if(projectionMatrix[3][2]/(projectionMatrix[2][2]+1.) < 130. && depth>123.){
+      eye.xyz*=(123.+1.9*(1.-123./depth))/depth;
+    }else if(depth>420.){
       float packedDepth=420.+469.*(1.-420./depth);
       eye.xyz*=packedDepth/depth;
     }
@@ -73,7 +77,11 @@ export function mountainRange(scene, id, sun) {
     vec3 delta=terrain-cameraPosition;
     float dist=length(delta);
     float sunward=pow(max(dot(sun,delta/dist),0.),6.);
-    vec2 uv=vec2(chart.x*89.,terrain.y*.027+chart.y*7.);
+    // Follow the fold of the ridge rather than stretching rock across
+    // a whole radial chart. A sloping dirt band breaks up vertical cuts.
+    vec2 plane=terrain.xz*.0021;
+    float fold=texture2D(rock,plane).g;
+    vec2 uv=vec2(chart.x*89.+fold*.24,terrain.y*.027+chart.y*7.+fold*.11);
     vec3 stone=texture2D(rock,uv).rgb;
     float grain=texture2D(rock,terrain.xz*.009+vec2(.13,.034)*stone.g).g;
     vec2 scarp=vec2(terrain.x*.008+terrain.z*.004,terrain.y*.009);
@@ -81,7 +89,11 @@ export function mountainRange(scene, id, sun) {
     float slope=clamp(bake.g+.47*(stone.g-.19)+.26*(fracture.r-.25),0.,1.);
     float face=smoothstep(.085,.49,slope);
     float y=terrain.y;
-    float light=clamp((bake.r-.12)*1.16,0.,1.);
+    float light=clamp((bake.r-.15)*1.29,0.,1.);
+    // Read valley depth at two footprints of the baked drainage field.
+    vec2 flank=texture2D(lighting,chart,3.8).rg;
+    float ravine=smoothstep(.025,.24,flank.r-bake.r+.11*(flank.g-bake.g));
+    float treeline=1.-smoothstep(85.,285.,y+94.*fold+117.*slope);
     // Isolate local crests and gullies from the broad slope. Fade the
     // relief with distance so the skyline stays stable at racing speed.
     float broad=texture2D(lighting,chart,2.2).r;
@@ -113,6 +125,13 @@ export function mountainRange(scene, id, sun) {
      albedo=mix(alpine,shale,smoothstep(.2,.67,slope+grain*.37));
      albedo=mix(albedo,vec3(.49,.58,.64),smoothstep(305.,425.,y+grain*86.-slope*154.));
     #endif
+    #if REGION==2 || REGION==4 || REGION==5
+      float timber=treeline*(1.-smoothstep(.21,.52,bake.g));
+      float crown=texture2D(rock,terrain.xz*.037+stone.rg*.062).r;
+      vec3 greenSlope=mix(vec3(.008,.019,.012),vec3(.049,.096,.033),smoothstep(.014,.27,crown+grain*.31));
+      albedo=mix(albedo,greenSlope,timber*.86);
+    #endif
+    albedo*=mix(.52,1.,1.-ravine);
     vec3 key=vec3(1.,.956,.851);
     vec3 bounce=vec3(.58,.74,1.);
     #if REGION < 2
@@ -133,14 +152,14 @@ export function mountainRange(scene, id, sun) {
     // Optical depth through the low valley layer drops as the camera
     // climbs. Preserve the face lighting of ridges that rise above it.
     float valley=1.-smoothstep(8.,164.,.48*cameraPosition.y+.52*y+grain*23.);
-    float mist=1.-exp(-dist*(.000121+.00036*base+.00022*valley));
+    float mist=1.-exp(-dist*(.000104+.00024*base+.00018*valley));
     vec3 haze=mix(vec3(.23,.37,.56),air,.28+.56*base);
     #if REGION < 2
      haze=mix(vec3(.25,.185,.182),air,.32+.47*base);
     #elif REGION == 5
      haze=mix(vec3(.064,.24,.4),air,.11+.29*base);
     #endif
-    float ray=sunward*(.045+.115*base);
+    float ray=sunward*(.035+.078*base);
     float gully=1.-smoothstep(.16,.51,bake.r);
     float drift=smoothstep(.09,.36,grain+.41*fracture.g);
     float belt=valley*gully*(.27+.73*drift)*smoothstep(250.,1380.,dist);
@@ -153,6 +172,10 @@ export function mountainRange(scene, id, sun) {
       float cloud=(1.-smoothstep(0.,94.,vapour))*smoothstep(.045,.39,fracture.r+.28*grain);
       rgb=mix(rgb,air*.89,cloud*(.09+.17*base));
     #endif
+    vec3 fogBank=mix(haze,air,.42)+key*sunward*.16;
+    float stratus=abs(y-56.-37.*fold-53.*grain);
+    float settled=valley*(1.-smoothstep(2.,68.,stratus))*smoothstep(320.,980.,dist);
+    rgb=mix(rgb,fogBank,settled*(.08+.19*gully)*(1.-face*.56));
     gl_FragColor=vec4(rgb,1.);
     #include <colorspace_fragment>
    }`,

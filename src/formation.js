@@ -292,3 +292,110 @@ export function formBank(track, s, side, emit) {
     }
   }
 }
+
+// Talus fans rest on the actual triangles of the verge. Interpolate the
+// same diagonal as land.quad so even a steep bank supports each fragment.
+// Keep these short clusters in the existing rock batch (no new material).
+export function talus(id, s, side, bank, feature, emit) {
+  const seed = s * 61 + side * 1997 + id * 773;
+  if (
+    id === 1 ||
+    s < 82 ||
+    s % 3 ||
+    feature.deck ||
+    feature.cave ||
+    feature.gap ||
+    feature.works ||
+    feature.ramp ||
+    feature.loop ||
+    feature.landing
+  )
+    return;
+  const r = (n) => hash(seed + n);
+  const spread =
+    0.45 + 0.25 * sin(s * 0.058 + side) + 0.21 * cos(s * 0.142 + id);
+  if (r(14) > spread) return;
+  const shelf = id === 0;
+  const cold = id === 3;
+  const j = 1 + Math.floor(r(6) * (cold ? 2 : 3));
+  const scale = (0.38 + r(43) ** 2 * 1.1) * (cold ? 0.69 : 1);
+  const tint = new T.Color(
+    [0xdca581, 0, 0xa9afa0, 0xe5f6ff, 0xb8b893, 0xe2c9a3][id],
+  );
+  const a = bank(s, j),
+    b = bank(s, j + 1),
+    c = bank(s + 1, j + 1),
+    d = bank(s + 1, j);
+  const along = d.clone().sub(a);
+  along.y = 0;
+  along.normalize();
+  const out = new T.Vector3(along.z, 0, -along.x);
+  // The clockwise ring makes the upper fan face the sky.
+  out.negate();
+  const plates = 2 + Math.floor(3 * r(34));
+  for (let n = 0; n < plates; n++) {
+    const k = 37 * n;
+    const u = r(k + 11),
+      v = r(k + 12);
+    const foot = a
+      .clone()
+      .multiplyScalar(1 - Math.max(u, v))
+      .addScaledVector(c, Math.min(u, v))
+      .addScaledVector(u > v ? d : b, Math.abs(u - v));
+    const radius = scale * (n ? 0.22 + 0.53 * r(k + 5) : 1);
+    const h =
+      radius * (shelf ? 0.44 + 0.42 * r(k + 13) : 0.76 + 0.81 * r(k + 13));
+    const lean = (r(k + 9) - 0.5) * 0.59;
+    const phase = r(k + 3) * 2 * PI;
+    const bottom = [],
+      rim = [],
+      cap = [];
+    const tone = tint.clone().multiplyScalar(0.53 + 0.75 * r(k + 10));
+    const base = foot.clone();
+    base.y -= h * 0.61;
+    const peak = foot.clone();
+    peak.y += h * 0.96;
+    for (let i = 0; i < 5; i++) {
+      const q = phase + i * PI * 0.4;
+      const dz = radius * cos(q) * (0.68 + 0.43 * r(k + 16 + i));
+      const dx = 0.67 * radius * sin(q);
+      const ring = (rise, width) => {
+        const pt = foot
+          .clone()
+          .addScaledVector(along, dz * width)
+          .addScaledVector(out, dx * width);
+        pt.y += rise * h + lean * dz;
+        return pt;
+      };
+      bottom.push(ring(-0.57, 0.87));
+      rim.push(ring(0.28 + 0.18 * r(k + 22 + i), 1));
+      cap.push(ring(0.69 + 0.24 * r(k + 29 + i), 0.53 + 0.2 * r(k + 25 + i)));
+    }
+    // All faces use one consistent length per texture unit. Include a
+    // bottom return even on the downslope edge where it may be visible.
+    const face = (a, b, c, d, light) => {
+      const u0 = r(k + 92),
+        v0 = r(k + 93);
+      emit(
+        a,
+        b,
+        c,
+        d,
+        [
+          u0,
+          v0,
+          u0 + 0.35 * Math.max(a.distanceTo(b), c.distanceTo(d)),
+          v0 + 0.35 * a.distanceTo(d),
+        ],
+        tone.clone().multiplyScalar(light),
+      );
+    };
+    for (let i = 0; i < 5; i++) {
+      const t = (i + 1) % 5;
+      face(bottom[i], bottom[t], rim[t], rim[i], 0.44);
+      face(rim[i], rim[t], cap[t], cap[i], 0.87);
+      face(cap[i], cap[t], peak, peak, cold ? 1.62 : 1.14);
+      face(bottom[t], bottom[i], base, base, 0.29);
+    }
+  }
+}

@@ -104,17 +104,27 @@ export const optics = `
      vec3 local=textureLod(localScene,worldRay,1.35+2.6*(1.-film)).rgb;
      fallback=mix(color,min(local,vec3(2.)),specular);
    }
+   #ifdef TABLET
+   // Only resolved pools trace the scene. Between them the existing
+   // filtered local reflection supplies the rough wet sheen.
+   float low=.06;
+   float stride=clamp(-pos.z*.071,.4,1.35);
+   float travel=stride;
+   const int STEPS=7, REFINE=2;
+   #else
    float low=.08;
    float stride=clamp(-pos.z*.027,.17,1.1);
    float travel=stride;
-   for(int i=0;i<16;i++){
+   const int STEPS=16, REFINE=4;
+   #endif
+   for(int i=0;i<STEPS;i++){
      vec3 nextPoint=pos+ray*travel;
      vec2 uv=projectView(nextPoint);
      if(any(greaterThan(abs(uv-.5),vec2(.499))))break;
      float diff=-nextPoint.z-distanceAt(uv);
      if(diff>0.){
        float hi=travel;
-       for(int j=0;j<4;j++){
+       for(int j=0;j<REFINE;j++){
          float mid=.5*(low+hi);
          vec3 pt=pos+mid*ray;
          if(-pt.z>distanceAt(projectView(pt)))hi=mid;
@@ -127,14 +137,18 @@ export const optics = `
        fade*=1.-smoothstep(.425,.5,max(abs(uv.x-.5),abs(uv.y-.5)));
        if(fade<.015)break;
        vec2 blur=stepUV*vec2(.73,1.78)*clamp(hi*.21,.54,2.8)*(1.6-film);
+       #ifdef TABLET
+       vec3 bounce=.5*(textureLod(screen,uv+blur,0.).rgb+textureLod(screen,uv-blur,0.).rgb);
+       #else
        vec3 bounce=textureLod(screen,uv,0.).rgb*.4+
          .15*(textureLod(screen,uv+blur,0.).rgb+textureLod(screen,uv-blur,0.).rgb+
             textureLod(screen,uv+vec2(blur.x,-blur.y),0.).rgb+
             textureLod(screen,uv+vec2(-blur.x,blur.y),0.).rgb);
+       #endif
        return mix(fallback,min(bounce,vec3(3.)),fade*film*(.27+.69*fresnel));
      }
      low=travel;
-     stride*=1.23;
+     stride*=STEPS==7?1.51:1.23;
      travel+=stride;
    }
    return fallback;

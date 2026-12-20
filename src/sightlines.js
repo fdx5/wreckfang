@@ -8,7 +8,9 @@ export function staticBatch(mesh) {
     sphere = new T.Sphere();
   const geometry = mesh.userData.lod?.near || mesh.geometry;
   if (!geometry.boundingSphere) geometry.computeBoundingSphere();
-  const count = mesh.count,
+  if (!geometry.boundingBox) geometry.computeBoundingBox();
+  const boxes = [],
+    count = mesh.count,
     bounds = [];
   const indices = Uint32Array.from({ length: count }, (_, i) => i);
   const matrices = mesh.instanceMatrix.array.slice(),
@@ -24,15 +26,25 @@ export function staticBatch(mesh) {
       .applyMatrix4(mesh.matrixWorld);
     sphere.radius += 2; // animation and subpixel camera movement
     bounds.push(sphere.clone());
+    // Non-uniformly scaled cliffs and long factory walls have very loose
+    // spheres. Bound all eight corners once, including both mesh levels.
+    boxes.push(
+      geometry.boundingBox
+        .clone()
+        .applyMatrix4(matrix)
+        .applyMatrix4(mesh.matrixWorld)
+        .expandByScalar(2),
+    );
   }
-  return (frustum, eye, keep) => {
+  return (frustum, eye, keep, capture) => {
     let written = 0,
       first = count,
       last = -1;
     for (let i = 0; i < count; i++) {
       const bound = bounds[i];
       if (
-        !frustum.intersectsSphere(bound) &&
+        !frustum.intersectsBox(boxes[i]) &&
+        !capture?.intersectsBox(boxes[i]) &&
         (!keep ||
           bound.center.distanceToSquared(eye) > (keep + bound.radius) ** 2)
       )
@@ -91,16 +103,44 @@ export function landscapeVisibility(scene) {
     if (mesh.userData.rangeCells) horizon.push(mesh);
     if (
       mesh.isInstancedMesh &&
-      ["district", "outcrop", "evergreen", "timber", "fern"].includes(mesh.name)
+      (mesh.name.startsWith("site-") ||
+        [
+          "district",
+          "outcrop",
+          "evergreen",
+          "timber",
+          "fern",
+          "grass",
+        ].includes(mesh.name))
     ) {
       batches.push([mesh, staticBatch(mesh)]);
     }
   });
+  const face = new T.Frustum();
   return (camera, shadows, probe) => {
+    // At most one cube face is captured this frame. Use the union of
+    // the two frusta so both passes share one instance buffer upload.
+    const capture = probe?.isCamera
+      ? face.setFromProjectionMatrix(
+          matrix.multiplyMatrices(
+            probe.projectionMatrix,
+            probe.matrixWorldInverse,
+          ),
+        )
+      : null;
     matrix.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse);
     frustum.setFromProjectionMatrix(matrix);
     for (const patch of horizon) {
-      // Affect only the main camera. All wedges stay in the cube probe.
+      // A cube has a short far plane. Cull each visible face separately.
+      if (capture) {
+        if (
+          patch.userData.rangeCells.some((box) =>
+            inSkyline(box, capture.planes),
+          )
+        )
+          patch.layers.enable(2);
+        else patch.layers.disable(2);
+      }
       let visible = false;
       for (const box of patch.userData.rangeCells)
         if (inSkyline(box, frustum.planes)) {
@@ -112,15 +152,19 @@ export function landscapeVisibility(scene) {
     }
     for (const [mesh, update] of batches) {
       if (!mesh.parent.visible || !mesh.visible) continue;
-      // The probe sees all six directions. Keep local casters behind the
-      // camera too, including those whose shadow crosses the road.
+      // Keep nearby off-camera sun casters, even between captures.
       const keep =
-        probe && mesh.layers.isEnabled(2)
+        probe === true && mesh.layers.isEnabled(2)
           ? 143
           : shadows && mesh.name !== "district"
             ? 103
             : 0;
-      update(frustum, camera.position, keep);
+      update(
+        frustum,
+        camera.position,
+        keep,
+        mesh.layers.isEnabled(2) ? capture : null,
+      );
     }
   };
 }

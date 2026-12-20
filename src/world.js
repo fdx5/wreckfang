@@ -1,3 +1,4 @@
+import { gridCamera } from "./grid-camera.js";
 import { landscapeVisibility } from "./sightlines.js";
 import { panelFailure, debrisCopy, buckleAxle } from "./wreck.js";
 import {
@@ -481,7 +482,7 @@ export class World {
       skyLight.groundColor.set(0x49596c);
       skyLight.intensity = 0.93;
     }
-    this.wake = wake(this.scene, track);
+    this.wake = wake(this.scene, track, this.post.vapour);
     this.ordnance = new Ordnance(this.scene, race, this.wake);
     this.shock = null;
     this.kickback = 0;
@@ -490,6 +491,7 @@ export class World {
     this.muzzleLight = null;
     this.lean = 0;
     this.corner = 0;
+    this.reducedMotion = matchMedia("(prefers-reduced-motion: reduce)").matches;
     this.cam.clearViewOffset();
     this.cam.fov = 52 + max(0, 1 - this.cam.aspect) * 18;
     this.labels = race.cars.map((car) =>
@@ -1115,7 +1117,7 @@ export class World {
         .set(0x879e93)
         .multiplyScalar(1 - 0.92 * this.darkness);
     }
-    const intro = clamp((-g.t - 0.2) / 3.4);
+    const opening = g.t < -0.5 && !look && !this.reducedMotion;
     const speed = clamp(p.v / 84),
       shakeSize = shake ? this.shake + speed * (f.dirt ? 0.032 : 0.006) : 0;
     const thrust = clamp((p.v - this.lastV) / max(0.008, dt) / 20, -1, 1);
@@ -1156,7 +1158,6 @@ export class World {
       0.56 * this.pull +
       p.thrust * 0.25 +
       burst * 0.94 +
-      intro * 7 +
       clamp(1.32 - camera.aspect) * 4;
     const head =
       3.53 +
@@ -1164,7 +1165,6 @@ export class World {
       max(0, p.height - 1.48) * 1.37 -
       0.55 * this.rush -
       0.21 * this.pull +
-      intro * 5.21 +
       0.26 * speed +
       (p.dead ? 1.35 : 0);
     const origin = track.point(
@@ -1217,7 +1217,9 @@ export class World {
         target.y = pos.y;
       }
     }
-    origin.addScaledVector(f.r, -intro * 4.38);
+    const shot = opening
+      ? gridCamera(track, p, g.t, camera.aspect, origin, target)
+      : null;
     const slide = p.finish ? this.runoutCamera(origin, target, f) : 0;
     camera.position
       .copy(origin)
@@ -1257,6 +1259,7 @@ export class World {
       (T.MathUtils.lerp(chaseFov, 40 + max(0, 1 - camera.aspect) * 40, slide) -
         camera.fov) *
       clamp(dt * 6);
+    if (shot) camera.fov = T.MathUtils.lerp(chaseFov, shot.fov, shot.weight);
     camera.updateProjectionMatrix();
     camera.updateMatrixWorld();
     this.land.sky.position.copy(camera.position);
@@ -1367,11 +1370,6 @@ export class World {
             }
           }
     }
-    this.land.cull(
-      camera,
-      this.gl.shadowMap.enabled,
-      tablet ? !!this.profile.probe : this.gl.shadowMap.enabled,
-    );
     for (const bit of this.bits) {
       bit.age += dt;
       bit.v.y -= dt * 17;
@@ -1396,12 +1394,15 @@ export class World {
     this.bits = this.bits.filter((b) => b.age <= 3.1);
     this.ordnance.render(dt, this.models, camera.position);
     this.wake.draw(dt);
-    if (dt > 0)
+    const captured =
+      dt > 0 &&
       this.reflection.capture(
         g.pos(p, 1.37),
         tablet ? this.profile.probe : this.gl.shadowMap.enabled ? 36 : 0,
         dt,
+        camera,
       );
+    if (!captured) this.land.cull(camera, this.gl.shadowMap.enabled, false);
     this.post(
       this.scene,
       camera,
@@ -1417,6 +1418,7 @@ export class World {
       this.skylight,
       this.reflection,
       this.leanGraphics,
+      shot,
     );
     if (this.shock) this.shock.age += dt;
     this.effects(dt, look);
@@ -1488,7 +1490,7 @@ export class World {
         car.id &&
         dist > 10 &&
         dist < 47 &&
-        g.t > -1.45 &&
+        g.t > -0.85 &&
         abs(car.x - p.x) < 9
       ) {
         c.save();

@@ -3,7 +3,7 @@ import { footprint } from "./traces.js";
 
 // Dust, burnt rubber and exhaust share one depth-tested draw. Project each puff
 // in view space, keeping the point of emission and the advected trail in 3D.
-export function wake(scene, track) {
+export function wake(scene, track, vapour) {
   const capacity = 340;
   const pool = [],
     free = [],
@@ -16,6 +16,7 @@ export function wake(scene, track) {
   ).setUsage(T.DynamicDrawUsage);
   geo.setAttribute("props", props);
   const material = new T.ShaderMaterial({
+    uniforms: { vapour: { value: vapour } },
     transparent: true,
     depthWrite: false,
     vertexShader: `
@@ -37,14 +38,19 @@ export function wake(scene, track) {
  varying vec3 tint;
  varying vec4 params;
  varying float fade;
- float hash(vec2 p){vec3 q=fract(p.xyx*vec3(.1031,.103,.0973));q+=dot(q,q.yzx+33.33);return fract((q.x+q.y)*q.z);}
- float noise(vec2 p){vec2 i=floor(p),u=fract(p);u=u*u*(3.-2.*u);
- return mix(mix(hash(i),hash(i+vec2(1,0)),u.x),mix(hash(i+vec2(0,1)),hash(i+1.),u.x),u.y);}
+ uniform sampler2D vapour;
  void main(){
- vec2 q=local*2.7+vec2(params.z,-params.w*1.33);
- float n=noise(q)*.55+noise(q*2.2)*.29+noise(q*4.7)*.16;
- float opacity=fade*params.y*(1.-smoothstep(.05,1.,length(local)+.49-n));
- gl_FragColor=vec4(tint*(.58+n*.87),opacity);
+ // Hold the field in the expanding parcel. Feather its whole perimeter,
+ // independent of the noise, so a dense eddy cannot reveal a quad edge.
+ float r2=dot(local,local);
+ if(r2>=1.)discard;
+ vec2 q=local*.43+vec2(params.z,-params.w*.21);
+ float flow=texture2D(vapour,q).r;
+ float billow=texture2D(vapour,q*2.7+flow*.14).r;
+ float n=clamp(1.8*flow+.78*billow-.75,0.,1.);
+ float edge=1.-smoothstep(.045,1.,r2);
+ float opacity=fade*params.y*edge*edge*(.19+1.27*n);
+ gl_FragColor=vec4(tint*(.59+n*.64+.14*local.y),opacity);
  #include <colorspace_fragment>
  }`,
   });
@@ -74,7 +80,7 @@ export function wake(scene, track) {
   function tyres(c, dt) {
     const frame = track.at(c.s);
     const dirt = frame.dirt || c.off;
-    const rain = !dirt && track.id === 2;
+    const rain = track.id === 2;
     const load = dirt
       ? Math.min(1, c.v / 41)
       : rain
@@ -98,19 +104,21 @@ export function wake(scene, track) {
         puff(
           pos,
           v,
-          (rain ? 1.05 : dirt ? 2.16 : 1.47) + Math.random() * 0.81,
+          (rain ? 1.28 : dirt ? 2.03 : 1.47) + Math.random() * 0.81,
           load *
             (rain
               ? c.id
-                ? 0.225
-                : 0.13
+                ? 0.175
+                : 0.085
               : dirt
                 ? track.id === 3
                   ? 0.29
-                  : 0.43
-                : 0.49),
+                  : c.id
+                    ? 0.33
+                    : 0.24
+                : 0.39),
           dirt
-            ? [0xc28f64, 0xc28f64, 0xc28f64, 0xe1f5ff, 0x957a53, 0xffe4ac][
+            ? [0xba875e, 0x97775e, 0x8a9195, 0xe1f5ff, 0x877658, 0xead2a0][
                 track.id
               ]
             : rain

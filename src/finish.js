@@ -89,6 +89,7 @@ export function finishPass(gl) {
       terrainStrength: { value: 0 },
       time: { value: 0 },
       lean: { value: false },
+      focus: { value: new T.Vector2() },
       shaftMap: { value: rays.texture },
       rayDensity: { value: 0 },
       brightMap: { value: glare.texture },
@@ -117,6 +118,26 @@ export function finishPass(gl) {
  uniform sampler2D shaftMap;
  uniform float rayDensity;
  uniform bool lean;
+ uniform vec2 focus;
+ // Aperture in pixels scales with render height. Only blur behind the
+ // subject. Depth rejection prevents dark bodywork bleeding into the sky.
+ vec3 rackFocus(vec3 crisp,float z){
+   float radius=focus.y*clamp(1.-(focus.x+2.7)/z,0.,1.);
+   if(radius<.7)return crisp;
+   vec3 total=crisp;
+   float weight=1.;
+   vec2 offset=vec2(.91,.413);
+   for(int i=0;i<8;i++){
+     vec2 uv=v+stepUV*offset*radius*(1.-.083*float(i));
+     float w=smoothstep(focus.x+1.35,focus.x+3.8,distanceAt(uv));
+     vec3 sampleColor=textureLod(screen,uv,0.).rgb;
+     w*=1.+1.2*smoothstep(.56,1.5,sampleColor.g);
+     total+=sampleColor*w;
+     weight+=w;
+     offset=mat2(-.7374,.6755,-.6755,-.7374)*offset;
+   }
+   return mix(crisp,total/weight,smoothstep(.7,2.1,radius));
+ }
  // Resolve stair steps along the local edge tangent. Work in relative
  // luminance so thin dark cables and bright lane paint get equal treatment.
  vec3 resolveEdge(vec3 center){
@@ -146,12 +167,15 @@ export function finishPass(gl) {
  vec3 col=resolveEdge(pixel.rgb);
  float z=distanceAt(v);
  vec3 point=viewAt(v,z);
+ if(focus.y>0.)col=rackFocus(col,z);
  #ifdef TABLET
- // The road writes its water mask to alpha. Reuse the car's cubemap for
- // wet reflections, with no screen-space search or second scene capture.
+ // The road writes water coverage to alpha. Resolve only the deep
+ // pools in screen space, and reuse the paint probe for damp patches.
  vec3 slopeN=cross(dFdx(point),dFdy(point));
  float film=clamp(1.-pixel.a,0.,1.);
- if(probeWeight>0. && film>.09 && z<74.){
+ if(!lean && film>.66 && z<42.){
+   col=reflectionAt(col,point,normalize(slopeN),film,mat3(cameraWorld));
+ }else if(probeWeight>0. && film>.09 && z<74.){
    vec3 ray=mat3(cameraWorld)*reflect(normalize(point),normalize(slopeN));
    float gloss=film*probeWeight*(1.-smoothstep(40.,74.,z));
    vec3 env=textureLod(localScene,ray,1.8+2.1*(1.-film)).rgb;
@@ -190,10 +214,21 @@ export function finishPass(gl) {
      col+=mist*forward*vec3(1.,.68,.38)*(.51+.89*lit);
    }
  }
+ // Reconstruct short contact shadows from opposing depth pairs.
+ // Signed differences cancel first-order slopes on banked roads.
+ if(!lean && z<38.){
+   vec2 reach=stepUV*clamp(.092/(z*stepUV.y),2.,13.);
+   vec2 u=reach*vec2(.92,.39), w=reach*vec2(-.39,.92);
+   vec4 gap=z-vec4(distanceAt(v+u),distanceAt(v-u),distanceAt(v+w),distanceAt(v-w));
+   vec2 seam=smoothstep(vec2(.009),vec2(.132),gap.xz+gap.yw);
+   vec2 reject=1.-smoothstep(vec2(.21),vec2(.59),max(abs(gap.xz),abs(gap.yw)));
+   float contact=dot(seam,reject)*(1.-smoothstep(17.,38.,z));
+   col*=1.-vec3(.177,.162,.14)*contact;
+ }
  // Lift the shaded side of the car without clipping the sky.
- col*=1.+.23*(1.-smoothstep(.05,.58,max(col.r,max(col.g,col.b))));
+ col*=1.+.18*(1.-smoothstep(.05,.58,max(col.r,max(col.g,col.b))));
  if(!lean){
-   col+=textureLod(brightMap,v,1.1).rgb*.115+textureLod(brightMap,v,3.1).rgb*.074;
+   col+=textureLod(brightMap,v,1.1).rgb*.112+textureLod(brightMap,v,3.1).rgb*.066;
  }
  #else
  vec3 n=normalize(cross(dFdx(point),dFdy(point)));
@@ -302,6 +337,7 @@ export function finishPass(gl) {
     skylight,
     probe,
     lean = false,
+    shot = null,
   ) => {
     if (!tablet && !enabled) {
       lastWorld = null;
@@ -340,6 +376,10 @@ export function finishPass(gl) {
         ) * [1, 0.68, 0.3, 0.46, 0.78, 0.54][course]
       : 0;
     mat.uniforms.lean.value = lean;
+    mat.uniforms.focus.value.set(
+      shot?.focus ?? 0,
+      lean || !shot ? 0 : Math.min(6, height * 0.0044) * shot.weight,
+    );
     mat.uniforms.rush.value = rush;
     mat.uniforms.damage.value = damage;
     gl.setRenderTarget(target);
@@ -405,5 +445,6 @@ export function finishPass(gl) {
       gl.setRenderTarget(previousTarget);
     }
   };
+  render.vapour = mat.uniforms.clouds.value;
   return render;
 }
