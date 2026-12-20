@@ -3,7 +3,7 @@ import * as T from "three";
 // Per-vehicle damage in shell coordinates. Eight local marks are evaluated on
 // the existing surface, including trim and panels which later break free.
 const slots = 8;
-export function bodyFinish(mats, noiseMap) {
+export function bodyFinish(mats, noiseMap, player = false) {
   const scars = Array.from({ length: slots }, () => new T.Vector4(0, 0, 0, 0));
   const energy = Array.from({ length: slots }, () => new T.Vector2());
   let next = 0;
@@ -62,7 +62,9 @@ export function bodyFinish(mats, noiseMap) {
     if (part === "tire") continue;
     const before = m.onBeforeCompile,
       key = m.customProgramCacheKey();
-    m.customProgramCacheKey = () => key + "-impacts-" + part;
+    const coat = player && part === "paint";
+    m.customProgramCacheKey = () =>
+      key + "-impacts-" + part + (coat ? "-drops" : "");
     m.onBeforeCompile = (s, renderer) => {
       before(s, renderer);
       Object.assign(s.uniforms, {
@@ -81,6 +83,36 @@ export function bodyFinish(mats, noiseMap) {
           "#include <begin_vertex>",
           "#include <begin_vertex>\npanel=skin;",
         );
+      if (coat) {
+        // Resolve droplets once per paint fragment, in metres on the shell.
+        // Deform the clear coat only. The pigmented layer remains smooth.
+        s.fragmentShader = s.fragmentShader.replace(
+          "#include <clearcoat_normal_fragment_maps>",
+          `
+        #include <clearcoat_normal_fragment_maps>
+        float dropGlint=0.;
+        float dropShade=0.;
+        if(rain>.01){
+          vec2 uvDrop=vec2(panel.x+.68*panel.z,panel.y-.67*panel.z)*81.;
+          vec2 span=fwidth(uvDrop);
+          vec3 hash=fract(floor(uvDrop).xyx*vec3(.1031,.11369,.13787));
+          hash+=dot(hash,hash.yzx+19.19);
+          vec3 jitter=fract((hash.xxy+hash.yzz)*hash.zyx);
+          vec2 delta=fract(uvDrop)-.5-.52*(jitter.xy-.5);
+          delta.y*=1.-airflow*.24;
+          float radius=.061+.163*jitter.z*jitter.z;
+          vec2 d=delta/radius;
+          float edge=dot(d,d);
+          float cover=(1.-smoothstep(.52,1.16,edge))*(1.-smoothstep(.23,.75,length(span)));
+          float crown=max(0.,dot(clearcoatNormal,mat3(viewMatrix)*vec3(0.,1.,0.)));
+          cover*=rain*(.5+.5*crown);
+          clearcoatNormal=normalize(clearcoatNormal+vec3(d*.68,0.)*cover);
+          vec2 focus=d-vec2(-.25,.32);
+          dropGlint=cover*(1.85*max(0.,1.-dot(focus,focus)*3.2)+.28*edge);
+          dropShade=cover*.56;
+        }`,
+        );
+      }
       s.fragmentShader =
         `
        varying vec3 panel;
@@ -109,15 +141,8 @@ export function bodyFinish(mats, noiseMap) {
        outgoingLight*=mix(.49,1.,skyAccess)*(.85+.19*smoothstep(-.65,.62,horizon));
        float flecks=smoothstep(.62,.94,dirtSample.r+.22*noise);
        if(rain>.01){
-          float facing=max(.0,horizon);
-          vec2 beadsUV=vec2(panel.x+.63*panel.z,panel.z*.68+panel.y)*55.;
-          vec2 cell=floor(beadsUV);
-          float size=fract(sin(dot(cell,vec2(17.31,97.13)))*9143.44);
-          vec2 d=fract(beadsUV)-.5;
-          float bead=(1.-smoothstep(.04,.23,length(d)))*smoothstep(.61,.93,size);
-          float fade=1.-smoothstep(.4,1.3,length(fwidth(beadsUV)));
-          outgoingLight*=1.-rain*(.1+.09*flecks);
-          outgoingLight+=vec3(.6,.81,1.)*rain*facing*bead*fade;
+          outgoingLight*=1.-rain*(.09+.08*flecks);
+          ${coat ? "outgoingLight=outgoingLight*(1.-dropShade)+vec3(.81,.92,1.)*dropGlint;" : ""}
        }
        `
            : ""

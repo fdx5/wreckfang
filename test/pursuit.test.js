@@ -16,6 +16,66 @@ function setup() {
 function follow(race) {
   for (let i = 0; i < 25; i++) race.pursuit(1 / 60);
 }
+test("Clean driving chains add reserve after the first skill and time out in simulation time", () => {
+  const { race, p } = setup();
+  race.t = 10;
+  race.cleanSequence(1, false);
+  assert.equal(p.boost, 35);
+  race.t = 17.99;
+  race.cleanSequence(1, false);
+  assert.equal(p.boost, 43);
+  assert.equal(race.chain, 2);
+  p.boost = 98;
+  race.cleanSequence(1, false);
+  assert.equal(p.boost, 100);
+  race.t = race.chainUntil;
+  race.cleanSequence(0, false);
+  assert.equal(race.chain, 0);
+  assert.equal(race.bestChain, 3);
+});
+test("Two clean passes through the race loop award a single extra eight nitro", () => {
+  const race = new Race(track, 0, () => {}, () => 0.5);
+  race.t = 5;
+  race.traffic.length = 0;
+  const p = race.player;
+  Object.assign(p, { s: 170, x: 0, v: 52, boost: 0 });
+  for (const rival of race.cars.slice(1, 3)) {
+    Object.assign(rival, { s: p.s - 5.8, x: 3, v: 38 });
+    race.tow = { car: rival, ready: true, remaining: 2 };
+    race.step(0.01);
+    // Clear the previous rival's lane before setting up the next pass.
+    rival.s -= 40;
+  }
+  assert.equal(p.passes, 2);
+  assert.equal(race.chain, 2);
+  assert.equal(Math.floor(p.boost), 58);
+  assert.match(race.notice, /CLEAN ×2/);
+  race.step(0.01);
+  assert.equal(Math.floor(p.boost), 58);
+});
+test("Contact, a wall, recovery or leaving the road cancels even a same-step chain", () => {
+  for (const cause of ["touched", "wall", "off", "dead", "ghost", "finish"]) {
+    const { race, p } = setup();
+    race.t = 1;
+    race.cleanSequence(1, false);
+    if (cause === "touched") race.touched = true;
+    else if (cause !== "wall") p[cause] = 1;
+    race.cleanSequence(1, cause === "wall");
+    assert.equal(race.chain, 0, cause);
+    assert.equal(p.boost, 35);
+  }
+});
+test("The projected braking zone follows speed, grip and the HUD threshold", () => {
+  const { race, p } = setup();
+  p.s = track.turns[0].s - 26;
+  p.v = 95;
+  const ahead = race.corner(p);
+  assert.ok(ahead.brake && ahead.brakeDist > ahead.distance);
+  p.grip *= 0.8;
+  assert.ok(race.corner(p).brakeDist > ahead.brakeDist);
+  p.v = 10;
+  assert.equal(race.corner(p).brakeDist, 0);
+});
 test("a clean pass earns a reserve once per opponent per lap and surge only changes manual nitro", () => {
   const { race, p, a, events } = setup();
   follow(race);

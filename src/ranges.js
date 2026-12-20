@@ -47,7 +47,7 @@ export function mountainRange(scene, id, sun) {
     side: T.DoubleSide,
     uniforms: {
       lighting: { value: field },
-      rock: { value: (textures.vault || textures.crag).map },
+      rock: { value: (textures.vault || textures.rocks_ground_05).map },
       air: { value: scene.fog.color },
       sun: { value: sun },
     },

@@ -208,6 +208,7 @@ let mode = "loading",
   view,
   steady = 0,
   frame = 0,
+  late = 0,
   total = 0,
   budget = 2880000,
   cupMode = false;
@@ -523,7 +524,7 @@ function menu(next) {
       "RACE SCHOOL",
       tr("조작법"),
       `<div class="guideBody"><div class="tabs"><button data-go="pcGuide" aria-pressed="${!touchGuide}">${tr("PC 키 설정")}</button><button data-go="touchGuide" aria-pressed="${touchGuide}">${tr("터치 설정")}</button></div>
-      ${hints}<p>${tr("앞차 뒤에서 ‘추월 준비’가 뜨면 2.5초 안에 부딪히지 않고 앞질러 보세요. 니트로가 25 충전되고 3초 동안 니트로 가속이 강해집니다.")}</p><p>${tr("주황색 보급품으로 다른 차의 무기를 얻으세요.")} ${touchGuide ? tr("무기 이름을 눌러") : language === "en" ? "Press " + keyName("weapon") : keyName("weapon") + " 키로"} ${tr("고유 무기, 상점에서 장착한 특수 무기, 보급 무기 순으로 전환합니다. 특수 무기는 발사 종료 후 30초 동안 충전됩니다. 파괴되면 보급 무기를 잃습니다.")}</p><p>${tr("레드록 패스와 아주르 코스트에서 경사로를 밟아 점프하세요. 교량은 시속 140km 이상을 권장합니다. 착지하면 니트로 15를 받습니다. 아이언 밸리의 360° 루프에서는 가속을 유지하세요.")}</p></div>`,
+      ${hints}<p>${tr("노면 화살표가 주황색이면 감속을 준비하고 빨간색에서 제동하세요. 8초 안에 클린 코너나 추월을 이어 가면 두 번째부터 니트로가 8씩 추가됩니다. 충돌하거나 코스를 벗어나면 연속 기록이 끊깁니다.")}</p><p>${tr("앞차 뒤에서 ‘추월 준비’가 뜨면 2.5초 안에 부딪히지 않고 앞질러 보세요. 니트로가 25 충전되고 3초 동안 니트로 가속이 강해집니다.")}</p><p>${tr("주황색 보급품으로 다른 차의 무기를 얻으세요.")} ${touchGuide ? tr("무기 이름을 눌러") : language === "en" ? "Press " + keyName("weapon") : keyName("weapon") + " 키로"} ${tr("고유 무기, 상점에서 장착한 특수 무기, 보급 무기 순으로 전환합니다. 특수 무기는 발사 종료 후 30초 동안 충전됩니다. 파괴되면 보급 무기를 잃습니다.")}</p><p>${tr("레드록 패스와 아주르 코스트에서 경사로를 밟아 점프하세요. 교량은 시속 140km 이상을 권장합니다. 착지하면 니트로 15를 받습니다. 아이언 밸리의 360° 루프에서는 가속을 유지하세요.")}</p></div>`,
     );
   } else if (mode === "options")
     main.innerHTML = page(
@@ -586,7 +587,7 @@ function menu(next) {
         ? "CHAMPIONSHIP　 /　 ROUND 0" + (round + 1)
         : "FINISH　 /　 " + tracks[round][1],
       title,
-      `<p>${difficulties[game.difficulty]} · ${rateLabel(game.difficulty)}　${tr("/　클린 코너")} ${game.player.clean}　${tr("·　추월")} ${game.player.passes}　${tr("·　격파")} ${game.player.destroyed}<br>${placeLabel(place)}　·　${driver.guest ? tr("골드 보상은 회원 전용입니다") : `<b id="prize">+${rewardFor(place, game.difficulty)} ${tr("G 정산 중")}</b>`}　·　${time(game.player.finish)}　·　BEST LAP　${time(Math.min(...game.player.splits))} ${personBest || lapBest ? " ★" : ""}</p>
+      `<p>${difficulties[game.difficulty]} · ${rateLabel(game.difficulty)}　${tr("/　클린 코너")} ${game.player.clean}　${tr("·　추월")} ${game.player.passes}　${tr("·　격파")} ${game.player.destroyed}${game.bestChain > 1 ? "　·　BEST ×" + game.bestChain : ""}<br>${placeLabel(place)}　·　${driver.guest ? tr("골드 보상은 회원 전용입니다") : `<b id="prize">+${rewardFor(place, game.difficulty)} ${tr("G 정산 중")}</b>`}　·　${time(game.player.finish)}　·　BEST LAP　${time(Math.min(...game.player.splits))} ${personBest || lapBest ? " ★" : ""}</p>
  <div class="standings">${leaderboard.map((c, i) => '<div class="' + (c.id ? "" : "mine") + '"><strong>' + (i + 1) + "</strong><span>" + c.name + "</span>" + time(c.finish) + (cupMode ? "　 " + c.points + " PTS" : "") + "</div>").join("")}</div>` +
         (cupMode && round < tracks.length - 1
           ? button("cup", "flag", tr("다음 경기"), true)
@@ -597,7 +598,7 @@ function menu(next) {
   }
 }
 function resetSamples() {
-  frame = total = steady = 0;
+  frame = late = total = steady = 0;
   governor.reset();
   sampleAfter = performance.now() + 1200;
 }
@@ -773,12 +774,11 @@ function start(id, cup) {
   );
 }
 async function prepareGrid(id, cup) {
-  if (tablet)
-    await Promise.all([view.loadCircuit(id), loadDetail(id, view.gl)]);
+  if (tablet) await Promise.all([view.loadCircuit(), loadDetail(id, view.gl)]);
   else await loadDetail(id, view.gl);
   if (mode !== "staging") return;
   cupMode = cup;
-  steady = total = frame = 0;
+  steady = total = frame = late = 0;
   round = id;
   opts.course = id;
   save();
@@ -946,7 +946,7 @@ async function act(a) {
   else if (["mute", "shake", "quality"].includes(a)) {
     if (a === "quality") {
       opts.quality = (opts.quality + 1) % 4;
-      steady = total = frame = 0;
+      steady = total = frame = late = 0;
       resize();
     } else opts[a] = !opts[a];
     audio.apply();
@@ -1381,6 +1381,40 @@ function updateInstruments(c, kmh) {
   instruments.classList.toggle("slowing", c.braking);
 }
 const route = { element: $("#route") };
+// The reserve and countdown change while the player holds boost. Keep
+// the SVGs and key labels mounted and update only the changing values.
+const statusPanel = $("#status");
+statusPanel.innerHTML = `<div>${icon("shield")} HP <b></b></div><div class="bar"><div></div></div><div>${icon("bolt")}<span></span><kbd></kbd></div><div class="bar"><div></div></div>`;
+const hpText = statusPanel.querySelector("b"),
+  boostText = statusPanel.querySelector("span"),
+  boostKey = statusPanel.querySelector("kbd"),
+  [hpBar, boostBar] = statusPanel.querySelectorAll(".bar div");
+function updateStatus(c, tow) {
+  const hp = c.hp + " / " + c.maxHP;
+  const boost =
+    c.wreckBoost > 0
+      ? tr("격파 부스트") + " " + c.wreckBoost.toFixed(1) + "s"
+      : c.surge > 0
+        ? "SURGE " + c.surge.toFixed(1)
+        : tow?.ready
+          ? tr("추월 ") + tow.remaining.toFixed(1)
+          : c.turbo && c.boost < 1
+            ? tr("지속 분사")
+            : "NITRO";
+  const key = keyName("boost");
+  if (hpText.textContent !== hp) hpText.textContent = hp;
+  if (boostText.textContent !== boost) boostText.textContent = boost;
+  if (boostKey.textContent !== key) boostKey.textContent = key;
+  hpBar.style.transform = "scaleX(" + clamp(c.hp / c.maxHP) + ")";
+  boostBar.style.transform = "scaleX(" + clamp(c.boost / 100) + ")";
+  hpBar.style.backgroundColor = c.hp > c.maxHP * 0.28 ? "#fff1dc" : "#ff4122";
+  boostBar.style.backgroundColor =
+    c.wreckBoost > 0 || c.surge > 0
+      ? "#a9ff56"
+      : tow?.ready
+        ? "#ffb343"
+        : "#75e4ff";
+}
 function updateHud() {
   const g = game,
     c = g.player,
@@ -1413,10 +1447,7 @@ function updateHud() {
   }
   route.clock.textContent = time(g.t);
   route.fill.style.transform = "scaleX(" + clamp(c.s / g.goal) + ")";
-  set(
-    "#status",
-    `<div>${icon("shield")} HP <b>${c.hp} / ${c.maxHP}</b></div>${bar(c.hp / c.maxHP, c.hp > c.maxHP * 0.28 ? "#fff1dc" : "#ff4122")}<div>${icon("bolt")} ${c.wreckBoost > 0 ? tr("격파 부스트") + " " + c.wreckBoost.toFixed(1) + "s" : c.surge > 0 ? "SURGE " + c.surge.toFixed(1) : g.tow?.ready ? tr("추월 ") + g.tow.remaining.toFixed(1) : c.turbo && c.boost < 1 ? tr("지속 분사") : "NITRO"} <kbd>${keyName("boost")}</kbd></div>${bar(c.boost / 100, c.wreckBoost > 0 || c.surge > 0 ? "#a9ff56" : g.tow?.ready ? "#ffb343" : "#75e4ff")}`,
-  );
+  updateStatus(c, g.tow);
   updateInstruments(c, g.speed);
   set(
     "#speed .rocket",
@@ -1504,7 +1535,19 @@ function updateHud() {
   }
   if (c.v < 2 && !c.dead) note = gasHint;
   else note = stuntHint(g.track, c) || note;
-  set("#note", g.t > 1 ? note : "");
+  const streak =
+    g.chain && !g.toast && !c.dead && !c.ghost && !note
+      ? "CLEAN ×" +
+        g.chain +
+        "　" +
+        Math.max(0, g.chainUntil - g.t).toFixed(1) +
+        " s"
+      : "";
+  set("#note", g.t > 1 ? note || streak : "");
+  const banner = $("#note");
+  banner.classList.toggle("streak", !!g.chain && !c.dead && !c.ghost);
+  if (g.chain)
+    banner.style.setProperty("--remaining", clamp((g.chainUntil - g.t) / 8));
   set(
     "#start",
     g.t < 0
@@ -1558,11 +1601,14 @@ function updateHud() {
   sight.hidden = !!(c.dead || c.ghost || c.jam || held.look || g.t < 0);
   sight.style.setProperty("--spread", c.heat * 1.9 + "rem");
   sight.style.setProperty("--heat", c.heat * 100 + "%");
-  const inRange = sight.hidden ? null : g.sight(view.direction(aim.x, aim.y));
+  const target = sight.hidden ? null : view.aimPoint(aim.x, aim.y);
+  const inRange = sight.hidden
+    ? null
+    : g.sight(view.direction(aim.x, aim.y, false, target));
   const rocketTarget =
     sight.hidden || c.rocket
       ? null
-      : g.sight(view.direction(aim.x, aim.y, true), true);
+      : g.sight(view.direction(aim.x, aim.y, true, target), true);
   sight.dataset.rocket = rocketTarget
     ? rocketTarget.shield
       ? "shield"
@@ -1637,14 +1683,19 @@ function loop(now) {
       elapsed < 0.35
     ) {
       frame++;
+      if (elapsed > 0.025) late++;
       total += elapsed;
       if (total > (tablet ? 1.05 : 2)) {
         const fps = frame / total;
         const previous = budget;
-        steady = fps > 58 ? steady + 1 : 0;
+        // Don't upgrade the render targets on the strength of a static
+        // countdown. Let the busy launch and first volley settle first.
+        const settled = g.t >= 4;
+        const lateRatio = late / frame;
+        steady = settled && fps > 58 && lateRatio < 0.05 ? steady + 1 : 0;
         if (tablet) {
           fpsDisplay.textContent = Math.round(fps) + " FPS";
-          if (!opts.quality && governor.sample(fps)) {
+          if (!opts.quality && governor.sample(fps, lateRatio, settled)) {
             applyQuality();
             sampleAfter = now + 450;
           }
@@ -1659,7 +1710,7 @@ function loop(now) {
           steady = 0;
         }
         if (budget !== previous) view.resize(budget);
-        frame = total = 0;
+        frame = late = total = 0;
       }
     }
   } else if (mode === "ending") {

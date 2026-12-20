@@ -77,7 +77,7 @@ export function coachwork(kit, id, tools) {
     ? [-0.95, -0.51, 0.44, 0.57, 2.015, 0.84]
     : hatch
       ? [-1.03, -0.31, 1.24, 1.78, 1.617, 0.77]
-      : [-0.91, -0.026, 0.704, 1.743, 1.406, 0.686];
+      : [-1.012, -0.083, 0.609, 1.69, 1.386, 0.644];
   const radius = rim + (truck ? 0.092 : 0.058),
     seam = axle - radius;
   const floor = truck ? 0.53 : hatch ? 0.328 : 0.269;
@@ -89,10 +89,19 @@ export function coachwork(kit, id, tools) {
   const width = (z) =>
     (truck ? 1.063 : hatch ? 0.992 : 1.012) +
     (truck ? 0.126 : 0.166) * hill(abs(z) - axle, 0.536) -
-    0.048 * smooth(abs(z), 1.73, 2.3);
+    0.048 * smooth(abs(z), 1.73, 2.3) +
+    (kit === 0
+      ? 0.058 * hill(z - 1.59, 0.61) - 0.048 * hill(z - 0.22, 0.68)
+      : 0);
   const lift = (z) => (truck ? 0.076 : 0.132) * hill(abs(z) - axle, 0.63);
   const crown = (u, z) =>
-    belt(z) + lift(z) * hill(abs(u) - 0.82, 0.211) + 0.038 * (1 - u * u);
+    belt(z) +
+    lift(z) * hill(abs(u) - 0.82, 0.211) +
+    0.038 * (1 - u * u) +
+    (kit === 0
+      ? 0.071 * hill(abs(u) - 0.87, 0.129) * hill(z - 1.7, 0.626) -
+        0.044 * hill(z - 1.86, 0.4) * hill(u, 0.61)
+      : 0);
   const deck = (u, z, h = 0) => [width(z) * u, crown(u, z) + h, z];
   const base = (z) =>
     abs(abs(z) - axle) < radius - 1e-6
@@ -106,7 +115,10 @@ export function coachwork(kit, id, tools) {
           h +
           0.028 * sin(PI * v) -
           0.066 * t * t -
-          0.027 * hill(v - 0.26, 0.159)),
+          0.027 * hill(v - 0.26, 0.159) -
+          (kit === 0
+            ? 0.082 * hill(z - 0.44, 0.49) * hill(v - 0.41, 0.29)
+            : 0)),
       mix(low, crown(1, z), v),
       z,
     ];
@@ -233,9 +245,7 @@ export function coachwork(kit, id, tools) {
   for (const end of [false, true]) {
     patch(28, 14, (u, v) => wind(end, 2 * u - 1, v), glass, "glass");
     for (const v of [0, 1]) line((u) => wind(end, 2 * u - 1, v), 0.021);
-    if (end && !truck)
-      for (let j = 1; j < 9; j++)
-        line((u) => wind(true, 1.88 * u - 0.94, j / 10), 0.0024, 0x3a3832);
+    // The demister is filtered in the glass shader. No second set of opaque wires.
   }
   for (const side of sides)
     line(
@@ -368,6 +378,32 @@ export function coachwork(kit, id, tools) {
     }
   if (truck)
     beam([-0.576, 1.186, -2.389], [0.576, 1.186, -2.389], 0.048, carbon);
+  if (kit === 0) {
+    // A pair of flying buttresses frame the recessed rear window.
+    for (const side of sides) {
+      const rib = (t, u) => {
+        const p = wind(true, side * (1 - 0.177 * u), t);
+        const bow = sin(PI * t);
+        p[1] += 0.008 + 0.087 * bow * (1 - u * u);
+        p[0] += side * 0.041 * bow * (1 - u);
+        return p;
+      };
+      patch(18, 6, rib);
+      line((t) => rib(t, 1), 0.011, black);
+      patch(
+        18,
+        2,
+        (t, u) => {
+          const p = rib(t, 0);
+          p[0] -= side * 0.041 * u * sin(PI * t);
+          p[1] -= u * (0.014 + 0.087 * sin(PI * t));
+          return p;
+        },
+        carbon,
+        "trim",
+      );
+    }
+  }
   finish(shell);
   for (const s of sides) {
     patch(24, 12, (u, v) => flank(s, mix(-seam, seam, u), v, 0, floor));
@@ -491,6 +527,12 @@ export function coachwork(kit, id, tools) {
       mix(floor, crown(u, z), v),
       end * (2.25 + 0.069 * sin(PI * v) * (1 - u * u) + p),
     ];
+    if (back && kit === 0) {
+      fastbackTail({ patch, line, box, cyl, body, stripe, deck });
+      const panel = part("rear", 0, H, z);
+      decal(panel, "WF " + number, 0.425, 0.118, 0, 0.662 - H, 0.161);
+      continue;
+    }
     patch(44, 16, (u, v) => nose(2 * u - 1, v));
     box(carbon, 0, floor + 0.009, end * 2.237, 2.104, 0.108, 0.295, 0.049);
     box(
@@ -901,7 +943,7 @@ export function coachwork(kit, id, tools) {
     if (back) decal(panel, "WF " + number, 0.555, 0.151, 0, -0.036, 0.121);
   }
   const z = hatch ? 1.253 : 2.088,
-    h = hatch ? 1.697 : truck ? 1.422 : 1.278;
+    h = hatch ? 1.697 : truck ? 1.422 : 1.456;
   for (const s of sides) {
     if (!truck)
       beam(
@@ -1026,6 +1068,52 @@ export function coachwork(kit, id, tools) {
           );
     }
   }
+  if (kit === 0) {
+    // Auxiliary flap separated from the main aerofoil by a narrow slot.
+    for (const side of sides) {
+      patch(
+        22,
+        6,
+        (u, v) => {
+          const x = u * 2 - 1;
+          return [
+            x * 1.014,
+            h + 0.077 + 0.043 * v + 0.034 * x * x + side * 0.009 * sin(PI * v),
+            z + 0.084 + 0.119 * v,
+          ];
+        },
+        carbon,
+        "trim",
+      );
+      beam(
+        [side * 0.653, crown(0.57, z), z + 0.046],
+        [side * 0.677, h - 0.02, z - 0.092],
+        0.017,
+        alloy,
+      );
+      box(
+        0x434850,
+        side * 0.665,
+        h + 0.055,
+        z + 0.106,
+        0.028,
+        0.112,
+        0.067,
+        0,
+        "trim",
+        0.33,
+      );
+    }
+    line(
+      (t) => [
+        (2 * t - 1) * 1.014,
+        h + 0.12 + 0.034 * (2 * t - 1) ** 2,
+        z + 0.203,
+      ],
+      0.009,
+      alloy,
+    );
+  }
   part("wing", 0, h, z);
   // Roll the front and rear corners around the lamps. Transform normals with
   // the inverse transpose so the clear coat follows the continuously bent skin.
@@ -1051,6 +1139,176 @@ export function coachwork(kit, id, tools) {
       position.setZ(i, position.getZ(i) + dz);
     }
   });
+}
+
+// Cross sections run from the deck lip, around the lamp recess, to the splitter.
+// Share the exact boundary of each strip but split normals at folded edges.
+function fastbackTail({ patch, line, box, cyl, body, stripe, deck }) {
+  const section = (u, i) => {
+    const x = 2 * u - 1,
+      a = x * x;
+    const top = deck(x, 2.25);
+    const curve = 0.102 * a + 0.026 * a * a;
+    switch (i) {
+      case 0:
+        return top;
+      case 1:
+        return [x * 1.026, top[1] + 0.022, 2.352];
+      case 2:
+        return [x * 1.028, 0.916 + 0.079 * a, 2.403];
+      case 3:
+        return [x * 1.012, 0.86 + curve, 2.423];
+      case 4:
+        return [x * 1.008, 0.834 + curve, 2.365];
+      case 5:
+        return [x * 0.984, 0.571 + 0.039 * a, 2.349];
+      case 6:
+        return [x * 1.012, 0.552 + 0.049 * a, 2.429];
+      case 7:
+        return [x * 1.005, 0.49 + 0.031 * a, 2.421];
+      case 8:
+        return [x * 0.971, 0.448 - 0.113 * a, 2.34];
+      case 9:
+        return [x * 0.981, 0.329 - 0.125 * a, 2.413];
+      default:
+        return [x * 0.979, 0.284 - 0.132 * a, 2.219];
+    }
+  };
+  const band = (i, u, v) => {
+    const b = section(u, i + 1);
+    const point = section(u, i).map((a, k) => mix(a, b[k], v));
+    if (i === 1) point[2] += 0.014 * sin(PI * v);
+    return point;
+  };
+  for (const i of [0, 1, 2, 3, 4, 5, 6, 7, 8, 9]) {
+    const paint = i < 3 || i === 6 || i === 7;
+    patch(
+      36,
+      i === 1 ? 5 : 1,
+      (u, v) => band(i, u, v),
+      paint ? body : i === 4 || i === 8 ? black : carbon,
+      paint ? "paint" : "trim",
+    );
+    if (i < 3)
+      for (const s of sides)
+        patch(
+          4,
+          i === 1 ? 5 : 1,
+          (u, v) =>
+            band(i, 0.5 + s * (0.033 + 0.075 * u), v).map(
+              (a, k) => a + (k === 1 ? 0.002 : k === 2 ? 0.004 : 0),
+            ),
+          stripe,
+        );
+    for (const u of [0, 1])
+      patch(
+        1,
+        2,
+        (t, v) => {
+          const p = band(i, u, v);
+          p[0] = mix(p[0], (2 * u - 1) * (0.942 + 0.061 * p[1]), t);
+          p[2] = mix(p[2], 2.216, t);
+          return p;
+        },
+        body,
+      );
+  }
+  const lens = (s, t, v, depth = 0) => {
+    const x = 0.272 + 0.692 * t + 0.036 * v;
+    return [
+      s * x,
+      0.673 + 0.1 * x * x + (0.149 + 0.019 * t) * v + 0.044 * t ** 5,
+      2.378 + 0.019 * t + depth,
+    ];
+  };
+  for (const s of sides) {
+    patch(18, 5, (u, v) => lens(s, u, v), 0x40070a, "trim");
+    line((t) => lens(s, t, 0.88, 0.019), 0.015, 0xff1d09, "light", 20);
+    line((t) => lens(s, t, 0.05, 0.019), 0.007, 0xff1909, "light", 18);
+    for (let i = 0; i < 6; i++)
+      patch(
+        3,
+        3,
+        (u, v) =>
+          lens(
+            s,
+            (i + 0.09 + 0.56 * (s < 0 ? u : 1 - u) + 0.25 * v) / 6,
+            0.19 + 0.53 * v,
+            0.014,
+          ),
+        i % 2 ? 0x940307 : 0xff1309,
+        "light",
+      );
+    patch(16, 2, (u, v) => lens(s, u, -0.14 - 0.38 * v), black, "trim");
+    for (let j = 0; j < 2; j++)
+      line(
+        (t) => lens(s, t, -0.19 - 0.23 * j, 0.013),
+        0.008,
+        0x51565d,
+        "trim",
+        12,
+      );
+    // Return the diffuser around each tip with a polished lower edge.
+    const surround = (t, v) => {
+      const a = t * PI;
+      return [
+        s * (0.67 + (0.132 + 0.067 * v) * cos(a)),
+        0.275 + (0.128 + 0.059 * v) * sin(a),
+        2.46 - 0.035 * v,
+      ];
+    };
+    patch(16, 2, surround, carbon, "trim");
+    line((t) => surround(t, 0.08), 0.009, 0x87858a, "trim", 16);
+    line(
+      (t) => [s * (0.24 + 0.65 * t), 0.527 + 0.043 * t * t, 2.435],
+      0.007,
+      0x757984,
+      "trim",
+      14,
+    );
+    for (const x of [0.25, 0.465, 0.855]) {
+      const fin = (u, v, k) => [
+        s * (x + 0.034 * u + 0.009 * k),
+        0.152 + 0.047 * u + v * (0.235 - 0.076 * x * x),
+        1.843 + 0.579 * u + 0.057 * v,
+      ];
+      for (const k of sides)
+        patch(1, 1, (u, v) => fin(u, v, k), carbon, "trim");
+      patch(
+        1,
+        1,
+        (u, v) => fin(1, u, 2 * v - 1),
+        0.5 < x ? 0x636268 : 0x373942,
+        "trim",
+      );
+    }
+    for (let i = 0; i < 3; i++) {
+      const x = s * (0.036 + 0.064 * i);
+      box(
+        alloy,
+        x,
+        0.809,
+        2.397,
+        0.035,
+        0.058 - 0.011 * i,
+        0.021,
+        0,
+        "trim",
+        0,
+        0,
+        -s * 0.47,
+      );
+    }
+  }
+  box(black, 0, 0.662, 2.38, 0.492, 0.178, 0.053, 0.016);
+  for (const s of sides)
+    cyl(alloy, s * 0.23, 0.665, 2.41, 0.01, 0.013, "z", "trim", 6);
+  line(
+    (t) => [(t - 0.5) * 0.616, 0.859 + 0.009 * (t * 2 - 1) ** 2, 2.429],
+    0.009,
+    0xff1805,
+    "light",
+  );
 }
 
 // Race-specific coachwork on the exposed-frame cars. Keep these sections
@@ -1087,6 +1345,46 @@ export function competition(kit, id, tools) {
       -1.89 + 1.442 * v + 0.085 * u * u,
     ];
     patch(24, 16, (u, v) => fairing(2 * u - 1, v));
+    if (!id) {
+      for (const s of sides) {
+        for (const u of [0.44, 0.78])
+          line(
+            (t) => fairing(s * u, 0.09 + t * 0.855),
+            0.013,
+            alloy,
+            "trim",
+            18,
+          );
+        for (let j = 0; j < 5; j++) {
+          const v = 0.47 + j * 0.083;
+          line(
+            (t) => fairing(s * (0.095 + 0.271 * t), v),
+            0.023,
+            black,
+            "trim",
+            7,
+          );
+        }
+        // Cab grab rails, sleeve clamps and the rolled lip on the stacks.
+        beam(
+          [s * 1.113, 1.046, -0.527],
+          [s * 1.113, 1.636, -0.527],
+          0.019,
+          alloy,
+        );
+        for (const y of [1.049, 1.634])
+          beam([s * 1.033, y, -0.527], [s * 1.12, y, -0.527], 0.026, black);
+        for (const y of [2.229, 2.53, 2.65])
+          add(
+            new T.TorusGeometry(0.107, 0.012, 5, 24),
+            alloy,
+            s * 0.881,
+            y,
+            -0.108,
+            PI / 2,
+          );
+      }
+    }
     for (const s of sides)
       patch(16, 3, (u, v) => {
         const p = fairing(s, u);
@@ -1130,6 +1428,51 @@ export function competition(kit, id, tools) {
     }
   }
   if (kit === 3) {
+    if (!id) {
+      for (const s of sides) {
+        beam(
+          [s * 0.283, 0.899, 0.079],
+          [s * 0.369, 0.681, 0.305],
+          0.032,
+          carbon,
+        );
+        line(
+          (t) => [
+            s * (0.166 + 0.185 * sin(PI * t)),
+            0.7 - 0.024 * t,
+            -0.499 + 0.719 * t,
+          ],
+          0.022,
+          black,
+          "trim",
+          16,
+        );
+        for (let j = 0; j < 6; j++)
+          box(
+            alloy,
+            s * (0.219 + 0.063 * j),
+            0.674,
+            0.474 + j * 0.085,
+            0.057,
+            0.013,
+            0.019,
+          );
+      }
+      box(carbon, 0, 0.725, -0.336, 0.368, 0.091, 0.08, 0.024);
+      box(black, 0, 0.778, -0.32, 0.23, 0.043, 0.023);
+      for (let i = -4; i <= 4; i++)
+        box(
+          i < 0 ? 0x71ff4d : 0xff4917,
+          0.023 * i,
+          0.786,
+          -0.306,
+          0.014,
+          0.011,
+          0.006,
+          0,
+          "light",
+        );
+    }
     // Elliptic airbox flowing down into the spine.
     patch(32, 24, (u, v) => [
       0.206 * (1 - 0.78 * v) * cos(2 * PI * u),

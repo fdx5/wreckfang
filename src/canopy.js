@@ -4,9 +4,9 @@ const hash = (n) => Math.abs(sin(n * 81.79 + 47.31) * 43527.5) % 1;
 const palettes = [
   [0x93854a, 0xc7aa56],
   [0xbd6431, 0xd6a247],
-  [0x63832e, 0x9ea243],
+  [0x405335, 0xb0ac5f],
   [0x658182, 0xe6f4ff],
-  [0x739930, 0xd18b26],
+  [0x526637, 0xc68d43],
   [0x386824, 0x88a732],
 ];
 
@@ -37,24 +37,42 @@ function spray(id) {
     c.moveTo(218, 505);
     c.quadraticCurveTo(218, root, x, y);
     c.stroke();
-    for (let k = 0; k < 41; k++) {
-      const t = 0.12 + 0.88 * rand(),
-        b = a + (k % 2 ? 1 : -1) * rand() * 1.52;
-      c.save();
-      c.translate(218 + (x - 218) * t, root + (y - root) * t);
-      c.rotate(b);
-      const len = (16 + rand() * 41) * (id === 5 ? 1.31 : 1),
-        w = len * (id === 0 ? 0.17 : 0.34);
-      const lum = Math.round((0.5 + 0.5 * rand()) * 255);
-      c.fillStyle = "rgb(" + lum + "," + lum + "," + lum + ")";
+    // Cluster fine leaves on second-order shoots. Retain patches of sky
+    // through the sprays instead of filling each whole card with green.
+    for (let k = 1; k <= 12; k++) {
+      const t = 0.16 + (0.83 * k) / 12;
+      const sx = 218 + (x - 218) * t,
+        sy = root + (y - root) * t;
+      const dir = a + (k % 2 ? 1 : -1) * (0.54 + rand() * 0.9);
+      const span = (17 + rand() * 43) * (1.24 - 0.59 * t);
+      const dx = sin(dir) * span,
+        dy = -cos(dir) * span;
+      c.strokeStyle = "#756454";
+      c.lineWidth = 1.8;
       c.beginPath();
-      c.moveTo(0, 0);
-      c.quadraticCurveTo(w, -len * 0.32, 2, -len);
-      c.quadraticCurveTo(-w, -len * 0.49, 0, 0);
-      c.fill();
-      c.fillStyle = "#fff5";
-      c.fillRect(0, -len * 0.85, 1.25, len * 0.81);
-      c.restore();
+      c.moveTo(sx, sy);
+      c.lineTo(sx + dx, sy + dy);
+      c.stroke();
+      for (let j = 0; j < 10; j++) {
+        const u = rand(),
+          b = dir + (j % 2 ? 1 : -1) * rand() * 1.79;
+        const len = (8 + rand() * 21) * (id === 5 ? 1.45 : 1);
+        const w = len * (id === 0 ? 0.155 : 0.302);
+        const lum = Math.round(111 + rand() * 94 + u * 47);
+        c.save();
+        c.translate(sx + u * dx, sy + u * dy);
+        c.rotate(b);
+        c.fillStyle =
+          "rgb(" + lum + "," + lum + "," + Math.round(lum * 0.93) + ")";
+        c.beginPath();
+        c.moveTo(0, 0);
+        c.quadraticCurveTo(w, -len * 0.32, 2, -len);
+        c.quadraticCurveTo(-w, -len * 0.49, 0, 0);
+        c.fill();
+        c.fillStyle = "#fff4";
+        c.fillRect(0, -len * 0.84, 1.2, len * 0.81);
+        c.restore();
+      }
     }
   }
   const map = new T.CanvasTexture(canvas);
@@ -107,7 +125,7 @@ export function treeShape(id) {
     const t = j / 13,
       a = j * 2.4;
     const root = knee.clone().lerp(top, t);
-    const reach = (0.19 + 0.112 * hash(j)) * (1 - t * t);
+    const reach = (0.135 + 0.208 * hash(j)) * (1 - t * t);
     const edge = root
       .clone()
       .add(new V(sin(a) * reach, 0.129 + 0.058 * hash(j + 14), cos(a) * reach));
@@ -116,11 +134,11 @@ export function treeShape(id) {
       const b = a + (layer - 1) * 1.85;
       const dir = new V(sin(b), 0, cos(b));
       const left = new V(cos(b), 0, -sin(b));
-      const extent = 0.205 + 0.075 * hash(j + layer * 10);
+      const extent = 0.166 + 0.103 * hash(j + layer * 10);
       const base = edge.clone().lerp(root, 0.32);
       base.y -= 0.112;
       const out = base.clone().addScaledVector(dir, extent * 0.68);
-      out.y += extent * (0.92 + layer * 0.33);
+      out.y += extent * (0.81 + layer * 0.31 + 0.298 * hash(j * 34 + layer));
       const shade = green
         .clone()
         .lerp(tip, 0.46 * hash(j * 3 + layer) + 0.38 * t);
@@ -173,14 +191,21 @@ export function canopy(track, clock) {
         "#include <begin_vertex>",
         `
       #include <begin_vertex>
-      if(uv.x<.86) transformed.x+=uv.y*.011*sin(breeze*1.83+instanceMatrix[3].x+position.y*6.);
+      if(uv.x<.86){
+       float phase=dot(instanceMatrix[3].xz,vec2(.371,.861));
+       float fork=sin(phase+position.y*11.);
+       transformed.xz*=1.+.154*fork;
+       transformed.y+=uv.y*(.058*fork+.032*cos(phase+position.z*11.));
+       transformed.x+=uv.y*.011*sin(breeze*1.83+phase+position.y*6.);
+      }
     `,
       );
     shader.fragmentShader = shader.fragmentShader.replace(
       "#include <opaque_fragment>",
       `
       float sunward=max(0.,dot(normalize(-vViewPosition),directionalLights[0].direction));
-      outgoingLight+=diffuseColor.rgb*(.23+sunward*sunward*1.2);
+      float through=pow(sunward,4.);
+      outgoingLight+=diffuseColor.rgb*(vec3(.13,.166,.21)+vec3(1.89,1.42,.73)*through);
       #include <opaque_fragment>
     `,
     );
@@ -216,7 +241,8 @@ export function canopy(track, clock) {
     const h = tree
       ? (forest ? 6.2 : 3.38) * (1 + 0.63 * hash(key + 7))
       : 0.59 + 1.18 * hash(key + 12);
-    const w = h * (tree ? (forest ? 0.79 : 1.32) : 1.65);
+    const w =
+      h * (tree ? (forest ? 0.64 + hash(key + 13) * 0.52 : 1.32) : 1.65);
     dummy.position.copy(root);
     dummy.rotation.set(0, hash(key + 5) * PI * 2, (hash(key + 4) - 0.5) * 0.16);
     dummy.scale.set(w, h, w * (0.78 + hash(key + 6) * 0.38));

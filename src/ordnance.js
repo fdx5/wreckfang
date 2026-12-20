@@ -6,6 +6,8 @@ import { clamp } from "./race.js";
 const V = T.Vector3,
   rand = Math.random;
 const axis = new V(0, 0, 1),
+  heading = new V(),
+  tint = new T.Color(),
   temp = new T.Object3D();
 export class Ordnance {
   constructor(scene, race, wake) {
@@ -21,6 +23,9 @@ export class Ordnance {
     this.pool = (geo, material, n) => {
       const m = new T.InstancedMesh(geo, material, n);
       m.instanceMatrix.setUsage(T.DynamicDrawUsage);
+      // Select the coloured shader on the grid, before the first shot.
+      m.setColorAt(0, tint);
+      m.instanceColor.setUsage(T.DynamicDrawUsage);
       m.frustumCulled = false;
       m.count = 0;
       scene.add(m);
@@ -54,7 +59,6 @@ export class Ordnance {
       }),
       156,
     );
-    this.aura.setColorAt(0, new T.Color());
     this.bright = this.pool(
       new T.OctahedronGeometry(1),
       new T.MeshBasicMaterial({
@@ -423,11 +427,12 @@ export class Ordnance {
       if (m.count >= m.instanceMatrix.count) return;
       temp.position.copy(p);
       if (v.isEuler) temp.rotation.copy(v);
-      else temp.quaternion.setFromUnitVectors(axis, v.clone().normalize());
+      else
+        temp.quaternion.setFromUnitVectors(axis, heading.copy(v).normalize());
       temp.scale.set(x, y, z);
       temp.updateMatrix();
       m.setMatrixAt(m.count, temp.matrix);
-      m.setColorAt(m.count++, new T.Color(color));
+      m.setColorAt(m.count++, tint.set(color));
     }
     this.blasts = this.blasts.filter((b) => {
       const t = (b.t += dt) / 0.42;
@@ -760,8 +765,12 @@ export class Ordnance {
       this.ring,
       this.missiles,
     ]) {
-      m.instanceMatrix.needsUpdate = true;
-      if (m.instanceColor) m.instanceColor.needsUpdate = true;
+      if (!m.count) continue;
+      for (const attr of [m.instanceMatrix, m.instanceColor]) {
+        attr.clearUpdateRanges();
+        attr.addUpdateRange(0, m.count * attr.itemSize);
+        attr.needsUpdate = true;
+      }
     }
     this.fires.draw(dt, eye);
   }

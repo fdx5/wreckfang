@@ -142,6 +142,7 @@ export const optics = `
  // Reproject the static world to the last camera pose. The central car
  // travels with the camera and is excluded from the scenery smear.
  vec3 exposeMotion(vec3 col,vec3 pos,float power,float rush){
+    if(power<.04 || shutter<=0.)return col;
     vec4 old=motion*vec4(pos,1.);
     vec2 delta=(.5+.5*old.xy/max(.01,old.w)-v)*shutter;
     // Keep details at the vanishing point crisp. Limit exposure in pixels
@@ -152,8 +153,10 @@ export const optics = `
     if(length(delta)<stepUV.y||amount<.02||old.w<0.)return col;
     vec3 sum=col*2.;
     float weights=2.;
-    for(int i=1;i<=6;i++){
-       vec2 uv=v+delta*(float(i)/6.);
+    // Short exposures have no room for six distinct bilinear taps.
+    int taps=length(delta/stepUV)<5.?3:6;
+    for(int i=1;i<=taps;i++){
+       vec2 uv=v+delta*(float(i)/float(taps));
        float weight=smoothstep(.69,.96,distanceAt(uv)/(-pos.z));
        sum+=textureLod(screen,uv,0.).rgb*weight;
        weights+=weight;

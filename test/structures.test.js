@@ -5,7 +5,8 @@ import { Circuit } from "../src/race.js";
 import { viaduct } from "../src/bridge.js";
 import { textures } from "../src/scenery.js";
 import { spans } from "../src/regions.js";
-import { firGeometry } from "../src/woodland.js";
+import { districts } from "../src/vistas.js";
+import { firGeometry, woodland } from "../src/woodland.js";
 import { steelwork } from "../src/steel.js";
 
 function checkGeometry(g) {
@@ -76,4 +77,46 @@ test("fir silhouettes vary without changing the trunk and spray indices used for
       );
     }
   }
+});
+
+test("Compact roadside stands use two instanced batches and omit the fern scan", () => {
+  const pack = { bark: new T.Texture(), sprays: new T.Texture() };
+  for (const id of [2, 4]) {
+    const scene = new T.Group();
+    const stand = woodland(new Circuit(id), pack, { value: 0 });
+    stand(scene, 95, 137);
+    assert.deepEqual(
+      scene.children.map((m) => m.name),
+      ["timber", "evergreen"],
+    );
+    const [wood, needles] = scene.children;
+    assert.equal(wood.count, needles.count);
+    assert.ok(wood.count > 0 && wood.count <= 8);
+    for (const mesh of scene.children) {
+      assert.ok(mesh.userData.skipProbe);
+      assert.ok(
+        mesh.userData.lod.far.index.count < mesh.userData.lod.near.index.count,
+      );
+      assert.ok(mesh.instanceMatrix.array.every(Number.isFinite));
+    }
+  }
+});
+
+test("Tablet industrial skyline keeps the beacons while reducing submitted triangles", () => {
+  const track = new Circuit(1);
+  function count(compact) {
+    const scene = new T.Scene(),
+      stacks = [];
+    districts(scene, track, { value: 0 }, stacks, new T.Texture(), compact);
+    assert.ok(stacks.length > 0);
+    assert.equal(scene.children.length, 2);
+    assert.ok(
+      scene.children.every((mesh) => mesh.userData.skipProbe === compact),
+    );
+    return scene.children.reduce(
+      (sum, m) => sum + (m.count * m.geometry.index.count) / 3,
+      0,
+    );
+  }
+  assert.ok(count(true) < count(false) * 0.3);
 });

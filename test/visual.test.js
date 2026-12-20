@@ -1,10 +1,20 @@
+import { readFileSync } from "node:fs";
+import { PNG } from "pngjs";
+import { axleStations } from "../src/underframe.js";
 import test from "node:test";
 import assert from "node:assert/strict";
 import * as T from "three";
 import { builds, Circuit } from "../src/race.js";
+import { bodyFinish } from "../src/impact.js";
 import { vehicle } from "../src/car.js";
 import { roadMesh } from "../src/road.js";
-import { crumple, straighten } from "../src/salvage.js";
+import {
+  crumple,
+  straighten,
+  impactPoint,
+  prepareImpacts,
+  dentQueue,
+} from "../src/salvage.js";
 
 test("Every mesh stays inside its chassis envelope, including after swapping all eight weapons", () => {
   // Decal painting needs a canvas. The geometry checks require no GL context.
@@ -22,6 +32,25 @@ test("Every mesh stays inside its chassis envelope, including after swapping all
       const car = vehicle(kit, 0, 0, new T.Texture());
       const { shell, finish, equip, guns } = car.userData;
       const spec = builds[kit];
+      // The jet origin must land on a real exhaust lip outside the bumper.
+      const { nozzle, mats } = car.userData;
+      assert.ok(nozzle > 2.4 && nozzle < 2.55);
+      const [offset, y] = spec.exhaust;
+      for (const side of [-1, 1]) {
+        const origin = new T.Vector3(offset * side, y, nozzle);
+        const v = new T.Vector3();
+        let rim = 0;
+        for (const mesh of shell.children) {
+          if (mesh.material !== mats.trim) continue;
+          const pos = mesh.geometry.attributes.skin;
+          for (let j = 0; j < pos.count; j++) {
+            v.fromBufferAttribute(pos, j);
+            if (Math.abs(v.z - nozzle) < 0.0001 && v.distanceTo(origin) < 0.12)
+              rim++;
+          }
+        }
+        assert.ok(rim >= 32, "detached jet on kit " + kit);
+      }
       const bounds = new T.Box3().setFromObject(shell, true);
       // The upper element on the formula rear wing sits 20 cm above the cockpit.
       assert.ok(
@@ -50,6 +79,42 @@ test("Every mesh stays inside its chassis envelope, including after swapping all
           assert.ok(Math.abs(z + 2.35) < 0.037, "muzzle " + kit + " / " + i);
         }
       }
+      // Closest face must match the original full traversal, including
+      // detached panels and local-space dents, for all eight chassis.
+      prepareImpacts(shell);
+      const verifyHit = () => {
+        car.updateMatrixWorld(true);
+        const center = shell.localToWorld(new T.Vector3(0, 0.69, 0));
+        for (const [x, y, z] of [
+          [0.67, 0.67, 2.2],
+          [-0.28, 0.81, -2.16],
+          [1.14, 0.7, 0.17],
+          [0, spec.height, 0.05],
+        ]) {
+          const target = shell.localToWorld(new T.Vector3(x, y, z));
+          const inward = center.clone().sub(target).normalize();
+          const old = new T.Raycaster(
+            target.clone().addScaledVector(inward, -0.86),
+            inward,
+            0,
+            3.6,
+          );
+          const expected =
+            old
+              .intersectObject(shell, true)
+              .find(
+                (h) =>
+                  h.object.visible &&
+                  h.object.parent.visible &&
+                  h.object.geometry.attributes.skin,
+              )?.point || target;
+          assert.ok(
+            impactPoint(shell, target, center).distanceTo(expected) < 1e-5,
+            "impact mismatch " + kit,
+          );
+        }
+      };
+      verifyHit();
       const hit = new T.Vector3(0.72, 0.72, 2.28);
       const mesh = shell.children.find(
         (m) => m.isMesh && m.geometry.attributes.skin,
@@ -59,7 +124,22 @@ test("Every mesh stays inside its chassis envelope, including after swapping all
       finish.hit(hit, "gun", 6);
       assert.deepEqual([...finish.glow], [0, 0, 0, 6]);
       crumple(car, hit, 44, "rear");
+      const dent = mesh.geometry.attributes.position.array.slice();
       straighten(car);
+      const queue = dentQueue();
+      crumple(car, hit, 44, "rear", "contact", queue);
+      queue.draw(10000);
+      assert.deepEqual(mesh.geometry.attributes.position.array, dent);
+      crumple(car, hit, 44, "rear", "contact", queue);
+      queue.reset(car);
+      queue.draw(10000);
+      assert.deepEqual(mesh.geometry.attributes.position.array, dent);
+      if (car.userData.parts.rear) car.userData.parts.rear.visible = false;
+      car.rotation.y = 0.73;
+      car.position.set(21, 5, -12);
+      verifyHit();
+      straighten(car);
+      verifyHit();
       finish.reset();
       assert.deepEqual([...finish.glow], [0, 0, 0, 0]);
       assert.deepEqual(mesh.geometry.attributes.position.array, positions);
@@ -83,4 +163,54 @@ test("Road segments meet at the same height and with the same normal on every co
       }
     }
   }
+});
+
+test("Banked sun masks align through all eight folds and the lap seam", () => {
+  for (let id = 0; id < 6; id++) {
+    const track = new Circuit(id);
+    const { width, height, data } = PNG.sync.read(
+      readFileSync(new URL("../src/sun-" + id + ".png", import.meta.url)),
+    );
+    assert.equal(width, 192 * 8);
+    assert.equal(height, Math.ceil((track.length * 6) / 8) + 16);
+    const row = (tile, y) => {
+      const from = 4 * (width * y + 192 * tile);
+      return data.subarray(from, from + 4 * 192);
+    };
+    for (let tile = 0; tile < 8; tile++) {
+      for (let i = 0; i < 16; i++)
+        assert.deepEqual(row(tile, height - 16 + i), row((tile + 1) % 8, i));
+    }
+    assert.ok(data.some((x, i) => i % 4 === 0 && x > 0 && x < 255));
+  }
+});
+test("The 6x6 chassis and wheel set share all three axles", () => {
+  assert.deepEqual(axleStations(6, builds[6]), [-1.593, 0.56, builds[6].axle]);
+  for (const [kit, spec] of builds.entries()) {
+    const stations = axleStations(kit, spec);
+    assert.equal(stations.length, kit === 6 ? 3 : 2);
+    assert.equal(stations.at(-1), spec.axle);
+  }
+});
+
+test("Wet paint stays on the player shader and responds to weather and speed", () => {
+  const materials = [true, false].map((player) => {
+    const paint = new T.MeshPhysicalMaterial({ clearcoat: 1 });
+    const finish = bodyFinish({ paint }, new T.Texture(), player);
+    const shader = {
+      uniforms: {},
+      vertexShader: T.ShaderLib.physical.vertexShader,
+      fragmentShader: T.ShaderLib.physical.fragmentShader,
+    };
+    paint.onBeforeCompile(shader);
+    assert.equal(shader.fragmentShader.includes("dropGlint"), player);
+    finish.tick({ v: 64 }, 1, false, true);
+    assert.equal(shader.uniforms.rain.value, 1);
+    assert.equal(shader.uniforms.airflow.value, 1);
+    finish.tick({ v: 0 }, 1, false, false);
+    assert.equal(shader.uniforms.rain.value, 0);
+    assert.equal(shader.uniforms.airflow.value, 0);
+    return paint.customProgramCacheKey();
+  });
+  assert.notEqual(materials[0], materials[1]);
 });

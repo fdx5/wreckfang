@@ -9,6 +9,17 @@ import {
 } from "../src/device.js";
 import { Audio } from "../src/audio.js";
 
+test("A fast grid and intermittent long frames cannot trigger a resolution increase", () => {
+  const governor = tabletGovernor();
+  for (let i = 0; i < 8; i++)
+    assert.equal(governor.sample(60, 0, false), false);
+  for (let i = 0; i < 8; i++) assert.equal(governor.sample(60, 0.075), false);
+  assert.equal(governor.sample(61, 0.18), false);
+  assert.equal(governor.sample(61, 0.18), true);
+  assert.equal(governor.level, initialLevel - 1);
+  assert.equal(tabletProfile(governor.level, 0, 1180 * 820).pixels, 1728000);
+});
+
 test("Tablet quality sheds optional passes before pixels and recovers gradually", () => {
   const controller = tabletGovernor();
   const profile = () => tabletProfile(controller.level, 0, 1180 * 820);
@@ -119,4 +130,15 @@ test("A fine pointer desktop can report touch support without being an iPad", ()
   assert.equal(isTablet({ ...pc, userAgent: "Macintosh", touches: 0 }), false);
   assert.equal(isTablet({ ...pc, coarse: true, width: 820 }), true);
   assert.equal(isTablet({ ...pc, coarse: true, width: 390 }), false);
+});
+
+test("Sustained near misses shed reflection load before pixels and avoid a premature promotion", () => {
+  const g = tabletGovernor();
+  for (const fps of [57, 56, 54]) assert.equal(g.sample(fps), false);
+  assert.equal(g.sample(57), true);
+  assert.equal(g.level, initialLevel - 1);
+  for (let i = 0; i < 14; i++) assert.equal(g.sample(59, 0.01), false);
+  for (let i = 0; i < 7; i++) assert.equal(g.sample(60, 0.03), false);
+  for (let i = 0; i < 4; i++) assert.equal(g.sample(60), false);
+  assert.equal(g.sample(60), true);
 });

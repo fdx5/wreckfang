@@ -43,15 +43,8 @@ const skies = [
 export let horizon, grove;
 export async function loadDetail(id, renderer) {
   if (active === id) return;
-  if (tablet) {
-    const range = await readRange(id).catch(() => null);
-    textures.range?.field?.dispose();
-    textures.range = range;
-    active = id;
-    return;
-  }
   const large = largeSurfaces(renderer);
-  const stream = streamSite(id, large);
+  const stream = tablet ? null : streamSite(id, large);
   const region = zones[id - 3];
   const loader = new T.TextureLoader();
   const anisotropy = Math.min(
@@ -59,7 +52,12 @@ export async function loadDetail(id, renderer) {
     renderer.capabilities.getMaxAnisotropy(),
   );
   async function read(name, sky = false) {
-    const url = path(name);
+    // Compact textures are resampled offline, avoiding an 8K image decode
+    // and a second temporary pixel buffer on mobile Safari.
+    const url =
+      tablet && !name.startsWith("fir-")
+        ? new URL(`./scenic/${name}.jpg`, import.meta.url).href
+        : path(name);
     const t = await loader
       .loadAsync(url)
       .catch(() =>
@@ -144,6 +142,13 @@ export async function loadDetail(id, renderer) {
     return buffer;
   }
   const forest = async () => {
+    if (tablet) {
+      const [bark, sprays] = await bundle([
+        read("fir-bark"),
+        read("fir-spray"),
+      ]);
+      return { bark, sprays };
+    }
     const uri = new URL("./fern.bin", import.meta.url).href;
     const [bark, sprays, fern, data] = await bundle([
       read("fir-bark"),
@@ -160,7 +165,7 @@ export async function loadDetail(id, renderer) {
     ]);
     return { bark, sprays, fern, data };
   };
-  const panorama = region?.[0] || (large ? skies[id] : null);
+  const panorama = region?.[0] || (large || tablet ? skies[id] : null);
   const shared = async (slot, key) => {
     if (textures[slot]) return;
     try {
@@ -169,22 +174,24 @@ export async function loadDetail(id, renderer) {
       console.warn("Using standard material", key, e);
     }
   };
-  const common = Promise.all([
-    shared("paving", "asphalt_02"),
-    shared("concrete", "concrete_wall_004"),
-  ]);
+  const common = tablet
+    ? null
+    : Promise.all([
+        shared("paving", "asphalt_02"),
+        shared("concrete", "concrete_wall_004"),
+      ]);
   const wear = id === 3 ? "asphalt_snow" : "worn_asphalt";
   const next = await Promise.allSettled([
     panorama ? read(panorama, true) : null,
     region ? pair(region[1]) : null,
     id === 2 || id === 4 ? forest() : null,
     pair(surfaces[id]).catch((e) => {
-      if (id === 1) throw e;
+      if (tablet || id === 1) throw e;
       return pair("rock_face_03");
     }),
-    read(wear + "-Diffuse"),
+    tablet ? null : read(wear + "-Diffuse"),
     readRange(id),
-    id !== 1 && id !== 4 ? pair("rusty_metal_sheet") : null,
+    !tablet && id !== 1 && id !== 4 ? pair("rusty_metal_sheet") : null,
   ]);
   for (const result of next)
     if (result.status === "rejected")

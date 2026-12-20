@@ -273,10 +273,18 @@ export function reflectiveFloor(scene, bay) {
  gl_FragColor=vec4(gloss*clamp(.09+grit*.9,.09,.36)+grit*vec3(.25,.31,.4),1.);
  if (bay > .5) {
    float wet=smoothstep(.06,.36,texture2D(tar,floorUV*.36).r);
-   vec3 asphalt=bay>1.5?vec3(.096,.133,.206):vec3(.36,.239,.185);
+   vec3 asphalt=vec3(.36,.239,.185);
    vec2 q=vUv.xy/vUv.w+vec2(grit-.16)*vec2(.017,.085);
    vec3 shine=mix(gloss,texture2D(tDiffuse,q).rgb,.32);
-   gl_FragColor.rgb=asphalt*(grit+.07)+shine*(bay>1.5?.36:.19)*(.47+wet);
+   if(bay>1.5){
+     // The binder darkens where water fills recesses between the stones.
+     float chips=texture2D(tar,floorUV.yx*3.1).r;
+     float film=smoothstep(.04,.63,wet+.21-.94*grit-.42*chips);
+     float grazing=1.-smoothstep(2.,10.,vUv.w);
+     float glint=smoothstep(.28,.61,chips)*smoothstep(.17,.4,grit);
+     asphalt=vec3(.104,.132,.165)*(.025+.74*grit+.62*chips)*(1.-.61*film);
+     gl_FragColor.rgb=asphalt+shine*(.14+.42*film+.39*glint)*(1.-.51*grazing);
+   }else gl_FragColor.rgb=asphalt*(grit+.07)+shine*.19*(.47+wet);
  }
  #include <colorspace_fragment>
  }`,

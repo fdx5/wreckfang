@@ -3,6 +3,50 @@ import { highlights, optics, air, sunlight, cloudMap } from "./optics.js";
 
 import * as T from "three";
 
+// Compiling doesn't issue a draw. Let the driver see each vertex layout
+// and upload its textures before the first volley or bridge enters view.
+// Render one example per material/instance layout into a tiny viewport.
+export function primeDraws(gl, world, camera, target) {
+  const saved = gl.getRenderTarget(),
+    viewport = target.viewport.clone();
+  const shadows = gl.shadowMap.autoUpdate;
+  const seen = new Set(),
+    restore = [];
+  try {
+    world.traverseVisible((mesh) => {
+      if (!mesh.isMesh || Array.isArray(mesh.material)) return;
+      const key =
+        mesh.material.id * 4 +
+        (mesh.isInstancedMesh ? 1 : 0) +
+        (mesh.instanceColor ? 2 : 0);
+      restore.push([mesh, mesh.frustumCulled, mesh.count, mesh.boundingSphere]);
+      if (seen.has(key)) {
+        mesh.visible = false;
+        return;
+      }
+      seen.add(key);
+      mesh.frustumCulled = false;
+      if (mesh.isInstancedMesh && mesh.count === 0) mesh.count = 1;
+    });
+    gl.shadowMap.autoUpdate = false;
+    target.viewport.set(0, 0, 8, 8);
+    gl.setRenderTarget(target);
+    gl.render(world, camera);
+  } finally {
+    for (const [mesh, cull, count, bounds] of restore) {
+      mesh.visible = true;
+      mesh.frustumCulled = cull;
+      if (mesh.isInstancedMesh) {
+        mesh.count = count;
+        mesh.boundingSphere = bounds;
+      }
+    }
+    gl.shadowMap.autoUpdate = shadows;
+    target.viewport.copy(viewport);
+    gl.setRenderTarget(saved);
+  }
+}
+
 // Resolve the HDR frame once, keeping depth and the road reflection mask.
 export function finishPass(gl) {
   const hdr =
@@ -85,7 +129,8 @@ export function finishPass(gl) {
    float edge=dot(hi-lo,luma)/(.045+dot(hi,luma));
    float blend=smoothstep(.34,.88,edge);
    vec2 slope=vec2(dot(c-e,luma),dot(b-a,luma));
-   vec3 detail=clamp((center-avg)*.31,-.12*(hi-lo),.12*(hi-lo));
+   // Bound sharpening by the neighbourhood to avoid light rims on dark trim.
+   vec3 detail=clamp((center-avg)*.24,min(lo-center,vec3(0.)),max(hi-center,vec3(0.)));
    if(blend<.01) return center+detail;
    vec2 along=slope*stepUV/max(.001,max(abs(slope.x),abs(slope.y)));
    vec3 aa=.5*(textureLod(screen,v+.72*along,0.).rgb+textureLod(screen,v-.72*along,0.).rgb);
@@ -125,6 +170,19 @@ export function finishPass(gl) {
    if(!lean){
      float height=textureLod(terrainHeight,(worldPos.xz-vec2(298.,-123.))*vec2(1.,-1.)/1024.+.5,3.).r*191.25-48.;
      col*=1.-vec3(.18,.15,.12)*smoothstep(1.,12.,height-worldPos.y);
+     // A single world-space density read ties sun patches on the pavement
+     // to the same cloud crossing the cars and valley sides.
+     vec2 sky=worldPos.xz+(94.-worldPos.y)*towardSun.xz/max(.14,towardSun.y);
+     float cover=textureLod(clouds,(sky+time*vec2(1.36,.56))*.0037,0.).r;
+     float falloff=1.-smoothstep(155.,320.,z);
+     float lit=1.-smoothstep(.38,.66,cover);
+     vec3 radiance=mix(vec3(.69,.79,.92),vec3(1.16,1.105,1.045),lit);
+     col*=mix(vec3(1.),radiance,coverStrength*falloff*(1.-smoothstep(.54,1.35,col.g)));
+     vec3 dir=mat3(cameraWorld)*normalize(point);
+     float forward=pow(max(dot(dir,towardSun),0.),10.);
+     float mist=hazeStrength*smoothstep(15.,126.,z)*falloff*(1.-smoothstep(.04,.36,dir.y));
+     col=mix(col,airTint*vec3(.69,.84,1.06),mist*(.55-.5*forward));
+     col+=mist*forward*vec3(1.,.68,.38)*(.51+.89*lit);
    }
  }
  // Lift the shaded side of the car without clipping the sky.
@@ -220,7 +278,11 @@ export function finishPass(gl) {
  }`,
   });
   scene.add(new T.Mesh(new T.PlaneGeometry(2, 2), mat));
-  return (
+  function resize(width, height) {
+    target.setSize(width, height);
+    mat.uniforms.stepUV.value.set(1 / width, 1 / height);
+  }
+  const render = (
     world,
     cam,
     rush,
@@ -242,10 +304,8 @@ export function finishPass(gl) {
       return;
     }
     const { width, height } = gl.domElement;
-    if (width !== target.width || height !== target.height) {
-      target.setSize(width, height);
-      mat.uniforms.stepUV.value.set(1 / width, 1 / height);
-    }
+    if (width !== target.width || height !== target.height)
+      resize(width, height);
     const pulse = mat.uniforms.concussion.value;
     pulse.z = 0;
     if (shock && shock.age < shock.life) {
@@ -323,4 +383,22 @@ export function finishPass(gl) {
     gl.setRenderTarget(null);
     gl.render(scene, camera);
   };
+  // Shader variants depend on the output colour space. Compile hidden
+  // scenery, traffic and effects against the same target as the first lap.
+  render.prepare = (world, camera) => {
+    const previousTarget = gl.getRenderTarget();
+    try {
+      if (tablet || gl.shadowMap.enabled) {
+        resize(gl.domElement.width, gl.domElement.height);
+        gl.setRenderTarget(target);
+      }
+      const ready = gl.compileAsync(world, camera);
+      return tablet && !gl.shadowMap.enabled
+        ? ready.then(() => primeDraws(gl, world, camera, target))
+        : ready;
+    } finally {
+      gl.setRenderTarget(previousTarget);
+    }
+  };
+  return render;
 }

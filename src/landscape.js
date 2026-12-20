@@ -122,9 +122,11 @@ export function foothills(track, flora) {
   });
   mat.customProgramCacheKey = () => "foothills-" + track.id;
   mat.onBeforeCompile = (s) => {
-    s.uniforms.stone = { value: (textures.vault || textures.crag).map };
+    s.uniforms.stone = {
+      value: (textures.vault || textures.rocks_ground_05).map,
+    };
     s.uniforms.reliefMap = {
-      value: (textures.vault || textures.crag).normalMap,
+      value: (textures.vault || textures.rocks_ground_05).normalMap,
     };
     // A scan atlas contains disconnected UV islands. Only seamless maps
     // belong in the world-space projections on the distant ridges.

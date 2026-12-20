@@ -46,6 +46,7 @@ export function tabletProfile(level, quality, area) {
 export function tabletGovernor() {
   let level = initialLevel;
   let slow = 0,
+    belowTarget = 0,
     fast = 0,
     recovery = 0;
   return {
@@ -53,21 +54,26 @@ export function tabletGovernor() {
       return level;
     },
     reset() {
-      slow = fast = 0;
+      slow = fast = belowTarget = 0;
     },
     // Samples are approximately one second long. A single hitch or a
     // refresh rate capped at 30 Hz must not cause a multi-step collapse.
-    sample(fps) {
-      slow = fps < 50 ? slow + 1 : 0;
-      fast = fps >= 57 ? fast + 1 : 0;
+    sample(fps, lateRatio = 0, allowPromotion = true) {
+      // On high-refresh displays a good mean can hide a run of long
+      // frames. Ignore isolated spikes and only shed load on repetition.
+      slow = fps < 50 || lateRatio >= 0.15 ? slow + 1 : 0;
+      // Sustained 50–57 FPS also needs intervention, but give short
+      // bursts another sample before changing quality.
+      belowTarget = fps < 58 || lateRatio >= 0.1 ? belowTarget + 1 : 0;
+      fast = allowPromotion && fps >= 59.5 && lateRatio < 0.02 ? fast + 1 : 0;
       if (recovery) recovery--;
-      if (slow >= 2 && level > 0) {
+      if ((slow >= 2 || belowTarget >= 4) && level > 0) {
         level--;
         recovery = 9;
       } else if (fast >= 5 && !recovery && level < levels.length - 1) {
         level++;
       } else return false;
-      slow = fast = 0;
+      slow = fast = belowTarget = 0;
       return true;
     },
   };

@@ -20,10 +20,17 @@ import {
   setSceneryDetail,
   shadowLayer,
 } from "./scenery.js";
-import { suppliesFX, crumple, straighten } from "./salvage.js";
+import {
+  suppliesFX,
+  crumple,
+  straighten,
+  prepareImpacts,
+  dentQueue,
+  impactPoint,
+} from "./salvage.js";
 import { pit, reflectiveFloor } from "./pit.js";
 import { chooseBay } from "./bays.js";
-import { terrace } from "./terrace.js";
+import { terrace, panelLayer } from "./terrace.js";
 import * as T from "three";
 import { vehicle } from "./car.js";
 import { assets, buildCircuit, preload, courseMaps } from "./land.js";
@@ -52,6 +59,33 @@ function dispose(scene) {
     m.dispose();
   }
 }
+// Build small reusable HUD sprites once. Drawing shadowed glyphs and radial
+// gradients at continuously changing sizes can stall the first combat frames.
+function driverLabel(text, color) {
+  const canvas = document.createElement("canvas");
+  canvas.width = 384;
+  canvas.height = 64;
+  const c = canvas.getContext("2d", { willReadFrequently: true });
+  c.font = 'italic bold 32px "Barlow Condensed", Arial';
+  c.textAlign = "center";
+  c.fillStyle = color;
+  c.shadowColor = "#000";
+  c.shadowBlur = 5;
+  c.shadowOffsetY = 2;
+  c.fillText(text, 192, 44, 370);
+  return canvas;
+}
+function glowSprite(color) {
+  const canvas = document.createElement("canvas");
+  canvas.width = canvas.height = 96;
+  const c = canvas.getContext("2d", { willReadFrequently: true });
+  const gradient = c.createRadialGradient(48, 48, 0, 48, 48, 48);
+  gradient.addColorStop(0, color);
+  gradient.addColorStop(1, color + "00");
+  c.fillStyle = gradient;
+  c.fillRect(0, 0, 96, 96);
+  return canvas;
+}
 export class World {
   async init() {
     this.gl = new T.WebGLRenderer({
@@ -73,8 +107,16 @@ export class World {
     this.gl.shadowMap.type = T.PCFShadowMap;
     this.post = finishPass(this.gl);
     this.cam = new T.PerspectiveCamera(56, 1, 0.15, 900);
+    this.sightRay = new T.Raycaster();
+    this.sightOffset = new V();
     this.overlay = document.querySelector("#actors");
     this.ctx = this.overlay.getContext("2d");
+    this.glows = new Map(
+      ["#ff7425", "#ff9627", "#6ec4ff"].map((color) => [
+        color,
+        glowSprite(color),
+      ]),
+    );
     this.env = environment.hdr ?? null;
     this.orbit = 2.57;
     this.lift = 0.28;
@@ -97,9 +139,9 @@ export class World {
       });
     return this.terrainLoad;
   }
-  async loadCircuit(id) {
+  async loadCircuit() {
     if (!tablet) return;
-    const [ready] = await Promise.all([this.warmCircuit(), courseMaps(id)]);
+    const [ready] = await Promise.all([this.warmCircuit(), courseMaps()]);
     if (!ready) throw Error("Course textures unavailable");
   }
   resize(budget, level = initialLevel, quality = 0) {
@@ -139,6 +181,8 @@ export class World {
     this.skylight?.dispose();
     this.skylight = null;
     this.traffic = null;
+    this.labels = null;
+    this.dents = null;
     this.courseLight?.dispose();
     this.courseLight = null;
     this.reflection?.dispose();
@@ -194,6 +238,7 @@ export class World {
     }
     this.showKit = kit;
     this.model = vehicle(kit, 0, col, assets.wearplate, equipped);
+    this.model.userData.finish.tick({ v: 0 }, 0, false, this.bay === 2);
     this.scene.add(this.model);
     this.shadow(this.model);
   }
@@ -208,6 +253,21 @@ export class World {
     });
     const probeCamera = new T.CubeCamera(0.1, 40, this.probe);
     probeCamera.position.set(0, 1, 0);
+    probeCamera.layers.enable(panelLayer);
+    // Concentrate the existing shadow budget on the stationary vehicle.
+    if (bay) {
+      const shadow = this.sun.shadow;
+      Object.assign(shadow.camera, {
+        left: -4.5,
+        right: 4.5,
+        top: 4.5,
+        bottom: -4.5,
+        near: 0.25,
+        far: 28,
+      });
+      shadow.camera.updateProjectionMatrix();
+      shadow.normalBias = 0.008;
+    }
     const capture = () => {
       const model = this.model;
       this.floor.visible = false;
@@ -217,7 +277,7 @@ export class World {
       this.floor.visible = true;
       if (model) model.visible = true;
       scene.environment = this.probe.texture;
-      scene.environmentIntensity = bay === 1 ? 1.2 : bay === 2 ? 2.3 : 1.54;
+      scene.environmentIntensity = bay === 1 ? 1.2 : bay === 2 ? 1.78 : 1.54;
     };
     if (bay)
       terrace(scene, this.sun, bay, {
@@ -234,7 +294,7 @@ export class World {
       });
     else capture();
   }
-  shadow(obj) {
+  shadow(obj, car) {
     const shadow = new T.Mesh(
       new T.PlaneGeometry(3.34, 6.2),
       new T.MeshBasicMaterial({
@@ -251,15 +311,51 @@ export class World {
       const wheel = wheels[i % (wheels.length / 2)];
       return new T.Vector2(abs(wheel.position.x), wheel.position.z);
     });
+    // Stretch just the down-sun edges of the existing contact quad.
+    // The tyre contact positions remain in chassis metres on banked roads.
+    const sunCast = new T.Vector3();
+    const project = tablet && !!car;
+    if (project) {
+      obj.userData.sunCast = sunCast;
+      shadow.geometry.computeBoundingSphere();
+      shadow.geometry.boundingSphere.radius += 4;
+    }
+    shadow.material.customProgramCacheKey = () =>
+      project ? "sun-contact" : "contact";
     shadow.material.onBeforeCompile = (shader) => {
+      let surface =
+        "#include <map_fragment>\n vec2 local=(vMapUv-.5)*vec2(3.34,-6.2);";
+      if (project) {
+        shader.uniforms.sunCast = { value: sunCast };
+        const header = "uniform vec3 sunCast; varying vec2 patchPos;\n";
+        shader.vertexShader =
+          header +
+          shader.vertexShader.replace(
+            "#include <begin_vertex>",
+            `#include <begin_vertex>
+           vec2 extent=vec2(sunCast.x,-sunCast.y);
+           transformed.xy+=extent*step(vec2(0.),extent*position.xy);
+           patchPos=transformed.xy*vec2(1.,-1.);`,
+          );
+        shader.fragmentShader = header + shader.fragmentShader;
+        surface = `vec2 footprint=patchPos/vec2(3.34,-6.2)+.5;
+           diffuseColor*=texture2D(map,clamp(footprint,0.,1.));
+           diffuseColor.a*=1.-smoothstep(.46,.50,max(abs(footprint.x-.5),abs(footprint.y-.5)));
+           vec2 local=patchPos;
+           // Soft-edged roof and bonnet project shorter than the underbody.
+           vec2 q=abs(local-sunCast.xy*.64)-vec2(.66,1.39);
+           float roof=1.-smoothstep(.08,.69,length(max(q,vec2(0.))));
+           vec2 mid=abs(local-sunCast.xy*.31)-vec2(.79,1.81);
+           float body=1.-smoothstep(.07,.46,length(max(mid,vec2(0.))));
+           diffuseColor.a=max(diffuseColor.a,sunCast.z*max(roof*.87,body));`;
+      }
       shader.uniforms.axles = { value: positions };
       shader.fragmentShader =
         "uniform vec2 axles[3];\n" +
         shader.fragmentShader.replace(
           "#include <map_fragment>",
           `
-        #include <map_fragment>
-        vec2 local=(vMapUv-.5)*vec2(3.34,-6.2);
+        ${surface}
         local.x=abs(local.x);
         float contactShade=0.;
         for(int j=0;j<3;j++){
@@ -332,6 +428,7 @@ export class World {
     this.inGarage = false;
     this.model = null;
     this.race = race;
+    this.dents = dentQueue();
     const track = race.track;
     this.sunVector = new V(...sunlight[track.id]).normalize();
     this.land = await buildCircuit(
@@ -392,6 +489,11 @@ export class World {
     this.corner = 0;
     this.cam.clearViewOffset();
     this.cam.fov = 52 + max(0, 1 - this.cam.aspect) * 18;
+    this.labels = race.cars.map((car) =>
+      car.id
+        ? [driverLabel(car.name, "#fff"), driverLabel(car.name, "#77efff")]
+        : null,
+    );
     this.bodies = race.cars.map(suspension);
     this.models = [];
     let batchStart = performance.now();
@@ -432,22 +534,28 @@ export class World {
         car.userData.occluders = materials;
         car.userData.detail = trafficBody(car);
       }
-      this.shadow(car);
+      prepareImpacts(car.userData.shell);
+      this.shadow(car, c);
       this.scene.add(car);
       this.models.push(car);
     }
     this.cam.up.set(0, 1, 0);
+    // Register all lights before selecting the reflection layer. A single
+    // missing point light would compile a second set of scenery shaders
+    // as each new structure entered the cube camera.
+    this.light = new T.PointLight(0xff6a10, 0, 18, 1.65);
+    this.scene.add(this.light);
     this.reflection = trackProbe(this.gl, this.scene, this.land, this.models);
     this.traffic = motorPool(this.scene, race, assets, this.reflection);
     this.items = suppliesFX(this.scene, race, this.models);
+    this.lastLook = null;
     this.camX = race.player.x;
     this.pull = this.pullRate = 0;
     this.lastV = 0;
     this.rush = 0;
     this.ignition = 0;
     this.effectsTime = 0;
-    this.light = new T.PointLight(0xff6a10, 0, 18, 1.65);
-    this.scene.add(this.light);
+    await this.post.prepare(this.scene, this.cam);
     this.draw(0, false);
   }
   spark(pos, v, kind, duration, size) {
@@ -560,6 +668,7 @@ export class World {
     if (name === "respawn") {
       obj.userData.lost = 0;
       obj.userData.finish.reset();
+      this.dents.reset(obj);
       straighten(obj);
       return;
     }
@@ -653,29 +762,14 @@ export class World {
         if (e.kind !== "burn") {
           const target = e.impact || pos;
           const center = g.pos(c, c.height * 0.49);
-          const inward = center.sub(target).normalize();
-          const ray = new T.Raycaster(
-            target.clone().addScaledVector(inward, -0.86),
-            inward,
-            0,
-            3.6,
-          );
-          const point =
-            ray
-              .intersectObject(obj.userData.shell, true)
-              .find(
-                (h) =>
-                  h.object.parent.visible &&
-                  h.object.visible &&
-                  h.object.geometry.attributes.skin,
-              )?.point || target;
+          const point = impactPoint(obj.userData.shell, target, center);
           obj.userData.finish.hit(
             obj.userData.shell.worldToLocal(point.clone()),
             e.kind,
             e.amount,
           );
           if (e.kind !== "flame" && e.kind !== "pulse")
-            crumple(obj, point, e.amount, e.part, e.kind);
+            crumple(obj, point, e.amount, e.part, e.kind, this.dents);
         }
         if (e.amount > 15 || e.impact) {
           this.light.position.copy(e.impact || pos);
@@ -725,31 +819,34 @@ export class World {
     target.lerp(focus.addScaledVector(frame.f, 0.45), 1 - (1 - slide) ** 4);
     return slide;
   }
-  direction(u, v, rocket = false) {
+  aimPoint(u, v) {
     const c = this.race.player;
-    const ray = new T.Raycaster();
+    const ray = this.sightRay;
     ray.setFromCamera({ x: u * 2 - 1, y: 1 - v * 2 }, this.cam);
+    // Zero the two barrels against the track, without reading any opponent coordinates.
+    const r = ray.ray,
+      track = this.race.track,
+      point = new V();
+    let s = c.s;
+    for (let d = this.follow + 3; d <= this.follow + 105; d += 1) {
+      r.at(d, point);
+      const f = track.at(s);
+      const offset = this.sightOffset.subVectors(point, f.p);
+      s += offset.dot(f.f);
+      if (offset.dot(f.u) < 0.91) return point;
+    }
+    return r.at(this.follow + 85, point);
+  }
+  direction(u, v, rocket = false, point = this.aimPoint(u, v)) {
+    const c = this.race.player;
     const muzzle =
       !rocket && c.special?.selected
         ? this.race.socket(c, 0)
         : this.race.muzzle(c, rocket ? 0 : c.barrel);
-    // Zero the two barrels against the track, without reading any opponent coordinates.
-    const r = ray.ray,
-      track = this.race.track;
-    let s = c.s;
-    for (let d = this.follow + 3; d <= this.follow + 105; d += 1) {
-      const point = r.at(d, new V());
-      const f = track.at(s);
-      const offset = point.clone().sub(f.p);
-      s += offset.dot(f.f);
-      if (offset.dot(f.u) < 0.91) return point.sub(muzzle).normalize();
-    }
-    return r
-      .at(this.follow + 85, new V())
-      .sub(muzzle)
-      .normalize();
+    return new V().subVectors(point, muzzle).normalize();
   }
   draw(dt, shake, look = false) {
+    this.dents.draw(1.45);
     const g = this.race,
       track = g.track,
       p = g.player;
@@ -776,6 +873,23 @@ export class World {
           -0.096 * Math.sin(c.impactTime * 15.708),
         );
       obj.rotateY(-bodyPose.yaw);
+      const sunCast = obj.userData.sunCast;
+      if (sunCast) {
+        const up = this.sunVector.dot(a.u);
+        const length = -Math.min(4, c.height / Math.max(0.18, up));
+        const across = length * this.sunVector.dot(a.r);
+        const forward = length * this.sunVector.dot(a.f);
+        const cs = cos(bodyPose.yaw),
+          sn = sin(bodyPose.yaw);
+        sunCast.set(
+          across * cs - forward * sn,
+          -forward * cs - across * sn,
+          this.gl.shadowMap.enabled || c.dead || a.cave
+            ? 0
+            : 0.62 * clamp(up * 6) * clamp(this.sun.intensity / 3),
+        );
+        if (!sunCast.z) sunCast.setScalar(0);
+      }
       const gap = g.gap(p, bodyPose);
       obj.visible = (!c.finish || c.runout < 9) && (!c.id || abs(gap) < 200);
       if (c.id) {
@@ -847,12 +961,19 @@ export class World {
       shell.rotation.x = body.pitch;
       shell.position.y = body.lift;
       obj.userData.accessories?.(c, dt);
-      if (c.id)
+      if (c.id) {
+        // Use the eye distance, not the gap to the player's bumper. The
+        // chase camera adds several metres at the crowded start and flips
+        // sides in rear view. Keep close passes and damaged cars detailed.
+        const eyeDistance =
+          this.follow && this.lastLook === look
+            ? obj.position.distanceTo(camera.position)
+            : obj.position.distanceTo(pos);
         obj.userData.detail(
-          obj.position.distanceTo(pos) *
-            (tablet ? (this.leanGraphics ? 4 : 2.6) : 1.18),
+          eyeDistance * (tablet ? (this.leanGraphics ? 3.8 : 2.82) : 1.32),
           !c.dead && c.parts.length === 0,
         );
+      }
       obj.userData.finish.tick(c, dt, dirt && track.id !== 3, track.id === 2);
       obj.userData.wear.value = 1 - c.hp / c.maxHP;
       if (!c.damage)
@@ -914,6 +1035,7 @@ export class World {
       if (!c.flight && obj.position.distanceToSquared(pos) < 6400)
         this.wake.tyres(c, dt);
     }
+    this.lastLook = look;
     this.traffic.draw(dt, look);
     this.items.update(dt);
     this.land.line(g);
@@ -1140,12 +1262,14 @@ export class World {
             const ahead = look ? -range : range;
             child.visible =
               ahead > -84 &&
-              ahead < (this.leanGraphics ? rangeLimit - 42 : 302);
+              ahead < (tablet ? (this.leanGraphics ? 95 : 158) : 302);
             const lod = child.userData.lod;
             if (lod) {
-              const near =
-                !tablet &&
-                Math.abs(range) < (this.gl.shadowMap.enabled ? 78 : 64);
+              const near = tablet
+                ? child.name === "evergreen" &&
+                  !this.leanGraphics &&
+                  Math.abs(range) < 50
+                : Math.abs(range) < (this.gl.shadowMap.enabled ? 78 : 64);
               // Preserve the full foliage silhouette through alpha testing.
               if (child.name === "timber")
                 setSceneryDetail(child, near, this.gl.shadowMap.enabled);
@@ -1228,12 +1352,14 @@ export class World {
       c.globalCompositeOperation = "source-over";
     } else c.clearRect(0, 0, w, h);
     const glow = (x, y, size, col, opacity) => {
-      const grad = c.createRadialGradient(x, y, 0, x, y, size);
-      grad.addColorStop(0, col);
-      grad.addColorStop(1, col + "00");
+      if (size < 0.5 || opacity < 0.002) return;
+      let sprite = this.glows.get(col);
+      if (!sprite) {
+        sprite = glowSprite(col);
+        this.glows.set(col, sprite);
+      }
       c.globalAlpha = opacity;
-      c.fillStyle = grad;
-      c.fillRect(x - size, y - size, 2 * size, 2 * size);
+      c.drawImage(sprite, x - size, y - size, 2 * size, 2 * size);
       c.globalAlpha = 1;
     };
     if (this.muzzleLight) {
@@ -1270,17 +1396,18 @@ export class World {
         car.id &&
         dist > 10 &&
         dist < 47 &&
-        g.t > 0 &&
+        g.t > -1.45 &&
         abs(car.x - p.x) < 9
       ) {
         c.save();
         const size = clamp(scale * 0.42, (10 * h) / 720, (15 * h) / 720);
-        c.font = "italic bold " + size + 'px "Barlow Condensed", Arial';
-        c.textAlign = "center";
-        c.shadowColor = "#000";
-        c.shadowBlur = 4;
-        c.fillStyle = car.ghost ? "#77efff" : "#fff";
-        c.fillText(car.name, x, y);
+        c.drawImage(
+          this.labels[car.id][car.ghost ? 1 : 0],
+          x - 6 * size,
+          y - 1.375 * size,
+          12 * size,
+          2 * size,
+        );
         c.fillStyle = "#11191ad1";
         c.fillRect(x - 1.48 * size, y + 4, 2.96 * size, 3);
         c.fillStyle = "#ff471b";

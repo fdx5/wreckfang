@@ -66,6 +66,15 @@ export function cockpit(kit, { box, beam, add, finish, shell }) {
         trim,
       );
   }
+  if (kit === 0 || kit === 7)
+    for (const side of [-1, 1]) {
+      beam(
+        [side * 0.64, base + 0.015, seat + 0.48],
+        [-side * 0.57, roof - 0.071, seat + 0.256],
+        0.024,
+        0x8c6547,
+      );
+    }
   add(
     new T.TorusGeometry(0.142, 0.019, 7, 24),
     trim,
@@ -162,7 +171,7 @@ export function coatGlass(material, kit, wear) {
  float cracks=fracture(plane-vec2(.293,glassLimits.x+.224))*smoothstep(.19,.51,wearGlass);
  cracks+=fracture(plane-vec2(-.357,glassLimits.y-.14))*smoothstep(.46,.74,wearGlass);
  outgoingLight+=vec3(.43,.55,.67)*cracks;
- diffuseColor.a*=clamp(.51+.09*side+.22*rear+.36*band+.32*seal+.71*fresnel+cracks,.49,1.);
+ diffuseColor.a*=clamp(.48+.12*side+.095*rear+.36*band+.32*seal+.71*fresnel+cracks,.49,1.);
  #include <opaque_fragment>
  `,
         );

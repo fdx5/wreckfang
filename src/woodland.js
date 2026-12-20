@@ -200,7 +200,8 @@ export function woodland(track, pack, clock) {
     const trunk = reduced(wood, wood.index.array.slice(0, 10 * 9 * 6));
     return { wood, needles, distant, trunk };
   });
-  const fern = fernGeometry(pack.data);
+  const compact = !pack.data;
+  const fern = compact ? null : fernGeometry(pack.data);
   const bark = new T.MeshLambertMaterial({
     map: pack.bark,
     vertexColors: true,
@@ -255,7 +256,7 @@ export function woodland(track, pack, clock) {
     return m;
   }
   const branches = foliage(pack.sprays, false),
-    bracken = foliage(pack.fern, true);
+    bracken = fern && foliage(pack.fern, true);
   const dummy = new T.Object3D();
   return (group, first, end) => {
     const { wood, needles, distant, trunk } =
@@ -263,6 +264,7 @@ export function woodland(track, pack, clock) {
     const trees = [],
       plants = [];
     const dense = track.id === 4;
+    const spacing = compact ? (dense ? 12 : 17) : dense ? 6 : 10;
     for (let i = first; i < end; i++) {
       if (track.at(i).cave || spans[track.id].some(([a, b]) => i >= a && i < b))
         continue;
@@ -289,7 +291,7 @@ export function woodland(track, pack, clock) {
             ),
           ]);
         }
-        if (!pits && n % (dense ? 6 : 10) === 0) {
+        if (!pits && n % spacing === 0) {
           const h = 0.76 + 0.79 * rand(n + 31);
           place(
             trees,
@@ -299,7 +301,12 @@ export function woodland(track, pack, clock) {
             h,
           );
         }
-        if (dense && n % 7 === 0 && Math.sin(i * 0.031 + side * 1.7) > -0.59) {
+        if (
+          !compact &&
+          dense &&
+          n % 7 === 0 &&
+          Math.sin(i * 0.031 + side * 1.7) > -0.59
+        ) {
           place(
             trees,
             21 + rand(n + 2) * 3,
@@ -308,7 +315,7 @@ export function woodland(track, pack, clock) {
             1.18 + rand(n + 3) * 0.72,
           );
         }
-        if (!pits && n % (dense ? 3 : 6) === 0) {
+        if (fern && !pits && n % (dense ? 3 : 6) === 0) {
           const size = 2.87 + rand(n + 9) * 4.6;
           place(plants, 10.76 + rand(n + 5) * 2.47, -0.23, size, size);
         }
@@ -318,7 +325,7 @@ export function woodland(track, pack, clock) {
       if (!list.length) return;
       const mesh = new T.InstancedMesh(geo, material, list.length);
       mesh.name = name;
-      mesh.userData.skipProbe = name === "fern";
+      mesh.userData.skipProbe = compact || name === "fern";
       if (name === "timber") mesh.userData.lod = { near: wood, far: trunk };
       if (name === "evergreen")
         mesh.userData.lod = { near: needles, far: distant };

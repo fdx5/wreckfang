@@ -1,3 +1,4 @@
+import { underframe, axleStations } from "./underframe.js";
 import contacts from "./contact-data.js";
 import { tint } from "./contact.js";
 import { coachwork, competition } from "./coachwork.js";
@@ -253,7 +254,7 @@ export function vehicle(
   if ([0, 1, 7].includes(kit)) coachwork(kit, id, tools);
   else {
     if (kit === 2) phantom(tools);
-    else special(kit, tools);
+    else special(kit, tools, !id);
     competition(kit, id, tools);
     optics(kit, tools);
   }
@@ -278,11 +279,9 @@ export function vehicle(
   // Keep the full wheel profile on the player. Match distant bead and rim
   // loops to the opponent tyre's 22 radial segments.
   const rimLoop = (radius, tube, segments) =>
-    new T.TorusGeometry(radius, tube, id ? 4 : 6, id ? 22 : segments);
+    new T.TorusGeometry(radius, tube, id ? 4 : 5, id ? 22 : segments);
   for (let x of [-0.945, 0.945])
-    for (let z of kit === 6
-      ? [-1.593, 0.56, spec.axle]
-      : [-spec.axle, spec.axle]) {
+    for (const z of axleStations(kit, spec)) {
       const s = Math.sign(x);
       const profile = [
         [0.276, -0.164],
@@ -311,16 +310,16 @@ export function vehicle(
         half,
         "tire",
       );
-      if (!id && !tire)
-        for (let i = 0; i < 4; i++)
-          cyl(0x08090b, -0.124 + i * 0.081, 0, 0, 0.44, 0.01, "x", "tire", 36);
+      // The tyre shader already cuts the longitudinal tread channels.
+      // Keep concentric rotor wear and drill marks flush with the visible
+      // disc face. No hidden side walls or back caps behind the spokes.
       cyl(0x434346, 0.181 * s, 0, 0, 0.334, 0.019);
       cyl(dark, 0.196 * s, 0, 0, 0.308, 0.018);
       cyl(0x686363, 0.199 * s, 0, 0, 0.245, 0.013);
       if (!id)
         for (const r of [0.127, 0.169, 0.202, 0.235, 0.245])
           add(
-            new T.TorusGeometry(r, 0.002, 4, 36),
+            new T.RingGeometry(r - 0.002, r + 0.002, 36),
             0x303034,
             s * 0.207,
             0,
@@ -334,16 +333,14 @@ export function vehicle(
       if (!id)
         for (let j = 0; j < 32; j++) {
           let a = (j * Math.PI) / 16;
-          cyl(
+          add(
+            new T.CircleGeometry(0.009, 6),
             dark,
-            0.206 * s,
+            0.208 * s,
             0.222 * Math.sin(a),
             0.222 * Math.cos(a),
-            0.009,
-            0.012,
-            "x",
-            "trim",
-            5,
+            0,
+            s * half,
           );
         }
       add(rimLoop(0.317, 0.014, 40), 0x858889, 0.212 * s, 0, 0, 0, half);
@@ -408,6 +405,22 @@ export function vehicle(
       }
       cyl(steel, 0.226 * s, 0, 0, 0.081, 0.048);
       cyl(accent, 0.25 * s, 0, 0, 0.052, 0.016);
+      if (!id) {
+        // Recessed hub socket, machined lip and valve, batched with the rim.
+        cyl(steel, 0.261 * s, 0, 0, 0.038, 0.012, "x", "trim", 6);
+        cyl(carbon, 0.268 * s, 0, 0, 0.024, 0.003, "x", "trim", 6);
+        add(
+          new T.RingGeometry(0.307, 0.314, 48),
+          chrome,
+          0.228 * s,
+          0,
+          0,
+          0,
+          half,
+        );
+        cyl(carbon, 0.241 * s, 0.273, 0.035, 0.009, 0.045, "x", "trim", 8);
+        cyl(chrome, 0.265 * s, 0.273, 0.035, 0.01, 0.009, "x", "trim", 8);
+      }
       for (let j = 0; j < 5; j++)
         cyl(
           chrome,
@@ -572,14 +585,17 @@ export function vehicle(
      float channels=max(line,sipes)*tread;
      float sideRing=length(tyre.yz);
      float rib=1.-smoothstep(.001,.004+fwidth(sideRing),abs(sideRing-.383));
-     diffuseColor.rgb*=(1.17+.39*tread-1.04*channels+.22*rib);
+     float mould=1.-smoothstep(.001,.003+fwidth(sideRing),abs(sideRing-.365));
+     float ridges=sin(tile*18.84956)*(1.-smoothstep(.06,.19,fwidth(tile)));
+     float shoulder=smoothstep(.365,.38,sideRing)*(1.-tread);
+     diffuseColor.rgb*=(1.19+.39*tread-1.04*channels+.3*rib-.23*mould+.24*shoulder*ridges);
     `,
         )
         .replace(
           "#include <roughnessmap_fragment>",
           `
       #include <roughnessmap_fragment>
-      roughnessFactor=clamp(.72+.17*channels-.11*rib+.06*tread,.49,.94);
+      roughnessFactor=clamp(.67+.17*channels-.11*rib+.06*tread-.08*shoulder*ridges,.49,.94);
       `,
         )
         .replace(
@@ -597,168 +613,7 @@ export function vehicle(
   if (kit === 6) sculptCab(shell);
   // Keep the load-bearing frame attached when the outer bumper and hatch tear away.
   // Merge it with the existing trim mesh so it costs no extra draw calls.
-  const truck = [1, 4, 5, 6].includes(kit);
-  const zEnd = [2.35, 2.31, 2.29, 2.11, 2.06, 2.12, 2.34, 2.17][kit];
-  const ride = truck ? 0.366 : 0.212;
-  const graphite = 0x232a30;
-  const [tipX, tipY] = spec.exhaust;
-  // The crash bar and finned cooler remain visible through a torn-off tail.
-  if ([0, 1, 2, 7].includes(kit)) {
-    const h = spec.rear[1] - 0.083;
-    box(0x17191e, 0, h, zEnd - 0.29, 1.32, 0.39, 0.173, 0.033);
-    for (let i = -4; i <= 4; i++)
-      box(
-        i % 2 ? 0x616771 : 0x454954,
-        0,
-        h + i * 0.034,
-        zEnd - 0.197,
-        1.27,
-        0.014,
-        0.018,
-      );
-    for (const s of [-1, 1]) {
-      box(steel, s * 0.567, h, zEnd - 0.185, 0.034, 0.396, 0.033);
-      beam(
-        [s * 0.71, h - 0.217, zEnd - 0.15],
-        [s * 0.27, h + 0.171, zEnd - 0.152],
-        0.025,
-        0x444b54,
-      );
-      cyl(
-        0x9f4924,
-        s * 0.693,
-        h + 0.102,
-        zEnd - 0.208,
-        0.042,
-        0.181,
-        "y",
-        "trim",
-        10,
-      );
-    }
-  }
-  for (const side of [-1, 1]) {
-    const x = (truck ? 0.514 : 0.45) * side;
-    box(graphite, x, ride, -0.04, 0.145, 0.14, 4.14);
-    beam([x, ride, 1.07], [-x, ride, 0.12], 0.039, steel);
-    beam([x, ride, spec.axle], [0.28 * side, ride + 0.15, zEnd], 0.063, steel);
-    beam(
-      [side * spec.width, spec.rim, spec.axle],
-      [x, ride, spec.axle - 0.46],
-      0.045,
-      graphite,
-    );
-    const ex = side * tipX;
-    const bore = kit === 3 ? 0.066 : truck ? 0.102 : 0.086;
-    beam(
-      [x * 0.76, ride + 0.08, 1.15],
-      [ex, tipY, zEnd - 0.18],
-      bore * 0.79,
-      0x695745,
-    );
-    cyl(steel, ex, tipY, zEnd - 0.12, bore, 0.47, "z");
-    cyl(0x3c3742, ex, tipY, zEnd + 0.076, bore * 1.101, 0.12, "z");
-    cyl(chrome, ex, tipY, zEnd + 0.129, bore * 1.12, 0.022, "z");
-    // Recessed inner sleeve with a heat-stained rolled titanium lip.
-    cyl(0x090808, ex, tipY, zEnd + 0.142, bore * 0.921, 0.009, "z");
-    if (!id) {
-      add(
-        new T.TorusGeometry(bore * 1.015, bore * 0.111, 8, 32),
-        truck ? 0x96724e : 0x607593,
-        ex,
-        tipY,
-        zEnd + 0.155,
-      );
-      add(
-        new T.TorusGeometry(bore * 0.79, bore * 0.051, 6, 32),
-        0x62503d,
-        ex,
-        tipY,
-        zEnd + 0.149,
-      );
-      for (let j = 0; j < 12; j++) {
-        const a = (j * Math.PI) / 6;
-        cyl(
-          0x292322,
-          ex + bore * 0.66 * Math.cos(a),
-          tipY + bore * 0.66 * Math.sin(a),
-          zEnd + 0.148,
-          bore * 0.047,
-          0.004,
-          "z",
-          "trim",
-          5,
-        );
-      }
-    }
-    if (truck) {
-      const sx = side * 0.68;
-      cyl(0x9b5b24, sx, 0.57, spec.axle + 0.14, 0.051, 0.51, "y");
-      for (let j = 0; j < (id ? 4 : 7); j++)
-        add(
-          new T.TorusGeometry(0.084, 0.014, 4, 10),
-          accent,
-          sx,
-          0.43 + j * (id ? 0.08 : 0.044),
-          spec.axle + 0.14,
-          half,
-        );
-      beam([sx, 0.4, spec.axle], [x, 0.72, zEnd - 0.04], 0.043, steel);
-      box(graphite, side * 0.94, 0.412, spec.axle + 0.53, 0.327, 0.51, 0.047);
-      box(0x9a4e31, side * 0.94, 0.228, spec.axle + 0.559, 0.306, 0.035, 0.013);
-    } else {
-      for (let j = 0; j < 3; j++) {
-        const dx = side * (0.18 + 0.215 * j);
-        box(
-          0x10151c,
-          dx,
-          0.185,
-          zEnd - 0.16,
-          0.024,
-          0.14,
-          0.59,
-          0,
-          "trim",
-          -0.12,
-          side * 0.082,
-        );
-        box(steel, dx, 0.199, zEnd + 0.125, 0.023, 0.106, 0.009);
-      }
-    }
-  }
-  for (const z of [-spec.axle, 0, spec.axle]) {
-    box(graphite, 0, ride + 0.044, z, 1.3, 0.12, 0.12);
-    if (z) cyl(0x38383b, 0, spec.rim, z, 0.069, 1.84, "x");
-  }
-  if (truck) {
-    cyl(0x373433, 0, 0.46, spec.axle, 0.179, 0.32, "z");
-    cyl(steel, 0, 0.46, spec.axle + 0.16, 0.137, 0.023, "z");
-    for (let i = 0; i < 8; i++)
-      cyl(
-        dark,
-        0.11 * Math.sin(i * 0.785),
-        0.46 + 0.11 * Math.cos(i * 0.785),
-        spec.axle + 0.176,
-        0.016,
-        0.029,
-        "z",
-        "trim",
-        6,
-      );
-  }
-  box(carbon, 0, ride + 0.18, zEnd - 0.09, 1.52, 0.13, 0.09);
-  for (let i = -4; i <= 4; i++)
-    cyl(
-      steel,
-      i * 0.161,
-      ride + 0.18,
-      zEnd - 0.035,
-      0.024,
-      0.022,
-      "z",
-      "trim",
-      6,
-    );
+  const nozzle = underframe(kit, id, spec, tools);
   const trim = shell.children.find((m) => m.material === mats.trim);
   if (trim) {
     const prev = trim.geometry;
@@ -913,10 +768,19 @@ export function vehicle(
     }
     current = weapon;
   }
-  root.userData = { guns, parts, wheels, shell, mats, wear: damage, equip };
+  root.userData = {
+    nozzle,
+    guns,
+    parts,
+    wheels,
+    shell,
+    mats,
+    wear: damage,
+    equip,
+  };
   lamps(root, kit, id === 0);
   if (!id && wear) livery(mats.paint, colorIndex, equipped);
-  root.userData.finish = bodyFinish(mats, wear);
+  root.userData.finish = bodyFinish(mats, wear, !id);
   tint(shell, mats, contacts[kit]?.[id ? 1 : 0]);
   equip(spec.weapon);
   if (!id || Object.keys(equipped).length)

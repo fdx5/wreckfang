@@ -256,10 +256,99 @@ export function suppliesFX(scene, g, models) {
   };
 }
 
+// Rigid car surfaces are merged in construction order. Bounds over short
+// runs keep adjacent triangles together without reordering the vertex buffers
+// (their order is also used by the baked body shading).
+const sections = new WeakMap();
+function impactSections(geometry) {
+  let list = sections.get(geometry);
+  if (list) return list;
+  const p = geometry.attributes.position;
+  list = [];
+  const size = 48 * 3,
+    v = new T.Vector3();
+  for (let start = 0; start < p.count; start += size) {
+    const end = Math.min(p.count, start + size),
+      box = new T.Box3();
+    for (let j = start; j < end; j++)
+      box.expandByPoint(v.fromBufferAttribute(p, j));
+    list.push({ box, start, end });
+  }
+  sections.set(geometry, list);
+  return list;
+}
+
+export function prepareImpacts(shell) {
+  shell.traverse((mesh) => {
+    if (mesh.isMesh && mesh.geometry.attributes.skin && !mesh.geometry.index)
+      impactSections(mesh.geometry);
+  });
+}
+
+// Find only the closest struck face. Skip tyres, decals and detached parts,
+// and avoid computing, allocating and sorting a list of UVs and normals.
+export function impactPoint(shell, target, center) {
+  const inward = center.clone().sub(target).normalize();
+  if (!inward.lengthSq()) return target;
+  const ray = new T.Ray(target.clone().addScaledVector(inward, -0.86), inward);
+  const local = new T.Ray(),
+    inverse = new T.Matrix4(),
+    point = new T.Vector3();
+  const a = new T.Vector3(),
+    b = new T.Vector3(),
+    c = new T.Vector3(),
+    best = new T.Vector3();
+  let distance = Infinity;
+  shell.traverseVisible((mesh) => {
+    if (!mesh.isMesh || !mesh.geometry.attributes.skin) return;
+    const g = mesh.geometry;
+    if (g.index) {
+      const hit = new T.Raycaster(ray.origin, inward, 0, 3.6).intersectObject(
+        mesh,
+        false,
+      )[0];
+      if (hit && hit.distance < distance) {
+        distance = hit.distance;
+        best.copy(hit.point);
+      }
+      return;
+    }
+    local.copy(ray).applyMatrix4(inverse.copy(mesh.matrixWorld).invert());
+    const p = g.attributes.position,
+      side = mesh.material.side;
+    for (const { box, start, end } of impactSections(g)) {
+      if (!local.intersectsBox(box)) continue;
+      for (let j = start; j < end; j += 3) {
+        a.fromBufferAttribute(p, j);
+        b.fromBufferAttribute(p, j + 1);
+        c.fromBufferAttribute(p, j + 2);
+        const hit =
+          side === T.BackSide
+            ? local.intersectTriangle(c, b, a, true, point)
+            : local.intersectTriangle(a, b, c, side !== T.DoubleSide, point);
+        if (!hit) continue;
+        const d = point.applyMatrix4(mesh.matrixWorld).distanceTo(ray.origin);
+        if (d <= 3.6 && d < distance) {
+          distance = d;
+          best.copy(point);
+        }
+      }
+    }
+  });
+  return distance < Infinity ? best : target;
+}
+
 // Keep original vertex buffers until the next pit reset. Local metal deforms where the impact occurred.
 // Rigid panels use a local pivot. Include the struck removable panel in
 // deformation and track its original geometry until the next respawn.
-export function crumple(obj, point, amount, part, kind = "contact") {
+export function crumple(
+  obj,
+  point,
+  amount,
+  part,
+  kind = "contact",
+  queue = null,
+) {
   const hit = obj.userData.shell.worldToLocal(point.clone());
   const dir = new T.Vector3(
     part === "right" ? -1 : part === "left" ? 1 : 0,
@@ -277,38 +366,114 @@ export function crumple(obj, point, amount, part, kind = "contact") {
     if (!mesh.isMesh || !mesh.geometry.attributes.color) continue;
     const localHit =
       mesh.parent === shell ? hit : mesh.parent.worldToLocal(point.clone());
-    const { position: p, color, normal } = mesh.geometry.attributes;
-    const saved = mesh.userData;
-    if (!saved.initial) {
-      saved.initial = p.array.slice();
-      saved.rgb = color.array.slice();
-      saved.normals = normal.array.slice();
-    }
-    const v = new T.Vector3(),
-      n = new T.Vector3(),
-      gradient = new T.Vector3();
-    for (let j = 0; j < p.count; j++) {
-      v.fromBufferAttribute(p, j);
-      const k = 1 - v.distanceTo(localHit) / radius;
-      if (k <= 0) continue;
-      const rust = Math.sin(v.x * 21 + v.z * 19 + v.y * 24);
-      const crease = 0.74 + 0.26 * Math.cos((v.x + v.y * 0.55 + v.z) * 18);
-      const strength = k * crease * (0.011 + Math.min(36, amount) * 0.0059);
-      n.fromBufferAttribute(normal, j);
-      gradient.subVectors(v, localHit).normalize();
-      n.addScaledVector(gradient, strength * n.dot(dir) * 2.68).normalize();
-      normal.setXYZ(j, n.x, n.y, n.z);
-      v.addScaledVector(dir, strength * (1 + rust * 0.42));
-      v.y += rust * strength * 0.46;
-      // Bound repeated deformation relative to the factory skin, even under a shotgun burst.
-      for (let i = 0; i < 3; i++) {
-        const home = saved.initial[j * 3 + i];
-        v.setComponent(
-          i,
-          T.MathUtils.clamp(v.getComponent(i), home - 0.234, home + 0.234),
-        );
+    const job = {
+      mesh,
+      localHit,
+      dir,
+      radius,
+      amount,
+      list: impactSections(mesh.geometry),
+      next: 0,
+    };
+    if (queue) queue.add(obj, job);
+    else deform(job, 0, job.list.length);
+  }
+  const loose = obj.userData.parts[part];
+  if (loose && loose.visible) {
+    loose.rotation.z += 0.031 * (hit.x > 0 ? 1 : -1);
+    loose.rotation.x = Math.min(0.145, loose.rotation.x + 0.031);
+  }
+}
+
+// Collision, health, panel release and shader marks are immediate. Spread
+// cosmetic vertex edits across frames during pileups or shotgun bursts.
+// Each job captures the hit in the panel's own space before the car moves.
+export function dentQueue() {
+  let pending = [];
+  return {
+    add(obj, job) {
+      // Bound cosmetic work even on devices unable to sustain the target.
+      if (pending.length < 96) pending.push({ obj, job });
+    },
+    reset(obj) {
+      pending = pending.filter((entry) => entry.obj !== obj);
+    },
+    draw(budgetMs) {
+      if (!pending.length) return;
+      const deadline = performance.now() + budgetMs;
+      do {
+        const { job } = pending[0];
+        const end = Math.min(job.list.length, job.next + 8);
+        deform(job, job.next, end);
+        job.next = end;
+        if (end === job.list.length) pending.shift();
+      } while (pending.length && performance.now() < deadline);
+    },
+  };
+}
+
+function deform({ mesh, localHit, dir, radius, amount, list }, from, to) {
+  const { position: p, color, normal } = mesh.geometry.attributes;
+  const saved = mesh.userData;
+  const v = new T.Vector3(),
+    n = new T.Vector3();
+  const force = 0.011 + Math.min(36, amount) * 0.0059;
+  const positions = p.array;
+  let first = p.count,
+    last = -1;
+  for (let index = from; index < to; index++) {
+    const { box, start, end } = list[index];
+    if (box.distanceToPoint(localHit) >= radius) continue;
+    for (let j = start; j < end; j++) {
+      const offset = j * 3;
+      const x = positions[offset],
+        y = positions[offset + 1],
+        z = positions[offset + 2];
+      const dx = x - localHit.x,
+        dy = y - localHit.y,
+        dz = z - localHit.z;
+      const d2 = dx * dx + dy * dy + dz * dz;
+      if (d2 >= radius * radius) continue;
+      const distance = Math.sqrt(d2);
+      const k = 1 - distance / radius;
+      if (!saved.initial) {
+        saved.initial = p.array.slice();
+        saved.rgb = color.array.slice();
+        saved.normals = normal.array.slice();
       }
+
+      first = Math.min(first, j);
+      last = j;
+      const rust = Math.sin(x * 21 + z * 19 + y * 24);
+      const crease = 0.74 + 0.26 * Math.cos((x + y * 0.55 + z) * 18);
+      const strength = k * crease * force;
+      n.fromBufferAttribute(normal, j);
+      const slope = (strength * n.dot(dir) * 2.68) / (distance || 1);
+      n.set(n.x + dx * slope, n.y + dy * slope, n.z + dz * slope).normalize();
+      normal.setXYZ(j, n.x, n.y, n.z);
+      const push = strength * (1 + rust * 0.42);
+      const home = saved.initial;
+      // Bound cumulative displacement relative to the factory skin.
+      v.set(
+        T.MathUtils.clamp(
+          x + dir.x * push,
+          home[offset] - 0.234,
+          home[offset] + 0.234,
+        ),
+        T.MathUtils.clamp(
+          y + dir.y * push + rust * strength * 0.46,
+          home[offset + 1] - 0.234,
+          home[offset + 1] + 0.234,
+        ),
+        T.MathUtils.clamp(
+          z + dir.z * push,
+          home[offset + 2] - 0.234,
+          home[offset + 2] + 0.234,
+        ),
+      );
       p.setXYZ(j, v.x, v.y, v.z);
+      // Retain both damaged and factory positions for repair and repeat hits.
+      box.expandByPoint(v);
       const mult = 1 - 0.79 * k;
       color.setXYZ(
         j,
@@ -317,20 +482,30 @@ export function crumple(obj, point, amount, part, kind = "contact") {
         color.getZ(j) * mult,
       );
     }
-    p.needsUpdate = normal.needsUpdate = true;
-    color.needsUpdate = true;
   }
-  const loose = obj.userData.parts[part];
-  if (loose && loose.visible) {
-    loose.rotation.z += 0.031 * (hit.x > 0 ? 1 : -1);
-    loose.rotation.x = Math.min(0.145, loose.rotation.x + 0.031);
+  if (last < 0) return;
+  for (const attr of [p, normal, color]) {
+    if (attr.updateRanges.length < 8)
+      attr.addUpdateRange(3 * first, 3 * (last - first + 1));
+    else {
+      attr.clearUpdateRanges();
+      attr.addUpdateRange(0, attr.array.length);
+    }
+    attr.needsUpdate = true;
   }
 }
+
 export function straighten(obj) {
   obj.userData.shell.traverse((mesh) => {
     const { initial, rgb } = mesh.userData;
     if (!initial) return;
     const { position, color, normal } = mesh.geometry.attributes;
+    // A repair must replace the full buffers even if another impact
+    // arrives before the car next becomes visible.
+    for (const attr of [position, color, normal]) {
+      attr.clearUpdateRanges();
+      attr.addUpdateRange(0, attr.array.length);
+    }
     normal.array.set(mesh.userData.normals);
     normal.needsUpdate = true;
     position.array.set(initial);

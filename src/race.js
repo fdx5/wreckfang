@@ -619,6 +619,9 @@ export class Race {
     this.contacts = new Map();
     this.passedLap = new Uint8Array(this.cars.length);
     this.tow = null;
+    this.chain = 0;
+    this.chainUntil = 0;
+    this.bestChain = 0;
     this.pads = Array.from({ length: 8 }, (_, i) =>
       [-1, 1].map((side, j) => ({
         s: Math.round(course.length * (0.067 + i * 0.12)),
@@ -718,6 +721,7 @@ export class Race {
       ...turn,
       distance,
       speed,
+      brakeDist: c.v > speed + 2 ? brakeDist : 0,
       brake: distance > -5 && c.v > speed + 2 && distance < brakeDist,
     };
   }
@@ -1859,6 +1863,25 @@ export class Race {
       this.step(1 / 60);
     return this.results.length === this.cars.length || this.t >= this.timeout;
   }
+  // Settle after collision resolution so simultaneous contact cannot
+  // earn a streak. A pass and an apex on one tick count separately.
+  cleanSequence(earned, hitWall) {
+    const p = this.player;
+    if (p.dead || p.off || p.ghost || this.touched || hitWall || p.finish) {
+      this.chain = this.chainUntil = 0;
+      return;
+    }
+    if (this.t >= this.chainUntil) this.chain = 0;
+    if (!earned) return;
+    this.chain += earned;
+    this.chainUntil = this.t + 8;
+    this.bestChain = max(this.bestChain, this.chain);
+    if (this.chain > 1) {
+      const bonus = 8 * min(earned, this.chain - 1);
+      p.boost = min(100, p.boost + bonus);
+      this.message("CLEAN ×" + this.chain + "　+" + bonus + " NITRO", 1.35);
+    }
+  }
   step(dt, input = {}) {
     const last = this.t;
     this.t += dt;
@@ -1867,12 +1890,16 @@ export class Race {
     if (this.t < 0) return;
     this.toast = max(0, this.toast - dt);
     this.touched = false;
+    const p = this.player,
+      skills = p.clean + p.passes,
+      walls = p.wallHits;
     for (const c of this.cars) this.advance(c, dt, input);
     stepTraffic(this, dt);
     for (let i = 0; i < 8; i++)
       for (let j = i + 1; j < 8; j++) this.bump(this.cars[i], this.cars[j]);
     this.projectiles(dt);
     this.pursuit(dt);
+    this.cleanSequence(p.clean + p.passes - skills, p.wallHits !== walls);
     this.results.sort((a, b) => a.finish - b.finish);
   }
 }

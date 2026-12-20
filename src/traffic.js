@@ -144,8 +144,10 @@ export function trafficBody(car) {
       }
       g.setAttribute(key, new T.BufferAttribute(data, width));
     }
-    if (material !== mats.light)
-      compactPanels(g, material === mats.trim ? 0.054 : 0.037);
+    compactPanels(
+      g,
+      material === mats.trim ? 0.057 : material === mats.light ? 0.021 : 0.043,
+    );
     if (!g.attributes.skin.count) continue;
     g.setAttribute("position", g.attributes.skin);
     const mesh = new T.Mesh(g, material);

@@ -1,3 +1,4 @@
+import { hasRail } from "./barrier.js";
 import { tablet } from "./device.js";
 import { roadworks, millStation } from "./sites.js";
 import { groundCover } from "./grass.js";
@@ -49,17 +50,8 @@ async function loadMaps(keys) {
     }),
   );
 }
-export function courseMaps(id) {
-  return loadMaps(
-    id === 4
-      ? ["flora"]
-      : [
-          "flora",
-          ["panorama", "refinery", "storm", "horizons", "horizons", "horizons"][
-            id
-          ],
-        ],
-  );
+export function courseMaps() {
+  return loadMaps(["flora"]);
 }
 export async function preload() {
   await loadMaps(
@@ -139,7 +131,7 @@ function skyBox(map, haze, id, sun) {
    float sunAz=atan(axis.x,-axis.z);
    float az=(atan(d.x,-d.z)-sunAz)*.15915494+(band==2.?.554:band==1.?.641:.606);
    float el=asin(clamp(d.y,-1.,1.));
-   float skyY=1.-(.488-.31831*el+(band==1.?-.024:0.))*4096./float(textureSize(sky,0).y);
+   float skyY=1.-(.488-.31831*el+(band==1.?-.024:0.))*(.5*float(textureSize(sky,0).x))/float(textureSize(sky,0).y);
    vec3 radiance=textureLod(sky,vec2(az,skyY),0.).rgb;
    float directional=pow(max(0.,dot(d,axis)),7.);
    vec3 skyTint=band==2.?vec3(.46,.59,.74):band==1.?vec3(.86,.68,.69):vec3(1.12,.92,.85);
@@ -201,14 +193,19 @@ function skyBox(map, haze, id, sun) {
   return sphere;
 }
 export async function buildCircuit(scene, track, sun, maxTextureSize) {
-  const id = track.id,
-    map =
-      horizon ||
-      (id < 3
-        ? assets[["panorama", "refinery", "storm"][id]]
-        : id === 4
-          ? assets.tar
-          : assets.horizons);
+  const id = track.id;
+  // Do not fetch two panoramas for a single race. The atlas is needed
+  // only if the course-specific photo failed or is unavailable.
+  const fallback = [
+    "panorama",
+    "refinery",
+    "storm",
+    "horizons",
+    "tar",
+    "horizons",
+  ][id];
+  if (!horizon && !assets[fallback]) await loadMaps([fallback]);
+  const map = horizon || assets[fallback];
   map.wrapS = T.RepeatWrapping;
   map.needsUpdate = true;
   scene.fog = new T.FogExp2(
@@ -225,13 +222,21 @@ export async function buildCircuit(scene, track, sun, maxTextureSize) {
   scene.add(hills);
   const stacks = [];
   const clock = region(scene, track, sun, horizon);
-  if (!tablet) districts(scene, track, clock, stacks, assets.tar);
+  districts(scene, track, clock, stacks, assets.tar, tablet);
   const trees = canopy(track, clock);
   const grass = groundCover(track, clock, tablet);
   const stand = woodland(track, grove, clock);
   const batch = terrainBatch(track);
   const sites = tablet ? null : roadworks(track);
-  const road = roadSurface(track, assets.tar, clock, maxTextureSize);
+  // Only the current circuit needs a mask. Keep it linear and one byte per texel.
+  const mask = await new T.TextureLoader()
+    .loadAsync(new URL(`./sun-${id}.png`, import.meta.url).href)
+    .catch(() => null);
+  if (mask) {
+    mask.format = T.RedFormat;
+    mask.flipY = false;
+  }
+  const road = roadSurface(track, assets.tar, clock, maxTextureSize, mask);
   const earth = cutting(id, false);
   const fronds = id === 5 ? palmLeaves(clock) : null;
   const vault = id === 4 ? caveStone() : null;
@@ -258,12 +263,15 @@ export async function buildCircuit(scene, track, sun, maxTextureSize) {
           "#include <color_fragment>",
           `
         #include <color_fragment>
-        vec2 form=wall.xz+wall.y*vec2(.64,.41);
+        vec3 across=abs(inverseTransformDirection(normalize(vNormal),viewMatrix));
+        vec2 form=across.y>.72?wall.xz:vec2(across.x>across.z?wall.z:wall.x,wall.y)*2.31;
         float grit=texture2D(grunge,form*.46).r;
         float runoff=texture2D(grunge,wall.xz*.142+wall.y*.008).r;
         float chip=smoothstep(.24,.39,grit+runoff*.26);
         diffuseColor.rgb*=clamp(.45+runoff*1.75+grit*1.81,.46,1.19);
         diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.13,.101,.076),chip*.48);
+        float wash=smoothstep(.124,.39,runoff+.22*grit);
+        diffuseColor.rgb*=1.-wash*vec3(.18,.229,.27)*(1.-across.y);
         `,
         );
     };
@@ -660,16 +668,44 @@ export async function buildCircuit(scene, track, sun, maxTextureSize) {
     scene.add(pole, rotor, hub);
   }
   const mark = new T.MeshBasicMaterial({
-    color: 0xffc05c,
     side: T.DoubleSide,
     transparent: true,
-    opacity: 0.65,
+    opacity: 0.77,
     depthWrite: false,
   });
+  mark.forceSinglePass = true;
+  // All chevrons share one draw and one braking point. Metres are
+  // relative to the apex, including when a bend crosses the lap seam.
+  const approach = new T.Vector3();
+  mark.onBeforeCompile = (shader) => {
+    shader.uniforms.approach = { value: approach };
+    shader.vertexShader =
+      "attribute float toApex; varying float metres;\n" +
+      shader.vertexShader.replace(
+        "#include <begin_vertex>",
+        "#include <begin_vertex>\nmetres=toApex;",
+      );
+    shader.fragmentShader =
+      "uniform vec3 approach; varying float metres;\n" +
+      shader.fragmentShader.replace(
+        "#include <color_fragment>",
+        `
+        float ahead=approach.x-metres;
+        float warning=smoothstep(approach.y+14.,approach.y+23.,metres);
+        float brake=1.-smoothstep(approach.y-3.,approach.y+3.,metres);
+        vec3 green=vec3(.063,.89,.61);
+        vec3 heat=mix(vec3(1.,.47,.024),vec3(1.,.042,.008),brake);
+        float zone=smoothstep(-5.,1.,metres)*approach.z;
+        diffuseColor.rgb=mix(green,heat,zone*(1.-warning));
+        diffuseColor.a*=smoothstep(-2.,6.,ahead)*(1.-smoothstep(78.,132.,ahead));
+      `,
+      );
+  };
   const marks = [];
   for (const turn of track.turns) {
-    const vertices = [];
-    for (let j = -60; j <= 26; j += 5) {
+    const vertices = [],
+      distances = [];
+    for (let j = -90; j <= 26; j += 5) {
       const s = turn.s + j,
         x = turn.dir * (5.85 * Math.exp(-((j / 27) ** 2)) - 2.45);
       for (const side of [-1, 1]) {
@@ -681,6 +717,7 @@ export async function buildCircuit(scene, track, sun, maxTextureSize) {
           [-0.56, 0.92],
           [0.44, 0],
         ]) {
+          distances.push(-j);
           vertices.push(
             ...track.point(s + offset, x + side * width, 0.086).toArray(),
           );
@@ -689,6 +726,7 @@ export async function buildCircuit(scene, track, sun, maxTextureSize) {
     }
     const geo = new T.BufferGeometry();
     geo.setAttribute("position", new T.Float32BufferAttribute(vertices, 3));
+    geo.setAttribute("toApex", new T.Float32BufferAttribute(distances, 1));
     const mesh = new T.Mesh(geo, mark);
     scene.add(mesh);
     marks.push({ turn, mesh });
@@ -704,9 +742,12 @@ export async function buildCircuit(scene, track, sun, maxTextureSize) {
     for (const { turn, mesh } of marks)
       mesh.visible =
         !!a && turn.s === a.s && a.distance < 139 && a.distance > -18;
-    mark.color.set(
-      a?.brake ? 0xff3414 : race.player.v > a?.speed + 2 ? 0xffb42c : 0x52ecbf,
-    );
+    if (a)
+      approach.set(
+        a.distance,
+        a.brakeDist,
+        T.MathUtils.smoothstep(race.player.v - a.speed, 2, 5),
+      );
   }
 
   // Wider ribbons enclose the banked course. Chunk culling keeps distant cliffs off the GPU.
@@ -1233,48 +1274,72 @@ export async function buildCircuit(scene, track, sun, maxTextureSize) {
             );
         }
         const wallColor = i % 16 < 8 ? (dirt ? 0xe79321 : 0x952b1b) : 0xbab5ab;
-        const rail =
-          (id === 5 && i > 86 && i < track.length - 85) ||
-          (!onSpan &&
-            (dirt ||
-              (i > 145 &&
-                i < track.length - 150 &&
-                Math.sin(i * 0.019) > 0.075)));
+        const rail = hasRail(track, i);
         if (tablet) {
-          // Keep the kerbs, reflectors, course arrows, pits and stunt geometry.
-          // A single folded profile replaces the small fasteners and wire fence.
-          const bottom = rail ? 0.29 : -0.13,
-            top = rail ? 0.74 : 0.91;
-          const color = rail ? 0x888b89 : wallColor;
-          quad(
-            plain,
-            p(i, x, bottom),
-            p(i + 1, x, bottom),
-            p(i + 1, x, top),
-            p(i, x, top),
-            undefined,
-            color,
-          );
-          quad(
-            plain,
-            p(i, x, top),
-            p(i + 1, x, top),
-            p(i + 1, x + side * 0.31, top),
-            p(i, x + side * 0.31, top),
-            undefined,
-            0xb8b7ab,
-          );
-          if (i % 5 === 0) {
-            if (rail)
-              slab(i, x + side * 0.13, -0.18, 0.13, 0.99, 0.12, 0x45484c);
+          // Give each fold a separate normal within the shared scenery batch.
+          const section = rail
+            ? [
+                [0.29, 0.085],
+                [0.34, 0, 0x45403e],
+                [0.44, 0.083, 0x94958d],
+                [0.51, 0.012, 0x575453],
+                [0.58, 0.092, 0xc4bca9],
+                [0.686, -0.01, 0x656464],
+                [0.72, 0.115, 0xd2ccc2],
+              ]
+            : [
+                [-0.12, 0],
+                [0.103, 0, 0x373431],
+                [0.303, 0.128, 0x817b73],
+                [0.854, 0.186, wallColor],
+                [0.903, 0.226, 0xd2cbbf],
+                [0.903, 0.433, 0x878278],
+              ];
+          const vertex = (t, j) =>
+            p(i + t, x + side * section[j][1], section[j][0]);
+          const edge = !rail && i % 4 === 0 ? 0.038 : 0;
+          for (let j = 1; j < section.length; j++) {
+            quad(
+              plain,
+              vertex(edge, j - 1),
+              vertex(1, j - 1),
+              vertex(1, j),
+              vertex(edge, j),
+              undefined,
+              section[j][2],
+            );
+            if (edge)
+              quad(
+                plain,
+                vertex(0, j - 1),
+                vertex(edge, j - 1),
+                vertex(edge, j),
+                vertex(0, j),
+                undefined,
+                0x332e2c,
+              );
+          }
+          if (rail && i % 3 === 0)
+            slab(i, x + side * 0.163, -0.18, 0.139, 0.998, 0.124, 0x474a4b);
+          if (i % (rail ? 6 : 4) === 0) {
+            const offset = rail ? -0.022 : 0.118;
             slab(
-              i,
-              x - 0.04 * side,
-              0.53,
-              0.09,
-              0.136,
-              0.144,
-              side < 0 ? 0xff5533 : 0xffe29a,
+              i + 0.23,
+              x + side * offset,
+              0.503,
+              0.079,
+              0.192,
+              0.152,
+              0x242326,
+            );
+            quad(
+              plain,
+              p(i + 0.174, x + side * (offset - 0.041), 0.545),
+              p(i + 0.286, x + side * (offset - 0.041), 0.545),
+              p(i + 0.286, x + side * (offset - 0.041), 0.664),
+              p(i + 0.174, x + side * (offset - 0.041), 0.664),
+              undefined,
+              side < 0 ? 0xff6036 : 0xffebac,
             );
           }
         } else if (rail) {

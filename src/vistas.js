@@ -4,7 +4,7 @@ const { sin, cos, PI } = Math;
 const seed = (i) => Math.abs(sin(i * 7.233 + 4.274) * 7832.575) % 1;
 // Fill the industrial valley with a skyline that has real depth. Each type
 // shares a mesh, regardless of the number of districts visible from the road.
-export function districts(scene, track, clock, stacks, noise) {
+export function districts(scene, track, clock, stacks, noise, compact = false) {
   const coast = track.id === 5;
   if (!coast && track.id !== 1) return;
   const rows = [[], [], [], []];
@@ -106,10 +106,10 @@ export function districts(scene, track, clock, stacks, noise) {
     }
     for (const side of [-1, 1]) {
       for (const u of [-1, 1]) part(u, -25, 0.26, 54, 0.26, ochre, 0, side);
-      for (let i = 0; i < 13; i++) {
-        const floor = -52 + 4 * i;
-        tie(-1, floor, 1, floor + 4, 0.16, ochre, side);
-        tie(1, floor, -1, floor + 4, 0.16, ochre, side);
+      const step = compact ? 8 : 4;
+      for (let floor = compact ? -48 : -52; floor < 0; floor += step) {
+        tie(-1, floor, 1, floor + step, 0.16, ochre, side);
+        tie(1, floor, -1, floor + step, 0.16, ochre, side);
         part(0, floor, 2.12, 0.18, 0.18, metal, 0, side);
       }
       part(12, 0, 54, 0.21, 0.21, ochre, 0, side);
@@ -128,7 +128,8 @@ export function districts(scene, track, clock, stacks, noise) {
     part(22, -11.33, 1.04, 1.12, 0.81, ochre);
     for (const u of [-15, 39]) part(u, 2.06, 0.5, 0.54, 0.56, 0xff340d);
   }
-  for (let i = 0; i < track.length; i += coast ? 47 : 24) {
+  const spacing = (coast ? 47 : 24) * (compact ? 2 : 1);
+  for (let i = 0; i < track.length; i += spacing) {
     for (const side of [-1, 1]) {
       if (track.at(i).deck) continue;
       const k = i + side * 322;
@@ -158,7 +159,7 @@ export function districts(scene, track, clock, stacks, noise) {
         // An archipelago of sea stacks with alternating lookout towers.
         if (seed(k + 4) < 0.46) continue;
         const h = 6 + seed(k + 20) * 21;
-        for (let j = 0; j < 7; j++) {
+        for (let j = 0; j < (compact ? 3 : 7); j++) {
           const top = h * (1 - j * 0.112),
             r = 10 + seed(k + j) * 11;
           prop(
@@ -250,25 +251,29 @@ export function districts(scene, track, clock, stacks, noise) {
         a,
       );
       deck(x, h - 4, z, 21, 0.56, 18, metal, a);
-      // Roof-edge service decks, rails, parapets and drain pipes.
-      for (const side of [-1, 1]) {
-        const dx = side * 8.79 * sin(a),
-          dz = side * 8.79 * cos(a);
-        for (const y of [h - 3.61, h - 2.99, h - 2.48])
-          deck(x + dx, y, z + dz, 21, 0.094, 0.1, steel, a);
-        for (let k = -5; k <= 5; k++) {
-          const u = x + dx + 2 * k * cos(a),
-            v = z + dz - 2 * k * sin(a);
-          deck(u, h - 3.05, v, 0.082, 1.32, 0.089, metal, a);
-          if (k % 4 === 0) tank(u, h - 17, v, 0.22, 27, steel);
+      // At tablet draw distances a service rail is subpixel. Keep the
+      // roof ledge and stack silhouettes without submitting every fitting.
+      if (!compact)
+        for (const side of [-1, 1]) {
+          const dx = side * 8.79 * sin(a),
+            dz = side * 8.79 * cos(a);
+          for (const y of [h - 3.61, h - 2.99, h - 2.48])
+            deck(x + dx, y, z + dz, 21, 0.094, 0.1, steel, a);
+          for (let k = -5; k <= 5; k++) {
+            const u = x + dx + 2 * k * cos(a),
+              v = z + dz - 2 * k * sin(a);
+            deck(u, h - 3.05, v, 0.082, 1.32, 0.089, metal, a);
+            if (k % 4 === 0) tank(u, h - 17, v, 0.22, 27, steel);
+          }
         }
-      }
       for (let j = -1; j <= 1; j++) {
         const px = x + cos(a) * j * 6,
           pz = z - sin(a) * j * 6,
           top = h + seed(k + j * 9) * 23;
         tank(px, (h + top) * 0.5 - 2, pz, 2.5, top - h + 4, j ? steel : patina);
-        for (const d of [0, 2.8, 5.6]) tank(px, top - d, pz, 3.26, 0.45, metal);
+        if (!compact)
+          for (const d of [0, 2.8, 5.6])
+            tank(px, top - d, pz, 3.26, 0.45, metal);
         if (!j) {
           tank(px, top - 1.45, pz, 2.56, 1.96, 0xca4c28);
           tank(px, top + 0.37, pz, 0.68, 0.49, 0xff3811);
@@ -276,6 +281,7 @@ export function districts(scene, track, clock, stacks, noise) {
             stacks.push(new T.Vector3(px, top + 0.75, pz));
         }
       }
+      if (compact) continue;
       for (const side of [-1, 1]) {
         const dx = side * 11.2 * sin(a),
           dz = side * 11.2 * cos(a);
@@ -297,7 +303,7 @@ export function districts(scene, track, clock, stacks, noise) {
   if (!coast) deck(298, -27, -120, 1970, 2, 1970, 0x6b4b36);
   const shapes = [
     new T.BoxGeometry(),
-    new T.CylinderGeometry(0.5, 0.5, 1, 9),
+    new T.CylinderGeometry(0.5, 0.5, 1, compact ? 6 : 9),
     new T.CylinderGeometry(0.23, 0.5, 1, 8),
   ];
   rows.forEach((list, j) => {
@@ -335,6 +341,7 @@ export function districts(scene, track, clock, stacks, noise) {
       mesh.setMatrixAt(i, matrix);
       mesh.setColorAt(i, color);
     });
+    mesh.userData.skipProbe = compact;
     scene.add(mesh);
   });
 }

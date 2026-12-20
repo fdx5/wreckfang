@@ -3,9 +3,29 @@ import { tablet } from "./device.js";
 import { wheelTraces } from "./traces.js";
 import { stoneMaterial, textures } from "./scenery.js";
 
+// Eight strips of road share a single filtered shadow texture. Use gradients
+// before folding the coordinates so a tile boundary never selects a coarse mip.
+const shadowCode = `
+ uniform sampler2D sunMask;
+ vec3 sunTransmission(vec2 metres){
+   vec2 size=vec2(textureSize(sunMask,0));
+   float row=metres.y*8./lapMetres;
+   vec2 p=vec2(metres.x*9.,row*(size.y-16.))/size;
+   vec2 coord=(vec2((floor(row)+.5)*192.+metres.x*9.,8.+fract(row)*(size.y-16.)))/size;
+   float blocker=textureGrad(sunMask,coord,dFdx(p),dFdy(p)).r;
+   float edge=smoothstep(7.32,9.35,abs(metres.x));
+   return (1.-edge*edge*.29)*(1.-blocker*vec3(.49,.404,.318));
+ }
+`;
+function roadShade(mat, mask) {
+  if (mask) mat.defines.ROAD_MASK = 1;
+  if (mask) mat.addEventListener("dispose", () => mask.dispose());
+  return mat;
+}
+
 // Keep the normal-mapped road in the main pass. The tablet uses a single
 // specular lobe and metre-space light footprints instead of ray marching.
-function tabletRoad(track, macro, traces) {
+function tabletRoad(track, macro, traces, mask) {
   const mat = new T.MeshPhongMaterial({
     map: textures.race.map,
     normalMap: textures.race.normalMap,
@@ -14,6 +34,7 @@ function tabletRoad(track, macro, traces) {
     shininess: 28,
   });
   const lamps = Array.from({ length: 4 }, () => new T.Vector4());
+  const exhaust = new Float32Array(lamps.length);
   mat.addEventListener("dispose", () => traces.map.dispose());
   mat.userData.lightRoad = (race) => {
     traces.update(race);
@@ -26,6 +47,7 @@ function tabletRoad(track, macro, traces) {
         Math.abs(race.gap(race.player, c)) > 62
       )
         continue;
+      exhaust[i] = c.thrust;
       lamps[i++].set(c.x, c.s, Math.sin(c.yaw), c.braking ? 1 : 0.32);
       if (i === lamps.length) break;
     }
@@ -33,9 +55,11 @@ function tabletRoad(track, macro, traces) {
   };
   mat.defines = { ...mat.defines, TRACK_ID: track.id };
   mat.onBeforeCompile = (shader) => {
+    if (mask) shader.uniforms.sunMask = { value: mask };
     Object.assign(shader.uniforms, {
       climate: { value: [0.015, 0.24, 0.91, 0.18, 0.43, 0.095][track.id] },
       tailLamps: { value: lamps },
+      exhaustPower: { value: exhaust },
       macro: { value: macro },
       traceMap: { value: traces.map },
       earth: { value: textures.rally.map },
@@ -59,7 +83,9 @@ function tabletRoad(track, macro, traces) {
  varying vec4 pavingData;
  uniform sampler2D macro,traceMap,earth;
  uniform float lapMetres,climate;
+ ${mask ? shadowCode : ""}
  uniform vec4 tailLamps[4];
+ uniform float exhaustPower[4];
  ` +
       shader.fragmentShader
         .replace(
@@ -84,11 +110,17 @@ function tabletRoad(track, macro, traces) {
  float shoulder=smoothstep(6.4,9.34,abs(x)+grain*1.8);
  float wet=climate*clamp(.16+.93*smoothstep(.065,.24,drainage+.21*grain)-.12*rubber,0.,1.);
  float seam=abs(mod(s+.07*sin(x*2.)+grain*.41,17.)-8.5);
- float seal=1.-smoothstep(.019,.057+fwidth(s),seam);
+ float closeDetail=1.-smoothstep(.042,.22,fwidth(s));
+ float seal=(1.-smoothstep(.019,.057+fwidth(s),seam))*closeDetail;
  asphalt=mix(asphalt,chips,.34)*(2.38+4.5*grain-.55*rubber-.86*seal);
  asphalt*=1.-.31*wet+.82*shoulder;
  asphalt=mix(asphalt,earthColor,.23*shoulder);
- stripe*=clamp(.45+grain*3.4-.27*rubber,.2,1.);
+ // Worn road paint and scattered aggregate. The chip pattern fades
+ // before it becomes smaller than a pixel at grazing angles.
+ float aggregateEdge=closeDetail*smoothstep(.095,.28,grain+.4*chips.g);
+ stripe*=clamp(.64+grain*2.9-.28*rubber-.45*aggregateEdge,.2,1.);
+ median*=1.-.41*aggregateEdge;
+ asphalt*=1.-.36*shoulder*aggregateEdge;
  vec3 soil=earthColor*vec3(1.56,1.12,.83);
  #if TRACK_ID == 3
  soil=vec3(.46,.57,.71)*(.62+grain+earthColor.g);
@@ -100,8 +132,12 @@ function tabletRoad(track, macro, traces) {
  #endif
  asphalt=mix(asphalt,vec3(.49,.47,.405),stripe*(.46+grain));
  asphalt=mix(asphalt,vec3(.76,.422,.068),median*(.55+grain));
- vec3 marks=texture2D(traceMap,vec2(.5+lane/24.,s/lapMetres)).rgb;
- float wear=mix(marks.b*.53,marks.r*.43-marks.g*.26,dirt);
+ vec4 marks=texture2D(traceMap,vec2(.5+lane/24.,s/lapMetres));
+ float lug=abs(fract(5.95*s+1.14*abs(marks.a-.5)+.13*grain)-.5);
+ float tread=(1.-smoothstep(.09,.25,lug))*closeDetail;
+ float wear=mix(marks.b*.53,marks.r*(.34+.4*tread)-marks.g*.26,dirt);
+ wear*=1.-smoothstep(24.,65.,vViewPosition.z);
+ wet*=1.-.43*marks.b;
  diffuseColor.rgb*=mix(asphalt,soil*(.89+grain-.21*rubber),dirt)*(1.-wear);
  diffuseColor.rgb*=1.-.48*smoothstep(8.3,9.47,abs(x));
  `,
@@ -120,6 +156,7 @@ function tabletRoad(track, macro, traces) {
  outgoingLight+=vec3(.28,.41,.58)*(.128+.28*wet)*fresnel*(1.-.83*dirt);
  float aggregate=clamp(.72+2.9*grain,.68,1.48);
  outgoingLight*=mix(aggregate,1.,smoothstep(17.,56.,vViewPosition.z));
+ ${mask ? "outgoingLight*=sunTransmission(road);" : ""}
  if(vViewPosition.z<60.){
    for(int j=0;j<4;j++){
      vec4 lamp=tailLamps[j];
@@ -129,8 +166,13 @@ function tabletRoad(track, macro, traces) {
      float dx=abs(abs(lane-lamp.x+lamp.z*2.2)-.73);
      float along=abs(gap-2.32);
      float tail=exp(-along*2.-4.1*dx);
-     float glint=wet*exp(-.51*along-7.4*dx)*(.45+grain*3.);
+     float glint=wet*exp(-.46*along-7.4*dx)*(.45+grain*3.);
      outgoingLight+=vec3(1.,.035,.012)*lamp.w*(.27*tail+glint);
+     if(exhaustPower[j]>.06){
+       float jet=abs(gap-2.85);
+       float lightPool=exp(-1.87*jet-5.1*dx*dx);
+       outgoingLight+=vec3(.015,.29,1.04)*exhaustPower[j]*(.54*lightPool+1.52*glint);
+     }
    }
  }
  #include <opaque_fragment>
@@ -143,9 +185,9 @@ function tabletRoad(track, macro, traces) {
 
 // Coordinates are metres from the centreline and metres around the lap.
 // Use one continuous mesh so normals and masks interpolate across surface changes.
-export function roadSurface(track, macro, clock, maxTextureSize) {
+export function roadSurface(track, macro, clock, maxTextureSize, mask) {
   const traces = wheelTraces(track, maxTextureSize);
-  if (tablet) return tabletRoad(track, macro, traces);
+  if (tablet) return roadShade(tabletRoad(track, macro, traces, mask), mask);
   const mat = stoneMaterial("race", 0xffffff, 0.82, 1);
   if (textures.paving) Object.assign(mat, textures.paving);
   mat.aoMap = null;
@@ -193,6 +235,7 @@ export function roadSurface(track, macro, clock, maxTextureSize) {
     HAS_PAVING: textures.paving ? 1 : 0,
   };
   mat.onBeforeCompile = (shader) => {
+    if (mask) shader.uniforms.sunMask = { value: mask };
     const maps = {
       traceMap: traces.map,
       macro,
@@ -231,6 +274,7 @@ export function roadSurface(track, macro, clock, maxTextureSize) {
       `
  const float zone=float(TRACK_ID),freshPaving=float(HAS_PAVING);
  uniform float climate,sunTime,lapMetres;
+ ${mask ? shadowCode : ""}
  uniform vec4 tailLamps[8];
  uniform float jetPower[8];
  uniform vec4 civilLights[4];
@@ -521,6 +565,7 @@ export function roadSurface(track, macro, clock, maxTextureSize) {
  outgoingLight*=mix(day,vec3(.43,.55,.64),cover*(1.-vSurface.w));
  float grazing=pow(1.-clamp(dot(normal,normalize(vViewPosition)),0.,1.),4.);
  outgoingLight+=mix(vec3(.39,.58,.78),vec3(.077,.141,.109),cover)*grazing*puddle*.21*(1.-vSurface.w);
+ ${mask ? "outgoingLight*=sunTransmission(road);" : ""}
  if(zone==4.){
    float lamp=exp(-abs(abs(x)-8.87)*.71-abs(mod(s+4.5,9.)-4.5)*.98);
    outgoingLight+=vSurface.w*vec3(1.,.41,.105)*lamp*(.41+2.3*puddle);
@@ -567,7 +612,7 @@ export function roadSurface(track, macro, clock, maxTextureSize) {
  `,
         );
   };
-  return mat;
+  return roadShade(mat, mask);
 }
 export function roadMesh(track, mat, first, end) {
   const g = new T.BufferGeometry(),

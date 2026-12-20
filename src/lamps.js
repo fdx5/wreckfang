@@ -31,15 +31,7 @@ export function lamps(root, kit, player) {
         anchors.push(a * side, b, z);
         corners.push(u, v);
       }
-      index.push(
-        start,
-        start + 1,
-        start + 2,
-        start,
-        start + 2,
-        start + 3,
-        start,
-      );
+      index.push(start, start + 1, start + 2, start, start + 2, start + 3);
     }
   }
   geometry.setAttribute("position", new T.Float32BufferAttribute(anchors, 3));
@@ -75,9 +67,11 @@ export function lamps(root, kit, player) {
  void main(){
   float d=length(coords*vec2(1.62,1.));
   float lens=exp(-7.*d)+.128*exp(-3.9*d);
-  float streak=exp(-abs(coords.y)*92.)*pow(max(0.,1.-abs(coords.x)),3.);
+  // Integrate the horizontal streak over the pixel footprint at distance.
+  float band=max(.012,fwidth(coords.y)*.53);
+  float streak=exp(-abs(coords.y)/band)*(.012/band)*pow(max(0.,1.-abs(coords.x)),3.);
   vec3 color=mix(beam*1.85,vec3(1.,.027,.003)*(.43+braking*2.8),back);
-  gl_FragColor=vec4(color,angle*on*(lens+.26*streak));
+  gl_FragColor=vec4(color,angle*on*(.68*lens+.19*streak));
   #include <colorspace_fragment>
  }`,
     }),
@@ -88,8 +82,17 @@ export function lamps(root, kit, player) {
   // keep the same output when the driver brakes.
   mats.light.onBeforeCompile = (shader) => {
     shader.uniforms.braking = braking;
+    shader.vertexShader =
+      "varying float incidence;\n" +
+      shader.vertexShader.replace(
+        "#include <project_vertex>",
+        `
+      #include <project_vertex>
+      incidence=abs(dot(normalize(normalMatrix*normal), normalize(-mvPosition.xyz)));
+    `,
+      );
     shader.fragmentShader =
-      "uniform float braking;\n" +
+      "varying float incidence; uniform float braking;\n" +
       shader.fragmentShader.replace(
         "#include <color_fragment>",
         `
@@ -112,6 +115,10 @@ export function lamps(root, kit, player) {
        diffuseColor.gb+=vec2(.11,.019)*braking+vColor.r*vec2(.047,.019)*detail*smoothstep(.43,1.,lens);
     }else {
        float prism=panel.y*91.;
+       float aperture=smoothstep(.2,.93,incidence);
+       float optic=panel.x*62.+panel.y*12.;
+       float facets=sin(optic*6.28318)*(1.-smoothstep(.26,.61,fwidth(optic)));
+       diffuseColor.rgb*=(.38+.72*aperture+.19*facets)*vec3(.95,.98,1.06);
        diffuseColor.rgb*=2.21+.64*sin(prism*6.28318)*(1.-smoothstep(.28,.55,fwidth(prism)));
     }
     `,

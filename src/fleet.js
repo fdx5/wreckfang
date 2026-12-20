@@ -19,6 +19,7 @@ export function special(
     decal,
     face,
   },
+  detailed = false,
 ) {
   const black = 0x10141b,
     steel = 0x656970,
@@ -27,7 +28,7 @@ export function special(
   const paint = (x, y, z, w, h, d, r = 0.035, rx = 0) =>
     box(body, x, y, z, w, h, d, r, "paint", rx);
   const sides = [-1, 1],
-    { axle, rim, width, front, rear, exhaust } = builds[kit];
+    { axle, rim, width, front, rear } = builds[kit];
   const open = kit === 3 || kit === 4 || kit === 5;
   const heavy = kit === 6;
   const frame = (x, y, z, w, h, d) => box(black, x, y, z, w, h, d, 0.023);
@@ -251,6 +252,67 @@ export function special(
       1.645,
       -0.889,
     );
+    if (detailed) {
+      // Build the wheel in its own plane, then tilt the whole assembly
+      // onto the recovery frame. All faces share the chassis trim batch.
+      const mount = (g, col) => add(g, col, 0, 1.034, 1.645, -0.889);
+      mount(
+        new T.TorusGeometry(0.218, 0.033, 6, 36).translate(0, 0, 0.087),
+        steel,
+      );
+      mount(
+        new T.CylinderGeometry(0.212, 0.212, 0.168, 28).rotateX(Math.PI / 2),
+        black,
+      );
+      mount(
+        new T.CylinderGeometry(0.071, 0.071, 0.102, 8)
+          .rotateX(Math.PI / 2)
+          .translate(0, 0, 0.126),
+        silver,
+      );
+      for (let i = 0; i < 32; i++) {
+        const a = (i * Math.PI) / 16;
+        for (const sign of sides)
+          mount(
+            new T.BoxGeometry(0.056, 0.084, 0.147)
+              .rotateX(sign * 0.25)
+              .translate(sign * 0.068, 0.464, sign * 0.058)
+              .rotateZ(a),
+            0x191b1e,
+          );
+        if (i % 4 === 0)
+          mount(
+            new T.BoxGeometry(0.048, 0.149, 0.035)
+              .translate(0, 0.133, 0.096)
+              .rotateZ(a),
+            steel,
+          );
+        if (i % 2 === 0)
+          mount(
+            new T.CircleGeometry(0.009, 6)
+              .translate(0, 0.217, 0.121)
+              .rotateZ(a),
+            silver,
+          );
+      }
+      for (const s of sides) {
+        for (const k of sides)
+          beam(
+            [s * 0.335 + k * 0.073, 0.725, 0.035],
+            [s * 0.335 + k * 0.097, 1.2, 0.068],
+            0.026,
+            0xbd4120,
+          );
+        beam(
+          [s * 0.584, 1.32, -0.59],
+          [s * 0.841, 1.289, -0.655],
+          0.019,
+          steel,
+        );
+        box(black, s * 0.831, 1.293, -0.662, 0.197, 0.119, 0.085, 0.026);
+        box(silver, s * 0.831, 1.293, -0.613, 0.165, 0.088, 0.01);
+      }
+    }
     for (const s of sides)
       beam([s * 0.31, 0.781, 2.1], [-s * 0.366, 1.379, 1.042], 0.036, accent);
   } else if (kit === 5) {
@@ -434,8 +496,6 @@ export function special(
   for (const s of sides) {
     lamp(front[0] * s, front[1], -2.254, open ? 0.087 : 0.129, 0xfff4cc);
     lamp(rear[0] * s, rear[1], 2.227, heavy ? 0.119 : 0.085, 0xff2010);
-    cyl(steel, s * exhaust[0], exhaust[1], 2.217, 0.113, 0.342, "z");
-    cyl(black, s * exhaust[0], exhaust[1], 2.394, 0.093, 0.022, "z");
   }
   finish(shell);
   const y = [0, 0, 0, 0.427, 0.651, 0.734, 1.293, 0.695][kit];
@@ -464,6 +524,49 @@ export function special(
   }
   if (kit === 5) {
     box(silver, 0, 1.169, -1.124, 0.692, 0.332, 0.868, 0.079);
+    if (detailed) {
+      for (let j = -1; j <= 1; j++) {
+        add(
+          new T.TorusGeometry(0.09, 0.011, 6, 22),
+          silver,
+          j * 0.213,
+          1.185,
+          -1.636,
+        );
+        cyl(0x9b6a36, j * 0.213, 1.185, -1.637, 0.069, 0.006, "z", "trim", 18);
+        box(steel, j * 0.213, 1.185, -1.644, 0.165, 0.014, 0.009);
+      }
+      for (let j = -3; j <= 3; j++)
+        box(
+          j === 0 ? accent : black,
+          j * 0.055,
+          1.337,
+          -1.122,
+          0.025,
+          0.009,
+          0.696,
+        );
+      for (const s of sides) {
+        beam(
+          [s * 0.238, 1.351, -1.478],
+          [s * 0.238, 1.351, -0.778],
+          0.016,
+          steel,
+        );
+        for (let j = 0; j < 4; j++)
+          cyl(
+            silver,
+            s * 0.238,
+            1.361,
+            -1.45 + 0.211 * j,
+            0.021,
+            0.02,
+            "y",
+            "trim",
+            6,
+          );
+      }
+    }
     for (let j = -1; j <= 1; j++)
       cyl(black, j * 0.213, 1.185, -1.575, 0.097, 0.119, "z");
   } else if (kit === 3)
@@ -481,6 +584,31 @@ export function special(
       heavy ? 0.319 : 0.183,
       0.213,
     );
+    if (detailed && open) {
+      // Tow hardware belongs to the detachable bumper.
+      for (const s of sides) {
+        for (let j = 0; j < 3; j++) {
+          const x = s * (0.575 + 0.154 * j);
+          cyl(steel, x, level, sign * 2.354, 0.046, 0.018, "z", "trim", 12);
+          cyl(0x06080c, x, level, sign * 2.365, 0.036, 0.009, "z", "trim", 12);
+        }
+        if (kit !== 3)
+          beam(
+            [s * 0.395, level, sign * 2.25],
+            [s * 0.558, level + 0.36, sign * 2.058],
+            0.03,
+            steel,
+          );
+      }
+      if (kit !== 3)
+        add(
+          new T.TorusGeometry(0.047, 0.014, 6, 16),
+          accent,
+          -0.461,
+          level,
+          sign * 2.372,
+        );
+    }
     if (kit === 3) paint(0, level - 0.094, sign * 2.224, 2.077, 0.073, 0.438);
     if (heavy)
       for (let j = -4; j <= 4; j++)
@@ -524,6 +652,25 @@ export function special(
         "paint",
         -0.23,
       );
+    if (detailed) {
+      for (const s of sides) {
+        for (let j = 0; j < 4; j++)
+          box(
+            black,
+            s * 0.973,
+            1.013 + j * 0.049,
+            2.088,
+            0.009,
+            0.023,
+            0.279,
+            0,
+            "trim",
+            -0.23,
+          );
+        box(silver, s * 0.944, 1.238, 2.067, 0.056, 0.015, 0.451);
+      }
+      box(black, 0, 1.275, 2.286, 1.89, 0.037, 0.026);
+    }
     part("wing", 0, height, 2.05);
   } else if (kit === 4) {
     frame(0, 1.68, -0.335, 1.197, 0.153, 0.162);
@@ -534,6 +681,22 @@ export function special(
     frame(0, 1.991, 1.06, 1.293, 0.126, 1.937);
     for (let j = 0; j < 6; j++)
       box(steel, 0, 2.071, 0.193 + 0.331 * j, 1.296, 0.049, 0.058);
+    if (detailed) {
+      for (const s of sides) {
+        for (const z of [0.193, 0.855, 1.517, 1.848]) {
+          beam([s * 0.626, 2.064, z], [s * 0.626, 2.193, z], 0.019, steel);
+          cyl(silver, s * 0.543, 2.103, z, 0.019, 0.023, "y", "trim", 6);
+        }
+        beam(
+          [s * 0.626, 2.193, 0.193],
+          [s * 0.626, 2.193, 1.848],
+          0.02,
+          silver,
+        );
+      }
+      for (let j = -4; j <= 4; j++)
+        box(0x42454b, j * 0.103, 2.066, 1.019, 0.04, 0.012, 1.786);
+    }
     part("wing", 0, 1.99, 1.06);
   } else {
     frame(0, 1.059, 1.769, 1.335, 0.132, 0.304);

@@ -6,6 +6,71 @@ import { tuftGeometry, groundCover } from "../src/grass.js";
 import { textures } from "../src/scenery.js";
 import { roadSurface } from "../src/road.js";
 import { bakeSkylight } from "../src/skylight.js";
+import { finishPass, primeDraws } from "../src/finish.js";
+import { lamps } from "../src/lamps.js";
+
+test("Grid compilation restores the target and initializes the first frame's pixel size", async () => {
+  const initial = new T.WebGLRenderTarget();
+  let current = initial,
+    compiled,
+    step;
+  const gl = {
+    extensions: { has: () => false },
+    shadowMap: { enabled: true },
+    domElement: { width: 1600, height: 900 },
+    getRenderTarget: () => current,
+    setRenderTarget: (t) => (current = t),
+    compileAsync: async () => {
+      compiled = current;
+    },
+    render(scene) {
+      if (!current) step = scene.children[0].material.uniforms.stepUV.value;
+    },
+  };
+  const finish = finishPass(gl),
+    scene = new T.Scene(),
+    cam = new T.PerspectiveCamera();
+  scene.fog = new T.FogExp2();
+  await finish.prepare(scene, cam);
+  assert.notEqual(compiled, initial);
+  assert.equal(current, initial);
+  const draw = () =>
+    finish(
+      scene,
+      cam,
+      0,
+      0,
+      true,
+      new T.Vector3(0, 1, 0),
+      2,
+      null,
+      1 / 60,
+      new T.DirectionalLight(),
+      0,
+    );
+  draw();
+  assert.deepEqual(step.toArray(), [1 / 1600, 1 / 900]);
+  gl.domElement.width = 1200;
+  draw();
+  assert.deepEqual(step.toArray(), [1 / 1200, 1 / 900]);
+  gl.compileAsync = () => {
+    throw Error("compile error");
+  };
+  assert.throws(() => finish.prepare(scene, cam), /compile error/);
+  assert.equal(current, null);
+});
+
+test("Each lamp halo consists of two triangles anchored on a single lamp", () => {
+  const obj = new T.Group();
+  obj.userData = {
+    shell: new T.Group(),
+    mats: { light: new T.MeshBasicMaterial() },
+  };
+  lamps(obj, 0, false);
+  const geo = obj.userData.shell.children[0].geometry;
+  assert.equal(geo.index.count, 24);
+  geo.index.array.forEach((i, k) => assert.equal(i >> 2, Math.floor(k / 6)));
+});
 
 test("static light capture restores the circuit and renderer on success and failure", () => {
   const scene = new T.Scene();
@@ -132,4 +197,76 @@ test("road light coordinates wrap before the grid, brighten on braking and shut 
   p.dead = 1;
   road.userData.lightRoad(race);
   assert.equal(lamp.w, 0);
+});
+
+test("Sun masking uses the same shader pass and releases its texture with the track", () => {
+  for (const key of ["race", "gravel", "muddy_tracks", "rally"])
+    textures[key] = {};
+  const mask = new T.Texture();
+  let released = 0;
+  mask.addEventListener("dispose", () => released++);
+  const course = new Circuit(0);
+  for (const source of [null, mask]) {
+    const road = roadSurface(
+      course,
+      new T.Texture(),
+      { value: 0 },
+      4096,
+      source,
+    );
+    const shader = {
+      vertexShader: T.ShaderLib.standard.vertexShader,
+      fragmentShader: T.ShaderLib.standard.fragmentShader,
+      uniforms: {},
+    };
+    road.onBeforeCompile(shader);
+    assert.equal(shader.uniforms.sunMask?.value, source ?? undefined);
+    assert.equal(
+      shader.fragmentShader.includes("textureGrad(sunMask"),
+      !!source,
+    );
+    if (source)
+      assert.ok(
+        shader.fragmentShader.indexOf("sunTransmission(road)") <
+          shader.fragmentShader.indexOf("float halo="),
+      );
+    road.dispose();
+  }
+  assert.equal(released, 1);
+});
+
+test("Priming a volley restores empty effect pools and the viewport on a failed draw", () => {
+  const first = new T.WebGLRenderTarget(27, 54),
+    target = new T.WebGLRenderTarget(987, 701);
+  const world = new T.Scene(),
+    g = new T.BoxGeometry(),
+    m = new T.MeshBasicMaterial();
+  const a = new T.Mesh(g, m),
+    b = new T.Mesh(g, m),
+    pool = new T.InstancedMesh(g, m, 16);
+  pool.count = 0;
+  world.add(a, b, pool);
+  let current = first;
+  const gl = {
+    getRenderTarget: () => current,
+    setRenderTarget: (t) => (current = t),
+    shadowMap: { autoUpdate: true },
+    render() {
+      assert.equal(current, target);
+      assert.equal(target.viewport.w, 8);
+      assert.equal(b.visible, false);
+      assert.equal(pool.count, 1);
+      throw Error("test failure");
+    },
+  };
+  assert.throws(
+    () => primeDraws(gl, world, new T.PerspectiveCamera(), target),
+    /test failure/,
+  );
+  assert.equal(current, first);
+  assert.equal(gl.shadowMap.autoUpdate, true);
+  assert.equal(b.visible, true);
+  assert.equal(pool.count, 0);
+  assert.equal(a.frustumCulled, true);
+  assert.deepEqual(target.viewport.toArray(), [0, 0, 987, 701]);
 });
