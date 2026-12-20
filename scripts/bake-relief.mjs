@@ -180,8 +180,13 @@ async function bake(id) {
       positions.writeInt16LE(Math.round(16 * y), 2 * (j * columns + i));
     }
   }
-  // Cast a ray along the same sun as the race. Combine broader depressions
-  // and narrow gullies at three scales to soften the unlit side of the valley.
+  // Trace the open sky around each sample offline, including ridges that
+  // shelter a valley on the side facing away from the sun. Store the
+  // visibility with the key light in the original two-channel atlas.
+  const bearings = Array.from({ length: 12 }, (_, i) => {
+    const a = (i * PI) / 6;
+    return [cos(a), sin(a)];
+  });
   const field = new Uint8Array(1024 * 1024 * 2);
   for (let y = 0; y < 1024; y++)
     for (let x = 0; x < 1024; x++) {
@@ -190,27 +195,29 @@ async function bake(id) {
       const dx = (sample(x + 1, y) - sample(x - 1, y)) / (2 * pitch);
       const dy = (sample(x, y + 1) - sample(x, y - 1)) / (2 * pitch);
       let shadow = 0,
-        pocket = 0;
-      for (let d = 2; d < 136; d = d * 1.25 + 1) {
+        blocked = 0;
+      for (let d = 1.5; d < 192; d = d * 1.14 + 0.5) {
         const delta = (sample(x + ax * d, y + ay * d) - h) / (d * pitch);
-        shadow = Math.max(shadow, ease((delta * rise - sy + 0.055) / 0.17));
+        shadow = Math.max(shadow, ease((delta * rise - sy + 0.038) / 0.087));
+        if (shadow === 1) break;
       }
-      for (const r of [3, 11, 38]) {
-        pocket +=
-          (sample(x + r, y) +
-            sample(x - r, y) +
-            sample(x, y + r) +
-            sample(x, y - r) -
-            4 * h) /
-          (r * pitch);
+      for (const [u, v] of bearings) {
+        let horizon = 0;
+        for (const r of [1.5, 3, 6, 12, 24, 48, 96]) {
+          const slope =
+            ((sample(x + u * r, y + v * r) - h) * rise) / (pitch * r);
+          horizon = Math.max(horizon, slope);
+        }
+        blocked += horizon / Math.hypot(1, horizon);
       }
       // Match the displayed vertical exaggeration and horizontal extent.
       const normalY = 1 / Math.hypot(dx * rise, dy * rise, 1);
       const sun = clamp((sy - (ax * dx + ay * dy) * rise) * normalY);
-      const ambient = clamp(0.355 - 0.092 * pocket);
+      const sky = 1 - blocked / bearings.length;
+      const ambient = 0.066 + 0.24 * sky * sky;
       const k = (x + y * 1024) * 2;
       field[k] = Math.round(
-        255 * clamp(ambient * 0.62 + sun * (0.83 - 0.72 * shadow)),
+        255 * clamp(ambient + sun * (0.79 - 0.766 * shadow)),
       );
       field[k + 1] = Math.round(255 * clamp(1.43 * (1 - normalY)));
     }

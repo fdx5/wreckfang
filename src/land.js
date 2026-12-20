@@ -204,7 +204,7 @@ function skyBox(map, haze, id, sun) {
   sphere.renderOrder = 10;
   return sphere;
 }
-export async function buildCircuit(scene, track, sun, maxTextureSize) {
+export async function buildCircuit(scene, track, sun, maxTextureSize, clouds) {
   const id = track.id;
   // Do not fetch two panoramas for a single race. The atlas is needed
   // only if the course-specific photo failed or is unavailable.
@@ -228,12 +228,12 @@ export async function buildCircuit(scene, track, sun, maxTextureSize) {
   );
   const sky = skyBox(map, scene.fog.color, id, sun);
   scene.add(sky);
-  if (textures.range) mountainRange(scene, id, sun);
+  const stacks = [];
+  const clock = region(scene, track, sun, horizon);
+  if (textures.range) mountainRange(scene, id, sun, clock, clouds);
   else ridges(scene, id, sun);
   const hills = foothills(track, assets.flora);
   scene.add(hills);
-  const stacks = [];
-  const clock = region(scene, track, sun, horizon);
   districts(scene, track, clock, stacks, assets.tar, tablet);
   const trees = canopy(track, clock);
   const grass = groundCover(track, clock, tablet);
@@ -2670,7 +2670,7 @@ export async function buildCircuit(scene, track, sun, maxTextureSize) {
     for (let s = first; s < end; s += 42) {
       const before = group.children.length;
       const to = Math.min(s + 42, end);
-      stand?.(group, s, to);
+      stand?.(group, s, to, shoulders);
       grass?.(group, s, to);
       for (let i = before; i < group.children.length; i++)
         group.children[i].userData.center = (s + to) * 0.5 - first;

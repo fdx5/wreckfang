@@ -273,7 +273,7 @@ export function woodland(track, pack, clock) {
   const branches = foliage(pack.sprays, false),
     bracken = fern && foliage(pack.fern, true);
   const dummy = new T.Object3D();
-  return (group, first, end) => {
+  return (group, first, end, shoulders) => {
     const { wood, needles, distant, trunk } =
       variants[Math.floor(rand(first + track.id) * variants.length)];
     const trees = [],
@@ -287,9 +287,16 @@ export function woodland(track, pack, clock) {
       for (const side of [-1, 1]) {
         const n = side * 373 + i + track.id * 997;
         function place(batch, x, base, width, height) {
-          dummy.position.copy(
-            track.roadside(i + rand(n + 12) * 0.77, side * x, base),
-          );
+          // Use the two built bank rows at either end of the metre.
+          // The road datum can be several metres below a wooded cutting.
+          const t = rand(n + 12) * 0.77;
+          if (shoulders) {
+            const { ground } = shoulders[side > 0 ? 1 : 0];
+            base =
+              T.MathUtils.lerp(ground(i, x), ground(i + 1, x), t) -
+              (batch === plants ? 0.09 : 0.47);
+          }
+          dummy.position.copy(track.roadside(i + t, side * x, base));
           dummy.rotation.set(
             (rand(n + 7) - 0.5) * 0.085,
             rand(n + 34) * 6.28,

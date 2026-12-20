@@ -62,6 +62,64 @@ test("Batch culling preserves transforms, colours and a rear-view reversal witho
   check([-45, -320], [0.5, 1]);
 });
 
+test("Mirror and shadow draws retain off-screen trees without submitting them in the driving view", () => {
+  const scene = new T.Scene();
+  const sun = new T.DirectionalLight();
+  sun.position.set(0, 45, 0);
+  sun.shadow.camera.up.set(0, 0, -1);
+  Object.assign(sun.shadow.camera, {
+    left: -12,
+    right: 12,
+    top: 12,
+    bottom: -12,
+    far: 100,
+  });
+  sun.shadow.camera.updateProjectionMatrix();
+  const camera = new T.PerspectiveCamera(60, 1, 0.1, 100);
+  const rear = camera.clone();
+  rear.rotateY(Math.PI);
+  rear.updateMatrixWorld();
+  const tree = new T.InstancedMesh(
+    new T.BoxGeometry(),
+    new T.MeshBasicMaterial(),
+    4,
+  );
+  tree.name = "evergreen";
+  tree.layers.enable(2);
+  tree.castShadow = true;
+  for (const [i, x, z] of [
+    [0, 0, 40],
+    [1, 8, 0],
+    [2, 0, -9],
+    [3, 50, 0],
+  ]) {
+    tree.setMatrixAt(i, new T.Matrix4().makeTranslation(x, 0, z));
+    tree.setColorAt(i, new T.Color(i / 4, 0, 0));
+  }
+  scene.add(tree);
+  const update = landscapeVisibility(scene, sun);
+  const restore = update(camera, true, rear);
+  assert.equal(tree.count, 3);
+  assert.equal(tree.instanceMatrix.array[46], 40);
+  restore();
+  assert.equal(tree.count, 1);
+  assert.equal(tree.instanceColor.array[0], 0.5);
+  tree.onBeforeShadow();
+  assert.equal(tree.count, 2);
+  assert.equal(tree.instanceMatrix.array[28], 8);
+  tree.onAfterShadow();
+  assert.equal(tree.count, 1);
+  const version = tree.instanceMatrix.version;
+  update(camera, true, false);
+  assert.equal(tree.instanceMatrix.version, version);
+  tree.castShadow = false;
+  tree.userData.caster = { visible: true };
+  update(camera, true, false);
+  assert.equal(tree.userData.caster.count, 2);
+  update(camera, false, false);
+  assert.equal(tree.userData.caster.count, 1);
+});
+
 test("Skyline culling ignores far depth, keeps all reflection faces, and covers every triangle", () => {
   const camera = new T.PerspectiveCamera(56, 1.45, 0.15, 900);
   const frustum = facing(camera, new T.Vector3(0, 0, -1));

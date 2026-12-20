@@ -158,20 +158,20 @@ export function coatGlass(material, kit, wear) {
  float rear=smoothstep(.46,.95,pane.z);
  float edge=1.-smoothstep(.013,.063,min(height,1.-height));
  float band=smoothstep(.792,.892,height);
- float fresnel=pow(1.-abs(dot(normalize(vViewPosition),normal)),3.);
+ float fresnel=pow(1.-clamp(abs(dot(normalize(vViewPosition),normal)),0.,1.),3.);
  vec3 tint=mix(vec3(.009,.016,.024),vec3(.047,.092,.126),height);
  // Laminated edges have a denser ceramic border and a stippled transition.
  vec2 dots=vec2(pane.x*96.+pane.z*51.,pane.y*107.);
  float frit=(1.-smoothstep(.21,.38,length(fract(dots)-.5)))*(1.-smoothstep(.3,.95,length(fwidth(dots))));
  float seal=clamp(edge+frit*(1.-smoothstep(.035,.118,min(height,1.-height))),0.,1.);
- outgoingLight=outgoingLight*.54+tint*(.39+.48*side);
+ outgoingLight=outgoingLight*.46+tint*(.27+.41*side);
  outgoingLight=mix(outgoingLight,vec3(.008,.011,.016),seal*.83);
  outgoingLight*=1.-.51*band-.18*edge;
  float thread=abs(fract(pane.y*21.+.18*pane.x*pane.x)-.5);
  float filterWidth=max(.01,fwidth(pane.y)*10.5);
  float lines=(1.-smoothstep(.0,.033+filterWidth,thread))*rear*(1.-side)*(.038/(.038+filterWidth));
  outgoingLight+=vec3(.115,.057,.024)*lines;
- diffuseColor.a*=clamp(.48+.12*side+.095*rear+.36*band+.32*seal+.71*fresnel,.49,1.);
+ diffuseColor.a*=clamp(.57+.14*side+.11*rear+.33*band+.39*seal+.65*fresnel,.57,1.);
  #include <opaque_fragment>
  `,
         );

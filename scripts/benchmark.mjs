@@ -50,12 +50,10 @@ try {
     let body = (await response.text())
       .replace(/view\s*=\s*new World\(/, "view=window.world=new World(")
       .replace(/game\s*=\s*new Race\(/, "game=window.race=new Race(");
-    if (launch) {
-      body = body.replace(
-        /(new Race\([\s\S]*?event,\s*)Math\.random/,
-        "$1window.gridRandom",
-      );
-    }
+    body = body.replace(
+      /(new Race\([\s\S]*?event,\s*)Math\.random/,
+      "$1window.gridRandom",
+    );
     await route.fulfill({ response, body });
   });
   await page.goto(server.resolvedUrls.local[0]);
@@ -68,21 +66,20 @@ try {
   }
   for (const id of (process.argv[3] || "0,4,2,5,3,1").split(",").map(Number)) {
     await click("select");
-    if (launch)
-      await page.evaluate(() => {
-        let seed = 173;
-        window.gridRandom = () =>
-          (seed = (Math.imul(1664525, seed) + 1013904223) >>> 0) / 4294967296;
-      });
+    // Also reproduce the traffic layout during the fixed-camera replay.
+    await page.evaluate(() => {
+      let seed = 173;
+      window.gridRandom = () =>
+        (seed = (Math.imul(1664525, seed) + 1013904223) >>> 0) / 4294967296;
+    });
     await click("track" + id);
     await page.waitForSelector(".play #hud");
     if (launch && !tablet) await page.keyboard.down("ArrowUp");
     const report = await page.evaluate(
       async ({ id, launch, pulse }) => {
         const { gl } = world;
+        if (race.random !== window.gridRandom) throw Error("Unseeded race");
         if (!launch) race.step = () => {};
-        else if (race.random !== window.gridRandom)
-          throw Error("Unseeded race");
         const start = [140, 1220, 115, 430, 205, 880][id];
         gl.info.autoReset = false;
         const stats = [];

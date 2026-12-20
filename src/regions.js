@@ -48,12 +48,14 @@ export function region(scene, track, sun, horizon) {
         float swell=sin(.186*q.x+.072*q.y-t*1.29+1.2*sin(q.y*.12+t*.43));
         float wave=sin(.59*q.x+.37*q.y+t*1.73+1.46*swell+4.*n.x);
         float chop=cos(.39*q.x-1.25*q.y-t*2.04+3.7*n.y+wave);
-        vec3 normal=normalize(vec3(n.x*.24+.058*wave+.033*swell,1.,n.y*.26+.039*chop+.041*swell));
+        float dist=length(pos-cameraPosition);
+        float detail=1.-smoothstep(62.,287.,dist);
+        vec3 normal=normalize(vec3((n.x*.29+.058*wave)*detail+.033*swell,1.,(n.y*.29+.039*chop)*detail+.041*swell));
         normal=normalize(mix(normal,vec3(n.x*.095,1.,n.y*.085),polar));
         vec3 ray=reflect(-eye,normal);
         float cosine=max(0.,dot(ray,sunDir));
-        float glint=.16*pow(cosine,58.)+1.7*pow(cosine,670.);
-        float far=smoothstep(32.,296.,distance(pos,cameraPosition));
+        float glint=.17*pow(cosine,58.)+(1.42*detail+.28)*pow(cosine,145.+525.*detail);
+        float far=smoothstep(32.,296.,dist);
         // The filtered height field locates reefs and the foot of the cliffs
         // independently of the viewer. Keep the deep channel under bridges.
         vec2 coastUV=(q-vec2(298.,-123.))*vec2(1.,-1.)/1024.+.5;
@@ -89,11 +91,28 @@ export function region(scene, track, sun, horizon) {
            clamp(.228+.035*polar+asin(max(0.,ray.y))*.63662,.002,.998));
           sky=mix(sky,textureLod(panorama,uv,2.+2.*far).rgb,.72);
         }
+        // At grazing angles the opposite shore hides the reflected sky.
+        // Reuse the real height field with larger footprints downrange.
+        float shore=0.;
+        if(polar<.5 && dist<310. && textureSize(coastline,0).x>1){
+          float span=6.;
+          for(int i=0;i<6;i++){
+            vec2 tap=coastUV+ray.xz*vec2(1.,-1.)*span/1024.;
+            if(max(abs(tap.x-.5),abs(tap.y-.5))>.49) break;
+            float h=textureLod(coastline,tap,1.25+float(i)*.49).r*191.25-48.;
+            float cliff=h-pos.y-max(ray.y,0.)*span;
+            shore=max(shore,smoothstep(.2,2.+span*.077,cliff)*(1.-span*.004));
+            span*=1.93;
+          }
+          shore*=1.-smoothstep(170.,310.,dist);
+        }
+        sky=mix(sky,vec3(.026,.072,.066)*(.84+.46*caustic),shore);
+        glint*=1.-shore;
         float fresnel=.022+.978*pow(1.-clamp(dot(normal,eye),0.,1.),5.);
-        color=mix(color,sky,(.46+.21*polar)*fresnel+.11*far);
+        color=mix(color,sky,(.54+.13*polar)*fresnel+.09*far);
         color=mix(color,vec3(.8,.91,.98),foam*(1.-far)*.82);
         color+=vec3(1.,.93,.76)*glint*3.;
-        color=mix(color,vec3(.39,.68,.83),smoothstep(235.,805.,distance(pos,cameraPosition)));
+        color=mix(color,vec3(.32,.58,.71),smoothstep(235.,805.,dist));
         gl_FragColor=vec4(color,1.);
         #include <colorspace_fragment>
       }`,

@@ -111,29 +111,30 @@ export function trackProbe(gl, scene, land, models) {
          float slip=dot(lag,lag);
          vec3 corrected=normalize(enclosure+lag*inversesqrt(1.+.056*slip));
          directionWorld=normalize(mix(directionWorld,corrected,nearCar*horizonWeight));
-         float fr=pow(1.-clamp(dot(coatN,eyeVector),0.,1.),4.);
+         float fr=pow(1.-clamp(dot(coatN,eyeVector),0.,1.),5.);
          // Filter the cubemap footprint on curved panels and narrow trim.
          vec3 spread=max(abs(dFdx(directionWorld)),abs(dFdy(directionWorld)));
          float footprint=max(max(spread.x,spread.y),spread.z)*float(textureSize(localMap,0).x)*.5;
          float freshness=1.-.62*horizonWeight*smoothstep(12.,176.,slip);
          float blend=localMix*freshness*(.66+.34*nearCar)*(1.-.9*max(scorch,max(rupture,splinters)));
-         float level=${material === glass ? ".16+1.7*wearGlass" : ".34+2.1*damage+1.6*mud"};
+         float level=${material === glass ? ".07+1.7*wearGlass" : ".16+2.1*damage+1.6*mud"};
          vec3 probeColor=textureLod(localMap,directionWorld,max(level+1.08*(1.-nearCar),log2(max(footprint,1.)))).rgb;
          probeColor=min(vec3(4.),probeColor*(.86+.34*smoothstep(.035,.43,probeColor.g)));
          ${
            material === glass
-             ? `float clarity=(1.-.32*band)*(1.-.65*splinters);
+             ? `float clarity=(1.-.32*band)*(1.-.65*splinters)*(1.-.92*seal);
                 // Soft film tint deepens toward the roof seal.
                 vec3 film=mix(vec3(.69,.85,.94),vec3(.44,.64,.76),smoothstep(.69,.98,height));
-                outgoingLight=mix(outgoingLight,outgoingLight*.47+probeColor*film*(.54+fr*.79)*clarity,blend);`
-             : `float coat=(.27+fr*.64+.092*rain)*(1.-damage*.78)*(1.-.91*mud);
-                // Retain bright, narrow sky breaks without overlaying a
-                // grey veil in the shadow of a bridge or tree canopy.
-                float silver=smoothstep(.22,1.12,max(probeColor.r,probeColor.g));
-                probeColor*=.79+.67*silver;
-                coat*=.92+.15*silver;
-                float edgeLight=smoothstep(.14,.86,directionWorld.y);
-                outgoingLight=mix(outgoingLight,outgoingLight*(.92-.82*coat)+probeColor*coat*(.95+.32*edgeLight),blend);`
+                outgoingLight=mix(outgoingLight,outgoingLight*.36+probeColor*film*(.235+fr*.96)*clarity,blend);`
+             : `// Replace the broad sky reflection by local radiance, leaving
+                // the direct sun and light from the pigmented base intact.
+                float clear=(.066+fr*.934+.038*rain)*(1.-damage*.78)*(1.-.91*mud);
+                float lightBreak=smoothstep(.22,1.12,max(probeColor.r,probeColor.g));
+                vec3 reflected=probeColor*(.82+.91*lightBreak);
+                vec3 pigment=mix(vec3(1.),sqrt(diffuseColor.rgb),metalnessFactor);
+                vec3 specular=reflected*(clear+pigment*.124*polishBand);
+                vec3 shelter=min(outgoingLight,reflectedLight.indirectSpecular*.64);
+                outgoingLight+=blend*(specular-shelter);`
          }
          }
          #include <opaque_fragment>

@@ -731,6 +731,7 @@ export function roadSurface(
  mixedN.x+=dirt*closeUp*sign(offsetTyre)*(.19*lip*sign(bedEdge-.184)-.205*smoothstep(.055,.127,groove)*(1.-smoothstep(.126,.18,groove)));
  mixedN.y+=dirt*.16*imprint*(tooth*8.-.8);
  mixedN.xy*=mix(.82,1.55,closeUp)*(1.-.965*puddle);
+ float waveHeight=0.;
  // Expanding, staggered ringlets break up highlights in shallow pools.
  if(zone==2. && puddle>.32 && closeUp>.02 && shade<.1){
    vec2 drops=road*2.35;
@@ -743,6 +744,7 @@ export function roadSurface(
    float ring=abs(r-age*.29);
    float amplitude=(1.-age)*smoothstep(.33,.72,puddle)*closeUp;
    mixedN.xy+=delta*(.83*amplitude)*(1.-smoothstep(.009,.055,ring));
+   waveHeight=amplitude*(1.-smoothstep(.006,.061,ring));
  }
  mixedN.y+=sign(cut)*(.67*opening-.31*brokenEdge);
  mixedN.x+=.053*x/8.-.037*shoulder*sign(x);
@@ -821,7 +823,7 @@ export function roadSurface(
  }
  #include <opaque_fragment>
  // The opaque road owns alpha in the offscreen HDR buffer.
- gl_FragColor.a=1.-.89*clamp(puddle*(.87+.16*grit),0.,1.);
+ gl_FragColor.a=1.-.89*clamp(puddle*(.87+.16*grit)+.24*waveHeight,0.,1.);
  `,
         );
   };

@@ -3,7 +3,7 @@ import { valleyFog } from "./valley-fog.js";
 import { canopy } from "./vistas.js";
 import { textures } from "./scenery.js";
 
-const { sin, cos, PI } = Math;
+const { sin, cos, abs, PI } = Math;
 const random = (n) => Math.abs(sin(n * 47.271 + 2.017) * 27123.456) % 1;
 
 // Link the refinery foundations below the elevated track. A broad stepped
@@ -99,7 +99,7 @@ export function foothills(track, flora) {
     // onto the mountain range. Keep taller buttresses at alternating bends.
     if (textures.range) {
       const mass = 0.5 + 0.5 * sin(i * 0.017 + side * 1.7);
-      const envelope = coast ? 0.24 : desert ? 0.49 : snow ? 0.29 : 0.47;
+      const envelope = coast ? 0.49 : desert ? 0.62 : snow ? 0.59 : 0.63;
       height =
         (coast ? -base : center.y - base) +
         radius *
@@ -113,6 +113,13 @@ export function foothills(track, flora) {
     const baseIndex = pos.length / 3;
     const sides = textures.range ? 48 : 64;
     const skew = random(i + 18) * PI;
+    // Shape a tilted ridge instead of a ring of concentric domes. Erosion
+    // follows the same channels from the summit to the toe. Keep the
+    // full silhouette inside the radius cleared against the road above.
+    const squeeze = 0.45 + 0.38 * random(i + 21);
+    const ridgeX = cos(skew),
+      ridgeZ = sin(skew);
+    const rake = random(i + 55) * 0.54 - 0.27;
     const heel = new T.Color(colors[0]),
       crest = new T.Color(colors[1]);
     const ledge = 0.23 + random(i + 93) * 0.64;
@@ -140,25 +147,41 @@ export function foothills(track, flora) {
           0.068 * gully;
         const spur =
           Math.sin(2 * a + skew) * 0.12 + 0.071 * Math.cos(7 * a + i);
+        const cross = sin(a - skew),
+          along = cos(a - skew);
+        const drainage = abs(
+          sin(6 * a + skew + 0.74 * f) + 0.47 * sin(13 * a + i + 0.6 * f),
+        );
+        const shoulder = Math.min(1, 4 * f, 6 * (1 - f));
         const r = radius * bands[j] * Math.min(1, relief + spur * f);
+        const edge = r * along + radius * rake * f;
+        const slope = r * cross * squeeze;
         const warp =
           0.056 * cut + 0.083 * cos(2 * a + i) + 0.046 * random(i + j + k);
-        const warpScale = textures.range ? 0.43 : 1;
+        const warpScale = textures.range ? 0.67 : 1;
+        const notch = shoulder * (0.085 * drainage + 0.062 * gully);
+        const spine = (0.174 * abs(along) - 0.072 + 0.084 * along) * shoulder;
         const y =
           base +
           height *
             (f +
               warpScale *
                 (warp * (desert ? 0.38 : 0.81) + spur * ledge - 0.063 * gully) *
-                Math.min(1, f * 3, (1 - f) * 8));
+                Math.min(1, f * 3, (1 - f) * 8)) +
+          radius * (spine - notch) * (desert ? 0.49 : 1);
         const luma =
           (0.56 + 0.47 * f) * (0.84 + 0.22 * cut + 0.26 * random(i + j));
         pos.push(
-          center.x + r * cos(a) + radius * 0.19 * f * sin(skew),
+          center.x + ridgeX * edge - ridgeZ * slope,
           y,
-          center.z + r * sin(a) + radius * 0.18 * f * cos(skew),
+          center.z + ridgeZ * edge + ridgeX * slope,
         );
-        tint.push(rockColor.r * luma, rockColor.g * luma, rockColor.b * luma);
+        const light = luma * (1 - 0.98 * notch);
+        tint.push(
+          rockColor.r * light,
+          rockColor.g * light,
+          rockColor.b * light,
+        );
         const p = pos.length / 3 - 1,
           q = k === sides - 1 ? p - k : p + 1;
         if (j) {
@@ -246,8 +269,11 @@ export function foothills(track, flora) {
       diffuseColor.rgb+=vec3(.019,.018,.017)*shelf*relief;
       ${
         snow
-          ? `float drift=smoothstep(.23,.64,w.y+.25*face+.14*stoneValue+.13*relief+.081*sin(place.y*.49+vein*7.));
-          diffuseColor.rgb=mix(diffuseColor.rgb*vec3(.66,.71,.77),vec3(.67,.77,.86)*(.41+stoneValue+face*.35),drift);`
+          ? `float drift=smoothstep(.27,.73,w.y+.13*face+.23*stoneValue+.12*relief+.071*sin(place.y*.49+vein*7.));
+          vec3 slate=vec3(.079,.104,.136)*(.28+1.8*stoneValue+.91*face);
+          float scour=texture2D(stone,place.xz*.012+vec2(.01,.04)*place.y).r;
+          vec3 powder=vec3(.69,.8,.9)*(.46+.45*stoneValue+.29*scour+.24*relief);
+          diffuseColor.rgb=mix(slate,powder,drift);`
           : desert
             ? `float shale=place.y+.6*sin(place.x*.14)+1.4*sin(place.z*.077)+face*.72;
       float mineral=texture2D(stone,vec2(place.x*.013+place.z*.016,shale*.047+erosion.r*.18)).g;
@@ -259,7 +285,16 @@ export function foothills(track, flora) {
       diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.032,.081,.023)*(.24+2.3*stoneValue),shelf);
       diffuseColor.rgb*=.69+.77*smoothstep(.09,.31,face);`
       }
-      ${coast ? `diffuseColor.rgb=mix(vec3(.34,.315,.224),diffuseColor.rgb,smoothstep(-3.,-.19,place.y+stoneValue));` : ""}
+      ${
+        coast
+          ? `
+        float headland=smoothstep(.02,.48,w.y+.38*relief+.28*face-.18*vein);
+        vec3 scrub=mix(vec3(.008,.033,.017),vec3(.078,.136,.038),relief)*(.46+1.5*stoneValue);
+        diffuseColor.rgb=mix(diffuseColor.rgb,scrub,headland*smoothstep(-.5,3.,place.y));
+        float surf=smoothstep(-3.,-.31,place.y+1.4*stoneValue);
+        diffuseColor.rgb=mix(vec3(.054,.051,.044)*(.52+2.*vein),diffuseColor.rgb,surf);`
+          : ""
+      }
     `,
       );
     s.fragmentShader = s.fragmentShader.replace(

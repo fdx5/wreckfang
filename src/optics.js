@@ -51,13 +51,16 @@ export function highlights(source, hdr) {
     vertexShader:
       "varying vec2 coord; void main(){coord=uv;gl_Position=vec4(position.xy,0.,1.);}",
     fragmentShader: `uniform sampler2D frame;uniform vec2 texel;varying vec2 coord;
-    vec3 bright(vec2 offset){
+    vec4 bright(vec2 offset){
       vec3 c=max(texture2D(frame,coord+offset*texel).rgb,vec3(0.));
       float peak=max(c.r,max(c.g,c.b));
-      return min(c,vec3(7.))*smoothstep(.52,1.35,peak);
+      // Meter the scene in stops. A few hot pixels from a muzzle flash
+      // should contribute to glare without closing the entire iris.
+      float meter=log2(1.+64.*min(1.5,dot(c,vec3(.2126,.7152,.0722))))/7.;
+      return vec4(min(c,vec3(7.))*smoothstep(.66,1.63,peak),meter);
     }
     void main(){
-      gl_FragColor=vec4(.25*(bright(vec2(-1.,-1.))+bright(vec2(1.,1.))+bright(vec2(1.,-1.))+bright(vec2(-1.,1.))),1.);
+      gl_FragColor=.25*(bright(vec2(-1.,-1.))+bright(vec2(1.,1.))+bright(vec2(1.,-1.))+bright(vec2(-1.,1.)));
     }`,
   });
   const layer = new T.Scene();
@@ -73,11 +76,34 @@ export function highlights(source, hdr) {
   };
 }
 
+// Meter just the four corners of the fullscreen quad, not every pixel.
+export const metering = `
+ uniform bool lean;
+ uniform sampler2D brightMap;
+ varying vec2 v;
+ varying float exposure;
+ // Meter a centre-weighted area around the road ahead. Match the footprint
+ // at different resolutions without another render pass or CPU readback.
+ float exposureScale(){
+    float level=log2(float(textureSize(brightMap,0).y)) - 1.8;
+    float lane=textureLod(brightMap,vec2(.5,.49),level).a;
+    float frame=textureLod(brightMap,vec2(.5),16.).a;
+    float meter=mix(lane,frame,.63);
+    return exp2(clamp((.388-meter)*2.34,-.29,.76));
+ }
+ void main(){
+    exposure=lean?1.:exposureScale();
+    v=uv;
+    gl_Position=vec4(position.xy,0.,1.);
+ }
+`;
+
 // Reconstruct the road plane at the shaded pixel, then intersect the
 // reflected view ray with the resolved depth buffer. Keep sky lighting
 // for rays that leave the viewport or go behind an occluder.
 export const optics = `
  uniform sampler2D brightMap;
+ varying float exposure;
  uniform mat4 lens,invLens,motion;
  uniform float shutter;
  vec3 viewAt(vec2 uv,float depth){
@@ -98,7 +124,7 @@ export const optics = `
    // Fade reflections leaving the screen into the same environment as the paint.
    vec3 worldRay=toWorld*ray;
    float fresnel=.075+.925*pow(1.-cosine,4.);
-   float specular=probeWeight*film*(.08+.52*fresnel)*smoothstep(.015,.12,worldRay.y);
+   float specular=probeWeight*film*(.105+.58*fresnel)*smoothstep(.015,.12,worldRay.y);
    vec3 fallback=color;
    if(probeWeight>0.){
      vec3 local=textureLod(localScene,worldRay,1.35+2.6*(1.-film)).rgb;
@@ -112,6 +138,9 @@ export const optics = `
    float travel=stride;
    const int STEPS=7, REFINE=2;
    #else
+   // A thin, rough film scatters the reflection beyond a legible image.
+   // Fade to the filtered track probe before abandoning the depth trace.
+   if(film<.205 && probeWeight>.99)return fallback;
    float low=.08;
    float stride=clamp(-pos.z*.027,.17,1.1);
    float travel=stride;
@@ -136,10 +165,11 @@ export const optics = `
        float fade=(1.-smoothstep(.32,1.35,err))*(1.-smoothstep(22.,46.,hi));
        fade*=1.-smoothstep(.425,.5,max(abs(uv.x-.5),abs(uv.y-.5)));
        if(fade<.015)break;
-       vec2 blur=stepUV*vec2(.73,1.78)*clamp(hi*.21,.54,2.8)*(1.6-film);
+       vec2 blur=stepUV*vec2(.76,2.28)*clamp(hi*.21,.54,2.8)*(1.6-film);
        #ifdef TABLET
        vec3 bounce=.5*(textureLod(screen,uv+blur,0.).rgb+textureLod(screen,uv-blur,0.).rgb);
        #else
+       fade*=mix(1.,smoothstep(.205,.39,film),probeWeight);
        vec3 bounce=textureLod(screen,uv,0.).rgb*.4+
          .15*(textureLod(screen,uv+blur,0.).rgb+textureLod(screen,uv-blur,0.).rgb+
             textureLod(screen,uv+vec2(blur.x,-blur.y),0.).rgb+
@@ -163,12 +193,13 @@ export const optics = `
     // so high-resolution views do not turn kerbs into long streaks.
     vec2 motionPx=delta/stepUV;
     delta*=min(1.,(15.+14.*rush)/max(.0001,length(motionPx)));
-    float amount=smoothstep(.032,.48,power)*clamp(.26+rush*.86,0.,.94);
-    if(length(delta)<stepUV.y||amount<.02||old.w<0.)return col;
-    vec3 sum=col*2.;
-    float weights=2.;
+    float amount=smoothstep(.032,.43,power)*clamp(.19+rush*1.41,0.,.98);
+    float span=length(motionPx);
+    if(span<1.||amount<.02||old.w<0.)return col;
+    vec3 sum=col;
+    float weights=1.;
     // Short exposures have no room for six distinct bilinear taps.
-    int taps=length(delta/stepUV)<5.?3:6;
+    int taps=span<5.?3:6;
     for(int i=1;i<=taps;i++){
        vec2 uv=v+delta*(float(i)/float(taps));
        float weight=smoothstep(.69,.96,distanceAt(uv)/(-pos.z));
@@ -179,23 +210,23 @@ export const optics = `
  }
  vec3 grade(vec3 rgb){
     // Luminance-preserving shoulder with gradual highlight desaturation.
-    vec3 c=max(vec3(0.),rgb*1.29-.0021);
+    vec3 c=max(vec3(0.),rgb*1.29-.0014);
     float peak=max(max(c.r,c.g),c.b);
-    float shoulder=max(0.,peak-.46);
-    c*=min(1.,(.46+.54*shoulder/(shoulder+.54))/max(peak,.00001));
+    float shoulder=max(0.,peak-.39);
+    c*=min(1.,(.39+.61*shoulder/(shoulder+.61))/max(peak,.00001));
     float y=dot(c,vec3(.2126,.7152,.0722));
     // Cross-channel compression keeps blue snow and orange rock neutral
     // in strong sunlight without washing out brake lamps and race paint.
     float sat=1.-min(c.r,min(c.g,c.b))/max(.005,max(c.r,max(c.g,c.b)));
-    c=mix(vec3(y),c,1.-.11*smoothstep(.18,.69,sat)-.31*smoothstep(.99,4.8,peak));
-    c*=mix(vec3(.938,.994,1.054),vec3(1.031,1.008,.985),smoothstep(.005,.38,y));
+    c=mix(vec3(y),c,1.-.045*smoothstep(.18,.69,sat)-.46*smoothstep(1.2,6.,peak));
+    c*=mix(vec3(.965,.998,1.035),vec3(1.022,1.006,.988),smoothstep(.005,.38,y));
     // S-curve with a shallow toe to keep rubber and shaded metal distinct.
     // Restore local contrast in the middle of the shoulder. Separate
     // deep reflected blues from the warmer directly illuminated surfaces.
-    float key=smoothstep(.034,.38,y);
-    c*=mix(vec3(.827,.854,.909),vec3(1.14,1.12,1.095),key);
-    c=mix(c,vec3(dot(c,vec3(.2126,.7152,.0722))),.09*smoothstep(.74,1.,peak));
-    return pow(max(c,vec3(0.)),vec3(1.075,1.072,1.066))+.0015;
+    float key=smoothstep(.026,.33,y);
+    c*=mix(vec3(.81,.83,.86),vec3(1.17,1.15,1.14),key);
+    c*=1.-.125*smoothstep(.56,.94,y);
+    return pow(max(c,vec3(0.)),vec3(1.067,1.064,1.058))+.0007;
  }
 `;
 // Integrate distance haze close to the track elevation. Use world coordinates

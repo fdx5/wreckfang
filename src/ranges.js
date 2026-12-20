@@ -42,17 +42,19 @@ export async function readRange(id) {
 
 // True world-space parallax. The extended terrain uses the back of the
 // existing depth range to retain the near precision needed on body panels.
-export function mountainRange(scene, id, sun) {
+export function mountainRange(scene, id, sun, clock = { value: 0 }, clouds) {
   const { heights, field } = textures.range;
   const mat = new T.ShaderMaterial({
     side: T.DoubleSide,
     uniforms: {
       lighting: { value: field },
+      weather: { value: clouds },
+      seconds: clock,
       rock: { value: (textures.vault || textures.rocks_ground_05).map },
       air: { value: scene.fog.color },
       sun: { value: sun },
     },
-    defines: { REGION: id },
+    defines: { REGION: id, MOVING_CLOUDS: clouds ? 1 : 0 },
     vertexShader: `
    varying vec2 chart;varying vec3 terrain;
    void main(){
@@ -71,7 +73,8 @@ export function mountainRange(scene, id, sun) {
    }`,
     fragmentShader: `
    varying vec2 chart;varying vec3 terrain;
-   uniform sampler2D lighting,rock;
+   uniform sampler2D lighting,rock,weather;
+   uniform float seconds;
    uniform vec3 sun,air;
    void main(){
     vec2 bake=texture2D(lighting,chart).rg;
@@ -90,7 +93,7 @@ export function mountainRange(scene, id, sun) {
     float slope=clamp(bake.g+.47*(stone.g-.19)+.26*(fracture.r-.25),0.,1.);
     float face=smoothstep(.085,.49,slope);
     float y=terrain.y;
-    float light=clamp((bake.r-.15)*1.29,0.,1.);
+    float light=clamp((bake.r-.223)*1.38,0.,1.);
     // Read valley depth at two footprints of the baked drainage field.
     vec2 flank=texture2D(lighting,chart,3.8).rg;
     float ravine=smoothstep(.025,.24,flank.r-bake.r+.11*(flank.g-bake.g));
@@ -100,7 +103,7 @@ export function mountainRange(scene, id, sun) {
     float broad=texture2D(lighting,chart,2.2).r;
     float relief=clamp((bake.r-broad)*2.9,-.48,.38)*(1.-smoothstep(800.,2250.,dist));
     light=clamp(light+relief*.63,0.,1.12);
-    float skylight=(.22+.37*bake.r)*(1.+min(0.,relief)*.67);
+    float skylight=(.135+.44*bake.r)*(1.+min(0.,relief)*.67);
     vec3 albedo;
     #if REGION == 0
      float beds=y+stone.r*4.+sin(terrain.x*.032)*1.4+2.7*sin(terrain.z*.016);
@@ -109,10 +112,16 @@ export function mountainRange(scene, id, sun) {
      albedo=mix(oxide,vec3(.63,.44,.27),smoothstep(200.,340.,beds+grain*51.))*(.54+2.1*stone.g);
      albedo=mix(albedo,vec3(.083,.071,.042),.67*(1.-face)*(1.-smoothstep(55.,192.,y)));
     #elif REGION == 3
-     float pack=.23+.00024*y-1.18*slope+.38*grain+.26*fracture.r-relief*.09;
-     float snow=smoothstep(.135,.305,pack);
-     vec3 slate=vec3(.041,.062,.089)*(.37+1.6*stone.r);
-     albedo=mix(slate,vec3(.66,.77,.91)*(.33+.63*grain+.73*stone.g+.46*fracture.r),snow);
+     // Snow stays in sheltered chutes while the wind scours exposed rock.
+     vec2 fallLine=vec2(chart.x*217.+grain*.51,terrain.y*.012+fold*.4);
+     vec3 seams=texture2D(rock,fallLine).rgb;
+     float fluting=smoothstep(.05,.46,seams.g+.23*stone.r);
+     float pack=.33+.00041*y-.79*slope+.24*grain+.28*fracture.r-relief*.17+.15*ravine;
+     float snow=smoothstep(.144,.32,pack+.26*fluting-.151*face);
+     vec3 slate=vec3(.118,.152,.19)*(.27+1.9*stone.r+.71*fluting);
+     vec3 firn=vec3(.74,.82,.91)*(.45+.47*grain+.65*stone.g+.32*fracture.r);
+     albedo=mix(slate,firn,snow);
+     light*=.72+.49*fluting;
      skylight+=.034;
     #elif REGION == 5
      vec3 green=mix(vec3(.009,.023,.018),vec3(.056,.105,.048),smoothstep(.065,.38,grain));
@@ -120,9 +129,9 @@ export function mountainRange(scene, id, sun) {
      // the water. Bare basalt shows through on the steepest ridges.
      float humid=smoothstep(.06,.31,fold+.39*grain+.18*ravine);
      green*=mix(vec3(.54,.77,.79),vec3(1.04,1.19,1.08),humid);
-     float rockFace=smoothstep(.21,.56,slope+.24*fracture.g-.28*grain-.09*humid);
+     float rockFace=smoothstep(.31,.71,slope+.21*fracture.g-.34*grain-.17*humid);
      vec3 basalt=mix(vec3(.053,.059,.065),vec3(.21,.17,.143),smoothstep(.11,.37,stone.r+.13*fold));
-     albedo=mix(green,basalt*(.56+1.23*fracture.g),rockFace);
+     albedo=mix(green,basalt*(.41+.96*fracture.g),rockFace);
      light=mix(light,bake.r,.27);
      skylight+=.085;
      albedo=mix(vec3(.66,.57,.32),albedo,smoothstep(-3.,4.,y+grain*3.));
@@ -135,7 +144,7 @@ export function mountainRange(scene, id, sun) {
      albedo=mix(albedo,vec3(.49,.58,.64),smoothstep(305.,425.,y+grain*86.-slope*154.));
     #endif
     #if REGION==2 || REGION==4 || REGION==5
-      float timber=treeline*(1.-smoothstep(.12,.43,slope+.31*fold-.38*grain));
+      float timber=treeline*(1.-smoothstep(.19,.58,slope+.27*fold-.41*grain));
       float crown=texture2D(rock,terrain.xz*.037+stone.rg*.062).r;
       vec3 greenSlope=mix(vec3(.008,.019,.012),vec3(.049,.096,.033),smoothstep(.014,.27,crown+grain*.31));
       float grove=smoothstep(.062,.36,crown+.46*grain-.22*fracture.r);
@@ -155,10 +164,14 @@ export function mountainRange(scene, id, sun) {
     #endif
     // Broad cloud shadows use a world-space projection, independent
     // of camera angle. Preserve blue skylight in shaded ravines.
-    vec2 ground=terrain.xz-sun.xz*y/max(.3,sun.y);
-    float cloudCover=texture2D(rock,ground*.00125+vec2(.36,.19)).g;
-    float gap=smoothstep(.064,.29,cloudCover+.18*fold-.13*ravine);
-    light*=.34+.86*gap;
+    #if MOVING_CLOUDS
+      vec2 ground=terrain.xz+(94.-y)*sun.xz/max(.14,sun.y);
+      vec2 q=(ground+seconds*vec2(1.36,.56))*.0037;
+      float density=.75*textureLod(weather,q,0.).r+.25*textureLod(weather,q*3.65,0.).r;
+      float gap=1.-smoothstep(.39,.64,density);
+      light*=.39+.82*gap;
+      skylight*=.86+.18*gap;
+    #endif
     // Reuse the two drainage footprints to reveal narrow gullies,
     // talus fans and the illuminated shoulders between them.
     float incision=smoothstep(.037,.24,flank.r-bake.r+.24*(slope-flank.g));
@@ -189,7 +202,7 @@ export function mountainRange(scene, id, sun) {
     float belt=valley*gully*(.27+.73*drift)*smoothstep(250.,1380.,dist);
     lit*=mix(vec3(.68,.74,.83),vec3(1.12,1.06,.98),smoothstep(.16,.62,bake.r));
     float clearAir=1.-smoothstep(540.,1870.,dist);
-    float path=mist*(.87-clearAir*(.34-.19*valley));
+    float path=mist*(.82-clearAir*(.38-.16*valley));
     vec3 rgb=mix(lit,haze,clamp(path+.12*belt,0.,.94))+key*ray;
     rgb+=key*(.072*belt+.037*sunward)*drift;
     #if REGION >= 2
@@ -227,8 +240,19 @@ export function mountainRange(scene, id, sun) {
         vertices.push(298 + Math.sin(a) * r, y, -123 - Math.cos(a) * r);
         uv.push(i / columns, t);
         const p = row * (span + 1) + k;
-        if (j && k)
-          indices.push(p - span - 2, p - 1, p, p - span - 2, p, p - span - 1);
+        if (j && k) {
+          // Follow contour lines instead of connecting a high rock spur
+          // across a gully. Both diagonals share the same four samples.
+          const a = p - span - 2,
+            b = p - 1,
+            d = p - span - 1;
+          if (
+            Math.abs(vertices[a * 3 + 1] - y) <=
+            Math.abs(vertices[b * 3 + 1] - vertices[d * 3 + 1])
+          )
+            indices.push(a, b, p, a, p, d);
+          else indices.push(a, b, d, b, p, d);
+        }
       }
     }
     const geometry = new T.BufferGeometry();

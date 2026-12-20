@@ -710,6 +710,10 @@ export function vehicle(
       float lower=smoothstep(.26,.51,skin.y)*(1.-smoothstep(.51,.84,skin.y));
       vec3 crease=vec3(sign(skin.x)*.069,bend*.138,.049)*haunch;
       crease+=vec3(sign(skin.x)*.079*lower, .155*bend*belt-.123*lower,skin.z*.042)*flank;
+      // Give the tail a convex return below the lip. Use continuous
+      // body coordinates so the stripes follow the same reflection.
+      float tail=smoothstep(1.9,2.37,skin.z)*smoothstep(.44,.86,skin.y);
+      crease+=tail*vec3(.108*skin.x,.137*sin(clamp((skin.y-.94)*12.,-1.57,1.57)),0.);
       vWorldCurve=mat3(modelMatrix)*(vec3(skin.x*(.069+.117*roll*belt),.033*roll*belt,skin.z*.034)+crease);`,
         );
       shader.fragmentShader =
@@ -721,15 +725,14 @@ export function vehicle(
           `
  #include <color_fragment>
  // Keep the automotive colour underneath a distinct, much smoother clear layer.
- vec2 sampleCell=floor(vMapUv*1237.);
+ vec2 sampleCell=floor(vMapUv*761.);
  float flake=fract(52.982*fract(dot(sampleCell,vec2(.06711,.00584))));
- float detailFade=1.-smoothstep(.003,.009,length(fwidth(vMapUv)));
+ float detailFade=1.-smoothstep(.00068,.0024,length(fwidth(vMapUv)));
  float patina=texture2D(map,vMapUv*1.65).r;
  float stain=texture2D(map,vMapUv*.68+.22).g;
  float chips=1.-smoothstep(.02,.165,patina-.115*damage);
  float exposed=.21*chips*smoothstep(.35,.97,damage);
  diffuseColor.rgb*=.966+(.11*flake-.053)*detailFade;
- diffuseColor.rgb+=vec3(.036,.023,.016)*smoothstep(.85,1.,flake)*detailFade;
  float ash=damage*smoothstep(.31,.91,1.-patina)*.16;
  diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.023,.014,.011),ash);
  diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.092,.073,.063)*stain,exposed*.92);
@@ -752,7 +755,7 @@ export function vehicle(
         #ifdef USE_CLEARCOAT
         vec2 peel=texture2D(map,vMapUv*12.).rg-.5;
         vec3 bent=mat3(viewMatrix)*vWorldCurve;
-        clearcoatNormal=normalize(clearcoatNormal+vec3(peel*.015,0.)*detailFade+bent);
+        clearcoatNormal=normalize(clearcoatNormal+vec3(peel*.011,0.)+bent);
         normal=normalize(normal+bent*.74);
         // Angle-dependent pigment under the clear coat. Break up highlights
         // at flake scale only inside the camera's sampling limit.
@@ -762,7 +765,11 @@ export function vehicle(
         diffuseColor.rgb*=mix(vec3(.92,.92,.93),vec3(.84,1.06,1.36),grazingCoat*intactCoat);
         float shoulder=smoothstep(.62,.89,abs(panel.x))*(1.-smoothstep(.81,1.32,panel.y));
         diffuseColor.rgb*=1.+.138*polishBand-.20*(1.-polishBand)-.135*shoulder;
-        diffuseColor.rgb+=vec3(.089,.114,.14)*grazingCoat*intactCoat*polishBand;
+        // Metallic flakes return light through the pigment twice. Keep
+        // the tint on the base layer and let the clear layer reflect white.
+        float flop=smoothstep(.06,.81,grazingCoat)*intactCoat*polishBand;
+        diffuseColor.rgb*=1.-.32*flop;
+        diffuseColor.rgb+=sqrt(diffuseColor.rgb)*vec3(.059,.081,.095)*flop;
         float sparkle=smoothstep(.92,1.,flake)*detailFade*intactCoat;
         normal=normalize(normal+vec3(peel*vec2(.13,-.16),.04)*sparkle);
         #endif

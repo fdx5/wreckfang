@@ -1,4 +1,5 @@
 import { valleyFog } from "./valley-fog.js";
+import { sunlight } from "./range-layout.js";
 import * as T from "three";
 import { scans, reducedRock, stoneMaterial, textures } from "./scenery.js";
 const { sin, cos, PI } = Math;
@@ -342,7 +343,59 @@ export function districts(scene, track, clock, stacks, noise, compact = false) {
       }
     }
   }
-  if (!coast) deck(298, -27, -120, 1970, 2, 1970, 0x6b4b36);
+  if (!coast) {
+    deck(298, -27, -120, 1970, 2, 1970, 0x6b4b36);
+    if (!compact) {
+      // The mill feeder crosses the basin north of the loop. Reuse the
+      // district's instanced steel and its existing beacon shader.
+      const stations = [-126, 75, 258, 460, 658];
+      const z = -212;
+      const girder = (a, b, width, color = metal) => {
+        const from = new T.Vector3(...a),
+          to = new T.Vector3(...b);
+        point.position.lerpVectors(from, to, 0.5);
+        point.scale.set(width, from.distanceTo(to), width);
+        point.quaternion.setFromUnitVectors(point.up, to.sub(from).normalize());
+        point.updateMatrix();
+        rows[0].push([point.matrix.clone(), new T.Color(color)]);
+      };
+      for (const [i, x] of stations.entries()) {
+        const leg = (h, j) => {
+          const r = 1.26 + 5.2 * ((64 - h) / 92) ** 2;
+          return [x + (j % 4 < 2 ? r : -r), h, z + (j % 3 === 0 ? r : -r)];
+        };
+        for (let h = -28; h < 64; h += 11.5) {
+          for (let j = 0; j < 4; j++) {
+            const next = (j + 1) % 4;
+            girder(leg(h, j), leg(h + 11.5, j), 0.38);
+            girder(leg(h, j), leg(h + 11.5, next), 0.185);
+            girder(leg(h, next), leg(h + 11.5, j), 0.185);
+            girder(leg(h, j), leg(h, next), 0.235);
+          }
+        }
+        for (const h of [49, 61]) {
+          const reach = h === 61 ? 8 : 11;
+          deck(x, h, z, 0.82, 0.51, 2 * reach, steel);
+          for (const sign of [-1, 1]) {
+            const line = z + reach * sign;
+            girder([x, h + 3, z], [x, h, line], 0.23, steel);
+            tank(x, h - 1.44, line, 0.51, 2.88, 0x355856);
+            if (!i) continue;
+            const span = x - stations[i - 1];
+            const wire = (t) => [
+              x - t * span,
+              h - 2.88 - 33 * t * (1 - t),
+              line,
+            ];
+            for (let j = 0; j < 12; j++)
+              girder(wire(j / 12), wire((j + 1) / 12), 0.116, 0x24242a);
+          }
+        }
+        deck(x, 64, z, 3, 0.43, 3, steel);
+        tank(x, 64.6, z, 0.62, 1.04, 0xff2b0a);
+      }
+    }
+  }
   const shapes = [
     new T.BoxGeometry(),
     new T.CylinderGeometry(0.5, 0.5, 1, compact ? 6 : 9),
@@ -403,7 +456,7 @@ export function canopy(group, track, positions, indices, map) {
     b = new T.Vector3(),
     c = new T.Vector3();
   for (let i = 0; i < indices.length; i += 3) {
-    if (seed(i + 7) > 0.29) continue;
+    if (seed(i + 7) > (snowy ? 0.42 : 0.71)) continue;
     a.fromArray(positions, indices[i] * 3);
     b.fromArray(positions, indices[i + 1] * 3);
     c.fromArray(positions, indices[i + 2] * 3);
@@ -417,9 +470,15 @@ export function canopy(group, track, positions, indices, map) {
     )
       continue;
     const area = b.sub(a).cross(c.sub(a));
-    if (Math.abs(area.y) < 0.46 * area.length() || Math.abs(area.y) < 10)
-      continue;
-    const h = (coast ? 3.2 : 6) * (1 + 1.7 * seed(i + 20));
+    if (area.y < (coast ? 0.32 : 0.41) * area.length() || area.y < 7) continue;
+    const density =
+      0.5 +
+      0.3 * sin(0.071 * point.x + 0.035 * point.z) +
+      0.2 * sin(point.z * 0.13);
+    if (seed(i + 29) > 0.45 + density) continue;
+    const h = (coast ? 4.1 : 6) * (0.69 + 1.34 * seed(i + 20) + 0.54 * density);
+    const broad = coast || (!snowy && seed(i + 27) > 0.89);
+    const width = (broad ? 0.85 : 0.43) + seed(i + 47) * 0.32;
     const k = root.length / 3;
     for (const [x, y] of [
       [0, 0],
@@ -430,10 +489,10 @@ export function canopy(group, track, positions, indices, map) {
       root.push(point.x, point.y - h * 0.135, point.z);
       const flip = seed(i) > 0.5 ? 1 - x : x;
       uv.push(
-        (coast ? 830 + flip * 420 : 441 + flip * 349) / 1254,
+        (broad ? 830 + flip * 420 : 441 + flip * 349) / 1254,
         1 - (414 - y * 411) / 1254,
       );
-      size.push((x - 0.5) * h * (coast ? 1.1 : 0.67), y * h, y, seed(i + 13));
+      size.push((x - 0.5) * h * width, y * h, y, seed(i + 13));
     }
     index.push(k, k + 1, k + 2, k, k + 2, k + 3);
   }
@@ -452,28 +511,39 @@ export function canopy(group, track, positions, indices, map) {
     side: T.DoubleSide,
   });
   mat.onBeforeCompile = (s) => {
+    s.uniforms.sunAxis = {
+      value: new T.Vector3(...sunlight[track.id]).normalize(),
+    };
     s.vertexShader =
-      "attribute vec4 offset;varying vec2 tones;varying vec3 place;\n" +
+      "uniform vec3 sunAxis;attribute vec4 offset;varying vec3 tones;varying vec3 place;\n" +
       s.vertexShader.replace(
         "#include <begin_vertex>",
         `
    vec3 right=normalize(vec3(viewMatrix[0][0],0.,viewMatrix[2][0]));
    vec3 transformed=position+right*offset.x+vec3(0.,offset.y,0.);
-   tones=offset.zw;place=transformed;
+   // Light the crown on the side facing the actual sun, even as the
+   // cutout turns to face the driver. Let deep stands share a shadow.
+   float side=dot(right,sunAxis)*offset.x;
+   float key=smoothstep(-2.,3.,side+1.9*offset.z+sin(dot(position.xz,vec2(.17,.061))));
+   tones=vec3(offset.zw,key);place=transformed;
    `,
       );
     s.fragmentShader =
-      "varying vec2 tones;varying vec3 place;\n" +
+      "varying vec3 tones;varying vec3 place;\n" +
       s.fragmentShader.replace(
         "#include <map_fragment>",
         `
    #include <map_fragment>
    float top=tones.x;
-   diffuseColor.rgb*=mix(vec3(.12,.18,.29),vec3(.94,1.03,.89),top)*(.63+tones.y*.88);
+   diffuseColor.rgb*=mix(vec3(.13,.23,.32),vec3(1.09,1.12,.97),top)*(.56+tones.y*.86);
+   diffuseColor.rgb*=mix(vec3(.34,.46,.63),vec3(1.25,1.13,.82),tones.z);
    ${snowy ? "diffuseColor.rgb+=vec3(.45,.63,.84)*top*smoothstep(.016,.074,diffuseColor.g);" : ""}
    `,
       );
     valleyFog(s);
   };
-  group.add(new T.Mesh(g, mat));
+  const grove = new T.Mesh(g, mat);
+  grove.layers.enable(2);
+  grove.renderOrder = 4;
+  group.add(grove);
 }

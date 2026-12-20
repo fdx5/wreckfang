@@ -1,5 +1,12 @@
 import { tablet } from "./device.js";
-import { highlights, optics, air, sunlight, cloudMap } from "./optics.js";
+import {
+  highlights,
+  metering,
+  optics,
+  air,
+  sunlight,
+  cloudMap,
+} from "./optics.js";
 
 import * as T from "three";
 
@@ -116,7 +123,7 @@ export function finishPass(gl) {
       damage: { value: 0 },
       stepUV: { value: new T.Vector2() },
     },
-    vertexShader: `varying vec2 v;void main(){v=uv;gl_Position=vec4(position.xy,0.,1.);}`,
+    vertexShader: metering,
     fragmentShader: `varying vec2 v;
  uniform sampler2D screen,depthTex;
  float distanceAt(vec2 uv){
@@ -163,7 +170,7 @@ export function finishPass(gl) {
    float blend=smoothstep(.34,.88,edge);
    vec2 slope=vec2(dot(c-e,luma),dot(b-a,luma));
    // Bound sharpening by the neighbourhood to avoid light rims on dark trim.
-   vec3 detail=clamp((center-avg)*.24,min(lo-center,vec3(0.)),max(hi-center,vec3(0.)));
+   vec3 detail=clamp((center-avg)*.36,min(lo-center,vec3(0.)),max(hi-center,vec3(0.)));
    if(blend<.01) return center+detail;
    vec2 along=slope*stepUV/max(.001,max(abs(slope.x),abs(slope.y)));
    vec3 aa=.5*(textureLod(screen,v+.72*along,0.).rgb+textureLod(screen,v-.72*along,0.).rgb);
@@ -261,10 +268,16 @@ export function finishPass(gl) {
  #else
  vec3 n=normalize(cross(dFdx(point),dFdy(point)));
  float wetness=clamp((1.-pixel.a)*1.12,0.,1.);
- if(wetness>.07&&z<83.)col=reflectionAt(col,point,n,wetness,mat3(cameraWorld));
- col=aerial(col,point);
+ // The road supplies a continuous coverage field including ripple rings
+ // and tyre cuts. Tilt the reflection at the pool rim, never at silhouettes.
+ vec2 slope=clamp(vec2(dFdx(wetness),dFdy(wetness)),vec2(-.17),vec2(.17));
+ if(wetness>.07&&z<83.){
+   n.xy-=slope*vec2(.083,.042)*(1.-smoothstep(10.,32.,z));
+   col=reflectionAt(col,point,normalize(n),wetness,mat3(cameraWorld));
+ }
  col=exposeMotion(col,point,power,rush);
- vec3 bloom=textureLod(brightMap,v,.62).rgb*.099+textureLod(brightMap,v,1.95).rgb*.075+textureLod(brightMap,v,3.37).rgb*.063;
+ col=aerial(col,point);
+ vec3 bloom=textureLod(brightMap,v,.62).rgb*.096+textureLod(brightMap,v,1.95).rgb*.062+textureLod(brightMap,v,3.37).rgb*.047;
  col+=bloom;
  // A short horizontal lens streak on bright lamps and sunlit metal.
  vec2 streak=vec2(stepUV.x*14.,0.);
@@ -308,10 +321,13 @@ export function finishPass(gl) {
       (1.-smoothstep(.21,.53,r))*smoothstep(6.,48.,z);
  }
  #else
- float phase=fract(52.982*fract(dot(gl_FragCoord.xy,vec2(.06711,.00584))));
- for(int i=0;i<10;i++){
- vec2 sampleUV=v+delta*(float(i)+phase)*.094;
- halo+=smoothstep(.99972,.99996,texture2D(depthTex,sampleUV).r);
+ if(r<.89 && z>4.){
+    float phase=fract(52.982*fract(dot(gl_FragCoord.xy,vec2(.06711,.00584))));
+    for(int i=0;i<8;i++){
+      vec2 sampleUV=v+delta*(float(i)+phase)*.118;
+      halo+=smoothstep(.99972,.99996,textureLod(depthTex,sampleUV,0.).r);
+    }
+    halo*=1.25*(1.-smoothstep(.53,.89,r))*smoothstep(4.,18.,z);
  }
  #endif
  float visibility=smoothstep(.99972,.99996,texture2D(depthTex,sunUv.xy).r);
@@ -322,23 +338,24 @@ export function finishPass(gl) {
  #ifndef TABLET
  if(z<56.){
  float occlusion=0.;
- float projected=clamp(.29/(z*stepUV.y),3.,28.);
+ float projected=clamp(.34/(z*stepUV.y),3.,35.);
  for(int i=0;i<6;i++){
  float a=float(i)*.5236+.21;
- vec2 offset=vec2(cos(a),sin(a))*stepUV*projected*(.24+float(i)*.123);
+ vec2 offset=vec2(cos(a),sin(a))*stepUV*projected*(.11+float(i)*.16);
  float s=z-distanceAt(v+offset),t=z-distanceAt(v-offset);
  // Opposing samples cancel first-order depth slope on a bank. Reject
  // foreground silhouettes so a passing car cannot darken the far hill.
  float deltaZ=s+t;
- float radius=.065+.038*float(i);
+ float radius=.037+.047*float(i);
  float valid=1.-smoothstep(radius*2.4,radius*6.4,max(abs(s),abs(t)));
- occlusion+=smoothstep(.009,radius,deltaZ)*valid;
+ occlusion+=smoothstep(.004,radius,deltaZ)*valid;
  }
- col*=vec3(1.)-vec3(1.,.959,.876)*min(.51,occlusion*.104)*(1.-smoothstep(30.,56.,z));
+ col*=vec3(1.)-vec3(1.,.959,.876)*min(.59,occlusion*.134)*(1.-smoothstep(30.,56.,z));
  }
 
  #endif
- col*=1.-.174*power;
+ col*=exposure;
+ col*=1.-.138*power;
  float lightness=dot(col,vec3(.2126,.7152,.0722));
  col*=mix(vec3(.958,1.005,1.056),vec3(1.026,1.003,.982),smoothstep(.04,.72,lightness));
  col+=vec3(.53,.023,.006)*damage*power;

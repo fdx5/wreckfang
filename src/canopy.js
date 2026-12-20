@@ -25,7 +25,7 @@ function spray(id) {
     c.fillStyle = "rgba(45,30,21," + rand() * 0.47 + ")";
     c.fillRect(448 + rand() * 64, rand() * 512, rand() * 4, rand() * 149);
   }
-  for (let i = 0; i < 29; i++) {
+  for (let i = 0; i < 23; i++) {
     const a = (i % 2 ? 1 : -1) * (0.12 + rand() * 1.23);
     const root = 475 - i * 10;
     const reach =
@@ -57,7 +57,7 @@ function spray(id) {
       for (let j = 0; j < 10; j++) {
         const u = rand(),
           b = dir + (j % 2 ? 1 : -1) * rand() * 1.79;
-        const len = (8 + rand() * 21) * (id === 5 ? 1.45 : 1);
+        const len = (6 + rand() * 18) * (id === 5 ? 1.32 : 1);
         const w = len * (id === 0 ? 0.155 : 0.302);
         const lum = Math.round(111 + rand() * 94 + u * 47);
         c.save();
@@ -139,7 +139,7 @@ export function treeShape(id) {
     const t = j / 13,
       a = j * 2.4;
     const root = knee.clone().lerp(top, t);
-    const reach = (0.135 + 0.208 * hash(j)) * (1 - t * t);
+    const reach = (0.167 + 0.241 * hash(j)) * (1 - t * t);
     const edge = root
       .clone()
       .add(new V(sin(a) * reach, 0.129 + 0.058 * hash(j + 14), cos(a) * reach));
@@ -148,7 +148,7 @@ export function treeShape(id) {
       const b = a + (layer - 1) * 1.85;
       const dir = new V(sin(b), 0, cos(b));
       const left = new V(cos(b), 0, -sin(b));
-      const extent = 0.166 + 0.103 * hash(j + layer * 10);
+      const extent = (0.124 + 0.14 * hash(j + layer * 10)) * (1 - 0.24 * t);
       const base = edge.clone().lerp(root, 0.32);
       base.y -= 0.112;
       const out = base.clone().addScaledVector(dir, extent * 0.68);
@@ -194,6 +194,7 @@ export function canopy(track, clock) {
   const material = new T.MeshLambertMaterial({
     map: spray(id),
     alphaTest: 0.34,
+    alphaToCoverage: true,
     vertexColors: true,
     side: T.DoubleSide,
   });
@@ -294,6 +295,7 @@ export function canopy(track, clock) {
           : 0.81 + 0.64 * hash(key + 23)
         : 1.12 + 0.87 * hash(key + 81));
     dummy.position.copy(root);
+    dummy.position.y -= tree ? 0.39 : 0.045;
     dummy.rotation.set(0, hash(key + 5) * PI * 2, (hash(key + 4) - 0.5) * 0.16);
     dummy.scale.set(w, h, w * (0.78 + hash(key + 6) * 0.38));
     dummy.updateMatrix();

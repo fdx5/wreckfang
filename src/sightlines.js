@@ -39,19 +39,22 @@ export function staticBatch(mesh) {
   // Reuse the fixed world bounds for LOD. The chunk centre alone
   // cannot tell whether a cliff is beside the car or across a valley.
   if (mesh.name === "outcrop") mesh.userData.rockBounds = boxes;
-  return (frustum, eye, keep, capture) => {
+  // Pack the camera first, then off-camera casters, then mirror-only
+  // instances. A low-poly shadow child shares this same matrix buffer.
+  const tail = new Uint32Array(count);
+  let visible = count,
+    casters = count;
+  mesh.onBeforeShadow = () => {
+    mesh.count = casters;
+  };
+  mesh.onAfterShadow = () => {
+    mesh.count = visible;
+  };
+  return (frustum, eye, keep, capture, light) => {
     let written = 0,
       first = count,
       last = -1;
-    for (let i = 0; i < count; i++) {
-      const bound = bounds[i];
-      if (
-        !frustum.intersectsBox(boxes[i]) &&
-        !capture?.intersectsBox(boxes[i]) &&
-        (!keep ||
-          bound.center.distanceToSquared(eye) > (keep + bound.radius) ** 2)
-      )
-        continue;
+    function append(i) {
       if (indices[written] !== i) {
         indices[written] = i;
         first = Math.min(first, written);
@@ -64,12 +67,30 @@ export function staticBatch(mesh) {
       }
       written++;
     }
+    let shadowEnd = 0,
+      mirrorStart = count;
+    for (let i = 0; i < count; i++) {
+      const bound = bounds[i];
+      if (
+        frustum.intersectsBox(boxes[i]) ||
+        (keep &&
+          bound.center.distanceToSquared(eye) <= (keep + bound.radius) ** 2)
+      )
+        append(i);
+      else if (light?.intersectsBox(boxes[i])) tail[shadowEnd++] = i;
+      else if (capture?.intersectsBox(boxes[i])) tail[--mirrorStart] = i;
+    }
+    visible = written;
+    for (let j = 0; j < shadowEnd; j++) append(tail[j]);
+    casters = written;
+    for (let j = count - 1; j >= mirrorStart; j--) append(tail[j]);
     if (last >= first) {
       upload(mesh.instanceMatrix, first, last);
       if (colors) upload(mesh.instanceColor, first, last);
     }
-    mesh.count = written;
-    if (mesh.userData.caster) mesh.userData.caster.count = written;
+    mesh.count = capture ? written : visible;
+    if (mesh.userData.caster) mesh.userData.caster.count = casters;
+    return visible;
   };
 }
 
@@ -136,12 +157,13 @@ export function stripVisibility(geometry) {
     geometry.setDrawRange(start, Math.min(b * stride, index.length) - start);
   };
 }
-export function landscapeVisibility(scene) {
+export function landscapeVisibility(scene, sun) {
   const strips = [];
   const horizon = [];
   const batches = [],
     matrix = new T.Matrix4(),
-    frustum = new T.Frustum();
+    frustum = new T.Frustum(),
+    lightVolume = new T.Frustum();
   scene.traverse((mesh) => {
     if (mesh.userData.rangeCells) horizon.push(mesh);
     // A hillside sector can straddle both sides of the camera. Prepare
@@ -170,14 +192,15 @@ export function landscapeVisibility(scene) {
           "grass",
         ].includes(mesh.name))
     ) {
-      batches.push([mesh, staticBatch(mesh)]);
+      batches.push({ mesh, update: staticBatch(mesh), visible: mesh.count });
     }
   });
   // Each pass uses its own index window. Opposite camera directions
   // often intersect opposite ends of an 84 m batch. Store the main
   // window in place so the cube pass cannot widen it or leak its cull.
   const face = new T.Frustum(),
-    windows = [];
+    windows = [],
+    mirrors = [];
   let used = 0;
   function save(geometry) {
     const state = windows[used] ?? (windows[used] = {});
@@ -187,6 +210,8 @@ export function landscapeVisibility(scene) {
     state.count = geometry.drawRange.count;
   }
   function restore() {
+    for (const batch of mirrors) batch.mesh.count = batch.visible;
+    mirrors.length = 0;
     while (used) {
       const { geometry, start, count } = windows[--used];
       geometry.setDrawRange(start, count);
@@ -206,6 +231,18 @@ export function landscapeVisibility(scene) {
       : null;
     matrix.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse);
     frustum.setFromProjectionMatrix(matrix);
+    // Build the incoming sun volume without changing the previous shadow
+    // matrix still in use by the reflection pass. Both nodes are scene roots.
+    if (sun && shadows) {
+      const camera = sun.shadow.camera;
+      matrix
+        .identity()
+        .lookAt(sun.position, sun.target.position, camera.up)
+        .setPosition(sun.position)
+        .invert()
+        .premultiply(camera.projectionMatrix);
+      lightVolume.setFromProjectionMatrix(matrix);
+    }
     for (const patch of horizon) {
       // Trim hidden rings independently of the active mirror direction.
       const { rangeCells, bandStarts } = patch.userData;
@@ -253,33 +290,40 @@ export function landscapeVisibility(scene) {
       const mirror = mesh.layers.isEnabled(2);
       trim(
         frustum,
-        null,
-        (mesh.castShadow && shadows) || (mirror && probe === true),
+        mesh.castShadow && shadows && sun ? lightVolume : null,
+        (mesh.castShadow && shadows && !sun) || (mirror && probe === true),
       );
       if (mirror && capture) {
         save(mesh.geometry);
         trim(capture, null, false);
       }
     }
-    for (const [mesh, update] of batches) {
+    for (const batch of batches) {
+      const { mesh, update } = batch;
       if (!mesh.parent.visible || !mesh.visible) continue;
       // Keep nearby off-camera sun casters, even between captures.
       const keep =
         probe === true && mesh.layers.isEnabled(2)
           ? 143
-          : shadows &&
+          : !sun &&
+              shadows &&
               mesh.name !== "district" &&
               (mesh.name !== "outcrop" ||
                 mesh.castShadow ||
                 mesh.userData.caster?.visible)
             ? 103
             : 0;
-      update(
+      const mirror = mesh.layers.isEnabled(2) ? capture : null;
+      batch.visible = update(
         frustum,
         camera.position,
         keep,
-        mesh.layers.isEnabled(2) ? capture : null,
+        mirror,
+        sun && shadows && (mesh.castShadow || mesh.userData.caster?.visible)
+          ? lightVolume
+          : null,
       );
+      if (mirror && batch.visible !== mesh.count) mirrors.push(batch);
     }
     return capture ? restore : undefined;
   };

@@ -449,8 +449,9 @@ export class World {
       track,
       this.sunVector,
       this.gl.capabilities.maxTextureSize,
+      this.post.vapour,
     );
-    this.land.cull = landscapeVisibility(this.scene);
+    this.land.cull = landscapeVisibility(this.scene, this.sun);
     this.courseLight = bakeCourseLight(
       this.gl,
       this.land.sky,
