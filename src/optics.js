@@ -278,14 +278,19 @@ export const air = `
     return col+shafts*weight*light;
  }
 `;
-// Render single scattering at a third of the linear resolution. March only
+// Use 1/3 linear resolution on desktop and 1/5 on tablets. March only
 // the near, shadow-mapped part of the ray, stopping at the first opaque surface.
-export function sunlight(depth) {
+export function sunlight(depth, compact = false) {
   const target = new T.WebGLRenderTarget(1, 1, { depthBuffer: false });
   const mat = new T.ShaderMaterial({
     uniforms: {
       depth: { value: depth },
       atlas: { value: null },
+      heightField: { value: null },
+      clouds: { value: null },
+      valleyLayer: { value: null },
+      time: { value: 0 },
+      hasField: { value: false },
       worldToLight: { value: null },
       inverseLens: { value: null },
       cameraWorld: { value: null },
@@ -296,35 +301,74 @@ export function sunlight(depth) {
    varying vec2 coord;
    uniform sampler2D depth;
    uniform highp sampler2DShadow atlas;
+   uniform sampler2D clouds,heightField;
+   uniform vec3 valleyLayer;
+   uniform float time;
+   uniform bool hasField;
+   const int steps=${compact ? 10 : 18};
    uniform mat4 worldToLight,inverseLens,cameraWorld;
    void main(){
      float d=texture2D(depth,coord).r;
      vec4 point=inverseLens*vec4(coord*2.-1.,d*2.-1.,1.);
      vec3 ray=mat3(cameraWorld)*(point.xyz/point.w);
-     float dist=min(43.,length(ray));
+     float distanceToEye=length(ray);
+     float dist=min(43.,distanceToEye);
      vec3 start=(worldToLight*cameraWorld[3]).xyz;
-     vec3 stepLight=mat3(worldToLight)*normalize(ray)*(dist/18.);
+     vec3 stepLight=mat3(worldToLight)*normalize(ray)*(dist/float(steps));
      float phase=fract(52.982*fract(dot(gl_FragCoord.xy,vec2(.06711,.00584))));
      float flux=0.;
-     for(int i=0;i<18;i++){
+     for(int i=0;i<steps;i++){
        vec3 p=start+stepLight*(phase+float(i));
        float margin=max(abs(p.x-.5),abs(p.y-.5));
-       flux+=texture(atlas,p)*(1.-smoothstep(.416,.498,margin));
+       flux+=textureLod(atlas,p,0.)*(1.-smoothstep(.416,.498,margin));
      }
-     gl_FragColor=vec4(flux*dist/(43.*18.),dist/43.,0.,1.);
+     // Store the valley layer in the spare channel. The march, wind
+     // and height lookup share a single downsampled depth reconstruction.
+     float density=0.;
+     if(hasField && distanceToEye>18. && distanceToEye<520.){
+       vec3 p=cameraWorld[3].xyz+normalize(ray)*min(87.,distanceToEye*.62);
+       vec2 q=(p.xz+vec2(time*valleyLayer.x,.32*time))*.0062;
+       float bank=textureLod(clouds,q,0.).r;
+       vec2 uv=(p.xz-vec2(298.,-123.))*vec2(1.,-1.)/1024.+.5;
+       float h=textureLod(heightField,uv,2.6).r*191.25-48.;
+       float dy=p.y-h;
+       density=smoothstep(.36,.71,bank+.13*textureLod(clouds,q*3.71+p.y*.024,0.).r);
+       density*=smoothstep(-6.,.9,dy)*(1.-smoothstep(1.,valleyLayer.y+8.*bank,dy));
+     }
+     gl_FragColor=vec4(flux*dist/(43.*float(steps)),dist/43.,density,1.);
    }`,
   });
   const scene = new T.Scene();
   scene.add(new T.Mesh(new T.PlaneGeometry(2, 2), mat));
   return {
     texture: target.texture,
-    draw(gl, quad, cam, sun, w, h) {
+    draw(gl, quad, cam, sun, w, h, field, air) {
       const uniforms = mat.uniforms;
-      uniforms.worldToLight.value = sun.shadow.matrix;
+      // Static field is in clip space, live shadow matrix is already
+      // in texture coordinates. Only the tablet uses the static light.
+      if (compact) {
+        if (!uniforms.worldToLight.value)
+          uniforms.worldToLight.value = new T.Matrix4();
+        uniforms.worldToLight.value
+          .makeScale(0.5, 0.5, 0.5)
+          .setPosition(0.5, 0.5, 0.5)
+          .multiply(field.matrix);
+      } else uniforms.worldToLight.value = sun.shadow.matrix;
+      uniforms.valleyLayer.value = air.valleyLayer.value;
+      uniforms.time.value = air.time.value;
+      uniforms.clouds.value = air.clouds.value;
+      uniforms.hasField.value = !!field;
+      uniforms.heightField.value = field?.height ?? null;
       uniforms.inverseLens.value = cam.projectionMatrixInverse;
       uniforms.cameraWorld.value = cam.matrixWorld;
-      uniforms.atlas.value = sun.shadow.map.depthTexture;
-      target.setSize(Math.max(1, (w / 3) | 0), Math.max(1, (h / 3) | 0));
+      uniforms.atlas.value = compact
+        ? field.shadow
+        : sun.shadow.map.depthTexture;
+      const scale = compact ? 5 : 3;
+      target.setSize(
+        Math.max(1, (w / scale) | 0),
+        Math.max(1, (h / scale) | 0),
+      );
       gl.setRenderTarget(target);
       gl.render(scene, quad);
     },

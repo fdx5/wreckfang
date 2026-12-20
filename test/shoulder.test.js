@@ -1,3 +1,4 @@
+import { apron } from "../src/formation.js";
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
@@ -109,4 +110,55 @@ test("Index windows keep the camera, reflection face and every offscreen sun cas
   strip(face(0), null, true);
   assert.deepEqual(g.drawRange, { start: 0, count: g.index.count });
   assert.equal(g.index.version, 0);
+});
+
+test("Apron cross sections are closed, charted and outside the road", () => {
+  for (const id of [0, 2, 3, 4, 5]) {
+    const t = new Circuit(id),
+      { profiles } = cutProfile(t, spans[id]);
+    let made = 0;
+    for (const side of [-1, 1]) {
+      const { bank } = makeShoulder(
+        t,
+        side,
+        profiles[side > 0 ? 1 : 0],
+        () => 0.53,
+      );
+      for (let i = side > 0 ? 9 : 0; i < t.length; i += 17) {
+        const indices = new Map(),
+          edges = new Map();
+        apron(t, i, side, bank, (a, b, c, d, chart) => {
+          assert.ok(chart.length === 8 && chart.every(Number.isFinite));
+          const vertices = [a, b, c, d].map((v) => {
+            if (!indices.has(v)) {
+              indices.set(v, indices.size);
+              let nearest = Infinity;
+              for (let j = i - 3; j <= i + 18; j++) {
+                const f = t.at(j);
+                nearest = Math.min(
+                  nearest,
+                  Math.hypot(v.x - f.p.x, v.z - f.p.z) - f.widthDelta,
+                );
+              }
+              assert.ok(nearest > 9.15, [id, i, nearest].join(" "));
+            }
+            return indices.get(v);
+          });
+          for (let j = 0; j < 4; j++) {
+            const l = vertices[j],
+              r = vertices[(j + 1) % 4];
+            const key = Math.min(l, r) * 100 + Math.max(l, r);
+            edges.set(key, (edges.get(key) || 0) + (l < r ? 1 : -1));
+          }
+        });
+        if (edges.size) {
+          made++;
+          assert.equal(indices.size, 30);
+          assert.equal(edges.size, 56);
+          assert.ok([...edges.values()].every((x) => x === 0));
+        }
+      }
+    }
+    assert.ok(made > 20);
+  }
 });

@@ -717,7 +717,7 @@ function event(name, e) {
       audio.play(
         {
           laser: "laser",
-          rail: "induction",
+          rail: "railLaunch",
           pulse: "pulseLaunch",
           rocket: "slug",
           scatter: "report",
@@ -1610,7 +1610,18 @@ function updateHud() {
   const switchKey = touchMode ? "" : `<kbd>${keyName("weapon")}</kbd>`;
   const selected = arsenal[c.weapon];
   const normal =
-    selected.name + (selected.rounds ? " ×" + selected.rounds : "");
+    selected.name +
+    (selected.kind === "rail"
+      ? " " +
+        c.railCells +
+        "/" +
+        selected.capacity +
+        (c.railTimer
+          ? " · " + (Math.ceil(c.railTimer * 10) / 10).toFixed(1) + "s"
+          : "")
+      : selected.rounds
+        ? " ×" + selected.rounds
+        : "");
   set(
     "#weapon",
     special?.selected

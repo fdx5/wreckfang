@@ -282,6 +282,47 @@ export function districts(scene, track, clock, stacks, noise, compact = false) {
             stacks.push(new T.Vector3(px, top + 0.75, pz));
         }
       }
+      // External process mains and elbows meet the vertical feeds at
+      // the eaves. Keep the large silhouettes at tablet distances.
+      const offset = 10.1 * (seed(k + 11) > 0.5 ? 1 : -1);
+      const pipe = (u, v, r, length, across, color) => {
+        prop(
+          1,
+          x + cos(a) * u + sin(a) * offset,
+          h + v,
+          z - sin(a) * u + cos(a) * offset,
+          r,
+          length,
+          r,
+          color,
+          a,
+          across ? PI * 0.5 : 0,
+        );
+      };
+      const pipeY = -6.7 - 3.2 * seed(k + 84);
+      for (const j of [-1, 1]) {
+        const clr = j < 0 ? 0xa55529 : steel;
+        const y = pipeY + 1.15 * j;
+        pipe(0, y, 0.97, 17.9, true, clr);
+        pipe(j * 8.65, y - 6.6, 1.02, 13.7, false, clr);
+        pipe(j * 8.65, y - 0.93, 1.24, 0.32, false, metal);
+        pipe(j * 8.65, y - 12.96, 1.24, 0.43, false, metal);
+        // Recess the supply return into the wall behind the riser.
+        const u = j * 8.65,
+          zMid = offset * 0.81;
+        prop(
+          1,
+          x + cos(a) * u + sin(a) * zMid,
+          h + y - 13.19,
+          z - sin(a) * u + cos(a) * zMid,
+          1.04,
+          4.5,
+          1.04,
+          clr,
+          a - PI * 0.5,
+          PI * 0.5,
+        );
+      }
       if (compact) continue;
       for (const side of [-1, 1]) {
         const dx = side * 11.2 * sin(a),

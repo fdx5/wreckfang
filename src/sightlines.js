@@ -36,6 +36,9 @@ export function staticBatch(mesh) {
         .expandByScalar(2),
     );
   }
+  // Reuse the fixed world bounds for LOD. The chunk centre alone
+  // cannot tell whether a cliff is beside the car or across a valley.
+  if (mesh.name === "outcrop") mesh.userData.rockBounds = boxes;
   return (frustum, eye, keep, capture) => {
     let written = 0,
       first = count,
@@ -264,7 +267,11 @@ export function landscapeVisibility(scene) {
       const keep =
         probe === true && mesh.layers.isEnabled(2)
           ? 143
-          : shadows && mesh.name !== "district"
+          : shadows &&
+              mesh.name !== "district" &&
+              (mesh.name !== "outcrop" ||
+                mesh.castShadow ||
+                mesh.userData.caster?.visible)
             ? 103
             : 0;
       update(

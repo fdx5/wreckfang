@@ -7,6 +7,7 @@ import {
   lightHeight,
   rangeNames,
   radiusAt,
+  reliefRows,
 } from "./range-layout.js";
 import { textures } from "./scenery.js";
 
@@ -93,7 +94,7 @@ export function mountainRange(scene, id, sun) {
     // Read valley depth at two footprints of the baked drainage field.
     vec2 flank=texture2D(lighting,chart,3.8).rg;
     float ravine=smoothstep(.025,.24,flank.r-bake.r+.11*(flank.g-bake.g));
-    float treeline=1.-smoothstep(85.,285.,y+94.*fold+117.*slope);
+    float treeline=1.-smoothstep(95.,301.,y+67.*fold+83.*slope-49.*ravine);
     // Isolate local crests and gullies from the broad slope. Fade the
     // relief with distance so the skyline stays stable at racing speed.
     float broad=texture2D(lighting,chart,2.2).r;
@@ -114,13 +115,14 @@ export function mountainRange(scene, id, sun) {
      albedo=mix(slate,vec3(.66,.77,.91)*(.33+.63*grain+.73*stone.g+.46*fracture.r),snow);
      skylight+=.034;
     #elif REGION == 5
-     vec3 green=mix(vec3(.014,.05,.018),vec3(.091,.158,.038),smoothstep(.067,.37,grain));
+     vec3 green=mix(vec3(.009,.023,.018),vec3(.056,.105,.048),smoothstep(.065,.38,grain));
      // Humid windward valleys carry dense tree cover well above
      // the water. Bare basalt shows through on the steepest ridges.
      float humid=smoothstep(.06,.31,fold+.39*grain+.18*ravine);
-     green*=mix(vec3(.67,.81,.69),vec3(1.17,1.49,1.08),humid);
-     float rockFace=smoothstep(.47,.9,slope+.33*fracture.g-.46*grain-.11*humid);
-     albedo=mix(green,stone*vec3(.36,.375,.34),rockFace);
+     green*=mix(vec3(.54,.77,.79),vec3(1.04,1.19,1.08),humid);
+     float rockFace=smoothstep(.21,.56,slope+.24*fracture.g-.28*grain-.09*humid);
+     vec3 basalt=mix(vec3(.053,.059,.065),vec3(.21,.17,.143),smoothstep(.11,.37,stone.r+.13*fold));
+     albedo=mix(green,basalt*(.56+1.23*fracture.g),rockFace);
      light=mix(light,bake.r,.27);
      skylight+=.085;
      albedo=mix(vec3(.66,.57,.32),albedo,smoothstep(-3.,4.,y+grain*3.));
@@ -133,10 +135,13 @@ export function mountainRange(scene, id, sun) {
      albedo=mix(albedo,vec3(.49,.58,.64),smoothstep(305.,425.,y+grain*86.-slope*154.));
     #endif
     #if REGION==2 || REGION==4 || REGION==5
-      float timber=treeline*(1.-smoothstep(.21,.52,bake.g));
+      float timber=treeline*(1.-smoothstep(.12,.43,slope+.31*fold-.38*grain));
       float crown=texture2D(rock,terrain.xz*.037+stone.rg*.062).r;
       vec3 greenSlope=mix(vec3(.008,.019,.012),vec3(.049,.096,.033),smoothstep(.014,.27,crown+grain*.31));
+      float grove=smoothstep(.062,.36,crown+.46*grain-.22*fracture.r);
+      greenSlope*=mix(vec3(.44,.55,.63),vec3(1.22,1.25,1.08),grove);
       albedo=mix(albedo,greenSlope,timber*.86);
+      light*=.89+.28*grove;
     #endif
     albedo*=mix(.52,1.,1.-ravine);
     vec3 key=vec3(1.,.956,.851);
@@ -153,7 +158,7 @@ export function mountainRange(scene, id, sun) {
     vec2 ground=terrain.xz-sun.xz*y/max(.3,sun.y);
     float cloudCover=texture2D(rock,ground*.00125+vec2(.36,.19)).g;
     float gap=smoothstep(.064,.29,cloudCover+.18*fold-.13*ravine);
-    light*=.42+.83*gap;
+    light*=.34+.86*gap;
     // Reuse the two drainage footprints to reveal narrow gullies,
     // talus fans and the illuminated shoulders between them.
     float incision=smoothstep(.037,.24,flank.r-bake.r+.24*(slope-flank.g));
@@ -184,7 +189,7 @@ export function mountainRange(scene, id, sun) {
     float belt=valley*gully*(.27+.73*drift)*smoothstep(250.,1380.,dist);
     lit*=mix(vec3(.68,.74,.83),vec3(1.12,1.06,.98),smoothstep(.16,.62,bake.r));
     float clearAir=1.-smoothstep(540.,1870.,dist);
-    float path=mist*(.91-clearAir*(.29-.14*valley));
+    float path=mist*(.87-clearAir*(.34-.19*valley));
     vec3 rgb=mix(lit,haze,clamp(path+.12*belt,0.,.94))+key*ray;
     rgb+=key*(.072*belt+.037*sunward)*drift;
     #if REGION >= 2
@@ -194,14 +199,15 @@ export function mountainRange(scene, id, sun) {
       rgb=mix(rgb,air*.89,cloud*(.055+.11*base)*(.34+.66*ravine));
     #endif
     vec3 fogBank=mix(haze,air,.42)+key*sunward*.16;
-    float stratus=abs(y-56.-37.*fold-53.*grain);
+    float stratus=abs(y-49.-79.*fold-24.*grain);
     float settled=valley*(1.-smoothstep(2.,68.,stratus))*smoothstep(320.,980.,dist);
-    rgb=mix(rgb,fogBank,settled*(.08+.19*gully)*(1.-face*.56));
+    rgb=mix(rgb,fogBank,settled*(.14+.35*gully)*(1.-face*.43)*(.46+.54*drift));
     gl_FragColor=vec4(rgb,1.);
     #include <colorspace_fragment>
    }`,
   });
   // Each wedge can be culled separately, including when the camera looks back.
+  const layout = reliefRows(heights, tablet ? Math.ceil(rings / 2) : rings);
   const span = columns / 8;
   for (let slice = 0; slice < 8; slice++) {
     const vertices = [],
@@ -209,9 +215,9 @@ export function mountainRange(scene, id, sun) {
       indices = [];
     // Preserve the full angular skyline and lighting atlas. Sample fewer
     // radial rows on tablet, always including both boundary rings.
-    const rows = tablet ? Math.ceil(rings / 2) : rings;
+    const rows = layout.length;
     for (let row = 0; row < rows; row++) {
-      const j = Math.round((row * (rings - 1)) / (rows - 1));
+      const j = layout[row];
       const t = j / (rings - 1),
         r = radiusAt(t);
       for (let k = 0; k <= span; k++) {
@@ -235,12 +241,18 @@ export function mountainRange(scene, id, sun) {
     const patch = new T.Mesh(geometry, mat);
     // An ordinary bounding sphere extends far behind the camera here.
     // Keep tighter radial boxes for the four side planes of the view.
-    const cells = Array.from({ length: 4 }, () => new T.Box3());
+    const cells = Array.from({ length: 8 }, () => new T.Box3());
     const v = new T.Vector3();
     for (let row = 0; row < rows; row++) {
       // Include the shared boundary in both neighbouring boxes.
-      const band = Math.min(3, Math.floor((row * 4) / (rows - 1)));
-      const previous = Math.max(0, Math.floor(((row - 1) * 4) / (rows - 1)));
+      const band = Math.min(
+        cells.length - 1,
+        Math.floor((row * cells.length) / (rows - 1)),
+      );
+      const previous = Math.max(
+        0,
+        Math.floor(((row - 1) * cells.length) / (rows - 1)),
+      );
       for (let k = 0; k <= span; k++) {
         v.fromBufferAttribute(
           geometry.attributes.position,

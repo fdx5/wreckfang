@@ -90,7 +90,7 @@ test("Pulse rounds leave the moving muzzle, respect bends, and stay separate fro
   assert.equal(log("shot").length, 4);
   assert.equal(p.pulseBurst, null);
 });
-test("Pulse sounds have a defined attack, headroom and silent endpoints at both sample rates", () => {
+test("Pulse and rail sounds have a defined attack, headroom and silent endpoints at both sample rates", () => {
   for (const sampleRate of [44100, 48000]) {
     const buffers = pulseBuffers({
       sampleRate,
@@ -101,7 +101,14 @@ test("Pulse sounds have a defined attack, headroom and silent endpoints at both 
         return { getChannelData: () => pcm };
       },
     });
-    for (const key of ["pulseLaunch", "pulseImpact", "pulseTail"]) {
+    for (const key of [
+      "pulseLaunch",
+      "pulseImpact",
+      "pulseTail",
+      "railLaunch",
+      "railImpact",
+      "railEcho",
+    ]) {
       const pcm = buffers[key].getChannelData(0);
       assert.ok(pcm.every((x) => Number.isFinite(x) && Math.abs(x) < 0.92));
       assert.ok(pcm[0] === 0 && pcm.at(-1) === 0);
@@ -110,4 +117,36 @@ test("Pulse sounds have a defined attack, headroom and silent endpoints at both 
       );
     }
   }
+});
+
+test("Railgun fires two independent slugs, then restores one cell per interval even while stowed", () => {
+  const { g, p, aim, tick, log } = fixture();
+  const weapon = arsenal.findIndex((w) => w.kind === "rail");
+  p.weapon = weapon;
+  assert.ok(g.fire(p, aim));
+  assert.equal(p.railCells, 1);
+  for (let i = 0; i < 15; i++) tick();
+  assert.equal(g.fire(p, aim), false);
+  tick();
+  const second = g.track.at(p.s).f;
+  assert.ok(g.fire(p, second));
+  assert.equal(p.railCells, 0);
+  assert.ok(Math.abs(p.railTimer - 1.36) < 1e-7);
+  assert.ok(!p.hot);
+  assert.equal(g.fire(p, second), false);
+  assert.ok(g.fire(p, second, true));
+  const shots = log("shot").filter((e) => e.kind === "rail");
+  assert.equal(shots.length, 2);
+  assert.equal(shots[0].side, -shots[1].side);
+  assert.equal(shots[1].weapon.power, 51);
+  p.weapon = 0;
+  for (let i = 0; i < 136; i++) tick();
+  assert.equal(p.railCells, 1);
+  assert.ok(Math.abs(p.railTimer - 1.52) < 1e-7);
+  p.weapon = weapon;
+  for (let i = 0; i < 152; i++) tick();
+  assert.deepEqual([p.railCells, p.railTimer], [2, 0]);
+  p.jam = 1;
+  assert.equal(g.fire(p, second), false);
+  assert.equal(p.railCells, 2);
 });

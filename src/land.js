@@ -1,6 +1,7 @@
 import { bankChart, makeShoulder } from "./shoulder.js";
 import { cutProfile, engineering } from "./trackside.js";
 import {
+  apron,
   formationMaterial,
   formBank,
   talus,
@@ -466,6 +467,13 @@ export async function buildCircuit(scene, track, sun, maxTextureSize) {
       float gap=abs(fract(course-.476+.5)-.5);
       float aa=clamp(fwidth(course),.001,.16);
       float line=1.-smoothstep(.003,.022+aa,gap);
+      // Stagger the rolled plates. Rust bleeds from each welded lap
+      // into the enamel and broad, clean panels catch the sunset.
+      float seamDist=abs(fract(vMapUv.x*2.+.5*mod(floor(course+.024),2.))-.5);
+      float streak=smoothstep(.08,.27,runoff+.17*sheet.g)*exp(-gap*7.);
+      float panel=smoothstep(.018,.115,seamDist);
+      float oxideMask=clamp(oxidation+.71*streak+.42*(1.-panel),0.,1.);
+      diffuseColor.rgb=mix(diffuseColor.rgb*vec3(1.19,1.17,1.14),vec3(.173,.054,.022)*(.61+2.*sheet.r),.72*oxideMask);
       diffuseColor.rgb*=1.-.61*line;
       diffuseColor.rgb*=mix(vec3(1.),vec3(.64,.44,.29),smoothstep(.09,.28,runoff)*exp(-6.*gap));
       float joint=abs(fract(vMapUv.x*4.)-.5);
@@ -476,13 +484,13 @@ export async function buildCircuit(scene, track, sun, maxTextureSize) {
         .replace(
           "#include <roughnessmap_fragment>",
           `
-      float roughnessFactor=.34+.49*oxidation+.28*runoff;
+      float roughnessFactor=.26+.58*oxideMask+.17*runoff;
     `,
         )
         .replace(
           "#include <metalnessmap_fragment>",
           `
-      float metalnessFactor=mix(.52,.08,oxidation);
+      float metalnessFactor=mix(.68,.08,oxideMask);
     `,
         );
     };
@@ -1525,6 +1533,8 @@ export async function buildCircuit(scene, track, sun, maxTextureSize) {
           }
         }
         const { bank, h, ground } = shoulders[side > 0 ? 1 : 0];
+        if (strata && !onSpan && (i + (side > 0 ? 8 : 0)) % 17 === 0)
+          apron(track, i, side, bank, (...face) => quad(strata, ...face));
         if (!onSpan && (id === 5 || id === 3)) {
           if (strata && i < track.length - 96 && i % 3 === 0)
             talus(id, i, side, bank, feature, (...face) =>

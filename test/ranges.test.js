@@ -9,6 +9,7 @@ import {
   lightWidth,
   rangeNames,
   radiusAt,
+  reliefRows,
 } from "../src/range-layout.js";
 
 test("Each terrain field fits its lighting atlas and stays outside the driving surface", () => {
@@ -39,4 +40,46 @@ test("Each terrain field fits its lighting atlas and stays outside the driving s
     assert.ok(highest > 150);
     assert.ok(data.subarray(offset).some((value) => value > 140));
   }
+});
+
+test("Tablet range mesh retains more relief at the same vertex budget across all six courses", () => {
+  let baseline = 0,
+    adaptive = 0;
+  for (const name of rangeNames) {
+    const bytes = readFileSync(
+      new URL("../src/ranges/" + name + ".bin", import.meta.url),
+    );
+    const h = new Int16Array(bytes.buffer, bytes.byteOffset, columns * rings);
+    const rows = reliefRows(h, 40);
+    assert.equal(rows.length, 40);
+    assert.equal(rows[0], 0);
+    assert.equal(rows.at(-1), rings - 1);
+    function error(indices) {
+      let sum = 0;
+      for (let i = 1; i < indices.length; i++) {
+        const a = indices[i - 1],
+          b = indices[i];
+        assert.ok(b > a && b - a <= 4);
+        const r = (j) => radiusAt(j / (rings - 1));
+        for (let j = a + 1; j < b; j++) {
+          const t = (r(j) - r(a)) / (r(b) - r(a));
+          for (let k = 0; k < columns; k++)
+            sum +=
+              (h[j * columns + k] -
+                (1 - t) * h[a * columns + k] -
+                t * h[b * columns + k]) **
+              2;
+        }
+      }
+      return sum;
+    }
+    baseline += error(
+      rows.map((_, j) => Math.round((j * (rings - 1)) / (rows.length - 1))),
+    );
+    adaptive += error(rows);
+  }
+  assert.ok(
+    adaptive < baseline,
+    "squared height errors " + [adaptive, baseline],
+  );
 });

@@ -322,6 +322,8 @@ export const arsenal = [
   {
     name: "레일건",
     kind: "rail",
+    capacity: 2,
+    spacing: 0.16,
     interval: 1.52,
     heat: 0.63,
     speed: 1600,
@@ -358,6 +360,7 @@ export const arsenal = [
     range: 72,
   },
 ];
+const railSpec = arsenal.find((w) => w.kind === "rail");
 export const rocketCapacity = 3;
 export const rocketReload = 5.5;
 // One serial magazine. Another press spends a charge without restarting
@@ -581,6 +584,8 @@ function driver(i, kit, random) {
     gun: i ? 2 + random() * 5 : 0,
     rocket: 0,
     rockets: i ? 1 : rocketCapacity,
+    railCells: railSpec.capacity,
+    railTimer: 0,
     heat: 0,
     hot: false,
     barrel: 1,
@@ -983,18 +988,25 @@ export class Race {
     if (d.dot(frame.f) < 0.42) return false;
     const weapon = rocket ? missile : arsenal[c.weapon];
     const side = rocket ? 0 : c.barrel;
+    const rail = !c.id && weapon.kind === "rail";
+    if (rail && !c.railCells) return false;
     if (rocket) {
       if (!c.id) c.rockets--;
       if (!c.rocket) c.rocket = rocketReload;
     } else {
       c.barrel *= -1;
-      c.heat = clamp(c.heat + weapon.heat);
+      // Precharged capacitors share the heat load of the discharge.
+      c.heat = clamp(c.heat + weapon.heat / (rail ? weapon.capacity : 1));
       if (c.heat >= 1) c.hot = true;
       const spread = weapon.kind === "gun" ? 0.0015 + c.heat ** 2 * 0.018 : 0;
       d.addScaledVector(frame.r, (this.random() - 0.5) * spread)
         .addScaledVector(frame.u, (this.random() - 0.5) * spread)
         .normalize();
-      c.gun = weapon.interval;
+      if (rail) {
+        c.railCells--;
+        if (!c.railTimer) c.railTimer = weapon.interval;
+        c.gun = c.railCells ? weapon.spacing : max(weapon.spacing, c.railTimer);
+      } else c.gun = weapon.interval;
     }
     // Charge heat and cooldown only once. Store the aim in track space
     // so the following rounds travel with the bend without homing.
@@ -1525,6 +1537,8 @@ export class Race {
         c.wreck = null;
         c.respawns++;
         c.heat = 0;
+        c.railCells = railSpec.capacity;
+        c.railTimer = 0;
         c.hot = false;
         c.hp = c.maxHP;
         c.brakePressure = c.throttle = 0;
@@ -1584,10 +1598,20 @@ export class Race {
       c[key] = max(0, c[key] - dt);
     if (!c.guard) c.shield = 0;
     c.ghost = max(0, c.ghost - dt);
-    c.gun = max(0, c.gun - dt);
+    c.gun = c.gun <= dt + 1e-9 ? 0 : c.gun - dt;
 
     c.cooldown = max(0, c.cooldown - dt);
     rechargeRockets(c, dt);
+    if (c.railTimer) {
+      c.railTimer -= dt;
+      while (c.railTimer <= 1e-9) {
+        if (++c.railCells >= railSpec.capacity) {
+          c.railTimer = 0;
+          break;
+        }
+        c.railTimer += railSpec.interval;
+      }
+    }
     c.heat = max(0, c.heat - dt * (c.hot ? 0.48 : 0.27));
     if (c.heat < 0.14) c.hot = false;
     const control = c.id ? this.brain(c, dt) : input;

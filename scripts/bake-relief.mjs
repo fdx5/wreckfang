@@ -149,25 +149,35 @@ async function bake(id) {
   // inner ring. Stretching one valley pixel across the entire ring
   // produces radial streaks and steep, curtain-like valley walls.
   const radius = (t) => (range * radiusAt(t)) / radiusAt(1);
+  // Bake the exact surface that the car sees. Moving just the vertices
+  // at the inner edge leaves the old valley's shadows painted on the new
+  // escarpment. Apply the basin to the source grid before tracing light.
+  const floor = id === 5 ? -22 : -94;
+  for (let i = 0; i < dem.length; i++) {
+    const elevation = dem[i];
+    const y =
+      id === 5
+        ? elevation * scale - 3
+        : Math.max(-36, (elevation - base) * scale);
+    const r =
+      (Math.hypot((i % 1024) - cx, Math.floor(i / 1024) - cy) * radiusAt(1)) /
+      range;
+    const t =
+      (Math.sqrt(Math.max(0, 1510 ** 2 + 2720 * (r - radiusAt(0)))) - 1510) /
+      1360;
+    const apron =
+      id === 5 ? 0.18 + 0.128 * ease(y / 131) : 0.19 + 0.135 * ease(y / 240);
+    // Keep the grid in source metres for the ray and slope calculations.
+    dem[i] = mix(floor, y, ease((t - 0.016) / apron)) / scale;
+  }
   const positions = Buffer.alloc(columns * rings * 2),
     light = Buffer.alloc(lightWidth * lightHeight * 2);
   for (let i = 0; i < columns; i++) {
     const theta = (i * 2 * PI) / columns - yaw;
     for (let j = 0; j < rings; j++) {
-      const t = j / (rings - 1),
-        d = radius(t);
-      const elevation = sample(cx + sin(theta) * d, cy - cos(theta) * d);
-      const y =
-        id === 5
-          ? elevation * scale - 3
-          : Math.max(-36, (elevation - base) * scale);
-      const floor = id === 5 ? -22 : -94;
-      // Let high cliffs rise more gradually out of the race basin.
-      const apron = id === 5 ? 0.185 : 0.19 + 0.135 * ease(y / 240);
-      positions.writeInt16LE(
-        Math.round(16 * mix(floor, y, ease((t - 0.016) / apron))),
-        2 * (j * columns + i),
-      );
+      const d = radius(j / (rings - 1));
+      const y = sample(cx + sin(theta) * d, cy - cos(theta) * d) * scale;
+      positions.writeInt16LE(Math.round(16 * y), 2 * (j * columns + i));
     }
   }
   // Cast a ray along the same sun as the race. Combine broader depressions

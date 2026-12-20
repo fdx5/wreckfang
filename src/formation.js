@@ -67,6 +67,14 @@ export function formationMaterial(id, weathering) {
        vec3 pigment=mix(vec3(.59,.46,.44),vec3(1.39,1.49,1.51),inclusion);
        pigment=mix(pigment,vec3(1.68,1.91,2.17),lip*stain*.67);
        diffuseColor.rgb*=pigment*mix(vec3(.68,.63,.59),vec3(1.12),stain);
+       // Desert varnish collects in wet vertical grooves. Bleached
+       // sandstone interrupts it along the softer sedimentary beds.
+       float runoff=texture2D(map,vec2(root.x*7.-root.y*8.+face.r*.086,shelf.y*.026)).g;
+       float varnish=smoothstep(.174,.437,runoff+.37*field+.16*deposit)*(1.-up);
+       float ash=smoothstep(.59,.86,.42+.34*sin(layer*1.18)+.26*deposit+.24*weather);
+       diffuseColor.rgb*=mix(vec3(1.19,1.04,.93),vec3(.23,.25,.34),varnish);
+       diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.59,.318,.173)*(.35+2.07*face.g),ash*(.81-.52*varnish));
+       strata+=.045*ash-.058*varnish;
      #elif REGION == 3
        float frost=smoothstep(.38,.85,up+face.g*.46+.17*chip);
        float vein=smoothstep(.17,.44,face.g+.14*chip);
@@ -86,6 +94,11 @@ export function formationMaterial(id, weathering) {
        diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.014,.29,.39)*(.29+2.*face.g+lip),core*.8);
        diffuseColor.rgb*=.71+.29*stain+.19*frost+.37*lip;
        film=max(film,core);
+       float flow=layer*.74+.27*field;
+       float ribbon=smoothstep(.26,.91,.47+.35*sin(flow*4.3)+.39*weather);
+       vec3 deep=mix(vec3(.015,.146,.24),vec3(.06,.44,.54),ribbon);
+       diffuseColor.rgb=mix(diffuseColor.rgb,deep*(.59+face.g*1.87),.73*(1.-frost)*(1.-.61*seam));
+       diffuseColor.rgb+=vec3(.09,.12,.134)*lip;
      #elif REGION == 5
        film=1.-smoothstep(-2.95,-.54,shelf.y+weather*.96);
        diffuseColor.rgb*=face*mix(vec3(.42,.46,.51),vec3(1.19,1.06,.87),smoothstep(.12,.63,weather+deposit*.56));
@@ -191,15 +204,15 @@ export function formBank(track, s, side, emit) {
   const height = mesa
     ? 7 + mass * 16
     : ice
-      ? 2.4 + mass * (5.2 + 6.8 * r(610))
+      ? 1.65 + mass * (3.2 + 6.05 * r(610))
       : coast
         ? 3 + mass * 7
         : 2 + mass * (id === 2 ? 5 : 7);
   const radius = mesa ? 5.7 : ice ? 3.82 : coast ? 2.2 : 3.8;
   const foot = ice || coast ? -3.4 : -1.55;
-  const pitch = (r(84) - 0.5) * (ice ? 0.84 : 0.41);
+  const pitch = (r(84) - 0.5) * (ice ? 0.52 : 0.41);
   const count = (mesa || wood ? 2 : coast ? 4 : 3) + Math.floor(r(279) * 3);
-  const width = mesa ? 6.1 : ice ? 3.45 + 2.22 * r(481) : coast ? 2.48 : 5.3;
+  const width = mesa ? 6.1 : ice ? 4.45 + 2.23 * r(481) : coast ? 2.48 : 5.3;
   for (let j = 0; j < count; j++) {
     const key = j * 211;
     const along = (j - (count - 1) * 0.5) * width;
@@ -269,7 +282,7 @@ export function formBank(track, s, side, emit) {
           radius *
             (1 -
               (ice
-                ? 0.16 + 0.45 * r(key + 316)
+                ? 0.11 + 0.27 * r(key + 316)
                 : mesa
                   ? 0.26 + 0.18 * r(key + 124)
                   : 0.24) *
@@ -506,5 +519,94 @@ export function talus(id, s, side, bank, feature, emit) {
       face(cap[i], cap[t], peak, peak, cold ? 1.62 : 1.14);
       face(bottom[t], bottom[i], base, base, 0.29);
     }
+  }
+}
+
+// The weathered foot of a cliff is much wider than its exposed rock.
+// Sweep a broken, buried hexagonal ledge over the actual roadside grid.
+// Every edge has a return, also when looking back from a jump.
+export function apron(track, start, side, bank, emit) {
+  const id = track.id,
+    snow = id === 3,
+    coast = id === 5;
+  if (id === 1 || start < 100 || start > track.length - 121) return;
+  const n = start + side * 841 + id * 1613;
+  const r = (k) => hash(n * 17 + k);
+  const drift = 0.5 + 0.26 * sin(n * 0.069) + 0.19 * cos(n * 0.117);
+  if (r(22) > drift + 0.19 || (coast && side < 0 && r(33) < 0.76)) return;
+  const length = 6 + Math.floor(9 * r(4));
+  if (spans[id].some(([a, b]) => start <= b && start + length >= a)) return;
+  for (let i = start; i <= start + length; i++) {
+    const f = track.at(i);
+    if (
+      f.cave ||
+      f.ramp ||
+      f.landing ||
+      f.deck ||
+      f.works ||
+      f.gap ||
+      f.loop ||
+      side * f.k > 0.017 ||
+      (id === 2 && i % 610 < 76)
+    )
+      return;
+  }
+  const row = snow ? 2 : 1 + Math.floor(r(8) * (coast ? 2 : 3));
+  const height =
+    (snow ? 2.65 : id === 0 ? 2.09 : 1.43) *
+    (0.36 + 0.76 * r(11) + 0.38 * drift);
+  const tone = new T.Color(
+    [0xeab18c, 0, 0x8c9788, 0xe6f6ff, 0xadba83, 0xe8d2a9][id],
+  );
+  const face = (a, b, c, d, tint) => {
+    const u = 0.21 * (a.distanceTo(b) + d.distanceTo(c)) * 0.5;
+    const v = 0.21 * (a.distanceTo(d) + b.distanceTo(c)) * 0.5;
+    emit(
+      a,
+      b,
+      c,
+      d,
+      [0, 0, u, 0, u, v, 0, v],
+      tone.clone().multiplyScalar(tint),
+    );
+  };
+  let last;
+  for (let i = 0; i <= 4; i++) {
+    const s = start + Math.round((i * length) / 4);
+    const left = bank(s, row),
+      right = bank(s, row + 2);
+    const t = i === 0 || i === 4 ? 0.23 : 0.72 + 0.38 * r(12 + i);
+    const h = height * t;
+    const at = (u, y) => {
+      const pt = left.clone().lerp(right, u);
+      pt.y += y;
+      return pt;
+    };
+    const toe = 0.06 + 0.24 * r(34 + i);
+    const ring = [
+      at(toe, -1.61),
+      at(toe * 0.8, h * (0.19 + 0.23 * r(43 + i))),
+      at(0.26 + 0.21 * r(i + 65), h * 0.81),
+      at(0.48 + 0.29 * r(71 + i), h),
+      at(0.96, h * 0.31),
+      at(0.91, -1.61),
+    ];
+    if (last)
+      for (let j = 0; j < 6; j++) {
+        const k = (j + 1) % 6;
+        face(
+          last[j],
+          last[k],
+          ring[k],
+          ring[j],
+          [0.39, 0.84, 1.26, 0.81, 0.47, 0.25][j],
+        );
+      }
+    if (i === 0 || i === 4) {
+      const [a, b, c, d, e, f] = i ? ring : ring.slice().reverse();
+      face(a, b, c, d, 0.73);
+      face(a, d, e, f, 0.57);
+    }
+    last = ring;
   }
 }

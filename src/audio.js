@@ -148,14 +148,6 @@ export class Audio {
             (r - m) * exp(-t * 154),
         );
       }),
-      induction: sample(0.63, (t, r, l, m) => {
-        const phase = tau * (202 * t + 240 * t * t + 27 * (1 - exp(-t * 55)));
-        return tanh(
-          (sin(phase) + sin(phase * 1.04) * 0.56 + sin(2 * phase) * 0.36) *
-            exp(-t * 5.6) +
-            m * exp(-t * 29),
-        );
-      }),
       ...pulseBuffers(ac),
       ...stuntBuffers(ac),
       torchRoar: sample(1.5, (t, r, l, m) => {
@@ -472,10 +464,16 @@ export class Audio {
         }
         break;
       case "rail":
-        tap("induction", 0.74, p * 0.83, 0, 0, 0.64);
-        tap("whip", 0.6, 1.56, 0.018, 0.09, 0.36);
-        tap("slug", 0.59, 0.72, 0.031, -0.11, 0.5);
-        tap("sub", 0.6, 0.89, 0, 0, 0.44);
+        tap(
+          "railLaunch",
+          1.05,
+          0.995 + 0.29 * (p - 1) + e.side * 0.024,
+          0,
+          e.side * 0.13,
+          0.81,
+        );
+        tap("railEcho", 0.59, 0.96, 0.056, -e.side * 0.34, 1.27);
+        tap("railEcho", 0.34, 1.09, 0.129, e.side * 0.61, 1.14);
         break;
       case "pulse": {
         const stage = e.pulseIndex ?? 0,
@@ -565,9 +563,8 @@ export class Audio {
           strike("arc", 0.78, 1, e.c.id ? 0.074 : 0, 0.34);
           strike("pingPlate", 0.17, 1.54, 0.092, 0.14);
         } else if (e.kind === "rail") {
-          strike("pingPlate", 0.53, 0.53, 0.062);
-          strike("rip", 0.5, 0.87, 0.074);
-          strike("arc", 0.34, 0.66, 0.062);
+          strike("railImpact", 0.94, 0.97, e.c.id ? 0.046 : 0, 0.42);
+          strike("rip", 0.41, 0.72, 0.082, 0.34);
         } else if (e.kind === "pulse") {
           strike("pulseImpact", 0.77, 0.94, 0.004, 0.22);
           strike("arc", 0.36, 1.22, 0.019, 0.18);

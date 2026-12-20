@@ -222,7 +222,7 @@ export function woodland(track, pack, clock) {
         value: new T.Vector3(...sunlight[track.id]).normalize(),
       };
       s.vertexShader =
-        "uniform vec3 sunAxis; varying float exposureToSun;uniform float windTime;varying vec2 growth;\n" +
+        "uniform vec3 sunAxis; varying float exposureToSun; varying float sunGap;uniform float windTime;varying vec2 growth;\n" +
         s.vertexShader.replace(
           "#include <begin_vertex>",
           `
@@ -231,6 +231,11 @@ export function woodland(track, pack, clock) {
        vec3 branch=mat3(instanceMatrix)*vec3(position.x,0.,position.z);
        float sunSide=dot(branch,sunAxis)*inversesqrt(dot(branch,branch)+.32);
        exposureToSun=smoothstep(-.7,1.,sunSide+clamp(position.y*.057,0.,1.)*.68-.27);
+       vec3 crown=(instanceMatrix*vec4(position,1.)).xyz;
+       vec2 key=crown.xz-crown.y*sunAxis.xz/max(.22,sunAxis.y);
+       // Project broken patches of sun across adjacent branches. A
+       // vertex field preserves the spray atlas and the alpha-test budget.
+       sunGap=smoothstep(-.85,.91,sin(key.x*.76+key.y*.49)+.59*sin(key.y*1.37-key.x*.31)+.27*sin(key.x*2.67));
        growth=vec2(fract(dot(instanceMatrix[3].xz,vec2(.193,.337))),clamp(position.y*.057,0.,1.));
        float wave=windTime*1.45+instanceMatrix[3].x*.29+instanceMatrix[3].z*.099;
        transformed.x+=sin(wave+position.z*.38)*position.y*${small ? ".097" : ".0039"};
@@ -238,7 +243,7 @@ export function woodland(track, pack, clock) {
      `,
         );
       s.fragmentShader =
-        "varying float exposureToSun;varying vec2 growth;\n" +
+        "varying float exposureToSun;varying float sunGap;varying vec2 growth;\n" +
         s.fragmentShader
           .replace(
             "#include <normal_fragment_begin>",
@@ -254,8 +259,9 @@ export function woodland(track, pack, clock) {
        outgoingLight*=palette*mix(${small ? ".83" : ".42"},1.32,growth.y);
        outgoingLight+=diffuseColor.rgb*vec3(.09,.14,.17);
        outgoingLight*=mix(vec3(.59,.68,.82),vec3(1.44,1.30,1.04),exposureToSun);
+       outgoingLight*=mix(vec3(.48,.62,.78),vec3(1.59,1.33,1.09),sunGap);
        float transmission=pow(max(0.,dot(normalize(-vViewPosition),directionalLights[0].direction)),4.);
-       outgoingLight+=diffuseColor.rgb*vec3(3.42,2.12,.64)*transmission*(.34+growth.y);
+       outgoingLight+=diffuseColor.rgb*vec3(3.42,2.12,.64)*transmission*(.34+growth.y)*(.41+.96*sunGap);
        float rim=pow(1.-max(dot(normal,normalize(vViewPosition)),0.),3.);
        outgoingLight+=diffuseColor.rgb*rim*vec3(.54,.47,.23);
        #include <opaque_fragment>

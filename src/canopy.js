@@ -118,7 +118,20 @@ export function treeShape(id) {
   const V = T.Vector3;
   const knee = new V(0.038, 0.32, -0.024),
     top = new V(-0.013, 0.79, 0.021);
-  fork(new V(0, -0.12, 0), knee, 0.035, 0.021, 7, true);
+  fork(new V(0, -0.12, 0), knee, 0.041, 0.021, 7, true);
+  // Trade one hidden facet on each twig for four tapered buttress roots.
+  for (let j = 0; j < 4; j++) {
+    const a = j * 1.57 + 0.37,
+      len = 0.093 + 0.051 * hash(j + 66);
+    fork(
+      new V(0.009, 0.088, -0.004),
+      new V(len * sin(a), -0.049, len * cos(a)),
+      0.027,
+      0.011,
+      3,
+      false,
+    );
+  }
   fork(knee, top, 0.021, 0.008, 6, true);
   const green = new T.Color(palettes[id][0]),
     tip = new T.Color(palettes[id][1]);
@@ -130,7 +143,7 @@ export function treeShape(id) {
     const edge = root
       .clone()
       .add(new V(sin(a) * reach, 0.129 + 0.058 * hash(j + 14), cos(a) * reach));
-    fork(root, edge, 0.012, 0.003, 4, false);
+    fork(root, edge, 0.012, 0.003, 3, false);
     for (let layer = 0; layer < 3; layer++) {
       const b = a + (layer - 1) * 1.85;
       const dir = new V(sin(b), 0, cos(b));
@@ -199,7 +212,13 @@ export function canopy(track, clock) {
        vec3 branch=mat3(instanceMatrix)*vec3(position.x,0.,position.z);
        float sunSide=dot(branch,sunAxis)*inversesqrt(dot(branch,branch)+.32);
        exposureToSun=smoothstep(-.7,1.,sunSide+position.y*.68-.27);
+       float seed=dot(instanceMatrix[3].xz,vec2(.14,.31));
+       vec3 crown=(instanceMatrix*vec4(position,1.)).xyz;
+       float gap=sin(dot(crown.xz,vec2(.58,.82))+crown.y*.89)+.59*sin(crown.z*1.4-crown.y);
+       exposureToSun=clamp(exposureToSun*.84+.31*gap+.24*position.y,0.,1.);
        if(uv.x<.86){
+       transformed.xz*=1.+.36*sin(seed+position.y*5.91);
+       transformed.y+=.058*sin(seed*.47+position.z*7.6);
        float phase=dot(instanceMatrix[3].xz,vec2(.371,.861));
        float fork=sin(phase+position.y*11.);
        transformed.xz*=1.+.154*fork;
@@ -213,7 +232,10 @@ export function canopy(track, clock) {
       shader.fragmentShader.replace(
         "#include <opaque_fragment>",
         `
-       outgoingLight*=mix(vec3(.59,.68,.82),vec3(1.44,1.30,1.04),exposureToSun);
+       outgoingLight*=mix(vec3(.37,.53,.72),vec3(1.83,1.61,1.18),exposureToSun);
+       // Dark veins and tips around brighter transmitted leaf clusters.
+       float tips=smoothstep(.24,.84,vMapUv.y)*step(vMapUv.x,.85);
+       outgoingLight*=mix(vec3(.65,.77,.72),vec3(1.31,1.17,.92),tips);
        float sunward=max(0.,dot(normalize(-vViewPosition),directionalLights[0].direction));
       float through=pow(sunward,4.);
       outgoingLight+=diffuseColor.rgb*(vec3(.13,.166,.21)+vec3(1.89,1.42,.73)*through);
@@ -279,7 +301,12 @@ export function canopy(track, clock) {
     const dry = forest ? 0xead69c : id === 3 ? 0xb9ceda : 0xf5c185;
     const fresh = coast ? 0xdef9b2 : id === 3 ? 0xdce6ee : 0xd6edcf;
     const tint = new T.Color(dry).lerp(new T.Color(fresh), water);
-    if (amber) tint.set(0xfca24b);
+    if (amber) tint.set(id === 4 ? 0xff9135 : 0xd28e4c);
+    else if (forest)
+      tint.lerp(
+        new T.Color(id === 4 ? 0xa0dba5 : 0x7cc3b1),
+        hash(key + 184) * 0.67,
+      );
     tint.multiplyScalar(0.62 + hash(key + 2) * 0.75);
     items.push([dummy.matrix.clone(), tint]);
   }

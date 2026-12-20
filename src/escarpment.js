@@ -12,7 +12,7 @@ export function escarpment(track, matrix, bounds, emit) {
   const broad = size.x > 13;
   const scale = new T.Vector3().setFromMatrixScale(matrix);
   const height = size.y * scale.y;
-  if (height < (glacier ? 12 : broad ? 21 : 8.6)) return false;
+  if (height < (glacier ? 8 : broad ? 21 : 8.6)) return false;
   const center = new T.Vector3().setFromMatrixPosition(matrix);
   let clearance = Infinity;
   for (let i = 0; i < track.length; i += 5) {
@@ -24,7 +24,10 @@ export function escarpment(track, matrix, bounds, emit) {
   if (radius < 5) return false;
   const phase = center.x * 0.117 + center.z * 0.094;
   const axis = Math.atan2(matrix.elements[2], matrix.elements[0]);
-  const width = min(radius, size.x * scale.x * (0.62 + 0.12 * sin(phase)));
+  const width = min(
+    radius,
+    size.x * scale.x * ((glacier ? 0.87 : 0.62) + 0.12 * sin(phase)),
+  );
   const depth = min(radius * 0.83, size.z * scale.z * (glacier ? 0.91 : 0.81));
   const sides = broad && !glacier ? 48 : 30;
   const top =
@@ -34,14 +37,14 @@ export function escarpment(track, matrix, bounds, emit) {
   const steps = glacier
     ? [
         [-0.4, 1.24],
-        [0.18, 1.08],
-        [0.36, 0.89],
-        [0.55, 0.84],
-        [0.66, 0.71],
-        [0.91, 0.64],
-        [0.99, 0.49],
-        [1.02, 0.29],
-        [1.05, 0],
+        [0.22, 1.09],
+        [ledge, 0.97],
+        [ledge + 0.05, 0.78],
+        [ledge + 0.09, 0.84],
+        [0.84, 0.79],
+        [0.94, 0.73],
+        [0.985, 0.41],
+        [1, 0],
       ]
     : [
         [-0.4, 1.24],
@@ -69,7 +72,7 @@ export function escarpment(track, matrix, bounds, emit) {
     // Offset the rim on either side of the fault, with deeper cuts
     // in the hard ice and a blunter profile for sandstone.
     const drop = glacier
-      ? 0.21 * groove + 0.19 * sin(3 * a + phase) + 0.1 * cos(6 * a - phase)
+      ? 0.153 * groove + 0.084 * sin(3 * a + phase) + 0.045 * cos(6 * a - phase)
       : 0.11 * groove + 0.048 * sin(5 * a + phase) + 0.067 * cos(2 * a - phase);
     columns.push({ u: edge(cos(a)), v: edge(sin(a)), groove, jut, drop });
   }

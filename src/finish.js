@@ -3,6 +3,16 @@ import { highlights, optics, air, sunlight, cloudMap } from "./optics.js";
 
 import * as T from "three";
 
+// Wind speed, layer depth and scattering for dust, steam, mist, spindrift and sea spray.
+const valleyLayers = [
+  [1.42, 8, 0.136],
+  [0.91, 16, 0.17],
+  [0.64, 12, 0.203],
+  [2.41, 6, 0.185],
+  [0.53, 8, 0.143],
+  [1.65, 7, 0.116],
+];
+
 // Compiling doesn't issue a draw. Let the driver see each vertex layout
 // and upload its textures before the first volley or bridge enters view.
 // Render one example per material/instance layout into a tiny viewport.
@@ -69,7 +79,7 @@ export function finishPass(gl) {
   const scene = new T.Scene(),
     camera = new T.OrthographicCamera(-1, 1, 1, -1, 0, 1);
   const glare = highlights(target.texture, hdr);
-  const rays = sunlight(target.depthTexture);
+  const rays = sunlight(target.depthTexture, tablet);
   const previous = new T.Matrix4();
   let lastWorld;
   const mat = new T.ShaderMaterial({
@@ -81,6 +91,7 @@ export function finishPass(gl) {
       towardSun: { value: null },
       airTint: { value: null },
       hazeStrength: { value: 0 },
+      valleyLayer: { value: new T.Vector3() },
       clouds: { value: cloudMap() },
       coverStrength: { value: 0 },
       terrainHeight: { value: null },
@@ -117,6 +128,7 @@ export function finishPass(gl) {
  ${air}
  uniform sampler2D shaftMap;
  uniform float rayDensity;
+ uniform vec3 valleyLayer;
  uniform bool lean;
  uniform vec2 focus;
  // Aperture in pixels scales with render height. Only blur behind the
@@ -193,7 +205,7 @@ export function finishPass(gl) {
      float bias=mix(.00112,.00047,smoothstep(.27,.94,abs(dot(wn,towardSun))));
      float shade=1.-texture(terrainShadow,light-vec3(0.,0.,bias));
      float intensity=terrainStrength*(1.-smoothstep(170.,320.,z));
-     col*=1.-shade*intensity*vec3(.437,.347,.239);
+     col*=1.-shade*intensity*vec3(.56,.432,.281);
    }
    if(!lean){
      float height=textureLod(terrainHeight,(worldPos.xz-vec2(298.,-123.))*vec2(1.,-1.)/1024.+.5,3.).r*191.25-48.;
@@ -208,8 +220,8 @@ export function finishPass(gl) {
      vec2 sky=worldPos.xz+(94.-worldPos.y)*towardSun.xz/max(.14,towardSun.y);
      float cover=textureLod(clouds,(sky+time*vec2(1.36,.56))*.0037,0.).r;
      float falloff=1.-smoothstep(155.,320.,z);
-     float lit=1.-smoothstep(.38,.66,cover);
-     vec3 radiance=mix(vec3(.69,.79,.92),vec3(1.16,1.105,1.045),lit);
+     float lit=1.-smoothstep(.397,.621,cover);
+     vec3 radiance=mix(vec3(.57,.689,.843),vec3(1.33,1.23,1.11),lit);
      col*=mix(vec3(1.),radiance,coverStrength*falloff*(1.-smoothstep(.54,1.35,col.g)));
      vec3 dir=mat3(cameraWorld)*normalize(point);
      float forward=pow(max(dot(dir,towardSun),0.),10.);
@@ -251,16 +263,6 @@ export function finishPass(gl) {
  float wetness=clamp((1.-pixel.a)*1.12,0.,1.);
  if(wetness>.07&&z<83.)col=reflectionAt(col,point,n,wetness,mat3(cameraWorld));
  col=aerial(col,point);
- if(rayDensity>0.){
-    vec2 step2=stepUV*1.6;
-    vec2 flux=.25*(texture2D(shaftMap,v+step2).rg+texture2D(shaftMap,v-step2).rg+
-              texture2D(shaftMap,v+vec2(step2.x,-step2.y)).rg+
-              texture2D(shaftMap,v+vec2(-step2.x,step2.y)).rg);
-    float path=clamp(length(point)/43.,0.,1.);
-    float visibility=flux.x*min(1.,path/max(.001,flux.y));
-    float phase=max(0.,dot(towardSun,mat3(cameraWorld)*normalize(point)));
-    col+=vec3(1.,.742,.42)*visibility*rayDensity*(.29+pow(phase,5.));
- }
  col=exposeMotion(col,point,power,rush);
  vec3 bloom=textureLod(brightMap,v,.62).rgb*.099+textureLod(brightMap,v,1.95).rgb*.075+textureLod(brightMap,v,3.37).rgb*.063;
  col+=bloom;
@@ -269,6 +271,26 @@ export function finishPass(gl) {
  vec3 hot=textureLod(brightMap,v+streak,1.7).rgb+textureLod(brightMap,v-streak,1.7).rgb;
  col+=max(hot-vec3(.52),vec3(0.))*.036*vec3(.86,.96,1.08);
  #endif
+ // Clip the low-resolution shaft integral against full-resolution
+ // geometry. Body panels cannot inherit the sky behind a silhouette.
+ if(rayDensity>0. && z>6. && z<430.){
+   #ifdef TABLET
+     vec3 flux=texture2D(shaftMap,v).rgb;
+   #else
+     vec2 step2=stepUV*1.6;
+     vec3 flux=.25*(texture2D(shaftMap,v+step2).rgb+texture2D(shaftMap,v-step2).rgb+
+              texture2D(shaftMap,v+vec2(step2.x,-step2.y)).rgb+texture2D(shaftMap,v+vec2(-step2.x,step2.y)).rgb);
+   #endif
+   float path=clamp(length(point)/43.,0.,1.);
+   float exposure=flux.x*min(1.,path/max(.001,flux.y));
+   float phase=max(0.,dot(towardSun,mat3(cameraWorld)*normalize(point)));
+   float glow=pow(phase,5.);
+   float weight=smoothstep(6.,31.,z)*(1.-smoothstep(204.,430.,z));
+   float veil=weight*flux.z*smoothstep(21.,108.,z)*valleyLayer.z*terrainStrength;
+   vec3 tint=mix(vec3(1.,.651,.329),airTint,.33);
+   col=mix(col,airTint*vec3(.74,.88,1.04)+tint*glow*.61,veil);
+   col+=tint*exposure*weight*rayDensity*(.13+glow);
+ }
  // March toward the projected light, with the resolved depth as sky visibility.
  // Ridges, overhead steel and the player's own roof cut off the amber shafts.
  if(sunUv.z>0. && !lean){
@@ -391,6 +413,11 @@ export function finishPass(gl) {
     }
     const light = mat.uniforms.sunUv.value;
     light.copy(sun).transformDirection(cam.matrixWorldInverse);
+    // Skip the tablet scatter pass when looking away from the sun.
+    // Fade both light shafts and valley vapour before dropping the pass.
+    const sunWeight = tablet
+      ? T.MathUtils.smoothstep(-light.z, -0.24, 0.43)
+      : 1;
     const forward = light.z < -0.02;
     light.applyMatrix4(cam.projectionMatrix).multiplyScalar(0.5).addScalar(0.5);
     light.z = forward
@@ -430,21 +457,35 @@ export function finishPass(gl) {
     mat.uniforms.hazeStrength.value = [0.147, 0.123, 0.122, 0.12, 0.131, 0.08][
       course
     ];
+    mat.uniforms.valleyLayer.value.fromArray(valleyLayers[course]);
+    mat.uniforms.valleyLayer.value.z *= sunWeight;
     mat.uniforms.time.value = seconds;
     mat.uniforms.coverStrength.value =
       [0.79, 0.68, 0.53, 0.69, 0.81, 0.92][course] *
       Math.min(1, keyLight.intensity / 1.5);
     if (course === 4)
       mat.uniforms.hazeStrength.value *= Math.min(1, keyLight.intensity / 2.9);
-    const scatter = [0.06, 0.081, 0, 0, 0.19, 0][course];
+    const scatter = [0.134, 0.151, 0.062, 0.048, 0.211, 0.055][course];
     const shafts =
-      !tablet &&
-      scatter > 0 &&
-      keyLight.shadow.map?.depthTexture?.compareFunction != null;
+      !lean &&
+      sunWeight > 0 &&
+      (tablet
+        ? !!skylight
+        : keyLight.shadow.map?.depthTexture?.compareFunction != null);
     mat.uniforms.rayDensity.value = shafts
-      ? scatter * Math.min(1, keyLight.intensity / 2.5)
+      ? scatter * sunWeight * Math.min(1, keyLight.intensity / 2.5)
       : 0;
-    if (shafts) rays.draw(gl, camera, cam, keyLight, width, height);
+    if (shafts)
+      rays.draw(
+        gl,
+        camera,
+        cam,
+        keyLight,
+        width,
+        height,
+        skylight,
+        mat.uniforms,
+      );
     mat.uniforms.lens.value = cam.projectionMatrix;
     mat.uniforms.invLens.value = cam.projectionMatrixInverse;
     mat.uniforms.motion.value.multiplyMatrices(previous, cam.matrixWorld);

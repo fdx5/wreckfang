@@ -252,7 +252,16 @@ export function cutting(id, steep, mask = null, lap = 1) {
         float vein=smoothstep(.13,.36,rock.g+.41*soil.g+.06*sin(stress*7.));
         vec3 ice=mix(vec3(.034,.106,.131),vec3(.37,.59,.69),vein);
         float till=smoothstep(.14,.32,deposit+.16*rock.r+.07*sin(stress*3.));
-        stone=mix(ice,rock*vec3(.34,.43,.53),till*.91);
+        // Compressed blue bands follow the folded strata. Snow bridges
+        // the shallow cracks but leaves deep vertical fractures open.
+        float shear=stress*3.71+sin(stress*2.49+fold.x)*.41+.093*rock.r;
+        float line=abs(fract(shear)-.5);
+        float seam=(1.-smoothstep(.009,.052,line))*(1.-smoothstep(.046,.24,fwidth(shear)));
+        float core=smoothstep(.14,.61,.29+fold.y+.31*sin(stress*4.6)-deposit*.62);
+        ice=mix(ice,vec3(.012,.245,.29)*(.48+1.72*rock.g),core);
+        stone=mix(ice,rock*vec3(.26,.33,.44),till*(.92-.65*core));
+        stone+=vec3(.17,.23,.28)*seam*(.42+.58*core);
+        cap*=.57+.43*ledge;
         loose=vec3(.77,.86,.92)*(.69+.61*soil.g+.37*rock.g);
         cover=cap;
         `
@@ -263,7 +272,10 @@ export function cutting(id, steep, mask = null, lap = 1) {
             ? `
         vec3 loam=mix(vec3(.085,.051,.024),vec3(.037,.081,.019),wash);
         loose=mix(loose,loam*(.47+2.38*soil.g+.71*rock.g),.47+.22*ledge);
-        stone*=vec3(.68,.74,.78);
+        float patchMask=smoothstep(.14,.52,deposit+.67*soil.r+.45*fold.x);
+        float litter=smoothstep(.12,.46,rock.r+soil.r-.21*deposit);
+        loose=mix(loose,vec3(.172,.077,.026)*(.48+soil.g*2.46),patchMask*litter*.79);
+        stone=mix(stone*vec3(.68,.74,.78),vec3(.07,.119,.027)*(.41+2.12*soil.g),(1.-patchMask)*.65);
       `
             : id === 0
               ? `
@@ -282,6 +294,10 @@ export function cutting(id, steep, mask = null, lap = 1) {
         stone*=mix(vec3(.58,.43,.38),vec3(1.41,1.04,.86),rust)*(1.-joint*.49);
         float band=smoothstep(.17,.69,.39+.33*sin(bed*1.54)+.57*deposit-.16*rock.r);
         stone*=mix(vec3(.63,.44,.38),vec3(1.34,1.28,1.22),band);
+        float varnish=smoothstep(.085,.35,fold.y+deposit*.66-.31*rock.r+.064*sin(bed));
+        float pale=smoothstep(.58,.84,.31*rock.g+.59*deposit+.3+.27*sin(bed*.57));
+        stone*=mix(vec3(1.22,1.12,.97),vec3(.29,.37,.48),varnish*(1.-ledge));
+        stone=mix(stone,vec3(.58,.31,.17)*(.49+2.*rock.g),pale*.72);
         loose*=vec3(1.26,.91,.69);
         `
             : ""

@@ -510,8 +510,14 @@ export function glacier(i, side, rocks, ground) {
   // Expose the far skyline in the saddles between the two ice flows.
   const flow =
     0.59 * sin(n * 0.019) + 0.31 * cos(n * 0.049) + 0.17 * sin(n * 0.083);
-  if (i % 13 === 0 && flow > (textures.range ? -0.32 : -0.49)) {
-    const shelf = noise(n) > 0.54;
+  // Stagger the calving front on the two banks. Leave long, low
+  // saddles between the wider shelves rather than a picket of spires.
+  const cell = Math.floor((i + side * 7) / 17);
+  if (
+    i + side * 7 - 17 * cell === Math.floor(noise(cell + side * 901) * 10) &&
+    flow > (textures.range ? -0.39 : -0.49)
+  ) {
+    const shelf = noise(n) > 0.27;
     const rise = Math.max(0.04, flow + 0.13);
     const width = 1.16 + 1.12 * noise(n + 12);
     const setback = (shelf ? 22 : 18) + width * 1.6 + 5.4 * noise(n - 9);
@@ -521,8 +527,9 @@ export function glacier(i, side, rocks, ground) {
       side * setback,
       Math.min(-4.4, ground(i, setback) - 2.15),
       -side * 1.57 + (shelf ? 0.33 : 0.81) * (noise(n + 4) - 0.5),
-      shelf ? 1.47 + noise(n + 23) * 0.76 : width,
-      (8.3 + rise * 14.8 + 5.2 * noise(n + 13)) / (shelf ? 7.18 : 4.96),
+      shelf ? 2.18 + noise(n + 23) * 1.12 : width * 1.2,
+      (7.7 + rise * (8.9 + 9.8 * noise(n + 137)) + 3.6 * noise(n + 13)) /
+        (shelf ? 7.18 : 4.96),
       width,
     );
   }
