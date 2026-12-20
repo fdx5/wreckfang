@@ -82,7 +82,12 @@ export function mountainRange(scene, id, sun) {
     float face=smoothstep(.085,.49,slope);
     float y=terrain.y;
     float light=clamp((bake.r-.12)*1.16,0.,1.);
-    float skylight=.22+.37*bake.r;
+    // Isolate local crests and gullies from the broad slope. Fade the
+    // relief with distance so the skyline stays stable at racing speed.
+    float broad=texture2D(lighting,chart,2.2).r;
+    float relief=clamp((bake.r-broad)*2.9,-.48,.38)*(1.-smoothstep(800.,2250.,dist));
+    light=clamp(light+relief*.63,0.,1.12);
+    float skylight=(.22+.37*bake.r)*(1.+min(0.,relief)*.67);
     vec3 albedo;
     #if REGION == 0
      float beds=y+stone.r*4.+sin(terrain.x*.032)*1.4+2.7*sin(terrain.z*.016);
@@ -91,7 +96,7 @@ export function mountainRange(scene, id, sun) {
      albedo=mix(oxide,vec3(.63,.44,.27),smoothstep(200.,340.,beds+grain*51.))*(.54+2.1*stone.g);
      albedo=mix(albedo,vec3(.083,.071,.042),.67*(1.-face)*(1.-smoothstep(55.,192.,y)));
     #elif REGION == 3
-     float pack=.23+.00021*y-1.18*slope+.38*grain+.26*fracture.r;
+     float pack=.23+.00024*y-1.18*slope+.38*grain+.26*fracture.r-relief*.09;
      float snow=smoothstep(.135,.305,pack);
      vec3 slate=vec3(.041,.062,.089)*(.37+1.6*stone.r);
      albedo=mix(slate,vec3(.66,.77,.91)*(.33+.63*grain+.73*stone.g+.46*fracture.r),snow);
@@ -117,6 +122,11 @@ export function mountainRange(scene, id, sun) {
      key=vec3(.72,.84,1.);
      skylight+=.18;
     #endif
+    // Broad cloud shadows use a world-space projection, independent
+    // of camera angle. Preserve blue skylight in shaded ravines.
+    vec2 ground=terrain.xz-sun.xz*y/max(.3,sun.y);
+    float cloudCover=texture2D(rock,ground*.00125+vec2(.36,.19)).g;
+    light*=.67+.42*smoothstep(.065,.31,cloudCover);
     vec3 lit=albedo*(bounce*skylight+key*light*1.29);
     lit*=clamp(.59+1.33*fracture.g+.58*stone.g,.62,1.41);
     float base=1.-smoothstep(0.,225.,y+grain*24.);

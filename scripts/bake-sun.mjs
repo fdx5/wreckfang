@@ -1,5 +1,8 @@
 // Project the actual suspension steel and trackside barriers onto the banked road.
-// Run after changing a bridge, a course spline or the lighting direction.
+// Run node scripts/bake-sun.mjs after changing static scenery or sunlight.
+// Uses local Chrome (or set BROWSER to a Playwright Chromium channel).
+import { chromium } from "playwright-core";
+import { createServer } from "vite";
 import * as T from "three";
 import { PNG } from "pngjs";
 import { writeFileSync } from "node:fs";
@@ -113,8 +116,72 @@ function bake(id) {
       }
     }
   }
+  return png;
+}
+
+// Quantise soft vegetation shadows so they compress well on tablet.
+// Never add a second layer of darkness to the existing hard shadows.
+function combine(id, png, coverage) {
+  const height = png.height - 2 * pad,
+    total = height * tiles;
+  if (coverage.length !== total * width) throw Error("Invalid shadow field");
+  const density = [0.75, 0.68, 0.46, 0.61, 0.83, 0.77][id];
+  for (let tile = 0; tile < tiles; tile++)
+    for (let j = -pad; j < height + pad; j++) {
+      const row = (tile * height + j + total) % total;
+      for (let x = 0; x < width; x++) {
+        const k = 4 * ((j + pad) * png.width + tile * width + x);
+        const value =
+          Math.round((coverage[width * row + x] * density) / 24) * 24;
+        const shade = Math.max(value, png.data[k]);
+        png.data.fill(shade, k, k + 3);
+      }
+    }
   const file = PNG.sync.write(png, { colorType: 0 });
   writeFileSync("src/sun-" + id + ".png", file);
   console.log(id, png.width, png.height, file.length);
 }
-for (const id of spans.keys()) bake(id);
+const server = await createServer({
+  mode: "qa",
+  server: { host: "127.0.0.1", watch: null, hmr: false },
+});
+await server.listen();
+let browser;
+try {
+  browser = await chromium.launch({
+    channel: process.env.BROWSER || "chrome",
+    args: ["--enable-gpu"],
+  });
+  for (const id of spans.keys()) {
+    const page = await browser.newPage({
+      hasTouch: true,
+      viewport: { width: 1180, height: 820 },
+    });
+    const errors = [];
+    page.on("console", (m) => {
+      if (m.type() === "error") errors.push(m.text());
+    });
+    await page.route("**/sun-baker.html", (route) =>
+      route.fulfill({
+        contentType: "text/html",
+        body: "<!doctype html><title>Sun</title>",
+      }),
+    );
+    await page.goto(server.resolvedUrls.local[0] + "sun-baker.html");
+    const png = bake(id);
+    const raw = await page.evaluate(
+      async ([id, h]) =>
+        (await import("/scripts/sun-cover.js")).castCover(id, h),
+      [id, png.height - pad * 2],
+    );
+    if (errors.length) throw Error(errors[0]);
+    const buffer = Buffer.from(raw, "base64");
+    if (!buffer.some((x) => x > 0) || !buffer.some((x) => x === 0))
+      throw Error("Empty sun map");
+    combine(id, png, buffer);
+    await page.close();
+  }
+} finally {
+  await browser?.close();
+  await server.close();
+}

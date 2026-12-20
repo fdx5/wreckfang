@@ -6,7 +6,10 @@ const label = process.argv[2] || "current";
 // Use real UI presets so a slow upload cannot change resolution mid-run.
 // "auto" leaves the governor active for a separate adaptation check.
 const tablet = process.argv[4] === "tablet";
-const launch = process.argv[6] === "launch";
+// node scripts/benchmark.mjs pulse 0 tablet balanced pulse
+// Exercise actual damage feedback on a crowded starting grid.
+const pulse = process.argv[6] === "pulse";
+const launch = pulse || process.argv[6] === "launch";
 const preset = process.argv[5] || "balanced";
 const quality = ["auto", "performance", "balanced", "high"].indexOf(preset);
 assert.ok(quality >= 0, "Unknown quality preset");
@@ -75,7 +78,7 @@ try {
     await page.waitForSelector(".play #hud");
     if (launch && !tablet) await page.keyboard.down("ArrowUp");
     const report = await page.evaluate(
-      async ({ id, launch }) => {
+      async ({ id, launch, pulse }) => {
         const { gl } = world;
         if (!launch) race.step = () => {};
         else if (race.random !== window.gridRandom)
@@ -83,6 +86,18 @@ try {
         const start = [140, 1220, 115, 430, 205, 880][id];
         gl.info.autoReset = false;
         const stats = [];
+        const p = race.player;
+        let shots = 0,
+          hits = 0;
+        if (pulse) {
+          p.weapon = 7;
+          const emit = race.emit;
+          race.emit = (type, e) => {
+            if (type === "shot" && e.owner === p && e.kind === "pulse") shots++;
+            if (type === "hit" && e.source === p && e.kind === "pulse") hits++;
+            emit(type, e);
+          };
+        }
         const draw = world.draw.bind(world);
         let frame = -45;
         let last;
@@ -100,6 +115,8 @@ try {
             }
             gl.info.reset();
             const begin = performance.now();
+            if (pulse && race.t >= 0 && !p.gun && !p.hot)
+              race.fire(p, world.direction(0.5, 0.41));
             if (launch) draw(...args);
             else draw(1 / 60, false, false);
             const now = performance.now();
@@ -146,6 +163,11 @@ try {
                 fps: +(1000 / avg(0)).toFixed(1),
                 p95: +percentile(0, 0.95).toFixed(1),
                 p99: +percentile(0, 0.99).toFixed(1),
+                ...(pulse && {
+                  shots,
+                  hits,
+                  maxMs: +percentile(0, 1).toFixed(1),
+                }),
                 over33: stats.filter(([ms]) => ms > 33.34).length,
                 drawP95: +percentile(3, 0.95).toFixed(1),
                 peakTriangles: Math.max(...stats.map((s) => s[2])),
@@ -159,11 +181,16 @@ try {
           };
         });
       },
-      { id, launch },
+      { id, launch, pulse },
     );
     if (launch && !tablet) await page.keyboard.up("ArrowUp");
     if (launch) assert.ok(report.metres > 50);
     console.log(JSON.stringify(report));
+    if (pulse)
+      assert.ok(
+        report.shots >= 3 && report.hits > 0,
+        "Pulse test missed the grid",
+      );
     assert.equal(report.tablet, tablet);
     assert.equal(report.glError, 0);
     assert.ok(report.lit > report.width * 0.1, "Missing 3D scene");

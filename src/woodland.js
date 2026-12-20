@@ -1,4 +1,5 @@
 import * as T from "three";
+import { sunlight } from "./range-layout.js";
 import { spans } from "./regions.js";
 const { sin, cos, PI } = Math;
 const rand = (n) => Math.abs(Math.sin(n * 41.51 + 1.787) * 65342.212) % 1;
@@ -217,12 +218,19 @@ export function woodland(track, pack, clock) {
     m.customProgramCacheKey = () => (small ? "fern" : "fir");
     m.onBeforeCompile = (s) => {
       s.uniforms.windTime = clock;
+      s.uniforms.sunAxis = {
+        value: new T.Vector3(...sunlight[track.id]).normalize(),
+      };
       s.vertexShader =
-        "uniform float windTime;varying vec2 growth;\n" +
+        "uniform vec3 sunAxis; varying float exposureToSun;uniform float windTime;varying vec2 growth;\n" +
         s.vertexShader.replace(
           "#include <begin_vertex>",
           `
        #include <begin_vertex>
+       // Round the crown using its radial distance from the trunk.
+       vec3 branch=mat3(instanceMatrix)*vec3(position.x,0.,position.z);
+       float sunSide=dot(branch,sunAxis)*inversesqrt(dot(branch,branch)+.32);
+       exposureToSun=smoothstep(-.7,1.,sunSide+clamp(position.y*.057,0.,1.)*.68-.27);
        growth=vec2(fract(dot(instanceMatrix[3].xz,vec2(.193,.337))),clamp(position.y*.057,0.,1.));
        float wave=windTime*1.45+instanceMatrix[3].x*.29+instanceMatrix[3].z*.099;
        transformed.x+=sin(wave+position.z*.38)*position.y*${small ? ".097" : ".0039"};
@@ -230,7 +238,7 @@ export function woodland(track, pack, clock) {
      `,
         );
       s.fragmentShader =
-        "varying vec2 growth;\n" +
+        "varying float exposureToSun;varying vec2 growth;\n" +
         s.fragmentShader
           .replace(
             "#include <normal_fragment_begin>",
@@ -245,6 +253,7 @@ export function woodland(track, pack, clock) {
        vec3 palette=mix(vec3(.56,.78,.96),vec3(1.34,1.03,.63),growth.x);
        outgoingLight*=palette*mix(${small ? ".83" : ".42"},1.32,growth.y);
        outgoingLight+=diffuseColor.rgb*vec3(.09,.14,.17);
+       outgoingLight*=mix(vec3(.59,.68,.82),vec3(1.44,1.30,1.04),exposureToSun);
        float transmission=pow(max(0.,dot(normalize(-vViewPosition),directionalLights[0].direction)),4.);
        outgoingLight+=diffuseColor.rgb*vec3(3.42,2.12,.64)*transmission*(.34+growth.y);
        float rim=pow(1.-max(dot(normal,normalize(vViewPosition)),0.),3.);

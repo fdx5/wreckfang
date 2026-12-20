@@ -252,16 +252,17 @@ export async function buildCircuit(scene, track, sun, maxTextureSize) {
     plain.onBeforeCompile = (shader) => {
       shader.uniforms.grunge = { value: assets.tar };
       shader.vertexShader =
-        "varying vec3 wall;\n" +
+        "varying vec3 wall;varying vec2 railUV;\n" +
         shader.vertexShader.replace(
           "#include <begin_vertex>",
-          "#include <begin_vertex>\n wall=position;",
+          "#include <begin_vertex>\n wall=position;railUV=uv;",
         );
       shader.fragmentShader =
-        "varying vec3 wall;uniform sampler2D grunge;\n" +
-        shader.fragmentShader.replace(
-          "#include <color_fragment>",
-          `
+        "varying vec3 wall;varying vec2 railUV;uniform sampler2D grunge;\n" +
+        shader.fragmentShader
+          .replace(
+            "#include <color_fragment>",
+            `
         #include <color_fragment>
         vec3 across=abs(inverseTransformDirection(normalize(vNormal),viewMatrix));
         vec2 form=across.y>.72?wall.xz:vec2(across.x>across.z?wall.z:wall.x,wall.y)*2.31;
@@ -273,7 +274,23 @@ export async function buildCircuit(scene, track, sun, maxTextureSize) {
         float wash=smoothstep(.124,.39,runoff+.22*grit);
         diffuseColor.rgb*=1.-wash*vec3(.18,.229,.27)*(1.-across.y);
         `,
-        );
+          )
+          .replace(
+            "#include <opaque_fragment>",
+            `
+          // A folded zinc rail reflects the sky along the upper lips
+          // and picks up warm road bounce on downward facing folds.
+          if(railUV.y<0.){
+            vec3 r=inverseTransformDirection(reflect(-normalize(vViewPosition),normal),viewMatrix);
+            vec3 stripLight=mix(vec3(.062,.044,.03),vec3(.32,.43,.57),smoothstep(-.25,.35,r.y));
+            float glint=pow(max(dot(reflect(-normalize(vViewPosition),normal),directionalLights[0].direction),0.),32.);
+            float edge=1.-smoothstep(.0,.024,abs(railUV.y+.51));
+            outgoingLight=outgoingLight*.81+(stripLight+glint*.68)*clamp(.56+grit-wash*.32,.22,.83);
+            outgoingLight*=1.-edge*.23;
+          }
+          #include <opaque_fragment>
+        `,
+          );
     };
   } else
     plain.onBeforeCompile = (shader) => {
@@ -509,7 +526,10 @@ export async function buildCircuit(scene, track, sun, maxTextureSize) {
         `
       float dust=texture2D(wearMap,vMapUv*vec2(1.7,.44)).r;
       float backscatter=pow(abs(dot(normalize(vViewPosition),normal)),6.);
-      float signLight=.36+.44*backscatter;
+      float grit=texture2D(wearMap,vMapUv*vec2(.96,2.34)).g;
+      float film=(1.-smoothstep(.0,.35,vMapUv.y+grit*.47))*.45;
+      float signLight=(.27+.52*backscatter)*(1.-film);
+      outgoingLight*=mix(vec3(1.),vec3(.58,.49,.42),film);
       outgoingLight=(outgoingLight*.62+diffuseColor.rgb*signLight)*clamp(.66+dust*2.7,.63,1.05);
       #include <opaque_fragment>
     `,
@@ -834,6 +854,33 @@ export async function buildCircuit(scene, track, sun, maxTextureSize) {
       }
       quad(plain, ...top, undefined, col);
     }
+    // Set the face just ahead of the folded backing. Reuse the static
+    // scenery batch for the rim, steel stanchions and mounting feet.
+    function chevron(s, center, dir, bottom, w, h) {
+      const a = center - (dir * w) / 2,
+        b = center + (dir * w) / 2;
+      quad(
+        arrows,
+        p(s, a, bottom),
+        p(s, b, bottom),
+        p(s, b, bottom + h),
+        p(s, a, bottom + h),
+      );
+      slab(
+        s + 0.083,
+        center,
+        bottom - 0.042,
+        w + 0.084,
+        h + 0.084,
+        0.1,
+        0x696862,
+      );
+      for (const sign of [-1, 1]) {
+        const x = center + sign * w * 0.315;
+        slab(s + 0.195, x, -0.28, 0.092, bottom + h + 0.12, 0.124, 0x888780);
+        slab(s + 0.195, x, -0.12, 0.19, 0.31, 0.25, 0x504e49);
+      }
+    }
     // Keep the refinery vertical even on banked sections of the road.
     function vessel(s, x, r, h, stack) {
       const center = p(s, x, 0);
@@ -1031,14 +1078,7 @@ export async function buildCircuit(scene, track, sun, maxTextureSize) {
           slab(i, wall + side * 0.22, 1.45, 0.23, 0.24, 0.24, 0xff8812);
         }
         if (i % 21 === 0 && Math.abs(works) > 0.5) {
-          const x = wall + side * 0.66;
-          quad(
-            arrows,
-            p(i, x + 0.88 * side, 1.18),
-            p(i, x - 0.88 * side, 1.18),
-            p(i, x - 0.88 * side, 2.37),
-            p(i, x + 0.88 * side, 2.37),
-          );
+          chevron(i, wall + side * 0.98, -side, 1.18, 1.76, 1.19);
         }
       }
       // Steel rail crossing. Use the common batch and its shadow pass;
@@ -1309,7 +1349,8 @@ export async function buildCircuit(scene, track, sun, maxTextureSize) {
               vertex(1, j - 1),
               vertex(1, j),
               vertex(edge, j),
-              undefined,
+              // Negative V encodes rail height within the shared tablet batch.
+              rail ? [0, -section[j - 1][0], 1, -section[j][0]] : undefined,
               section[j][2],
             );
             if (edge)
@@ -1531,15 +1572,7 @@ export async function buildCircuit(scene, track, sun, maxTextureSize) {
           }
         }
         if (i % 12 === 0 && Math.abs(k) > 0.006 && k * side < 0) {
-          const dir = Math.sign(k);
-          quad(
-            arrows,
-            p(i, x - 1.51 * dir, 1.34),
-            p(i, x + 1.51 * dir, 1.34),
-            p(i, x + 1.51 * dir, 2.88),
-            p(i, x - 1.51 * dir, 2.88),
-          );
-          slab(i + 0.14, x, 0.06, 0.108, 2.68, 0.108, 0x564f47);
+          chevron(i, x + side * 1.22, Math.sign(k), 1.29, 2.54, 1.28);
         }
         if (!rail && i % 48 === 0) {
           const z = i + 1;

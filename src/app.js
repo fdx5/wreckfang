@@ -164,6 +164,7 @@ function switchWeapon() {
   else if (game.player.pickupWeapon === null)
     game.message(tr("주황색 무기 보급품을 획득하세요"), 1.1);
 }
+let hitAnimation;
 function confirmHit(e) {
   const now = game.t;
   if (!burst || burst.c !== e.c || now - burst.time > 0.62)
@@ -179,16 +180,21 @@ function confirmHit(e) {
     "−" +
     burst.sum +
     (burst.count > 1 ? "  ×" + burst.count : "");
-  el.getAnimations().forEach((a) => a.cancel());
-  el.animate(
-    [
-      { opacity: 1, transform: "scale(1.28)" },
-      { opacity: 1, transform: "scale(1)", offset: 0.16 },
-      { opacity: 1, offset: 0.66 },
-      { opacity: 0, transform: "translateY(-.8rem)" },
-    ],
-    { duration: 650 },
-  );
+  // Replay one compositor animation per volley without forcing a style
+  // flush to discover and cancel animations on every hit.
+  if (!hitAnimation) {
+    hitAnimation = el.animate(
+      [
+        { opacity: 1, transform: "translateY(0)" },
+        { opacity: 1, transform: "translateY(-.13rem)", offset: 0.66 },
+        { opacity: 0, transform: "translateY(-.8rem)" },
+      ],
+      { duration: 650 },
+    );
+  } else {
+    hitAnimation.currentTime = 0;
+    hitAnimation.play();
+  }
   const sight = $("#sight");
   sight.classList.add("confirmed");
   clearTimeout(confirmedTimer);
@@ -699,7 +705,7 @@ function event(name, e) {
         {
           laser: "laser",
           rail: "induction",
-          pulse: "discharge",
+          pulse: "pulseLaunch",
           rocket: "slug",
           scatter: "report",
           flame: "torchRoar",
@@ -802,9 +808,7 @@ async function prepareGrid(id, cup) {
     opts.difficulty,
   );
   burst = null;
-  $("#damageReadout")
-    .getAnimations()
-    .forEach((a) => a.cancel());
+  hitAnimation?.cancel();
   $("#feedback").textContent = "";
   aim.x = 0.5;
   aim.y = 0.41;
@@ -1570,7 +1574,9 @@ function updateHud() {
       c.weapon === c.pickupWeapon ? builds[c.kit].weapon : c.pickupWeapon
     ];
   const switchKey = touchMode ? "" : `<kbd>${keyName("weapon")}</kbd>`;
-  const normal = arsenal[c.weapon].name;
+  const selected = arsenal[c.weapon];
+  const normal =
+    selected.name + (selected.rounds ? " ×" + selected.rounds : "");
   set(
     "#weapon",
     special?.selected

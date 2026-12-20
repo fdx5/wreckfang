@@ -348,6 +348,8 @@ export const arsenal = [
   {
     name: "펄스포",
     kind: "pulse",
+    rounds: 3,
+    spacing: 0.12,
     interval: 1.15,
     heat: 0.397,
     speed: 119,
@@ -559,6 +561,7 @@ function driver(i, kit, random) {
     heat: 0,
     hot: false,
     barrel: 1,
+    pulseBurst: null,
     burst: 0,
     cooldown: 0,
     dead: 0,
@@ -661,6 +664,7 @@ export class Race {
     else if (c.special && !c.special.cool) c.special.selected = true;
     else if (c.pickupWeapon !== null) c.weapon = c.pickupWeapon;
     else return false;
+    c.pulseBurst = null;
     return true;
   }
   get speed() {
@@ -928,7 +932,7 @@ export class Race {
       this.emit("wreck", { c, source, kind });
     }
   }
-  // A trigger pull creates one ballistic round in world space. No target search or steering.
+  // Every round starts at the live muzzle. No target search or steering.
   muzzle(c, side) {
     const frame = this.track.at(c.s);
     const [lateral, h] = builds[c.kit].mount;
@@ -956,7 +960,6 @@ export class Race {
     if (d.dot(frame.f) < 0.42) return false;
     const weapon = rocket ? missile : arsenal[c.weapon];
     const side = rocket ? 0 : c.barrel;
-    const p = this.muzzle(c, side);
     if (rocket) c.rocket = 5.5;
     else {
       c.barrel *= -1;
@@ -968,6 +971,56 @@ export class Race {
         .normalize();
       c.gun = weapon.interval;
     }
+    // Charge heat and cooldown only once. Store the aim in track space
+    // so the following rounds travel with the bend without homing.
+    if (weapon.kind === "pulse") {
+      c.pulseBurst = {
+        weapon,
+        side,
+        age: 0,
+        fired: 1,
+        aim: d.clone().applyQuaternion(frame.q.clone().invert()),
+        disrupted: new Set(),
+      };
+    }
+    this.launch(
+      c,
+      weapon,
+      side,
+      d,
+      rocket,
+      weapon.kind === "pulse" ? c.pulseBurst : null,
+    );
+    return true;
+  }
+  advancePulse(c, dt) {
+    const burst = c.pulseBurst;
+    if (!burst) return;
+    if (
+      c.dead ||
+      c.finish ||
+      c.ghost ||
+      c.jam ||
+      c.special?.selected ||
+      arsenal[c.weapon] !== burst.weapon
+    ) {
+      c.pulseBurst = null;
+      return;
+    }
+    burst.age += dt;
+    while (burst.age + 1e-9 >= burst.fired * burst.weapon.spacing) {
+      const d = burst.aim.clone().applyQuaternion(this.track.at(c.s).q);
+      burst.fired++;
+      this.launch(c, burst.weapon, burst.side, d, false, burst);
+      if (burst.fired === burst.weapon.rounds) {
+        c.pulseBurst = null;
+        break;
+      }
+    }
+  }
+  launch(c, weapon, side, d, rocket, burst) {
+    const p = this.muzzle(c, side),
+      frame = this.track.at(c.s);
     const count =
       weapon.kind === "scatter" ? 11 : weapon.kind === "twin" ? 2 : 1;
     for (let i = 0; i < count; i++) {
@@ -995,10 +1048,13 @@ export class Race {
         kind: weapon.kind,
         travel: 0,
       };
+      if (burst) {
+        bullet.pulseIndex = burst.fired - 1;
+        bullet.disrupted = burst.disrupted;
+      }
       this.bullets.push(bullet);
       if (!i || twin) this.emit("shot", bullet);
     }
-    return true;
   }
   blast(b, direct) {
     this.emit("impact", b);
@@ -1207,7 +1263,10 @@ export class Race {
           b.p.clone(),
           b.kind,
         );
-        if (!guarded && b.kind === "pulse") {
+        // Hits deal independent armour damage, but apply just one EMP
+        // and speed loss per vehicle in the same burst.
+        if (!guarded && b.kind === "pulse" && !b.disrupted?.has(c)) {
+          b.disrupted?.add(c);
           c.jam = Math.max(c.jam, 0.74);
           c.v *= 0.943;
           this.emit("jam", { c });
@@ -1379,6 +1438,7 @@ export class Race {
     c.s += (dt * c.v * cos(c.yaw * 0.8)) / clamp(1 - frame.k * c.x, 0.8, 1.2);
   }
   advance(c, dt, input) {
+    if (c.pulseBurst) this.advancePulse(c, dt);
     if (c.finish) {
       if (c.runout < 10 && !this.settling) this.coast(c, dt);
       return;

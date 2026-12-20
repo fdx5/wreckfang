@@ -181,7 +181,24 @@ test("Banked sun masks align through all eight folds and the lap seam", () => {
       for (let i = 0; i < 16; i++)
         assert.deepEqual(row(tile, height - 16 + i), row((tile + 1) % 8, i));
     }
-    assert.ok(data.some((x, i) => i % 4 === 0 && x > 0 && x < 255));
+    // Central lanes must contain daylight and soft tree/terrain cover.
+    // A barrier-only mask still passes the seam test.
+    let open = 0,
+      soft = 0;
+    for (let tile = 0; tile < 8; tile++) {
+      for (let y = 8; y < height - 8; y += 6) {
+        const r = row(tile, y);
+        for (let x = 60; x <= 132; x += 9) {
+          const shade = r[x * 4];
+          if (!shade) open++;
+          if (shade > 0 && shade < 255 && shade % 24 === 0) soft++;
+        }
+      }
+    }
+    assert.ok(
+      open > 100 && soft > 100,
+      "Missing sunlight or static scenery on course " + id,
+    );
   }
 });
 test("The 6x6 chassis and wheel set share all three axles", () => {

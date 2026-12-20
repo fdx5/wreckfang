@@ -643,8 +643,18 @@ export class Ordnance {
         stamp(shard, tail, b.d, 0.059, 0.613, 0.338, 0x35363a);
         stamp(shard, tail, b.d, 0.607, 0.059, 0.338, 0x35363a);
       } else if (b.kind === "pulse") {
-        stamp(this.ring, b.p, b.d, 0.51, 0.51, 1.4, 0x76ffdc);
-        stamp(bright, b.p, b.d, 0.29, 0.29, 0.61, 0x74ffed);
+        const accent = b.pulseIndex === 2;
+        const radius = accent ? 0.64 : 0.51;
+        stamp(this.ring, b.p, b.d, radius, radius, 1.4, 0x76ffdc);
+        stamp(
+          bright,
+          b.p,
+          b.d,
+          0.29,
+          0.29,
+          accent ? 0.85 : 0.61,
+          accent ? 0xddfff9 : 0x74ffed,
+        );
       } else {
         stamp(bright, b.p, b.d, 0.054, 0.054, 1.9, 0xffd65c);
         stamp(bright, b.p, b.d, 0.025, 0.025, 2.1, 0xfffeeb);

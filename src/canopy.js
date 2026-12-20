@@ -1,4 +1,5 @@
 ﻿import * as T from "three";
+import { sunlight } from "./range-layout.js";
 const { sin, cos, PI } = Math;
 const hash = (n) => Math.abs(sin(n * 81.79 + 47.31) * 43527.5) % 1;
 const palettes = [
@@ -185,13 +186,20 @@ export function canopy(track, clock) {
   });
   material.onBeforeCompile = (shader) => {
     shader.uniforms.breeze = clock;
+    shader.uniforms.sunAxis = {
+      value: new T.Vector3(...sunlight[id]).normalize(),
+    };
     shader.vertexShader =
-      "uniform float breeze;\n" +
+      "uniform vec3 sunAxis; varying float exposureToSun;uniform float breeze;\n" +
       shader.vertexShader.replace(
         "#include <begin_vertex>",
         `
       #include <begin_vertex>
-      if(uv.x<.86){
+      // Round the crown using its radial distance from the trunk.
+       vec3 branch=mat3(instanceMatrix)*vec3(position.x,0.,position.z);
+       float sunSide=dot(branch,sunAxis)*inversesqrt(dot(branch,branch)+.32);
+       exposureToSun=smoothstep(-.7,1.,sunSide+position.y*.68-.27);
+       if(uv.x<.86){
        float phase=dot(instanceMatrix[3].xz,vec2(.371,.861));
        float fork=sin(phase+position.y*11.);
        transformed.xz*=1.+.154*fork;
@@ -200,15 +208,18 @@ export function canopy(track, clock) {
       }
     `,
       );
-    shader.fragmentShader = shader.fragmentShader.replace(
-      "#include <opaque_fragment>",
-      `
-      float sunward=max(0.,dot(normalize(-vViewPosition),directionalLights[0].direction));
+    shader.fragmentShader =
+      "varying float exposureToSun;\n" +
+      shader.fragmentShader.replace(
+        "#include <opaque_fragment>",
+        `
+       outgoingLight*=mix(vec3(.59,.68,.82),vec3(1.44,1.30,1.04),exposureToSun);
+       float sunward=max(0.,dot(normalize(-vViewPosition),directionalLights[0].direction));
       float through=pow(sunward,4.);
       outgoingLight+=diffuseColor.rgb*(vec3(.13,.166,.21)+vec3(1.89,1.42,.73)*through);
       #include <opaque_fragment>
     `,
-    );
+      );
   };
   const dummy = new T.Object3D();
   function place(i, side, bank, feature) {

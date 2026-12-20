@@ -740,7 +740,7 @@ export class World {
               rail: 16,
               shell: 18,
               laser: 10,
-              pulse: 9,
+              pulse: e.pulseIndex === 2 ? 11 : 7,
               twin: 11,
             }[e.kind] || 5.2;
         this.shake = max(this.shake, e.rocket ? 0.104 : 0.032);

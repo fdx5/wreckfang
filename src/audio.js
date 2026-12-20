@@ -1,3 +1,4 @@
+import { pulseBuffers } from "./pulse.js";
 import { reflections, mixTraffic } from "./acoustics.js";
 import { asset, binaryAsset, backup } from "./assets.js";
 import { builds } from "./race.js";
@@ -154,14 +155,7 @@ export class Audio {
             m * exp(-t * 29),
         );
       }),
-      discharge: sample(0.41, (t, r, l, m) => {
-        const phase = tau * (119 * t + 51 * (1 - exp(-t * 14)));
-        return tanh(
-          (sin(phase + 1.4 * sin(phase * 0.51)) + sin(phase * 2.02) * 0.45) *
-            exp(-t * 8.7) +
-            m * exp(-t * 42),
-        );
-      }),
+      ...pulseBuffers(ac),
       torchRoar: sample(1.5, (t, r, l, m) => {
         const flutter =
           0.73 + 0.12 * sin(t * tau * 19) + 0.1 * sin(t * tau * 7);
@@ -478,11 +472,14 @@ export class Audio {
         tap("slug", 0.59, 0.72, 0.031, -0.11, 0.5);
         tap("sub", 0.6, 0.89, 0, 0, 0.44);
         break;
-      case "pulse":
-        tap("discharge", 0.83, p, 0, 0, 0.42);
-        tap("discharge", 0.32, p * 0.81, 0.071, 0.34, 0.38);
-        tap("bolt", 0.59, 0.75);
+      case "pulse": {
+        const stage = e.pulseIndex ?? 0,
+          pan = (e.side || 0) * 0.21;
+        const pitch = [1.04, 1.13, 0.91][stage] * (1 + 0.12 * (p - 1));
+        tap("pulseLaunch", stage === 2 ? 0.96 : 0.85, pitch, 0, pan, 0.24);
+        if (stage === 2) tap("pulseTail", 0.67, 0.94, 0.017, -pan, 0.52);
         break;
+      }
       case "scatter":
         tap("report", 0.82, 0.74, 0, 0, 0.5);
         tap("cannon", 0.57, 0.94, 0.014, -0.2, 0.32);
@@ -567,8 +564,8 @@ export class Audio {
           strike("rip", 0.5, 0.87, 0.074);
           strike("arc", 0.34, 0.66, 0.062);
         } else if (e.kind === "pulse") {
-          strike("discharge", 0.48, 1.76, 0.033);
-          strike("arc", 0.53, 1.29);
+          strike("pulseImpact", 0.77, 0.94, 0.004, 0.22);
+          strike("arc", 0.36, 1.22, 0.019, 0.18);
         } else if (
           e.kind === "shell" ||
           e.kind === "rocket" ||
