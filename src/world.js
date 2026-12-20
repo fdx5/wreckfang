@@ -1081,8 +1081,11 @@ export class World {
           this.follow && this.lastLook === look
             ? obj.position.distanceTo(camera.position)
             : obj.position.distanceTo(pos);
+        const detailDistance =
+          eyeDistance * (tablet ? (this.leanGraphics ? 3.8 : 2.82) : 1.32);
+        obj.userData.rackDetail?.(detailDistance, !!c.dead);
         obj.userData.detail(
-          eyeDistance * (tablet ? (this.leanGraphics ? 3.8 : 2.82) : 1.32),
+          detailDistance,
           !c.dead && c.parts.length === 0,
           !!c.dead,
         );

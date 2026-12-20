@@ -1,3 +1,4 @@
+import { raceLine } from "./rivals.js";
 import { gearbox, traction } from "./drivetrain.js";
 import { tr, labelFields } from "./language.js";
 import {
@@ -1309,15 +1310,74 @@ export class Race {
       }
     }
   }
+  rivalAttack(c, lead, gap, dt) {
+    const level = this.difficulty,
+      advanced = level >= 2;
+    const spread = 1 - level * 0.17;
+    const special = c.special && rivalFire(this, c, lead, gap, dt);
+    if (
+      !special &&
+      lead &&
+      gap < 67 &&
+      !c.gun &&
+      gap > 5 &&
+      abs(lead.x - c.x) < 3.8
+    ) {
+      // Do not spend a burst out of range. Check before rolling for a
+      // rocket so holding a short-range weapon cannot reroll every tick.
+      if (
+        advanced &&
+        (c.hot || c.jam || c.ghost || gap > arsenal[c.weapon].range + 1.7)
+      )
+        return;
+      const heavyShot =
+        advanced &&
+        this.t > 16 &&
+        gap > 11 &&
+        gap < 37 &&
+        !c.rocket &&
+        !lead.shield &&
+        !c.burst &&
+        this.random() < (level === 3 ? 0.45 : 0.29);
+      const weapon = heavyShot ? missile : arsenal[c.weapon];
+
+      const flight = advanced
+        ? (gap - 2.35) / max(42, weapon.speed + 0.79 * c.v - lead.v)
+        : gap / (188 + c.v * 0.7 - lead.v);
+      const aim = this.track.point(
+        lead.s + lead.v * flight,
+        lead.x +
+          lead.side * flight +
+          (this.random() - 0.5) * (0.8 + gap * 0.076) * spread,
+        (advanced ? lead.height * 0.54 + lead.air : 0.74) +
+          (this.random() - 0.5) * 0.82 * spread,
+      );
+      if (!c.burst) c.burst = 3 + Math.floor(this.random() * 4);
+      const heavy = advanced
+        ? heavyShot
+        : this.t > 16 &&
+          gap < 33 &&
+          gap > 9 &&
+          !c.rocket &&
+          this.random() < 0.026;
+      if (heavy) {
+        if (this.fire(c, aim.sub(this.muzzle(c, 0)), true) || !advanced)
+          c.rocket = 13;
+      } else this.fire(c, aim.sub(this.muzzle(c, c.barrel)));
+      if (!--c.burst) c.gun = (3.25 + this.random() * 4.9) * (1 - level * 0.12);
+    }
+  }
   brain(c, dt) {
     const level = this.difficulty;
-    const spread = 1 - level * 0.17;
+    const advanced = level >= 2;
+    let rear = 100;
     const frame = this.track.at(c.s);
     let lead = null,
       gap = 100;
     for (const a of this.cars) {
       if (a === c || a.dead || a.ghost || a.finish) continue;
       const d = this.gap(c, a);
+      if (advanced && d < 0 && -d < rear && abs(a.x - c.x) < 5) rear = -d;
       if (d > 2 && d < gap && abs(a.x - c.x) < 4.5) {
         gap = d;
         lead = a;
@@ -1327,11 +1387,15 @@ export class Race {
       c.item &&
       ((c.item === "repair" && c.hp < c.maxHP * 0.72) ||
         (c.item === "shield" && (c.damage || c.hp < c.maxHP * 0.61)) ||
-        (c.item === "emp" && gap < 18))
+        (c.item === "emp" && (gap < 18 || rear < 16)) ||
+        (advanced && c.item === "shield" && rear < 24 && this.t > 4) ||
+        (advanced &&
+          c.item === "repair" &&
+          (c.burn || c.ignite || c.maxHP - c.hp >= 42)))
     )
       this.tryItem(c);
-    c.decision -= dt;
-    if (c.decision <= 0) {
+    if (!advanced) c.decision -= dt;
+    if (!advanced && c.decision <= 0) {
       c.decision = (0.55 + this.random() * 0.62) * (1 - level * 0.15);
       const corner = this.track.at(c.s + 35).k;
       let lane =
@@ -1350,36 +1414,8 @@ export class Race {
         );
       c.lane = pad && gap > 14 ? pad.x : clamp(lane, -6.6, 6.6);
     }
-    const special = c.special && rivalFire(this, c, lead, gap, dt);
-    if (
-      !special &&
-      lead &&
-      gap < 67 &&
-      !c.gun &&
-      gap > 5 &&
-      abs(lead.x - c.x) < 3.8
-    ) {
-      const flight = gap / (188 + c.v * 0.7 - lead.v);
-      const aim = this.track.point(
-        lead.s + lead.v * flight,
-        lead.x +
-          lead.side * flight +
-          (this.random() - 0.5) * (0.8 + gap * 0.076) * spread,
-        0.74 + (this.random() - 0.5) * 0.82 * spread,
-      );
-      if (!c.burst) c.burst = 3 + Math.floor(this.random() * 4);
-      const heavy =
-        this.t > 16 &&
-        gap < 33 &&
-        gap > 9 &&
-        !c.rocket &&
-        this.random() < 0.026;
-      if (heavy) {
-        this.fire(c, aim.sub(this.muzzle(c, 0)), true);
-        c.rocket = 13;
-      } else this.fire(c, aim.sub(this.muzzle(c, c.barrel)));
-      if (!--c.burst) c.gun = (3.25 + this.random() * 4.9) * (1 - level * 0.12);
-    }
+    this.rivalAttack(c, lead, gap, dt);
+    if (advanced) return raceLine(this, c, frame, builds[c.kit], lead, gap, dt);
     const curve = max(
       abs(frame.k),
       abs(this.track.at(c.s + 24).k),
@@ -1624,7 +1660,8 @@ export class Race {
     const freeBoost = c.kick > 0 || c.wreckBoost > 0;
     const boost =
       !c.jam &&
-      (freeBoost || (!!control.boost && (!c.id || c.boost > 0))) &&
+      (freeBoost ||
+        (!!control.boost && (!c.id || this.difficulty >= 2 || c.boost > 0))) &&
       (c.v > 9 || c.wreckBoost > 0) &&
       !c.braking;
     if (boost && !c.turbo) this.emit("boost", { c });

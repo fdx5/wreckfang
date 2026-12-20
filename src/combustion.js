@@ -129,10 +129,14 @@ export function combustion(scene, race, wake) {
   scene.add(pilot, fire);
   const dummy = new T.Object3D(),
     axis = new V(0, 0, 1);
+  const delta = new V(),
+    tail = new V(),
+    head = new V(),
+    inner = new V();
   function jet(start, end, r, hue, heat, opacity, seed) {
     const i = mesh.count;
     if (i >= capacity) return;
-    const delta = end.clone().sub(start);
+    delta.subVectors(end, start);
     dummy.position.lerpVectors(start, end, 0.5);
     dummy.scale.set(r, r, delta.length() * 0.61);
     dummy.quaternion.setFromUnitVectors(axis, delta.normalize());
@@ -223,37 +227,50 @@ export function combustion(scene, race, wake) {
         spec = builds[c.kit];
       if (c.thrust > 0.06) {
         const burn = c.thrust;
+        // At distance the inner cone is narrower than a pixel. Keep
+        // both outlets, and fold the blue core into the outer flame.
+        const distant = c.id && Math.abs(race.gap(race.player, c)) > 36;
+        const nozzle = obj.userData.nozzle;
+        if (nozzle) obj.userData.shell.updateWorldMatrix(true, false);
         const plume =
           (0.95 + 0.53 * burn + 0.11 * Math.sin(time * 41 + c.id)) * burn;
         const sweep = Math.min(0.36, Math.max(-0.36, c.side * 0.016));
         for (const s of [-1, 1]) {
           const [offset, y] = spec.exhaust;
-          const nozzle = obj.userData.nozzle;
           const x = nozzle ? offset : offset * spec.breadth;
           const z = nozzle || 2.405;
-          const start = new V(x * s, y, z);
-          const end = new V(
+          const start = tail.set(x * s, y, z);
+          const end = head.set(
             x * s - sweep * plume,
             y + 0.073 * plume,
             z + plume * (1 + s * 0.058 * Math.sin(time * 27)),
           );
           if (nozzle) {
-            obj.userData.shell.localToWorld(start);
-            obj.userData.shell.localToWorld(end);
+            start.applyMatrix4(obj.userData.shell.matrixWorld);
+            end.applyMatrix4(obj.userData.shell.matrixWorld);
           } else {
             start.applyQuaternion(obj.quaternion).add(obj.position);
             end.applyQuaternion(obj.quaternion).add(obj.position);
           }
-          jet(start, end, 0.164, 1, 0.449, 0.94 * burn, time + s);
           jet(
             start,
-            start.clone().lerp(end, 0.64),
-            0.105,
+            end,
+            0.164,
             1,
-            0.91,
-            Math.min(1, 1.65 * burn),
-            s,
+            distant ? 0.67 : 0.449,
+            0.94 * burn,
+            time + s,
           );
+          if (!distant)
+            jet(
+              start,
+              inner.lerpVectors(start, end, 0.64),
+              0.105,
+              1,
+              0.91,
+              Math.min(1, 1.65 * burn),
+              s,
+            );
           if (!c.id) {
             if (s < 0) pilot.position.copy(start);
             else pilot.position.lerp(start, 0.5).addScaledVector(f.f, -0.47);
@@ -308,7 +325,13 @@ export function combustion(scene, race, wake) {
             0.64,
           );
       }
-    if (mesh.count) mesh.instanceMatrix.needsUpdate = fx.needsUpdate = true;
+    if (mesh.count) {
+      for (const attr of [mesh.instanceMatrix, fx]) {
+        attr.clearUpdateRanges();
+        attr.addUpdateRange(0, mesh.count * attr.itemSize);
+        attr.needsUpdate = true;
+      }
+    }
   }
   return { event, render };
 }

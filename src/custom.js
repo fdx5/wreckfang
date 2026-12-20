@@ -2,6 +2,13 @@ import * as T from "three";
 import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
 import { byId, finishAt } from "./catalog.js";
 import { sockets } from "./special.js";
+import {
+  casting,
+  hardwareMaterial,
+  aerofoil,
+  inkChart,
+  workshopSheet,
+} from "./hardware.js";
 
 // Paint and graphics share the factory panel coordinates. Wounds, grime
 // and chipped edges therefore stay on top of the artwork after a crash.
@@ -63,7 +70,7 @@ function performanceParts(
   spec,
   kit,
   level,
-  { box, cylinder, piece, bake },
+  { box, cylinder, piece, bake, detailed },
 ) {
   const { wheels, shell } = root.userData;
   const spring = level("spring"),
@@ -204,15 +211,26 @@ function performanceParts(
       box(x - side * 0.12, y, z, 0.35, 0.3, d, black);
       for (let i = 0; i < armor; i++) {
         const at = z - d / 2 + ((i + 0.5) * d) / armor;
-        box(
-          x + side * 0.066,
-          y,
-          at,
-          0.083,
-          0.28 + 0.04 * armor,
-          d / armor - 0.027,
-          panel,
-        );
+        if (detailed)
+          piece(
+            casting(0.083, 0.28 + 0.04 * armor, d / armor - 0.027),
+            x + side * 0.066,
+            y,
+            at,
+            panel,
+            false,
+            i === Math.floor(armor / 2) ? "armor" : undefined,
+          );
+        else
+          box(
+            x + side * 0.066,
+            y,
+            at,
+            0.083,
+            0.28 + 0.04 * armor,
+            d / armor - 0.027,
+            panel,
+          );
         box(
           x + side * 0.11,
           y - 0.075,
@@ -254,20 +272,55 @@ function performanceParts(
       cylinder(x, y, z - 0.026, r * 1.08, 0.052, alloy);
       cylinder(x, y, z + 0.002, r * 0.89, 0.008, color, true);
       cylinder(x, y, z + 0.009, r * 0.69, 0.006, 0x040710);
+      if (detailed) {
+        // Rolled titanium outlet with a heat-tinted inner wall.
+        for (const [scale, lip, tint] of [
+          [0.93, 0.021, 0x776291],
+          [0.82, 0.024, 0x4c7399],
+          [0.69, 0.018, 0x9e7658],
+        ])
+          piece(
+            new T.CylinderGeometry(
+              r * scale,
+              r * scale,
+              0.047,
+              20,
+              1,
+              true,
+            ).rotateX(Math.PI / 2),
+            x,
+            y,
+            z + lip,
+            tint,
+          );
+        cylinder(x, y, z + 0.015, 0.046, 0.012, steel);
+        cylinder(x, y, z + 0.022, 0.031, 0.012, black);
+      }
     }
   }
 }
 
-export function accessories(root, spec, equip, kit) {
+export function accessories(root, spec, equip, kit, detailed = true) {
   const { shell, wheels } = root.userData;
   const level = (slot) => byId[equip[slot]]?.level || 0;
+  let sheet;
   const batch = new Map(),
     coal = 0x131d26,
     metal = 0x687680,
     amber = 0xff6617;
   const box = (x, y, z, w, h, d, c, angle = 0) =>
-    piece(new T.BoxGeometry(w, h, d).rotateZ(angle), x, y, z, c);
-  function piece(g, x, y, z, c, glow = false) {
+    piece(
+      (detailed && Math.min(w, h, d) > 0.04
+        ? casting(w, h, d)
+        : new T.BoxGeometry(w, h, d)
+      ).rotateZ(angle),
+      x,
+      y,
+      z,
+      c,
+    );
+  function piece(g, x, y, z, c, glow = false, region) {
+    if (detailed && !glow) inkChart(g, region);
     g.translate(x, y, z);
     const color = new T.Color(c),
       arr = new Float32Array(g.attributes.position.count * 3);
@@ -278,7 +331,12 @@ export function accessories(root, spec, equip, kit) {
   }
   const cylinder = (x, y, z, r, d, c, lit = false) =>
     piece(
-      new T.CylinderGeometry(r, r, d, 20).rotateX(Math.PI / 2),
+      new T.CylinderGeometry(
+        r,
+        r,
+        d,
+        detailed ? (r < 0.039 ? 6 : r < 0.125 ? 12 : 20) : r < 0.125 ? 7 : 10,
+      ).rotateX(Math.PI / 2),
       x,
       y,
       z,
@@ -291,12 +349,15 @@ export function accessories(root, spec, equip, kit) {
         mergeGeometries(geos),
         lit
           ? new T.MeshBasicMaterial({ vertexColors: true })
-          : new T.MeshStandardMaterial({
-              vertexColors: true,
-              metalness: 0.66,
-              roughness: 0.26,
-            }),
+          : detailed
+            ? hardwareMaterial((sheet ??= workshopSheet()))
+            : new T.MeshStandardMaterial({
+                vertexColors: true,
+                metalness: 0.61,
+                roughness: 0.34,
+              }),
       );
+      m.name = lit ? "equipment-lights" : "equipment";
       m.castShadow = !lit;
       m.receiveShadow = true;
       parent.add(m);
@@ -304,7 +365,27 @@ export function accessories(root, spec, equip, kit) {
     }
     batch.clear();
   }
-  performanceParts(root, spec, kit, level, { box, cylinder, piece, bake });
+  // Reuse the opaque and lamp batches for recesses, bolts and radiator fins.
+  function fasteners(x, y, z, r, n) {
+    for (let i = 0; i < n; i++) {
+      const a = (i * 2 * Math.PI) / n;
+      cylinder(
+        x + r * Math.cos(a),
+        y + r * Math.sin(a),
+        z,
+        0.015,
+        0.016,
+        0xb8c3c7,
+      );
+    }
+  }
+  performanceParts(root, spec, kit, level, {
+    box,
+    cylinder,
+    piece,
+    bake,
+    detailed,
+  });
   const bumper = level("bumper"),
     wing = level("wing"),
     rim = level("rim"),
@@ -346,25 +427,123 @@ export function accessories(root, spec, equip, kit) {
             0.38,
           );
       }
+      if (detailed) {
+        for (const sideX of [-1, 1]) {
+          box(
+            sideX * 0.929,
+            0.44,
+            z,
+            0.22,
+            0.17,
+            0.21,
+            0x405363,
+            sideX * 0.088,
+          );
+          for (const x of [0.895, 0.968])
+            cylinder(x * sideX, 0.44, z + side * 0.108, 0.019, 0.018, 0xbccace);
+        }
+        if (side > 0) {
+          for (const x of [-0.56, -0.31, 0, 0.31, 0.56])
+            piece(
+              new T.BoxGeometry(0.027, 0.119, 0.44).rotateX(-0.18),
+              x,
+              0.325,
+              z - 0.07,
+              0x232833,
+            );
+        }
+      }
       if (bumper >= 4) box(0, 0.74, z, 1.68, 0.063, 0.097, metal);
     }
   }
   if (wing) {
-    const h = spec.height * 0.8 + 0.24 + wing * 0.058;
-    for (const side of [-1, 1]) {
-      box(side * 0.61, h * 0.72, 1.76, 0.056, h * 0.56, 0.21, coal);
-      box(
-        side * (0.94 + wing * 0.045),
+    const mount = root.userData.parts.wing;
+    const replace = mount && [0, 1, 2, 3, 7].includes(kit);
+    const h = Math.max(
+      spec.height * 0.8 + 0.24 + wing * 0.058,
+      replace ? mount.position.y + 0.04 : 0,
+    );
+    const z = replace ? mount.position.z : 1.76;
+    const span = 1.9 + wing * 0.09;
+    if (!detailed && replace) {
+      // Keep the factory silhouette in the opponent's reduced mesh.
+      mount.scale.x = span / 2;
+    } else {
+      if (replace) {
+        bake(shell);
+        for (const m of mount.children) m.geometry?.dispose();
+        mount.clear();
+        mount.position.set(0, h, z);
+      }
+      for (const s of [-1, 1]) {
+        const reach = kit === 7 ? 0.29 : h * 0.51;
+        piece(
+          casting(0.058, reach, 0.164).rotateX(0.18),
+          s * 0.614,
+          h - 0.47 * reach,
+          z - 0.052,
+          coal,
+        );
+        piece(
+          casting(0.042, reach * 0.77, 0.069).rotateX(-0.27),
+          s * 0.615,
+          h - 0.44 * reach,
+          z + 0.04,
+          metal,
+        );
+        box(s * 0.614, h - 0.056, z, 0.126, 0.05, 0.271, 0x646f79);
+        const x = s * (span * 0.5 - 0.012);
+        const blade = casting(0.047, 0.193 + 0.019 * wing, 0.483);
+        const pts = blade.attributes.position;
+        for (let i = 0; i < pts.count; i++) {
+          const y = pts.getY(i),
+            q = pts.getZ(i);
+          pts.setY(i, y + q * 0.24);
+          pts.setZ(i, q + 0.37 * y);
+        }
+        blade.computeVertexNormals();
+        piece(blade, x, h + 0.036, z + 0.026, 0x252c35);
+        for (let j = -1; j <= 1; j++)
+          piece(
+            new T.BoxGeometry(0.007, 0.129, 0.046).rotateX(0.56),
+            x + s * 0.024,
+            h + 0.036 + j * 0.018,
+            z + 0.026 + j * 0.078,
+            j === 1 ? 0xe1d8c0 : amber,
+          );
+        for (const k of [-1, 1]) {
+          const q = k * 0.176;
+          piece(
+            new T.CylinderGeometry(0.017, 0.017, 0.014, 6).rotateZ(Math.PI / 2),
+            x + s * 0.024,
+            h + 0.039 + 0.23 * q,
+            z + 0.025 + q,
+            0xb7bdc1,
+          );
+        }
+      }
+      piece(
+        aerofoil(span, 0.415, 0.062, 0.063),
+        0,
         h,
-        1.76,
-        0.045,
-        0.19 + wing * 0.025,
-        0.52,
-        amber,
+        z,
+        0x181f29,
+        false,
+        "wing",
       );
+      if (wing > 3)
+        piece(
+          aerofoil(span, 0.17, 0.03, 0.078),
+          0,
+          h + 0.076,
+          z + 0.138,
+          0x37434c,
+        );
+      if (replace) {
+        bake(mount);
+        for (const mesh of mount.children) mesh.geometry.translate(0, -h, -z);
+      }
     }
-    box(0, h, 1.76, 1.9 + wing * 0.09, 0.075, 0.42, coal);
-    if (wing > 3) box(0, h - 0.119, 1.8, 1.99, 0.045, 0.25, metal);
   }
   if (rim || level("tire"))
     for (const w of wheels) {
@@ -380,7 +559,7 @@ export function accessories(root, spec, equip, kit) {
       const side = Math.sign(w.position.x);
       if (rim) {
         const hoop = new T.Mesh(
-          new T.TorusGeometry(0.31, 0.024, 8, 40),
+          new T.TorusGeometry(0.31, 0.021, 5, 36),
           new T.MeshStandardMaterial({
             color,
             metalness: 0.57,
@@ -442,6 +621,27 @@ export function accessories(root, spec, equip, kit) {
       cylinder(0, h, z, 0.29, 0.051, metal);
     cylinder(0, h, 0.823, 0.215, 0.05, amber);
     cylinder(0, h, 0.86, 0.133, 0.05, coal);
+    if (detailed) {
+      cylinder(0, h, 0.888, 0.112, 0.018, metal);
+      cylinder(0, h, 0.901, 0.087, 0.015, 0x080d0e);
+      cylinder(0, h, 0.911, 0.044, 0.015, 0xa3acb2);
+      fasteners(0, h, 0.851, 0.177, 10);
+      for (const s of [-1, 1]) {
+        box(0.39 * s, h, 0.67, 0.239, 0.369, 0.057, coal);
+        for (let j = -2; j <= 2; j++)
+          box(0.39 * s, h + j * 0.052, 0.704, 0.194, 0.019, 0.025, 0x8b959a);
+        piece(
+          new T.BoxGeometry(0.234, 0.034, 0.207),
+          0.39 * s,
+          h + 0.23,
+          0.319,
+          0x435664,
+          false,
+          "warning",
+        );
+        cylinder(0.39 * s, h - 0.139, 0.705, 0.023, 0.02, amber, true);
+      }
+    }
     for (const s of [-1, 1]) {
       box(0.39 * s, h, 0.3, 0.29, 0.42, 0.71, metal);
       for (let i = 0; i < 6; i++)
@@ -456,6 +656,10 @@ export function accessories(root, spec, equip, kit) {
         y = Math.sin(a) * 0.162;
       cylinder(x, y, -0.93, 0.052, 1.38, metal);
       cylinder(x, y, -1.621, 0.039, 0.006, 0x020408);
+      if (detailed) {
+        cylinder(x, y, -1.593, 0.059, 0.039, 0x958776);
+        cylinder(x, y, -1.572, 0.061, 0.015, 0x303744);
+      }
     }
     for (const z of [-1.48, -0.94, -0.45]) cylinder(0, 0, z, 0.224, 0.09, coal);
     bake(rotor);
@@ -468,6 +672,73 @@ export function accessories(root, spec, equip, kit) {
         box(x, y, 0.61 - i * 0.195, r * 2.11, 0.408, 0.045, metal);
       cylinder(x, y, 0.69, r, 0.065, metal);
       cylinder(x, y, 0.735, r * 0.74, 0.04, missile ? amber : 0x36fafa, true);
+      if (detailed) {
+        // Recess the optics behind a physical bezel. The illuminated
+        // aperture remains visible around the cooler central assembly.
+        fasteners(x, y, 0.729, r * 0.869, 8);
+        cylinder(x, y, 0.758, r * 0.6, 0.021, coal);
+        cylinder(x, y, 0.774, r * 0.42, 0.022, missile ? 0x7a3215 : 0x205365);
+        cylinder(
+          x,
+          y,
+          0.791,
+          r * 0.27,
+          0.018,
+          missile ? 0xffab45 : 0x91ffff,
+          true,
+        );
+        for (const s of [-1, 1]) {
+          box(
+            x + s * r * 0.75,
+            y + 0.202,
+            -0.029,
+            0.029,
+            0.043,
+            1.17,
+            0x8a9ba2,
+          );
+          for (let i = 0; i < 5; i++)
+            box(
+              x + s * r * 1.043,
+              y - 0.035,
+              -0.535 + i * 0.076,
+              0.023,
+              0.16,
+              0.036,
+              0x5b6870,
+              0.0,
+            );
+        }
+        box(x, y + 0.205, -0.021, r * 0.93, 0.034, 1.18, 0x353f4b);
+        piece(
+          new T.BoxGeometry(r * 1.21, 0.015, 0.124),
+          x,
+          y + 0.229,
+          0.31,
+          0x424c5b,
+          false,
+          "warning",
+        );
+        box(
+          x,
+          y + 0.225,
+          -0.27,
+          0.036,
+          0.012,
+          0.42,
+          missile ? amber : 0x29d2d8,
+        );
+        cylinder(x, y, z - 0.007, r * 0.41, 0.023, 0x141c23);
+        cylinder(
+          x,
+          y,
+          z - 0.02,
+          r * 0.235,
+          0.01,
+          missile ? 0xc73a1c : 0xd4ffff,
+          true,
+        );
+      }
       cylinder(x, y, -0.72, r, 0.14, metal);
       cylinder(x, y, -0.8, r * 0.87, 0.08, coal);
       cylinder(
@@ -486,6 +757,30 @@ export function accessories(root, spec, equip, kit) {
       }
     }
   bake(rig);
+  if (!detailed) {
+    // A distant roof rack is a few pixels high. Retain the individual
+    // tubes and their silhouette in one draw without motor or LED passes.
+    const far = new T.Group();
+    far.scale.copy(rig.scale);
+    far.visible = false;
+    root.add(far);
+    box(0, h - 0.24, 0, 1.48, 0.15, 0.97, coal);
+    if (id === "avenger") {
+      box(0, h, 0.22, 0.95, 0.48, 1.09, metal);
+      cylinder(0, h, -0.92, 0.207, 1.39, coal);
+    } else {
+      for (const [x, y, z] of sockets(spec.height, id)) {
+        box(x, y, 0, 0.34, 0.39, 1.36, coal);
+        cylinder(x, y, z * 0.5, 0.125, -z, metal);
+      }
+    }
+    bake(far);
+    root.userData.rackDetail = (distance, dead) => {
+      const reduced = distance > (far.visible ? 78 : 94);
+      rig.visible = !dead && !reduced;
+      far.visible = !dead && reduced;
+    };
+  }
   root.userData.accessories = (c, dt) => {
     rig.visible = !c.dead;
     if (c.special?.active) rotor.rotation.z += dt * 31;

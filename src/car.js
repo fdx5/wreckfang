@@ -704,7 +704,12 @@ export function vehicle(
       float belt=smoothstep(.64,.98,skin.y)*(1.-smoothstep(1.04,1.27,skin.y));
       float haunch=smoothstep(.68,1.83,skin.z)*smoothstep(.53,.98,abs(skin.x));
       float bend=sin(clamp((skin.y-.85)*18.,-3.14,3.14));
-      vec3 crease=vec3(sign(skin.x)*.042,bend*.092,.027)*haunch;
+      // Flared shoulders and a recessed sill bend the reflected
+      // skyline along the stamped belt line, even on straight panels.
+      float flank=roll*(1.-smoothstep(1.65,2.32,abs(skin.z)));
+      float lower=smoothstep(.26,.51,skin.y)*(1.-smoothstep(.51,.84,skin.y));
+      vec3 crease=vec3(sign(skin.x)*.069,bend*.138,.049)*haunch;
+      crease+=vec3(sign(skin.x)*.079*lower, .155*bend*belt-.123*lower,skin.z*.042)*flank;
       vWorldCurve=mat3(modelMatrix)*(vec3(skin.x*(.069+.117*roll*belt),.033*roll*belt,skin.z*.034)+crease);`,
         );
       shader.fragmentShader =
@@ -755,7 +760,9 @@ export function vehicle(
         float intactCoat=1.-max(exposed,ash);
         // Dark pigment at face-on angles, cooler reflected light on the shoulder.
         diffuseColor.rgb*=mix(vec3(.92,.92,.93),vec3(.84,1.06,1.36),grazingCoat*intactCoat);
-        diffuseColor.rgb*=1.+.085*polishBand-.16*(1.-polishBand);
+        float shoulder=smoothstep(.62,.89,abs(panel.x))*(1.-smoothstep(.81,1.32,panel.y));
+        diffuseColor.rgb*=1.+.138*polishBand-.20*(1.-polishBand)-.135*shoulder;
+        diffuseColor.rgb+=vec3(.089,.114,.14)*grazingCoat*intactCoat*polishBand;
         float sparkle=smoothstep(.92,1.,flake)*detailFade*intactCoat;
         normal=normalize(normal+vec3(peel*vec2(.13,-.16),.04)*sparkle);
         #endif
@@ -810,7 +817,7 @@ export function vehicle(
   tint(shell, mats, contacts[kit]?.[id ? 1 : 0]);
   equip(spec.weapon);
   if (!id || Object.keys(equipped).length)
-    accessories(root, spec, equipped, kit);
+    accessories(root, spec, equipped, kit, !id);
   return root;
 }
 // Roll the roof edges and tuck the nose and tail inward. Apply in common

@@ -229,7 +229,17 @@ export function finishPass(gl) {
    vec2 seam=smoothstep(vec2(.009),vec2(.132),gap.xz+gap.yw);
    vec2 reject=1.-smoothstep(vec2(.21),vec2(.59),max(abs(gap.xz),abs(gap.yw)));
    float contact=dot(seam,reject)*(1.-smoothstep(17.,38.,z));
-   col*=1.-vec3(.177,.162,.14)*contact;
+   // The second footprint is confined to the near field. It picks
+   // up thin hardware and recesses the wide radius would miss.
+   if(z<10.){
+     vec2 r=reach*.39;
+     vec4 fine=z-vec4(distanceAt(v+vec2(r.x,0.)),distanceAt(v-vec2(r.x,0.)),
+                      distanceAt(v+vec2(0.,r.y)),distanceAt(v-vec2(0.,r.y)));
+     vec2 close=smoothstep(vec2(.004),vec2(.066),fine.xz+fine.yw);
+     vec2 edge=1.-smoothstep(vec2(.09),vec2(.28),max(abs(fine.xz),abs(fine.yw)));
+     contact+=dot(close,edge)*.59*(1.-smoothstep(7.,10.,z));
+   }
+   col*=1.-vec3(.205,.186,.161)*min(contact,2.74);
  }
  // Lift the shaded side of the car without clipping the sky.
  col*=1.+.18*(1.-smoothstep(.05,.58,max(col.r,max(col.g,col.b))));
@@ -265,7 +275,17 @@ export function finishPass(gl) {
  vec2 delta=sunUv.xy-v;
  float r=length(vec2(delta.x*stepUV.y/stepUV.x,delta.y));
  float halo=0.;
- #ifndef TABLET
+ #ifdef TABLET
+ // Four filtered depth taps near the solar disk. Only run inside the
+ // shaft cone so the rest of the frame pays no scattering pass.
+ if(r<.53){
+    vec2 tap=delta*.187;
+    vec4 shaft=vec4(texture2D(depthTex,v+tap).r,texture2D(depthTex,v+tap*2.).r,
+      texture2D(depthTex,v+tap*3.).r,texture2D(depthTex,v+tap*4.).r);
+    halo=dot(smoothstep(vec4(.99966),vec4(.99996),shaft),vec4(1.7,1.6,1.4,1.2))*
+      (1.-smoothstep(.21,.53,r))*smoothstep(6.,48.,z);
+ }
+ #else
  float phase=fract(52.982*fract(dot(gl_FragCoord.xy,vec2(.06711,.00584))));
  for(int i=0;i<10;i++){
  vec2 sampleUV=v+delta*(float(i)+phase)*.094;

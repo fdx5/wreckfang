@@ -5,7 +5,7 @@ import * as T from "three";
 // The tyre silhouette does not need to spin with the tread.
 export function casterShape(car) {
   const { shell, mats, wheels } = car.userData;
-  shell.updateWorldMatrix(true, true);
+  car.updateWorldMatrix(true, true);
   const inverse = shell.matrixWorld.clone().invert();
   const transform = new T.Matrix4();
 
@@ -43,6 +43,12 @@ export function casterShape(car) {
     }
     spans.push({ object, start, end: indices.length });
   }
+  // Roof weapons are attached outside the sprung shell. Include the
+  // opaque fittings in the same depth pass, but never the light cards.
+  car.traverse((o) => {
+    if (o.isMesh && o.name === "equipment")
+      append(o, o.geometry, transform.multiplyMatrices(inverse, o.matrixWorld));
+  });
   shell.traverse((o) => {
     if (
       o.isMesh &&
@@ -167,8 +173,17 @@ export function chassisShadow(car, road, renderer) {
     carDepth: { value: depth },
     carShade: { value: 0 },
   };
-  for (const mat of [mats.paint, mats.glass, mats.trim, mats.tire, road])
-    receive(mat, uniforms, mat === road);
+  const receivers = new Set([
+    mats.paint,
+    mats.glass,
+    mats.trim,
+    mats.tire,
+    road,
+  ]);
+  car.traverse((o) => {
+    if (o.isMesh && o.name === "equipment") receivers.add(o.material);
+  });
+  for (const mat of receivers) receive(mat, uniforms, mat === road);
   const last = new T.Vector3(),
     dir = new T.Vector3(),
     origin = new T.Vector3(0, 0.89, 0);

@@ -126,7 +126,12 @@ export function trackProbe(gl, scene, land, models) {
                 // Soft film tint deepens toward the roof seal.
                 vec3 film=mix(vec3(.69,.85,.94),vec3(.44,.64,.76),smoothstep(.69,.98,height));
                 outgoingLight=mix(outgoingLight,outgoingLight*.47+probeColor*film*(.54+fr*.79)*clarity,blend);`
-             : `float coat=(.235+fr*.685+.081*rain)*(1.-damage*.78)*(1.-.91*mud);
+             : `float coat=(.27+fr*.64+.092*rain)*(1.-damage*.78)*(1.-.91*mud);
+                // Retain bright, narrow sky breaks without overlaying a
+                // grey veil in the shadow of a bridge or tree canopy.
+                float silver=smoothstep(.22,1.12,max(probeColor.r,probeColor.g));
+                probeColor*=.79+.67*silver;
+                coat*=.92+.15*silver;
                 float edgeLight=smoothstep(.14,.86,directionWorld.y);
                 outgoingLight=mix(outgoingLight,outgoingLight*(.92-.82*coat)+probeColor*coat*(.95+.32*edgeLight),blend);`
          }

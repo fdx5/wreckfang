@@ -179,7 +179,7 @@ export const optics = `
  }
  vec3 grade(vec3 rgb){
     // Luminance-preserving shoulder with gradual highlight desaturation.
-    vec3 c=max(vec3(0.),rgb*1.23-.0018);
+    vec3 c=max(vec3(0.),rgb*1.29-.0021);
     float peak=max(max(c.r,c.g),c.b);
     float shoulder=max(0.,peak-.46);
     c*=min(1.,(.46+.54*shoulder/(shoulder+.54))/max(peak,.00001));
@@ -190,7 +190,11 @@ export const optics = `
     c=mix(vec3(y),c,1.-.11*smoothstep(.18,.69,sat)-.31*smoothstep(.99,4.8,peak));
     c*=mix(vec3(.938,.994,1.054),vec3(1.031,1.008,.985),smoothstep(.005,.38,y));
     // S-curve with a shallow toe to keep rubber and shaded metal distinct.
-    c*=.913+.197*smoothstep(.016,.34,y);
+    // Restore local contrast in the middle of the shoulder. Separate
+    // deep reflected blues from the warmer directly illuminated surfaces.
+    float key=smoothstep(.034,.38,y);
+    c*=mix(vec3(.827,.854,.909),vec3(1.14,1.12,1.095),key);
+    c=mix(c,vec3(dot(c,vec3(.2126,.7152,.0722))),.09*smoothstep(.74,1.,peak));
     return pow(max(c,vec3(0.)),vec3(1.075,1.072,1.066))+.0015;
  }
 `;
