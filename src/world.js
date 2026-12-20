@@ -10,7 +10,12 @@ import {
   settleBody,
   wheelAngle,
 } from "./motion.js";
-import { initialLevel, tablet, tabletProfile } from "./device.js";
+import {
+  initialLevel,
+  tablet,
+  tabletProfile,
+  reflectionBudget,
+} from "./device.js";
 import { sunlight } from "./range-layout.js";
 import { bakeCourseLight, trackProbe } from "./reflections.js";
 import { trafficBody } from "./traffic.js";
@@ -151,6 +156,7 @@ export class World {
   }
   resize(budget, level = initialLevel, quality = 0) {
     if (tablet) {
+      this.auto = quality === 0;
       this.profile = tabletProfile(level, quality, innerWidth * innerHeight);
       budget = this.profile.pixels;
       this.leanGraphics = !this.profile.probe;
@@ -556,6 +562,7 @@ export class World {
     this.scene.add(this.light);
     if (tablet)
       this.carShadow = chassisShadow(this.models[0], this.land.road, this.gl);
+    this.faceBudget = reflectionBudget();
     this.reflection = trackProbe(this.gl, this.scene, this.land, this.models);
     this.traffic = motorPool(this.scene, race, assets, this.reflection);
     this.items = suppliesFX(this.scene, race, this.models);
@@ -951,6 +958,8 @@ export class World {
     }
   }
   draw(dt, shake, look = false) {
+    const adaptive = tablet && this.auto && this.profile.probe > 0;
+    const frameStart = adaptive ? performance.now() : 0;
     this.dents.draw(1.45);
     const g = this.race,
       track = g.track,
@@ -1447,13 +1456,22 @@ export class World {
         p,
       );
     }
+    const frequency = tablet
+      ? this.profile.probe
+      : this.gl.shadowMap.enabled
+        ? 36
+        : 0;
+    const allowance = adaptive
+      ? this.faceBudget(frequency, dt, performance.now() - frameStart)
+      : frequency;
     const captured =
       dt > 0 &&
       this.reflection.capture(
         g.pos(p, 1.37),
-        tablet ? this.profile.probe : this.gl.shadowMap.enabled ? 36 : 0,
+        allowance < 0 ? frequency : allowance,
         dt,
         camera,
+        allowance < 0,
       );
     if (!captured) this.land.cull(camera, this.gl.shadowMap.enabled, false);
     this.post(

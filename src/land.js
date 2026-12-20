@@ -627,8 +627,9 @@ export async function buildCircuit(scene, track, sun, maxTextureSize) {
   });
   arrows.onBeforeCompile = (s) => {
     s.uniforms.wearMap = { value: assets.tar };
+    s.uniforms.signWear = { value: assets.weathering };
     s.fragmentShader =
-      "uniform sampler2D wearMap;\n" +
+      "uniform sampler2D wearMap,signWear;\n" +
       s.fragmentShader.replace(
         "#include <opaque_fragment>",
         `
@@ -643,9 +644,14 @@ export async function buildCircuit(scene, track, sun, maxTextureSize) {
       float backscatter=pow(abs(dot(normalize(vViewPosition),normal)),6.);
       float grit=texture2D(wearMap,vMapUv*vec2(.96,2.34)).g;
       float film=(1.-smoothstep(.0,.35,vMapUv.y+grit*.47))*.45;
-      float signLight=(.27+.52*backscatter)*(1.-film);
+      vec2 wear=texture2D(signWear,vMapUv*vec2(1.86,.83)).rg;
+      float stain=exp(-125.*abs(rim.x-.055))*rain*(1.-vMapUv.y);
+      float edgeChip=wear.g*(1.-smoothstep(.02,.15,min(rim.x,rim.y)));
+      float signLight=(.22+.52*backscatter)*(1.-film);
+      outgoingLight=mix(outgoingLight,vec3(.24,.21,.17),edgeChip);
       outgoingLight*=mix(vec3(1.),vec3(.58,.49,.42),film);
       outgoingLight=(outgoingLight*.62+diffuseColor.rgb*signLight)*clamp(.66+dust*2.7,.63,1.05);
+      outgoingLight*=1.-.38*stain-.31*wear.r-.34*edgeChip;
       #include <opaque_fragment>
     `,
       );
@@ -659,6 +665,7 @@ export async function buildCircuit(scene, track, sun, maxTextureSize) {
   // Interior shading behind the reflective pane. Keep reflections continuous
   // across the mullions and darken the returns just inside each frame.
   glazing.onBeforeCompile = (shader) => {
+    shader.uniforms.paneDirt = { value: assets.tar };
     shader.vertexShader =
       "varying vec2 pane;\n" +
       shader.vertexShader.replace(
@@ -666,16 +673,44 @@ export async function buildCircuit(scene, track, sun, maxTextureSize) {
         "#include <begin_vertex>\npane=uv;",
       );
     shader.fragmentShader =
-      "varying vec2 pane;\n" +
+      "varying vec2 pane;uniform sampler2D paneDirt;\n" +
       shader.fragmentShader.replace(
         "#include <opaque_fragment>",
         `
-      vec2 frame=min(pane,1.-pane);
-      float cavity=smoothstep(.005,.11,min(frame.x,frame.y));
-      vec3 ray=normalize(vViewPosition);
-      float blinds=1.-smoothstep(.02,.085,abs(fract(pane.y*5.-ray.y*1.7)-.5));
-      float interior=(1.-smoothstep(.705,.78,pane.y+ray.y*.31));
-      outgoingLight=outgoingLight*(.52+.48*cavity)+cavity*vec3(.095,.128,.165)*(.28+.61*interior-.18*blinds);
+
+      // Follow a view ray to the rear, side or ceiling of a recessed
+      // room. The five panes of a pit suite share one room and light rig.
+      vec2 windowUV=fract(pane);
+      vec2 inset=min(windowUV,1.-windowUV);
+      float cavity=smoothstep(.0,.046,min(inset.x,inset.y));
+      vec3 eye=normalize(vViewPosition);
+      vec3 ax=dFdx(-vViewPosition),ay=dFdy(-vViewPosition);
+      vec3 tangent=ax*dFdy(pane.y)-ay*dFdx(pane.y);
+      tangent*=sign(dFdx(pane.x)*dFdy(pane.y)-dFdy(pane.x)*dFdx(pane.y));
+      tangent=normalize(tangent);
+      vec3 vertical=normalize(ax*dFdx(pane.y)+ay*dFdy(pane.y)-tangent*dot(tangent,ax*dFdx(pane.y)+ay*dFdy(pane.y)));
+      float headOn=abs(dot(normal,eye));
+      vec3 ray=vec3(-dot(eye,tangent),-dot(eye,vertical),max(.025,headOn));
+      float suite=step(1.5,pane.y);
+      float seed=floor(pane.y)*.613;
+      vec3 box=vec3(mix(2.5,11.9,suite),3.05,3.89);
+      vec3 origin=vec3(windowUV.x*2.18+.16+floor(pane.x)*2.4,1.06+windowUV.y*1.58,0.);
+      vec3 times=abs(step(0.,ray)*box-origin)/max(abs(ray),vec3(.001));
+      vec3 hit=origin+ray*min(times.x,min(times.y,times.z));
+      vec3 room=vec3(.045,.058,.063)*(.24+.76*smoothstep(.1,2.94,hit.y));
+      float lit=step(.37,fract(seed+.44));
+      float ceiling=smoothstep(3.01,3.05,hit.y);
+      float tube=abs(fract(hit.x/2.4)-.5);
+      float fixture=(1.-smoothstep(.215,.26,tube))*(1.-smoothstep(.075,.17,abs(hit.z-1.76)));
+      room+=ceiling*(vec3(.043,.055,.063)+vec3(2.1,1.81,1.42)*fixture)*(.13+.87*lit);
+      float screenGlow=smoothstep(3.84,3.89,hit.z)*(1.-smoothstep(.15,.23,tube))*(1.-smoothstep(.27,.32,abs(hit.y-1.52)));
+      room+=screenGlow*vec3(.064,.149,.202);
+      float runoff=texture2D(paneDirt,pane*vec2(3.13,.49)).r;
+      float fogging=smoothstep(.18,.41,runoff+.17*(1.-windowUV.y));
+      float fresnel=pow(1.-headOn,4.);
+      outgoingLight=outgoingLight*(.54+.69*fresnel)+room*cavity*(1.-fresnel)*(.63+lit*.94);
+      outgoingLight=mix(outgoingLight,vec3(.186,.194,.203),fogging*.16);
+      outgoingLight*=.54+.46*cavity;
       #include <opaque_fragment>
     `,
       );
@@ -741,8 +776,13 @@ export async function buildCircuit(scene, track, sun, maxTextureSize) {
         `
       vec2 bay=fract(vMapUv*vec2(4.,8.));
       float shutter=fract(bay.y*56.);
+      float resolved=1.-smoothstep(.17,.74,fwidth(vMapUv.y)*448.);
+      float rain=texture2D(seams,vMapUv*vec2(93.,1.3)).g;
+      float grooves=(1.-smoothstep(.035,.136,abs(shutter-.08)))*resolved;
+      diffuseColor.rgb*=1.-.49*grooves-.37*smoothstep(.16,.44,rain)*(1.-bay.y);
+      roughnessFactor=clamp(.37+.86*rain+.27*grooves,.35,.93);
       vec3 axis=mat3(viewMatrix)*vec3(0.,1.,0.);
-      normal=normalize(normal+axis*(smoothstep(.62,.92,shutter)-smoothstep(.05,.36,shutter)*.36));
+      normal=normalize(normal+axis*resolved*(smoothstep(.62,.92,shutter)-smoothstep(.05,.36,shutter)*.36));
       float runoff=texture2D(seams,bay*vec2(3.6,.27)).r;
       diffuseColor.rgb*=clamp(.59+runoff*2.7,.49,1.17)*(.54+.46*smoothstep(.0,.18,bay.y));
     `,
@@ -1003,6 +1043,19 @@ export async function buildCircuit(scene, track, sun, maxTextureSize) {
         0.1,
         0x696862,
       );
+      // Folded hems catch the sun. Rear struts bolt the panel to both posts.
+      for (const y of [bottom - 0.038, bottom + h + 0.004])
+        slab(s + 0.031, center, y, w + 0.091, 0.034, 0.104, 0xb7b4a6);
+      for (const y of [0.21, 0.79])
+        slab(
+          s + 0.29,
+          center,
+          bottom + h * y,
+          w * 0.76,
+          0.086,
+          0.062,
+          0x645f55,
+        );
       for (const sign of [-1, 1]) {
         const x = center + sign * w * 0.315;
         slab(s + 0.195, x, -0.28, 0.092, bottom + h + 0.12, 0.124, 0x888780);
@@ -1492,7 +1545,7 @@ export async function buildCircuit(scene, track, sun, maxTextureSize) {
           if (i > 80 && i < track.length - 85) {
             if (id === 3) glacier(i, side, rocks, ground);
             else {
-              coast(i, side, p, quad, plain, fronds);
+              coast(i, side, p, quad, plain, fronds, ground);
               if (i % 16 === 0 && noise(i + side * 112) > 0.52) {
                 const base = ground(i, 17) - 1.62;
                 rocks.add(
@@ -2104,6 +2157,7 @@ export async function buildCircuit(scene, track, sun, maxTextureSize) {
                 windowPoint(1.09, 5.78),
                 windowPoint(1.09, 7.36),
                 windowPoint(-1.09, 7.36),
+                [k, bay + 2, k + 1, bay + 3],
               );
               slab(z, side * 13.53, 5.71, 0.34, 0.085, 2.35, 0x74716d);
               slab(z, side * 13.56, 5.78, 0.065, 1.58, 0.052, 0x242931);

@@ -34,7 +34,8 @@ test("Sprung chassis shadow reuses depth on translation and refreshes after pane
   assert.match(shader.fragmentShader, /outgoingLight\*=/);
   const counts = [],
     previous = {};
-  let current = previous;
+  let current = previous,
+    firstMesh;
   const gl = {
     getRenderTarget: () => current,
     setRenderTarget: (t) => {
@@ -42,7 +43,11 @@ test("Sprung chassis shadow reuses depth on translation and refreshes after pane
     },
     render: (scene) => {
       assert.ok(current.depthTexture);
-      counts.push(scene.children[0].geometry.attributes.position.count);
+      const geo = scene.children[0].geometry;
+      if (firstMesh) assert.equal(geo, firstMesh);
+      firstMesh = geo;
+      assert.ok(geo.index.count > geo.attributes.position.count);
+      counts.push(geo.drawRange.count);
     },
   };
   const state = { parts: [], weapon: "pulse" },

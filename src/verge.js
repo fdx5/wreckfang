@@ -305,59 +305,69 @@ export function bankCover(id, i, side, bank, feature, leaves, quad, compact) {
       ? 4
       : 6 + Math.floor(3 * hash(k + 113))
     : 1 + Math.floor((beach ? 2 : 4) * hash(k + 2));
-  const root = bank(i, row).clone();
-  if (beach && root.y < -2.71) return;
-  const tile = pine
-    ? ice || hash(k + 14) > 0.28
-      ? 1
-      : 0
-    : woods
-      ? hash(k + 14) > 0.42
-        ? 4
-        : 3
-      : beach
-        ? 8
-        : hash(k + 13) > 0.37
-          ? 7
-          : 5;
-  const [l, t, r, b] = cells[tile];
-  const h = pine
-    ? (ice ? 4 : 8.5) * (1 + 0.91 * hash(k + 27))
-    : (woods ? 1.52 : 1.08) * (0.62 + hash(k + 88));
-  const w = h * (pine ? 0.38 + 0.25 * hash(k + 56) : 0.85 + hash(k + 961));
-  root.y -= h * (pine ? 0.124 : 0.19);
-  const base = ice
-    ? 0xb9d4ee
-    : pine
-      ? 0x799987
+  // Satellite shoots grow on adjacent bank vertices, in the same batch
+  // as the parent shrub. Leave gaps through dry and shaded sections.
+  const cluster = !pine && wet > 0.48 && hash(k + 375) < 0.6;
+  plant(row, k, 1);
+  if (cluster) {
+    plant(row === 1 ? 2 : row - 1, k + 301, 0.54);
+    if (!beach && row < 4 && wet > 1) plant(row + 1, k + 452, 0.72);
+  }
+  function plant(row, k, scale) {
+    const root = bank(i, row).clone();
+    if (beach && root.y < -2.71) return;
+    const tile = pine
+      ? ice || hash(k + 14) > 0.28
+        ? 1
+        : 0
       : woods
-        ? 0x9ead77
+        ? hash(k + 14) > 0.42
+          ? 4
+          : 3
         : beach
-          ? 0xa9ba72
-          : 0xd5be90;
-  const tint = new T.Color(base).multiplyScalar(0.71 + 0.48 * hash(k + 95));
-  const angle = hash(k + 37) * PI;
-  const offset = new T.Vector3(),
-    rise = new T.Vector3(0.073 * h * sin(k), h, 0.039 * h * cos(k));
-  for (let j = 0; j < 2; j++) {
-    const theta = angle + j * PI * 0.5;
-    offset.set(cos(theta), 0, sin(theta)).multiplyScalar(w * 0.5);
-    const a = root.clone().sub(offset),
-      d = root.clone().add(offset);
-    const mirror = hash(k + 4 + j) > 0.5;
-    quad(
-      leaves,
-      a,
-      d,
-      d.clone().add(rise),
-      a.clone().add(rise),
-      [
-        (mirror ? r : l) / 1254,
-        1 - b / 1254,
-        (mirror ? l : r) / 1254,
-        1 - t / 1254,
-      ],
-      tint,
-    );
+          ? 8
+          : hash(k + 13) > 0.37
+            ? 7
+            : 5;
+    const [l, t, r, b] = cells[tile];
+    const h = pine
+      ? (ice ? 4 : 8.5) * (1 + 0.91 * hash(k + 27))
+      : scale * (woods ? 1.52 : 1.08) * (0.62 + hash(k + 88));
+    const w = h * (pine ? 0.38 + 0.25 * hash(k + 56) : 0.85 + hash(k + 961));
+    root.y -= h * (pine ? 0.124 : 0.19);
+    const base = ice
+      ? 0xb9d4ee
+      : pine
+        ? 0x799987
+        : woods
+          ? 0x9ead77
+          : beach
+            ? 0xa9ba72
+            : 0xd5be90;
+    const tint = new T.Color(base).multiplyScalar(0.71 + 0.48 * hash(k + 95));
+    const angle = hash(k + 37) * PI;
+    const offset = new T.Vector3(),
+      rise = new T.Vector3(0.073 * h * sin(k), h, 0.039 * h * cos(k));
+    for (let j = 0; j < 2; j++) {
+      const theta = angle + j * PI * 0.5;
+      offset.set(cos(theta), 0, sin(theta)).multiplyScalar(w * 0.5);
+      const a = root.clone().sub(offset),
+        d = root.clone().add(offset);
+      const mirror = hash(k + 4 + j) > 0.5;
+      quad(
+        leaves,
+        a,
+        d,
+        d.clone().add(rise),
+        a.clone().add(rise),
+        [
+          (mirror ? r : l) / 1254,
+          1 - b / 1254,
+          (mirror ? l : r) / 1254,
+          1 - t / 1254,
+        ],
+        tint,
+      );
+    }
   }
 }

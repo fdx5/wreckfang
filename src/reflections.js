@@ -58,6 +58,11 @@ export function trackProbe(gl, scene, land, models) {
   scene.traverse((o) => {
     if (o.isLight) o.layers.enable(2);
   });
+  // A face can be several metres behind the car at race speed.
+  // Retain its actual capture position for parallax through the windscreen
+  // and over the body, while keeping the distant sky at infinity.
+  const origin = new T.Vector3();
+  const faces = Array.from({ length: 6 }, () => new T.Vector3());
   const weight = { value: 0 };
   for (const model of models) {
     const { paint, glass } = model.userData.mats;
@@ -70,9 +75,10 @@ export function trackProbe(gl, scene, land, models) {
         original(shader, renderer);
         shader.uniforms.localMap = { value: target.texture };
         shader.uniforms.localMix = weight;
-        shader.uniforms.localOrigin = { value: probe.position };
+        shader.uniforms.localOrigin = { value: origin };
+        shader.uniforms.faceOrigins = { value: faces };
         shader.fragmentShader =
-          "uniform samplerCube localMap;uniform float localMix;uniform vec3 localOrigin;\n" +
+          "uniform samplerCube localMap;uniform float localMix;uniform vec3 localOrigin; uniform vec3 faceOrigins[6];\n" +
           shader.fragmentShader.replace(
             "#include <opaque_fragment>",
             `
@@ -93,13 +99,24 @@ export function trackProbe(gl, scene, land, models) {
          float radius=mix(38.,13.,horizonWeight);
          float along=dot(relative,directionWorld);
          float reach=sqrt(max(.01,radius*radius-dist2+along*along))-along;
-         vec3 corrected=normalize(relative+max(reach,.01)*directionWorld);
+         vec3 enclosure=relative+max(reach,.01)*directionWorld;
+         vec3 axis=abs(enclosure);
+         float dominant=max(axis.x,max(axis.y,axis.z));
+         vec3 weights=smoothstep(vec3(.74*dominant),vec3(dominant+.0001),axis);
+         weights/=max(.0001,weights.x+weights.y+weights.z);
+         vec3 stamp=weights.x*(enclosure.x>0.?faceOrigins[0]:faceOrigins[1])
+                   +weights.y*(enclosure.y>0.?faceOrigins[2]:faceOrigins[3])
+                   +weights.z*(enclosure.z>0.?faceOrigins[4]:faceOrigins[5]);
+         vec3 lag=localOrigin-stamp;
+         float slip=dot(lag,lag);
+         vec3 corrected=normalize(enclosure+lag*inversesqrt(1.+.056*slip));
          directionWorld=normalize(mix(directionWorld,corrected,nearCar*horizonWeight));
          float fr=pow(1.-clamp(dot(coatN,eyeVector),0.,1.),4.);
          // Filter the cubemap footprint on curved panels and narrow trim.
          vec3 spread=max(abs(dFdx(directionWorld)),abs(dFdy(directionWorld)));
          float footprint=max(max(spread.x,spread.y),spread.z)*float(textureSize(localMap,0).x)*.5;
-         float blend=localMix*(.66+.34*nearCar)*(1.-.9*max(scorch,max(rupture,splinters)));
+         float freshness=1.-.62*horizonWeight*smoothstep(12.,176.,slip);
+         float blend=localMix*freshness*(.66+.34*nearCar)*(1.-.9*max(scorch,max(rupture,splinters)));
          float level=${material === glass ? ".16+1.7*wearGlass" : ".34+2.1*damage+1.6*mud"};
          vec3 probeColor=textureLod(localMap,directionWorld,max(level+1.08*(1.-nearCar),log2(max(footprint,1.)))).rgb;
          probeColor=min(vec3(4.),probeColor*(.86+.34*smoothstep(.035,.43,probeColor.g)));
@@ -109,7 +126,7 @@ export function trackProbe(gl, scene, land, models) {
                 // Soft film tint deepens toward the roof seal.
                 vec3 film=mix(vec3(.69,.85,.94),vec3(.44,.64,.76),smoothstep(.69,.98,height));
                 outgoingLight=mix(outgoingLight,outgoingLight*.47+probeColor*film*(.54+fr*.79)*clarity,blend);`
-             : `float coat=(.20+fr*.68+.081*rain)*(1.-damage*.78)*(1.-.91*mud);
+             : `float coat=(.235+fr*.685+.081*rain)*(1.-damage*.78)*(1.-.91*mud);
                 float edgeLight=smoothstep(.14,.86,directionWorld.y);
                 outgoingLight=mix(outgoingLight,outgoingLight*(.92-.82*coat)+probeColor*coat*(.95+.32*edgeLight),blend);`
          }
@@ -124,7 +141,8 @@ export function trackProbe(gl, scene, land, models) {
   const last = new T.Vector3();
   const restore = [];
   let captureCredit = 0;
-  function capture(pos, frequency, dt = 1 / 60, mainCamera) {
+  function capture(pos, frequency, dt = 1 / 60, mainCamera, busy = false) {
+    origin.copy(pos);
     if (!frequency) {
       weight.value = 0;
       frame = 0;
@@ -136,6 +154,9 @@ export function trackProbe(gl, scene, land, models) {
     if (frame >= 12) {
       // Accumulate fractions of a face so a rate change cannot queue a
       // burst. Never attempt to catch up on frames missed during a stall.
+      // Skip optional work on a late frame without erasing the last
+      // complete image. Never queue missed faces for the next frame.
+      if (busy) return;
       captureCredit += Math.min(1, dt * frequency);
       if (captureCredit < 1 - 1e-5) return;
       captureCredit = Math.max(0, captureCredit - 1);
@@ -147,7 +168,9 @@ export function trackProbe(gl, scene, land, models) {
     probe.position.copy(pos);
     probe.updateMatrixWorld(true);
     const view = probe.children[frame % 6];
-    if (mainCamera) land.cull(mainCamera, gl.shadowMap.enabled, view);
+    const restoreRanges = mainCamera
+      ? land.cull(mainCamera, gl.shadowMap.enabled, view)
+      : undefined;
     const update = gl.shadowMap.autoUpdate;
     gl.shadowMap.autoUpdate = false;
     try {
@@ -166,8 +189,10 @@ export function trackProbe(gl, scene, land, models) {
       target.texture.mipmapsAutoUpdate = side === 5;
       gl.setRenderTarget(target, side);
       gl.render(scene, view);
+      faces[side].copy(pos);
       weight.value = Math.min(1, Math.max(0, frame - 5) * 0.17);
     } finally {
+      restoreRanges?.();
       for (const mesh of restore) mesh.geometry = mesh.userData.lod.near;
       restore.length = 0;
       gl.setRenderTarget(null);

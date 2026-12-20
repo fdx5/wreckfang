@@ -47,10 +47,26 @@ export function formationMaterial(id, weathering) {
      vec3 rockN=inverseTransformDirection(normalize(vNormal),viewMatrix);
      float up=abs(rockN.y);
      float film=0.;
+     // Strata cross chart boundaries. Filter the narrow bedding planes
+     // before differentiating the same field for displacement shading.
+     float layer=bed*.42+dot(root,vec2(.54,-.84))+.17*deposit;
+     #if REGION == 3
+       layer+=dot(root,vec2(4.6,3.1))+.46*field;
+     #endif
+     float aa=1.-smoothstep(.055,.27,fwidth(layer));
+     float edge=abs(fract(layer)-.5);
+     float parting=(1.-smoothstep(.008,.065,edge))*aa*(1.-up);
+     float lip=(1.-smoothstep(.025,.13,abs(edge-.113)))*aa;
+     float inclusion=smoothstep(.29,.76,.48+.32*sin(layer*1.52)+.71*(field-.23)+.25*weather);
+     float stain=smoothstep(.14,.37,weather+field*.41+.31*chip);
+     float strata=.051*inclusion+.036*lip-.083*parting;
      #if REGION == 0
        float oxide=smoothstep(.08,.48,deposit+.37*chip);
        vec3 beds=mix(vec3(.48,.28,.22),vec3(1.35,1.17,.92),oxide);
        diffuseColor.rgb*=face*beds*(.59+weather*2.24+chip*.96);
+       vec3 pigment=mix(vec3(.59,.46,.44),vec3(1.39,1.49,1.51),inclusion);
+       pigment=mix(pigment,vec3(1.68,1.91,2.17),lip*stain*.67);
+       diffuseColor.rgb*=pigment*mix(vec3(.68,.63,.59),vec3(1.12),stain);
      #elif REGION == 3
        float frost=smoothstep(.38,.85,up+face.g*.46+.17*chip);
        float vein=smoothstep(.17,.44,face.g+.14*chip);
@@ -66,6 +82,10 @@ export function formationMaterial(id, weathering) {
        split=mix(split*vec3(.78,.94,.91),slate,.22+.74*seam);
        diffuseColor.rgb*=mix(split,vec3(.91,.95,1.),frost)*(.52+1.32*face.g+.34*chip);
        film=(1.-frost)*(1.-seam);
+       float core=(1.-frost)*inclusion*(1.-.69*seam);
+       diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.014,.29,.39)*(.29+2.*face.g+lip),core*.8);
+       diffuseColor.rgb*=.71+.29*stain+.19*frost+.37*lip;
+       film=max(film,core);
      #elif REGION == 5
        film=1.-smoothstep(-2.95,-.54,shelf.y+weather*.96);
        diffuseColor.rgb*=face*mix(vec3(.42,.46,.51),vec3(1.19,1.06,.87),smoothstep(.12,.63,weather+deposit*.56));
@@ -77,6 +97,10 @@ export function formationMaterial(id, weathering) {
        diffuseColor.rgb*=mix(granite,lichen,matting)*(.46+chip*1.87+weather);
        film=(1.-matting)*smoothstep(.1,.48,deposit);
      #endif
+     diffuseColor.rgb*=1.-.62*parting;
+     #if REGION != 0 && REGION != 3
+       diffuseColor.rgb*=mix(vec3(.59,.64,.61),vec3(1.23,1.2,1.08),.51*inclusion+.49*stain);
+     #endif
      // Stone flakes, chipped lips and mineral joints share one relief
      // field. Work in physical face coordinates, including steep returns.
      vec3 flaws=texture2D(fractureMap,vMapUv*vec2(.72,1.27)+root*.32).rgb;
@@ -86,7 +110,7 @@ export function formationMaterial(id, weathering) {
      float patina=smoothstep(.12,.37,weather+.31*face.g);
      diffuseColor.rgb*=1.-.73*splitLine-.32*peel;
      diffuseColor.rgb*=mix(vec3(1.),vec3(.74,.68,.56),patina*(1.-up)*.51);
-     float relief=(flaws.b*.011-.009*peel-.026*splitLine+.029*chip)*reach;
+     float relief=(flaws.b*.011-.009*peel-.026*splitLine+.029*chip+strata)*reach;
    `,
         )
         .replace(
@@ -167,7 +191,7 @@ export function formBank(track, s, side, emit) {
   const height = mesa
     ? 7 + mass * 16
     : ice
-      ? 2.9 + mass * 8.2
+      ? 2.4 + mass * (5.2 + 6.8 * r(610))
       : coast
         ? 3 + mass * 7
         : 2 + mass * (id === 2 ? 5 : 7);
@@ -175,7 +199,7 @@ export function formBank(track, s, side, emit) {
   const foot = ice || coast ? -3.4 : -1.55;
   const pitch = (r(84) - 0.5) * (ice ? 0.84 : 0.41);
   const count = (mesa || wood ? 2 : coast ? 4 : 3) + Math.floor(r(279) * 3);
-  const width = mesa ? 6.1 : ice ? 4.38 : coast ? 2.48 : 5.3;
+  const width = mesa ? 6.1 : ice ? 3.45 + 2.22 * r(481) : coast ? 2.48 : 5.3;
   for (let j = 0; j < count; j++) {
     const key = j * 211;
     const along = (j - (count - 1) * 0.5) * width;
@@ -205,7 +229,8 @@ export function formBank(track, s, side, emit) {
     const jointDepth =
       (mesa ? 0.31 : ice ? 0.38 : 0.24) * (0.65 + 0.56 * r(key + 63));
     const bevel = (x) =>
-      Math.sign(x) * abs(x) ** (ice ? 0.56 : mesa ? 0.72 : 0.84);
+      Math.sign(x) *
+      abs(x) ** (ice ? 0.42 + 0.64 * r(key + 511) : mesa ? 0.72 : 0.84);
     for (let n = 0; n < edges; n++) {
       const q = ((n + 0.34 * r(key + n + 4)) * 2 * PI) / edges;
       const slot = Math.max(0, cos(q * 3 + jointAngle)) ** 5;
@@ -215,6 +240,22 @@ export function formBank(track, s, side, emit) {
         bevel(sin(q)) * depth * block * (0.78 + 0.32 * r(key + n + 93)),
         slot,
       ]);
+    }
+    // Spend the corners of the buried back wall on an exposed cleft.
+    // One shoulder and one recess per fault keep the cap fan watertight.
+    if (!coast) {
+      const fault = Math.floor(edges * (0.61 + 0.22 * r(key + 525)));
+      const [z, x] = cuts[fault],
+        [dz, dx] = cuts[fault + 1];
+      const depthScale = (ice ? 0.38 : 0.49) + 0.29 * r(key + 522);
+      const mix = (t, scale, slot) => [
+        (z + (dz - z) * t) * scale,
+        (x + (dx - x) * t) * scale,
+        slot,
+      ];
+      cuts.splice(fault + 1, 0, mix(0.31, 1.08, 0), mix(0.59, depthScale, 1));
+      cuts.splice(3, 1);
+      cuts.splice(1, 1);
     }
     const scale =
       (ice ? 0.156 : mesa ? 0.14 : wood ? 0.28 : 0.19) *
@@ -228,7 +269,7 @@ export function formBank(track, s, side, emit) {
           radius *
             (1 -
               (ice
-                ? 0.29 + 0.3 * r(key + 316)
+                ? 0.16 + 0.45 * r(key + 316)
                 : mesa
                   ? 0.26 + 0.18 * r(key + 124)
                   : 0.24) *
@@ -241,10 +282,10 @@ export function formBank(track, s, side, emit) {
         const vertical =
           y +
           pitch * offset -
-          slot * Math.max(0, t) * tall * (ice ? 0.133 : 0.094) +
+          slot * Math.max(0, t) * tall * (ice ? 0.31 : 0.16) +
           (0.15 + abs(pitch) * 0.4) * x +
           (r(key + n + 302) - 0.5) *
-            (ice ? 1.18 : mesa ? 0.84 : 0.41) *
+            (ice ? 1.69 : mesa ? 1.29 : 0.41) *
             (0.58 + 0.4 * t);
         const dist = Math.max(
           11.85,
@@ -285,7 +326,7 @@ export function formBank(track, s, side, emit) {
           [u, rise[a], v, rise[b], v, next[b], u, next[a]],
           shaded
             .copy(colour)
-            .multiplyScalar(1 - 0.29 * (cuts[a][2] + cuts[b][2])),
+            .multiplyScalar(1 - 0.408 * (cuts[a][2] + cuts[b][2])),
         );
       }
       for (let n = 0; n < edges; n++) rise[n] = next[n];
@@ -315,10 +356,19 @@ export function formBank(track, s, side, emit) {
         (0.78 + 0.43 * r(key + 42 + t)) * (t === 1 ? 0.78 : 1),
       );
       belt(
-        ring(end, size - (t === layers ? 0.27 : 0.057), t, 0.17),
+        ring(
+          end,
+          size - (t === layers ? 0.12 + 0.24 * r(key + 319) : 0.068),
+          t,
+          0.17,
+        ),
         ice ? 1.32 : 1.12,
       );
-      if (t < layers) belt(ring(end + 0.084, size - 0.074, t, 0.165), 0.49);
+      if (t < layers)
+        belt(
+          ring(end + 0.084, size - 0.084 - 0.086 * r(key + t + 421), t, 0.165),
+          0.41,
+        );
     }
     const bottom = base
       .reduce((v, p) => v.add(p), new T.Vector3())

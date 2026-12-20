@@ -22,6 +22,12 @@ import {
 import { asset } from "./assets.js";
 import horizons from "./horizons.webp";
 import woodlandPreview from "./echo.jpg";
+import ironValley from "./loading/iron-valley.jpg";
+import stormRidge from "./loading/storm-ridge.jpg";
+import prismIce from "./loading/prism-ice.jpg";
+import echoWoods from "./loading/echo-woods.jpg";
+import azureCoast from "./loading/azure-coast.jpg";
+
 import tempest from "./tempest.webp";
 import {
   Controls,
@@ -64,6 +70,9 @@ import {
   rocketCapacity,
 } from "./race.js";
 import { World } from "./world.js";
+// URL imports keep these out of the initial JS transfer. Only the selected
+// circuit gets an image request, independently of the race asset loader.
+const gridArt = [null, ironValley, stormRidge, prismIce, echoWoods, azureCoast];
 const $ = (s) => document.querySelector(s);
 const main = $("main"),
   hud = $("#hud");
@@ -779,6 +788,17 @@ function start(id, cup) {
   hud.hidden = true;
   main.hidden = false;
   main.innerHTML = `<section class="gridLoad"><small>0${id + 1}　/　${tracks[id][1]}</small><strong>${tracks[id][0]}</strong><i></i><span>${difficulties[opts.difficulty]}　·　${rateLabel(opts.difficulty)}　${tr("/　출발 준비 중")}</span></section>`;
+  if (gridArt[id]) {
+    const art = new Image();
+    art.className = "courseArtwork";
+    art.alt = "";
+    art.decoding = "async";
+    art.fetchPriority = "high";
+    art.onload = () => art.classList.add("readyArt");
+    art.onerror = () => art.remove();
+    main.prepend(art);
+    art.src = gridArt[id];
+  }
   requestAnimationFrame(() =>
     requestAnimationFrame(() => prepareGrid(id, cup).catch(gridFailure)),
   );

@@ -146,7 +146,7 @@ function tabletRoad(track, macro, traces, mask) {
       exhaustPower: { value: exhaust },
       macro: { value: macro },
       traceMap: { value: traces.map },
-      earth: { value: textures.rally.map },
+      earth: { value: (textures.local || textures.rally).map },
       worn: { value: textures.wear || textures.race.map },
       surfaceBump: { value: (textures.local || textures.rally).normalMap },
       lapMetres: { value: track.length },
@@ -192,8 +192,12 @@ function tabletRoad(track, macro, traces, mask) {
  float drainage=texture2D(macro,road*vec2(.064,.042)).r;
  vec3 asphalt=texture2D(map,vNormalMapUv).rgb;
  vec3 chips=texture2D(map,road*.52).rgb;
- vec3 earthColor=texture2D(earth,road*.18).rgb;
- float groove=abs(abs(x-pavingData.y+.67*sin(.038*s)+.19*sin(.109*s))-1.01);
+ // Tie the colour and relief of the road cut to the same local scan.
+ vec2 drift=vec2(.105*sin(s*.087),.066*sin(x*.51+s*.058));
+ vec2 soilChart=road*.18+drift;
+ vec3 earthColor=texture2D(earth,soilChart).rgb;
+ float lineOffset=x-pavingData.y+.67*sin(.038*s)+.19*sin(.109*s);
+ float groove=abs(abs(lineOffset)-1.01);
  float rubber=1.-smoothstep(.06,.56,groove);
  float ridge=1.-smoothstep(.08,.38,abs(groove-.47));
  float paired=abs(abs(x+3.68*sign(-x)+.49*sin(s*.091)+.29*sin(s*.033))-1.03);
@@ -275,7 +279,7 @@ function tabletRoad(track, macro, traces, mask) {
  float loose=clamp(.13+.67*shoulder+.28*ridge+.39*binderWear-.27*trackBed,0.,1.);
  // Torn edges of compacted lines and a broken lip against the loose bed.
  float trackLip=1.-smoothstep(.012,.088,abs(winding-.21+grain*.081));
- float stamp=abs(fract(s*5.6+winding*2.7+.11*grain)-.5);
+ float stamp=abs(fract(s*5.6+winding*2.7+.11*grain+sign(lineOffset)*.19)-.5);
  float printFade=1.-smoothstep(.041,.119,fwidth(s));
  float stampMask=trackBed*(1.-smoothstep(.11,.26,stamp))*printFade;
  soil*=.76+.43*loose+.28*pebbles+.17*trackLip-.31*stampMask-.22*trackBed;
@@ -297,7 +301,19 @@ function tabletRoad(track, macro, traces, mask) {
  vec4 marks=texture2D(traceMap,vec2(.5+lane/24.,s/lapMetres));
  float lug=abs(fract(5.95*s+1.14*abs(marks.a-.5)+.13*grain)-.5);
  float tread=(1.-smoothstep(.09,.25,lug))*closeDetail;
- float wear=mix(marks.b*.53,marks.r*(.34+.4*tread)-marks.g*.26,dirt);
+ // Scrub arcs extend downhill into the braking zone. Material banked
+ // at the tyre edge catches light on one side and shades the return.
+ float treadDepth=marks.r*(.34+.4*tread);
+ float tyreSign=marks.a*2.-1.;
+ float wear=mix(marks.b*.53,treadDepth-marks.g*.26,dirt);
+ float brakeZone=smoothstep(.84,2.93,abs(pavingData.y))*smoothstep(.07,.8,sin(.127*s+.35));
+ float scrubPair=abs(abs(lineOffset+.27*sin(s*.117)+.18*grain)-1.01);
+ float skid=(1.-smoothstep(.065,.164,scrubPair))*brakeZone*(.32+.54*binderWear);
+ asphalt*=1.-.45*skid;
+ float apron=smoothstep(6.36,8.93,abs(x)+.51*grain);
+ float looseGrit=smoothstep(.14,.32,gravel.g+.48*grain)*apron;
+ asphalt=mix(asphalt,gravel*vec3(.57,.49,.42),.42*looseGrit);
+ wet*=1.-.45*looseGrit;
  wear*=1.-smoothstep(24.,65.,vViewPosition.z);
  wet*=1.-.43*marks.b;
  diffuseColor.rgb*=mix(asphalt,soil*(.89+grain-.21*rubber),dirt)*(1.-wear);
@@ -310,8 +326,10 @@ function tabletRoad(track, macro, traces, mask) {
  #include <normal_fragment_maps>
  // Match the normal to the loose material in dirt sections, rather
  // than reflecting the underlying asphalt through snow and gravel.
- vec3 ground=texture2D(surfaceBump,road*.21).xyz*2.-1.;
- ground.x+=.26*sign(x-pavingData.y)*(trackLip-trackBed)*closeDetail;
+ vec3 ground=texture2D(surfaceBump,soilChart).xyz*2.-1.;
+ float rutSide=sign(lineOffset)*(abs(lineOffset)-1.01);
+ ground.x+=closeDetail*(.23*sign(rutSide)*(trackLip-trackBed)-.51*tyreSign*treadDepth);
+ ground.y+=.28*marks.r*(.5-tread)*closeDetail;
  ground.y+=stampMask*(stamp-.11)*2.;
  vec3 nSoil=normalize(tbn*vec3(ground.xy*1.34,max(.24,ground.z)));
  normal=normalize(mix(normal,nSoil,dirt*.88));
@@ -323,7 +341,7 @@ function tabletRoad(track, macro, traces, mask) {
         .replace(
           "#include <specularmap_fragment>",
           `
- float specularStrength=(.24+wet*1.08+grain*.65+.29*polish+jointMask*.41*(1.-dirt))*(1.-(.86-.39*wet)*dirt);
+ float specularStrength=(.24+wet*1.08+grain*.65+.29*polish+jointMask*.41*(1.-dirt)+skid*.12-.14*looseGrit)*(1.-(.86-.39*wet)*dirt);
  `,
         )
         .replace(

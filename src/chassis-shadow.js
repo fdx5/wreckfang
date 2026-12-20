@@ -8,51 +8,82 @@ export function casterShape(car) {
   shell.updateWorldMatrix(true, true);
   const inverse = shell.matrixWorld.clone().invert();
   const transform = new T.Matrix4();
-  const positions = [];
-  const a = new T.Vector3(),
-    b = new T.Vector3(),
-    c = new T.Vector3(),
-    cross = new T.Vector3(),
-    edge = new T.Vector3();
-  function append(geometry, matrix) {
+
+  // A depth texel spans 18 mm. Collapse sub-texel edges once in body
+  // space, retaining the original surface position of the first corner.
+  const positions = [],
+    indices = [],
+    spans = [],
+    grid = new Map(),
+    point = new T.Vector3();
+  function append(object, geometry, matrix) {
     const p = geometry.attributes.position,
       idx = geometry.index?.array;
     const count = idx ? idx.length : p.count;
-    for (let i = 0; i < count; i += 3) {
-      a.fromBufferAttribute(p, idx ? idx[i] : i);
-      b.fromBufferAttribute(p, idx ? idx[i + 1] : i + 1);
-      c.fromBufferAttribute(p, idx ? idx[i + 2] : i + 2);
-      if (
-        cross.subVectors(b, a).cross(edge.subVectors(c, a)).lengthSq() <
-        0.000001
-      )
-        continue;
-      a.applyMatrix4(matrix);
-      b.applyMatrix4(matrix);
-      c.applyMatrix4(matrix);
-      positions.push(a.x, a.y, a.z, b.x, b.y, b.z, c.x, c.y, c.z);
+    function vertex(i) {
+      point.fromBufferAttribute(p, idx ? idx[i] : i).applyMatrix4(matrix);
+      const key =
+        (Math.round(point.x * 58) * 2048 + Math.round(point.y * 58)) * 2048 +
+        Math.round(point.z * 58);
+      let id = grid.get(key);
+      if (id === undefined) {
+        id = positions.length / 3;
+        grid.set(key, id);
+        positions.push(point.x, point.y, point.z);
+      }
+      return id;
     }
+    const start = indices.length;
+    for (let i = 0; i < count; i += 3) {
+      const a = vertex(i),
+        b = vertex(i + 1);
+      if (a === b) continue;
+      const c = vertex(i + 2);
+      if (a !== c && b !== c) indices.push(a, b, c);
+    }
+    spans.push({ object, start, end: indices.length });
   }
-  shell.traverseVisible((o) => {
+  shell.traverse((o) => {
     if (
       o.isMesh &&
       (o.material === mats.paint ||
         o.material === mats.trim ||
         o.material === mats.glass)
     )
-      append(o.geometry, transform.multiplyMatrices(inverse, o.matrixWorld));
+      append(o, o.geometry, transform.multiplyMatrices(inverse, o.matrixWorld));
   });
   const rubber = new T.CylinderGeometry(0.438, 0.438, 0.317, 16).rotateZ(
     Math.PI / 2,
   );
-  for (const wheel of wheels)
-    if (wheel.visible) {
-      wheel.updateWorldMatrix(true, false);
-      append(rubber, transform.multiplyMatrices(inverse, wheel.matrixWorld));
-    }
+  for (const wheel of wheels) {
+    wheel.updateWorldMatrix(true, false);
+    append(
+      wheel,
+      rubber,
+      transform.multiplyMatrices(inverse, wheel.matrixWorld),
+    );
+  }
   rubber.dispose();
   const geometry = new T.BufferGeometry();
   geometry.setAttribute("position", new T.Float32BufferAttribute(positions, 3));
+  geometry.setIndex(indices);
+  // Panel loss and repairs change only the index list. Preserve the
+  // vertex buffer and VAO, even if several parts break off in a crash.
+  const original = geometry.index.array.slice();
+  geometry.index.setUsage(T.DynamicDrawUsage);
+  geometry.userData.syncPanels = () => {
+    let count = 0;
+    for (const { object, start, end } of spans) {
+      let parent = object;
+      while (parent && parent !== car && parent.visible) parent = parent.parent;
+      if (parent !== car) continue;
+      geometry.index.array.set(original.subarray(start, end), count);
+      count += end - start;
+    }
+    geometry.setDrawRange(0, count);
+    geometry.index.needsUpdate = true;
+  };
+  geometry.userData.syncPanels();
   return geometry;
 }
 
@@ -143,7 +174,8 @@ export function chassisShadow(car, road, renderer) {
     origin = new T.Vector3(0, 0.89, 0);
   const inverse = new T.Matrix4(),
     projection = new T.Matrix4();
-  let version = "";
+  let version = -1,
+    weapon;
   return {
     update(gl, sun, amount, state) {
       uniforms.carShade.value = amount;
@@ -151,13 +183,13 @@ export function chassisShadow(car, road, renderer) {
       shell.updateWorldMatrix(true, false);
       inverse.copy(shell.matrixWorld).invert();
       dir.copy(sun).transformDirection(inverse);
-      const stamp = state.parts.length + ":" + state.weapon;
-      if (stamp !== version) {
-        if (version) {
+      if (state.parts.length !== version || state.weapon !== weapon) {
+        if (version !== -1 && weapon !== state.weapon) {
           proxy.geometry.dispose();
           proxy.geometry = casterShape(car);
-        }
-        version = stamp;
+        } else proxy.geometry.userData.syncPanels();
+        version = state.parts.length;
+        weapon = state.weapon;
         last.setScalar(0);
       }
       const refresh = last.distanceToSquared(dir) > 0.000115;

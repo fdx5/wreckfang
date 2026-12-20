@@ -1,3 +1,4 @@
+import { coast } from "../src/regions.js";
 import { bankCover } from "../src/verge.js";
 import test from "node:test";
 import assert from "node:assert/strict";
@@ -158,4 +159,65 @@ test("Roadside vegetation uses real bank rows and clears ramps and tunnels on al
     }
     assert.ok(count > 0);
   }
+});
+
+test("Rear probe and front camera use separate strip ranges and restore shadow casters", () => {
+  const scene = new T.Scene(),
+    geometry = new T.BufferGeometry(),
+    vertices = [],
+    indices = [];
+  for (const z of [-15, 15]) {
+    const n = vertices.length / 3;
+    vertices.push(-1, 0, z, 1, 0, z, 0, 1, z);
+    for (let j = 0; j < 256; j++) indices.push(n, n + 1, n + 2);
+  }
+  geometry.setAttribute("position", new T.Float32BufferAttribute(vertices, 3));
+  geometry.setIndex(indices);
+  const mesh = new T.Mesh(geometry);
+  scene.add(mesh);
+  mesh.layers.enable(2);
+  mesh.userData.trackStrip = true;
+  mesh.castShadow = true;
+  const update = landscapeVisibility(scene);
+  const main = new T.PerspectiveCamera(60, 1, 0.1, 100),
+    rear = main.clone();
+  rear.rotateY(Math.PI);
+  rear.updateMatrixWorld();
+  for (const shadows of [false, true]) {
+    const restore = update(main, shadows, rear);
+    assert.deepEqual(geometry.drawRange, { start: 768, count: 768 });
+    restore();
+    assert.deepEqual(geometry.drawRange, {
+      start: 0,
+      count: shadows ? 1536 : 768,
+    });
+    assert.equal(geometry.index.version, 0);
+  }
+});
+
+test("Palm roots follow steep banks and avoid submerged ground", () => {
+  const point = (z, x, y) => new T.Vector3(x, y, z);
+  const trunks = {},
+    leaves = {};
+  let trees = 0;
+  for (let i = 120; i < 400; i++) {
+    let root;
+    coast(
+      i,
+      1,
+      point,
+      (m, a) => {
+        if (m === trunks) root ??= a.y;
+      },
+      trunks,
+      leaves,
+      () => -2.1,
+    );
+    if (root !== undefined) {
+      trees++;
+      assert.ok(root < -2.1 && root > -3);
+    }
+    coast(i, 1, point, assert.fail, trunks, leaves, () => -3.7);
+  }
+  assert.ok(trees > 5);
 });

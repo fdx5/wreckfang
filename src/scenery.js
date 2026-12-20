@@ -280,6 +280,8 @@ export function cutting(id, steep, mask = null, lap = 1) {
         float joint=(1.-smoothstep(.015,.091+aa,abs(fract(stripe)-.5)))*(1.-smoothstep(.08,.48,aa));
         float rust=smoothstep(.13,.53,deposit+.55*rock.r+.09*sin(bed*1.6));
         stone*=mix(vec3(.58,.43,.38),vec3(1.41,1.04,.86),rust)*(1.-joint*.49);
+        float band=smoothstep(.17,.69,.39+.33*sin(bed*1.54)+.57*deposit-.16*rock.r);
+        stone*=mix(vec3(.63,.44,.38),vec3(1.34,1.28,1.22),band);
         loose*=vec3(1.26,.91,.69);
         `
             : ""
@@ -302,7 +304,11 @@ export function cutting(id, steep, mask = null, lap = 1) {
       float grit=(soil.r+.64*soil.g)*cover;
       float eroded=(1.-cover)*(.43*deposit+rock.r);
       float bankHeight=rangeFade*(.032*grit+.058*eroded-.021*runoff*toe);
+      float channels=smoothstep(.14,.59,deposit+.33*soil.r+.21*rock.g);
+      float drainage=(1.-channels)*rangeFade*(1.-.7*toe);
+      bankHeight-=.048*drainage;
       vec3 base=mix(stone,loose,cover);
+      base*=mix(vec3(1.09,1.06,1.02),vec3(.58,.62,.64),drainage);
       base*=1.+rangeFade*(clamp(.81*grit+.51*eroded,.0,.47)-.16-.29*toe*runoff);
       base*=mix(vec3(.71,.67,.61),vec3(1.19,1.14,1.07),scar);
       diffuseColor.rgb*=base*mix(vec3(1.07,1.045,1.015),vec3(.41,.49,.63),shade);

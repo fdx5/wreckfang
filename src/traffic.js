@@ -97,7 +97,8 @@ export function trafficBody(car) {
     }
     rims.instanceMatrix.needsUpdate = true;
   };
-  let small = false;
+  let small = false,
+    skyline = false;
   const group = new T.Group();
   const a = new T.Vector3(),
     b = new T.Vector3(),
@@ -151,6 +152,17 @@ export function trafficBody(car) {
     if (!g.attributes.skin.count) continue;
     g.setAttribute("position", g.attributes.skin);
     const mesh = new T.Mesh(g, material);
+    // Beyond ~50 m a whole car is only a few dozen pixels wide.
+    // Preserve brake lamps and windows, weld subpixel metal and paint
+    // into a second closed silhouette using the existing body charts.
+    if (material === mats.trim || material === mats.paint) {
+      const far = new T.BufferGeometry();
+      for (const [key, attr] of Object.entries(g.attributes))
+        if (key !== "position") far.setAttribute(key, attr);
+      compactPanels(far, material === mats.trim ? 0.144 : 0.106);
+      far.setAttribute("position", far.attributes.skin);
+      if (far.attributes.position.count) mesh.userData.lod = { near: g, far };
+    }
     mesh.receiveShadow = true;
     group.add(mesh);
   }
@@ -168,6 +180,14 @@ export function trafficBody(car) {
     group.visible = far;
     shell.visible = !far;
     if (far) {
+      const distant = distance > (skyline ? 126 : 147);
+      if (distant !== skyline) {
+        skyline = distant;
+        for (const mesh of group.children) {
+          const lod = mesh.userData.lod;
+          if (lod) mesh.geometry = skyline ? lod.far : lod.near;
+        }
+      }
       group.position.copy(shell.position);
       group.quaternion.copy(shell.quaternion);
     }

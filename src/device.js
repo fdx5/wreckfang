@@ -95,3 +95,18 @@ export function tabletGovernor() {
     },
   };
 }
+
+// Keep one isolated late frame from reallocating the HDR and depth
+// buffers. Yield a reflection face promptly, then resume on the normal
+// credit schedule. At very low frame rates still refresh occasionally.
+export function reflectionBudget() {
+  let debt = 0,
+    skipped = 0;
+  return (rate, dt, cpu) => {
+    const late = dt > 0.021 || cpu > 8;
+    debt = Math.max(0, Math.min(0.42, debt + (late ? 0.12 : -dt)));
+    const pause = late && skipped < 4;
+    skipped = pause ? skipped + 1 : 0;
+    return pause ? -1 : debt > 0.14 ? Math.min(12, rate) : rate;
+  };
+}

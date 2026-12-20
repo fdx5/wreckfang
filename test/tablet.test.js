@@ -4,6 +4,7 @@ import { gearbox, traction } from "../src/drivetrain.js";
 import {
   initialLevel,
   tabletGovernor,
+  reflectionBudget,
   tabletProfile,
   isTablet,
 } from "../src/device.js";
@@ -159,4 +160,17 @@ test("Repeated late frames at the same mean rate still trigger load shedding", (
   for (let i = 0; i < 10; i++) g.sample(56);
   for (let i = 0; i < 5; i++) g.sample(56, 0.2);
   assert.equal(g.level, initialLevel - 2);
+});
+
+test("Reflection scheduling yields on an expensive frame and avoids starvation", () => {
+  const budget = reflectionBudget();
+  assert.equal(budget(30, 1 / 60, 3), 30);
+  assert.equal(budget(30, 1 / 60, 10), -1);
+  assert.equal(budget(30, 0.036, 2), -1);
+  assert.equal(budget(30, 1 / 60, 3), 12);
+  for (let i = 0; i < 40; i++) budget(30, 1 / 60, 3);
+  assert.equal(budget(30, 1 / 60, 3), 30);
+  let available = 0;
+  for (let i = 0; i < 30; i++) if (budget(18, 0.033, 9) > 0) available++;
+  assert.equal(available, 6);
 });

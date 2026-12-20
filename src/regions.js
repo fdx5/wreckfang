@@ -62,7 +62,7 @@ export function region(scene, track, sun, horizon) {
         float reef=textureLod(coastline,coastUV,4.).r*191.25-48.;
         float lagoon=textureSize(coastline,0).x>1 ?
           max(shallows,.62*smoothstep(-46.,-9.,reef)) : .68*(1.-far);
-        vec3 color=mix(vec3(.004,.106,.21),vec3(.017,.54,.48),lagoon);
+        vec3 color=mix(vec3(.003,.058,.146),vec3(.013,.56,.41),lagoon*lagoon);
         color=mix(color,vec3(.008,.21,.39),far*.53);
         color=mix(color,vec3(.023,.16,.26),polar);
         float caustic=texture2D(ripple,q*.008+n*.023+t*.002).r;
@@ -77,7 +77,12 @@ export function region(scene, track, sun, horizon) {
         float lace=smoothstep(-.19,.56,n.y+caustic*.53+.38*chop);
         foam=max(foam,shelf*breaker*(.31+.69*lace)*(1.-polar));
         color*=mix(vec3(1.),vec3(.45,.84,.91),.69*shelf*(1.-polar));
-        color=mix(color,vec3(.8,.91,.98),foam*(1.-far)*.89);
+        // Wind drives broken crests across the channel. Attenuate
+        // unresolved wave fronts before they shimmer in the distance.
+        float phase=.34*q.x+.24*q.y-1.5*t+.66*swell+.56*caustic;
+        float front=1.-smoothstep(.018,.095,abs(fract(phase*.15915)-.5));
+        float spray=front*smoothstep(.43,.91,caustic+.36*wave+.17*chop);
+        foam=max(foam,spray*(1.-polar)*(1.-smoothstep(.27,1.9,fwidth(phase))));
         vec3 sky=vec3(.53,.79,.91);
         if(useSky){
           vec2 uv=vec2((atan(ray.x,-ray.z)-atan(sunDir.x,-sunDir.z))*.15915494+mix(.596,.639,polar),
@@ -85,7 +90,8 @@ export function region(scene, track, sun, horizon) {
           sky=mix(sky,textureLod(panorama,uv,2.+2.*far).rgb,.72);
         }
         float fresnel=.022+.978*pow(1.-clamp(dot(normal,eye),0.,1.),5.);
-        color=mix(color,sky,.67*fresnel+.16*far);
+        color=mix(color,sky,(.46+.21*polar)*fresnel+.11*far);
+        color=mix(color,vec3(.8,.91,.98),foam*(1.-far)*.82);
         color+=vec3(1.,.93,.76)*glint*3.;
         color=mix(color,vec3(.39,.68,.83),smoothstep(235.,805.,distance(pos,cameraPosition)));
         gl_FragColor=vec4(color,1.);
@@ -574,69 +580,81 @@ export function palmLeaves(clock) {
   };
   return mat;
 }
-export function coast(i, side, p, quad, mat, fronds) {
+export function coast(i, side, p, quad, mat, fronds, ground) {
   // Curved palm trunks and folded fronds. Keep the seaward side open.
   const n = i + side * 361;
-  if (noise(n * 17) < (side > 0 ? 0.075 : 0.033)) {
+  const grove = 0.92 + 0.61 * sin(i * 0.061 + side) + 0.21 * cos(i * 0.14);
+  if (noise(n * 17) < grove * (side > 0 ? 0.092 : 0.036)) {
     const h = 5.2 + noise(n + 3) * 6.3 + 1.3 * sin(i * 0.084),
       spread = 0.76 + noise(n + 19) * 0.39,
       x = side * (12.2 + noise(n) * 3.7);
-    const lean = 2.9 * (noise(n + 7) - 0.5),
-      sway = side * (noise(n + 11) * 2.6 - 0.86);
-    const axis = (v) => i + lean * v * v + 0.24 * sin(v * 5);
-    const offset = (v) => x + sway * v * v + 0.33 * sin(v * 4);
-    const trunk = (v, j) => {
-      const a = (j * Math.PI) / 4,
-        r = 0.214 - 0.113 * v + 0.19 * Math.exp(-v * 13) + 0.084 * v ** 8;
-      return p(axis(v) + r * cos(a), offset(v) + r * sin(a), h * v - 1);
-    };
-    for (let k = 0; k < 15; k++) {
-      const t = k / 15,
-        u = (k + 1) / 15;
-      for (let j = 0; j < 8; j++)
-        quad(
-          mat,
-          trunk(t, j),
-          trunk(t, j + 1),
-          trunk(u, j + 1),
-          trunk(u, j),
-          undefined,
-          k % 2 ? 0x785239 : 0x86674d,
+    // The road rises over the beach. Root each trunk in the actual
+    // cross section, and keep trunks out of the breaking surf.
+    const base = ground(i, abs(x));
+    if (p(i, x, base).y > -2.38) {
+      const lean = 2.9 * (noise(n + 7) - 0.5),
+        sway = side * (noise(n + 11) * 2.6 - 0.86);
+      const axis = (v) => i + lean * v * v + 0.24 * sin(v * 5);
+      const offset = (v) => x + sway * v * v + 0.33 * sin(v * 4);
+      const trunk = (v, j) => {
+        const a = (j * Math.PI) / 4,
+          r = 0.214 - 0.113 * v + 0.19 * Math.exp(-v * 13) + 0.084 * v ** 8;
+        return p(
+          axis(v) + r * cos(a),
+          offset(v) + r * sin(a),
+          base + h * v - 0.78,
         );
-    }
-    const crown = p(axis(1), offset(1), h - 1);
-    for (let j = 0; j < 21; j++) {
-      const a = j * 2.4 + n + 0.41 * noise(j + n);
-      const age = j / 20;
-      const len =
-        spread * (2.6 + 1.9 * noise(n + j)) * (0.43 + 0.71 * sin(age * 2.75));
-      const lift = 5.35 - 4.89 * age + 0.8 * (noise(n + j * 9) - 0.5);
-      const tip = (t, b) =>
-        crown
-          .clone()
-          .add(
-            new T.Vector3(
-              len * t * cos(a) - b * sin(a) + 0.51 * t * t,
-              t * lift -
-                (2.75 + age * 0.86) * t * t -
-                abs(b) * (0.68 + 0.21 * sin(a)),
-              len * t * sin(a) + b * cos(a),
-            ),
-          );
-      for (let k = 0; k < 6; k++) {
-        const t = k / 6,
-          u = (k + 1) / 6;
-        for (const d of [-1, 1]) {
-          const width = (v) => (0.021 + 0.413 * sin(0.12 + 2.99 * v)) * d;
+      };
+      for (let k = 0; k < 15; k++) {
+        const t = k / 15,
+          u = (k + 1) / 15;
+        for (let j = 0; j < 8; j++)
           quad(
-            fronds,
-            tip(t, 0),
-            tip(u, 0),
-            tip(u + 0.058, width(u)),
-            tip(t + 0.058, width(t)),
-            [t, 0, u, d],
-            j > 18 ? 0x8e672f : [0x548236, 0x1d5738, 0x769a41, 0x2a623e][j % 4],
+            mat,
+            trunk(t, j),
+            trunk(t, j + 1),
+            trunk(u, j + 1),
+            trunk(u, j),
+            [-11, 0, -11, 1],
+            k < 2 ? 0x574132 : k % 2 ? 0x865f41 : 0x997858,
           );
+      }
+      const crown = p(axis(1), offset(1), base + h - 0.78);
+      for (let j = 0; j < 21; j++) {
+        const a = j * 2.4 + n + 0.41 * noise(j + n);
+        const age = j / 20;
+        const len =
+          spread * (2.6 + 1.9 * noise(n + j)) * (0.43 + 0.71 * sin(age * 2.75));
+        const lift = 5.35 - 4.89 * age + 0.8 * (noise(n + j * 9) - 0.5);
+        const tip = (t, b) =>
+          crown
+            .clone()
+            .add(
+              new T.Vector3(
+                len * t * cos(a) - b * sin(a) + 0.51 * t * t,
+                t * lift -
+                  (2.75 + age * 0.86) * t * t -
+                  abs(b) * (0.68 + 0.21 * sin(a)),
+                len * t * sin(a) + b * cos(a),
+              ),
+            );
+        for (let k = 0; k < 6; k++) {
+          const t = k / 6,
+            u = (k + 1) / 6;
+          for (const d of [-1, 1]) {
+            const width = (v) => (0.021 + 0.413 * sin(0.12 + 2.99 * v)) * d;
+            quad(
+              fronds,
+              tip(t, 0),
+              tip(u, 0),
+              tip(u + 0.058, width(u)),
+              tip(t + 0.058, width(t)),
+              [t, 0, u, d],
+              j > 18
+                ? 0x8e672f
+                : [0x548236, 0x1d5738, 0x769a41, 0x2a623e][j % 4],
+            );
+          }
         }
       }
     }

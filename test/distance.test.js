@@ -135,6 +135,18 @@ test("Each intact rival switches to a compact body without replacing its damage 
           assert.ok(attr.array.every(Number.isFinite));
         }
       }
+      const mid = far.children.map((m) => m.geometry);
+      update(160, true);
+      const reduced = far.children.reduce(
+        (n, m) => n + m.geometry.attributes.position.count,
+        0,
+      );
+      assert.ok(reduced < 0.78 * distantVertices);
+      const low = far.children.map((m) => m.geometry);
+      update(132, true);
+      far.children.forEach((m, i) => assert.equal(m.geometry, low[i]));
+      update(119, true);
+      far.children.forEach((m, i) => assert.equal(m.geometry, mid[i]));
       update(48, true);
       assert.ok(far.visible);
       update(44, true);
@@ -202,6 +214,10 @@ test("Moving reflections follow the selected rate and stop on the tablet fallbac
     return faces.length;
   };
   assert.equal(drive(12, 18), 12);
+  assert.equal(probe.weight.value, 1);
+  faces.length = 0;
+  for (let i = 0; i < 6; i++) probe.capture(pos, 18, 0.04, undefined, true);
+  assert.equal(faces.length, 0);
   assert.equal(probe.weight.value, 1);
   assert.equal(drive(120, 18), 36);
   assert.equal(drive(120, 36), 72);

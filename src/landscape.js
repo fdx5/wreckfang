@@ -286,6 +286,7 @@ export function foothills(track, flora) {
     far.setIndex(distant.map((i) => remap.get(i)));
     geo.computeBoundingBox();
     patch.userData.lod = { near: geo, far };
+    patch.userData.hillside = true;
     patch.layers.enable(2);
     group.add(patch);
   }

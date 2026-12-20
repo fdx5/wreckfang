@@ -115,7 +115,11 @@ export function mountainRange(scene, id, sun) {
      skylight+=.034;
     #elif REGION == 5
      vec3 green=mix(vec3(.014,.05,.018),vec3(.091,.158,.038),smoothstep(.067,.37,grain));
-     float rockFace=smoothstep(.35,.79,slope+.27*fracture.g-.36*grain);
+     // Humid windward valleys carry dense tree cover well above
+     // the water. Bare basalt shows through on the steepest ridges.
+     float humid=smoothstep(.06,.31,fold+.39*grain+.18*ravine);
+     green*=mix(vec3(.67,.81,.69),vec3(1.17,1.49,1.08),humid);
+     float rockFace=smoothstep(.47,.9,slope+.33*fracture.g-.46*grain-.11*humid);
      albedo=mix(green,stone*vec3(.36,.375,.34),rockFace);
      light=mix(light,bake.r,.27);
      skylight+=.085;
@@ -148,7 +152,14 @@ export function mountainRange(scene, id, sun) {
     // of camera angle. Preserve blue skylight in shaded ravines.
     vec2 ground=terrain.xz-sun.xz*y/max(.3,sun.y);
     float cloudCover=texture2D(rock,ground*.00125+vec2(.36,.19)).g;
-    light*=.67+.42*smoothstep(.065,.31,cloudCover);
+    float gap=smoothstep(.064,.29,cloudCover+.18*fold-.13*ravine);
+    light*=.42+.83*gap;
+    // Reuse the two drainage footprints to reveal narrow gullies,
+    // talus fans and the illuminated shoulders between them.
+    float incision=smoothstep(.037,.24,flank.r-bake.r+.24*(slope-flank.g));
+    float apron=(1.-face)*smoothstep(.072,.23,grain+.21*fracture.g);
+    albedo*=mix(vec3(.57,.65,.74),vec3(1.14,1.1,1.03),1.-incision);
+    albedo*=.8+.31*apron+.4*fracture.g;
     vec3 lit=albedo*(bounce*skylight+key*light*1.29);
     lit*=clamp(.59+1.33*fracture.g+.58*stone.g,.62,1.41);
     float base=1.-smoothstep(0.,225.,y+grain*24.);
@@ -172,13 +183,15 @@ export function mountainRange(scene, id, sun) {
     float drift=smoothstep(.09,.36,grain+.41*fracture.g);
     float belt=valley*gully*(.27+.73*drift)*smoothstep(250.,1380.,dist);
     lit*=mix(vec3(.68,.74,.83),vec3(1.12,1.06,.98),smoothstep(.16,.62,bake.r));
-    vec3 rgb=mix(lit,haze,clamp(mist*.89+.10*belt,0.,.94))+key*ray;
+    float clearAir=1.-smoothstep(540.,1870.,dist);
+    float path=mist*(.91-clearAir*(.29-.14*valley));
+    vec3 rgb=mix(lit,haze,clamp(path+.12*belt,0.,.94))+key*ray;
     rgb+=key*(.072*belt+.037*sunward)*drift;
     #if REGION >= 2
       float cloudHeight=REGION==3 ? 542. : REGION==5 ? 175. : 207.;
       float vapour=abs(y-cloudHeight+68.*grain-56.*fracture.g);
       float cloud=(1.-smoothstep(0.,94.,vapour))*smoothstep(.045,.39,fracture.r+.28*grain);
-      rgb=mix(rgb,air*.89,cloud*(.09+.17*base));
+      rgb=mix(rgb,air*.89,cloud*(.055+.11*base)*(.34+.66*ravine));
     #endif
     vec3 fogBank=mix(haze,air,.42)+key*sunward*.16;
     float stratus=abs(y-56.-37.*fold-53.*grain);

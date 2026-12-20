@@ -187,9 +187,13 @@ export function finishPass(gl) {
    vec3 worldPos=(cameraWorld*vec4(point,1.)).xyz;
    vec3 light=(terrainLight*vec4(worldPos,1.)).xyz*.5+.5;
    if(max(abs(light.x-.5),abs(light.y-.5))<.498){
-     float shade=1.-texture(terrainShadow,light-vec3(0.,0.,.00112));
+     // A smaller receiver offset anchors posts and rock toes. Keep
+     // the full offset at grazing angles to avoid striping on slopes.
+     vec3 wn=mat3(cameraWorld)*(slopeN*inversesqrt(max(dot(slopeN,slopeN),1e-16)));
+     float bias=mix(.00112,.00047,smoothstep(.27,.94,abs(dot(wn,towardSun))));
+     float shade=1.-texture(terrainShadow,light-vec3(0.,0.,bias));
      float intensity=terrainStrength*(1.-smoothstep(170.,320.,z));
-     col*=1.-shade*intensity*vec3(.37,.30,.205);
+     col*=1.-shade*intensity*vec3(.437,.347,.239);
    }
    if(!lean){
      float height=textureLod(terrainHeight,(worldPos.xz-vec2(298.,-123.))*vec2(1.,-1.)/1024.+.5,3.).r*191.25-48.;

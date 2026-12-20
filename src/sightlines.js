@@ -141,6 +141,18 @@ export function landscapeVisibility(scene) {
     frustum = new T.Frustum();
   scene.traverse((mesh) => {
     if (mesh.userData.rangeCells) horizon.push(mesh);
+    // A hillside sector can straddle both sides of the camera. Prepare
+    // both index layouts once, then trim just the active LOD per pass.
+    if (mesh.userData.hillside) {
+      const { near, far } = mesh.userData.lod;
+      const full = stripVisibility(near),
+        reduced = stripVisibility(far);
+      strips.push([
+        mesh,
+        (eye, probe, keep) =>
+          (mesh.geometry === near ? full : reduced)(eye, probe, keep),
+      ]);
+    }
     if (mesh.userData.trackStrip && mesh.geometry.index.count > 768)
       strips.push([mesh, stripVisibility(mesh.geometry)]);
     if (
@@ -158,8 +170,27 @@ export function landscapeVisibility(scene) {
       batches.push([mesh, staticBatch(mesh)]);
     }
   });
-  const face = new T.Frustum();
+  // Each pass uses its own index window. Opposite camera directions
+  // often intersect opposite ends of an 84 m batch. Store the main
+  // window in place so the cube pass cannot widen it or leak its cull.
+  const face = new T.Frustum(),
+    windows = [];
+  let used = 0;
+  function save(geometry) {
+    const state = windows[used] ?? (windows[used] = {});
+    used++;
+    state.geometry = geometry;
+    state.start = geometry.drawRange.start;
+    state.count = geometry.drawRange.count;
+  }
+  function restore() {
+    while (used) {
+      const { geometry, start, count } = windows[--used];
+      geometry.setDrawRange(start, count);
+    }
+  }
   return (camera, shadows, probe) => {
+    restore();
     // At most one cube face is captured this frame. Use the union of
     // the two frusta so both passes share one instance buffer upload.
     const capture = probe?.isCamera
@@ -173,11 +204,12 @@ export function landscapeVisibility(scene) {
     matrix.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse);
     frustum.setFromProjectionMatrix(matrix);
     for (const patch of horizon) {
-      // Trim hidden rings without splitting the batch or uploading indices.
-      // A reflection face and the main camera share the contiguous range.
+      // Trim hidden rings independently of the active mirror direction.
       const { rangeCells, bandStarts } = patch.userData;
       let first = rangeCells.length,
         last = -1,
+        cubeFirst = rangeCells.length,
+        cubeLast = -1,
         visible = false,
         reflected = false;
       for (let i = 0; i < rangeCells.length; i++) {
@@ -185,11 +217,16 @@ export function landscapeVisibility(scene) {
         const cube =
           probe === true ||
           (capture && inSkyline(rangeCells[i], capture.planes));
-        if (!main && !cube) continue;
+        if (main || probe === true) {
+          first = Math.min(i, first);
+          last = i;
+        }
         if (main) visible = true;
-        if (cube) reflected = true;
-        first = Math.min(i, first);
-        last = i;
+        if (cube) {
+          reflected = true;
+          cubeFirst = Math.min(i, cubeFirst);
+          cubeLast = i;
+        }
       }
       if (visible) patch.layers.enable(0);
       else patch.layers.disable(0);
@@ -200,15 +237,26 @@ export function landscapeVisibility(scene) {
           bandStarts[first],
           bandStarts[last + 1] - bandStarts[first],
         );
+      if (bandStarts && capture && reflected) {
+        save(patch.geometry);
+        patch.geometry.setDrawRange(
+          bandStarts[cubeFirst],
+          bandStarts[cubeLast + 1] - bandStarts[cubeFirst],
+        );
+      }
     }
     for (const [mesh, trim] of strips) {
       if (!mesh.parent.visible || !mesh.visible) continue;
       const mirror = mesh.layers.isEnabled(2);
       trim(
         frustum,
-        mirror ? capture : null,
+        null,
         (mesh.castShadow && shadows) || (mirror && probe === true),
       );
+      if (mirror && capture) {
+        save(mesh.geometry);
+        trim(capture, null, false);
+      }
     }
     for (const [mesh, update] of batches) {
       if (!mesh.parent.visible || !mesh.visible) continue;
@@ -226,5 +274,6 @@ export function landscapeVisibility(scene) {
         mesh.layers.isEnabled(2) ? capture : null,
       );
     }
+    return capture ? restore : undefined;
   };
 }
