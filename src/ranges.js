@@ -84,7 +84,7 @@ export function mountainRange(scene, id, sun) {
     vec2 uv=vec2(chart.x*89.+fold*.24,terrain.y*.027+chart.y*7.+fold*.11);
     vec3 stone=texture2D(rock,uv).rgb;
     float grain=texture2D(rock,terrain.xz*.009+vec2(.13,.034)*stone.g).g;
-    vec2 scarp=vec2(terrain.x*.008+terrain.z*.004,terrain.y*.009);
+    vec2 scarp=vec2(chart.x*55.+fold*.21,terrain.y*.012+chart.y*4.);
     vec3 fracture=texture2D(rock,scarp+vec2(grain,stone.g)*.094).rgb;
     float slope=clamp(bake.g+.47*(stone.g-.19)+.26*(fracture.r-.25),0.,1.);
     float face=smoothstep(.085,.49,slope);
@@ -103,7 +103,7 @@ export function mountainRange(scene, id, sun) {
     vec3 albedo;
     #if REGION == 0
      float beds=y+stone.r*4.+sin(terrain.x*.032)*1.4+2.7*sin(terrain.z*.016);
-     float band=texture2D(rock,vec2(chart.x*10.,beds*.017)).g;
+     float band=texture2D(rock,vec2(chart.x*46.+grain*.28,beds*.019+fracture.g*.19)).g;
      vec3 oxide=mix(vec3(.22,.062,.024),vec3(.58,.246,.105),smoothstep(.04,.22,band));
      albedo=mix(oxide,vec3(.63,.44,.27),smoothstep(200.,340.,beds+grain*51.))*(.54+2.1*stone.g);
      albedo=mix(albedo,vec3(.083,.071,.042),.67*(1.-face)*(1.-smoothstep(55.,192.,y)));
@@ -155,20 +155,24 @@ export function mountainRange(scene, id, sun) {
     // Optical depth through the low valley layer drops as the camera
     // climbs. Preserve the face lighting of ridges that rise above it.
     float valley=1.-smoothstep(8.,164.,.48*cameraPosition.y+.52*y+grain*23.);
-    float mist=1.-exp(-dist*(.000104+.00024*base+.00018*valley));
+    // The far side of the basin still looks through the air above the
+    // road. Account for that first stretch even on a high sight line.
+    float column=1.-smoothstep(.065,.37,delta.y/dist);
+    float mist=1.-exp(-dist*(.00024+.00019*base+.00021*valley)-.53*column);
     vec3 haze=mix(vec3(.23,.37,.56),air,.28+.56*base);
     #if REGION < 2
-     haze=mix(vec3(.25,.185,.182),air,.32+.47*base);
+     haze=mix(vec3(.307,.231,.215),air,.31+.56*base);
+     mist=1.-exp(-dist*(.00031+.00032*base+.00023*valley)-.88*column);
     #elif REGION == 5
      haze=mix(vec3(.124,.26,.39),air,.105+.19*base);
-     mist=1.-exp(-dist*(.00033+.00022*base+.00021*valley));
+     mist=1.-exp(-dist*(.00033+.00022*base+.00021*valley)-.28*column);
     #endif
     float ray=sunward*(.035+.078*base);
     float gully=1.-smoothstep(.16,.51,bake.r);
     float drift=smoothstep(.09,.36,grain+.41*fracture.g);
     float belt=valley*gully*(.27+.73*drift)*smoothstep(250.,1380.,dist);
     lit*=mix(vec3(.68,.74,.83),vec3(1.12,1.06,.98),smoothstep(.16,.62,bake.r));
-    vec3 rgb=mix(lit,haze,clamp(mist*.74+.13*belt,0.,.94))+key*ray;
+    vec3 rgb=mix(lit,haze,clamp(mist*.89+.10*belt,0.,.94))+key*ray;
     rgb+=key*(.072*belt+.037*sunward)*drift;
     #if REGION >= 2
       float cloudHeight=REGION==3 ? 542. : REGION==5 ? 175. : 207.;

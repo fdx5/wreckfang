@@ -130,6 +130,7 @@ async function bake(id) {
   const pitch = (40075017 * cos((lat * PI) / 180)) / 256 / 2 ** z;
   weatherSlopes(dem, pitch, id);
   const [sx, sy, sz] = sunlight[id];
+  const rise = (pitch * scale * range) / radiusAt(1);
   const ax = sx * cos(yaw) + sz * sin(yaw),
     ay = sz * cos(yaw) - sx * sin(yaw);
   const sample = (x, y) => {
@@ -144,11 +145,10 @@ async function bake(id) {
       y - j,
     );
   };
-  // The coastal mesh starts 426 m from the centre. Spreading a single
-  // summit pixel around that inner ring creates a continuous cliff wall.
-  // Sample real horizontal distances for both elevation and baked light.
-  const radius = (t) =>
-    id === 5 ? (range * radiusAt(t)) / radiusAt(1) : t * range;
+  // Use the same metre scale on every bearing, including the 426 m
+  // inner ring. Stretching one valley pixel across the entire ring
+  // produces radial streaks and steep, curtain-like valley walls.
+  const radius = (t) => (range * radiusAt(t)) / radiusAt(1);
   const positions = Buffer.alloc(columns * rings * 2),
     light = Buffer.alloc(lightWidth * lightHeight * 2);
   for (let i = 0; i < columns; i++) {
@@ -162,8 +162,10 @@ async function bake(id) {
           ? elevation * scale - 3
           : Math.max(-36, (elevation - base) * scale);
       const floor = id === 5 ? -22 : -94;
+      // Let high cliffs rise more gradually out of the race basin.
+      const apron = id === 5 ? 0.185 : 0.19 + 0.135 * ease(y / 240);
       positions.writeInt16LE(
-        Math.round(16 * mix(floor, y, ease((t - 0.016) / 0.185))),
+        Math.round(16 * mix(floor, y, ease((t - 0.016) / apron))),
         2 * (j * columns + i),
       );
     }
@@ -181,7 +183,7 @@ async function bake(id) {
         pocket = 0;
       for (let d = 2; d < 136; d = d * 1.25 + 1) {
         const delta = (sample(x + ax * d, y + ay * d) - h) / (d * pitch);
-        shadow = Math.max(shadow, ease((delta - sy + 0.055) / 0.17));
+        shadow = Math.max(shadow, ease((delta * rise - sy + 0.055) / 0.17));
       }
       for (const r of [3, 11, 38]) {
         pocket +=
@@ -192,8 +194,9 @@ async function bake(id) {
             4 * h) /
           (r * pitch);
       }
-      const normalY = 1 / Math.hypot(dx, dy, 1);
-      const sun = clamp((sy - ax * dx - ay * dy) * normalY);
+      // Match the displayed vertical exaggeration and horizontal extent.
+      const normalY = 1 / Math.hypot(dx * rise, dy * rise, 1);
+      const sun = clamp((sy - (ax * dx + ay * dy) * rise) * normalY);
       const ambient = clamp(0.355 - 0.092 * pocket);
       const k = (x + y * 1024) * 2;
       field[k] = Math.round(

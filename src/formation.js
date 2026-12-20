@@ -58,8 +58,13 @@ export function formationMaterial(id) {
        float streak=.5+.5*sin(bed*2.6+4.7*deposit+weather);
        split=mix(split,vec3(.46,.69,.8),grit*.47+.15*streak);
        frost=max(frost,smoothstep(.38,.71,field+.33*deposit+.09*streak));
-       diffuseColor.rgb*=mix(split,vec3(.87,.94,1.),frost)*(.35+1.39*face.g+.48*chip);
-       film=1.-frost;
+       // Splintered slate and compressed green ice break through the
+       // snow. Use the tilted bedding to connect adjacent fracture faces.
+       float seam=smoothstep(.19,.41,weather+.52*deposit+.16*chip+.064*sin(bed*2.));
+       vec3 slate=vec3(.061,.083,.091)*(.41+face.r*2.1+1.51*chip);
+       split=mix(split*vec3(.78,.94,.91),slate,.22+.74*seam);
+       diffuseColor.rgb*=mix(split,vec3(.91,.95,1.),frost)*(.52+1.32*face.g+.34*chip);
+       film=(1.-frost)*(1.-seam);
      #elif REGION == 5
        film=1.-smoothstep(-2.95,-.54,shelf.y+weather*.96);
        diffuseColor.rgb*=face*mix(vec3(.42,.46,.51),vec3(1.19,1.06,.87),smoothstep(.12,.63,weather+deposit*.56));
@@ -87,6 +92,24 @@ export function formationMaterial(id) {
         );
   };
   return mat;
+}
+
+// Separate UV charts share a physical corner. Blend normals there once
+// while building the mesh, retaining sharp breaks at recessed joints.
+export function weatherEdges(normals, joints) {
+  const mean = new T.Vector3(),
+    v = new T.Vector3();
+  for (const indices of joints.values()) {
+    mean.set(0, 0, 0);
+    for (const i of indices) mean.add(v.fromBufferAttribute(normals, i));
+    mean.normalize();
+    for (const i of indices) {
+      v.fromBufferAttribute(normals, i);
+      const weight = T.MathUtils.smoothstep(v.dot(mean), 0.22, 0.77) * 0.79;
+      v.lerp(mean, weight).normalize();
+      normals.setXYZ(i, v.x, v.y, v.z);
+    }
+  }
 }
 
 // A stack of irregular, broken rock beds. Radius changes independently
@@ -129,15 +152,15 @@ export function formBank(track, s, side, emit) {
   const height = mesa
     ? 7 + mass * 16
     : ice
-      ? 4 + mass * 10
+      ? 2.9 + mass * 8.2
       : coast
         ? 3 + mass * 7
         : 2 + mass * (id === 2 ? 5 : 7);
-  const radius = mesa ? 5.7 : ice ? 2.46 : coast ? 2.2 : 3.8;
+  const radius = mesa ? 5.7 : ice ? 3.82 : coast ? 2.2 : 3.8;
   const foot = ice || coast ? -3.4 : -1.55;
   const pitch = (r(84) - 0.5) * (ice ? 0.84 : 0.41);
   const count = (mesa || wood ? 2 : coast ? 4 : 3) + Math.floor(r(279) * 3);
-  const width = mesa ? 6.1 : ice ? 2.84 : coast ? 2.48 : 5.3;
+  const width = mesa ? 6.1 : ice ? 4.38 : coast ? 2.48 : 5.3;
   for (let j = 0; j < count; j++) {
     const key = j * 211;
     const along = (j - (count - 1) * 0.5) * width;
@@ -147,9 +170,13 @@ export function formBank(track, s, side, emit) {
     const tall = height * (0.45 + 0.59 * r(key + 2)) * (1 - 0.041 * abs(along));
     const depth = radius * (0.8 + 0.52 * r(key + 6));
     const half = width * (0.56 + 0.31 * r(key + 3));
-    const tilt = (r(key + 79) - 0.5) * (ice ? 2.65 : mesa ? 2.1 : 0.89);
+    const tilt = ice
+      ? pitch * 4.5 + (r(key + 79) - 0.5) * 1.43
+      : (r(key + 79) - 0.5) * (mesa ? 2.1 : 0.89);
     const layers = ice
-      ? 2
+      ? tall > 5.6
+        ? 3
+        : 2
       : mesa
         ? 3 + Math.floor(3 * r(key + 381))
         : coast
@@ -157,11 +184,21 @@ export function formBank(track, s, side, emit) {
           : 2 + Math.floor(2 * r(key + 341));
     const edges = coast ? 8 : ice ? 10 : 14;
     const cuts = [];
+    // A common fracture direction through the entire stack. Preserve the
+    // sharp corners of a broken slab instead of tapering every bed evenly.
+    const jointAngle = r(key + 61) * 2 * PI;
+    const jointDepth =
+      (mesa ? 0.31 : ice ? 0.38 : 0.24) * (0.65 + 0.56 * r(key + 63));
+    const bevel = (x) =>
+      Math.sign(x) * abs(x) ** (ice ? 0.56 : mesa ? 0.72 : 0.84);
     for (let n = 0; n < edges; n++) {
       const q = ((n + 0.34 * r(key + n + 4)) * 2 * PI) / edges;
+      const slot = Math.max(0, cos(q * 3 + jointAngle)) ** 5;
+      const block = 1 - jointDepth * slot;
       cuts.push([
-        cos(q) * half * (0.79 + 0.32 * r(key + n + 68)),
-        sin(q) * depth * (0.78 + 0.32 * r(key + n + 93)),
+        bevel(cos(q)) * half * block * (0.79 + 0.32 * r(key + n + 68)),
+        bevel(sin(q)) * depth * block * (0.78 + 0.32 * r(key + n + 93)),
+        slot,
       ]);
     }
     const scale =
@@ -170,16 +207,23 @@ export function formBank(track, s, side, emit) {
     // The stepped cap, recessed joint and basal apron are separate
     // surfaces, including their returns when seen from behind.
     const ring = (y, radius, level, split, cap = false) =>
-      cuts.map(([z, x], n) => {
+      cuts.map(([z, x, slot], n) => {
         const t = (y - foot) / (tall - foot);
         const size =
           radius *
-            (1 - (ice ? 0.46 : mesa ? 0.38 + 0.17 * r(key + 124) : 0.24) * t) +
+            (1 -
+              (ice
+                ? 0.29 + 0.3 * r(key + 316)
+                : mesa
+                  ? 0.38 + 0.17 * r(key + 124)
+                  : 0.24) *
+                t) +
           split * (r(key + n + level * 11) - 0.5);
         const offset = z * size + tilt * t + (r(key + 453) - 0.5) * half * t;
         const vertical =
           y +
-          pitch * offset +
+          pitch * offset -
+          slot * Math.max(0, t) * tall * (ice ? 0.133 : 0.094) +
           (0.15 + abs(pitch) * 0.4) * x +
           (r(key + n + level * 4) - 0.5) *
             (ice ? 1.18 : mesa ? 0.84 : 0.41) *
@@ -193,7 +237,7 @@ export function formBank(track, s, side, emit) {
     const stone = mesa
       ? [0xe6b89d, 0xb99783, 0xffdcbb, 0xe9b18f][j % 4]
       : ice
-        ? 0xd4f4ff
+        ? 0xe9f5fa
         : wood
           ? 0xb8c5a4
           : 0xaba89b;
@@ -202,6 +246,7 @@ export function formBank(track, s, side, emit) {
     function belt(row, tint) {
       let u = r(key);
       const colour = new T.Color(stone).multiplyScalar(tint);
+      const shaded = new T.Color();
       for (let a = 0; a < edges; a++) {
         const b = (a + 1) % edges;
         const v =
@@ -226,7 +271,9 @@ export function formBank(track, s, side, emit) {
             u,
             y1 + scale * row[a].distanceTo(prev[a]),
           ],
-          colour,
+          shaded
+            .copy(colour)
+            .multiplyScalar(1 - 0.29 * (cuts[a][2] + cuts[b][2])),
         );
         u = v;
       }

@@ -294,7 +294,9 @@ export function bankCover(id, i, side, bank, feature, leaves, quad, compact) {
   if (id === 1 && hash(k + 328) < 0.61) return;
   const wet = sin(0.078 * i + side * 1.98) + 0.65 * cos(i * 0.19 + id);
   const pine =
-    (woods || ice) && k % (ice ? 7 : 4) === 0 && wet > (ice ? 0.6 : -0.44);
+    (woods || ice) &&
+    hash(k + 716) < (ice ? 0.27 : 0.24) &&
+    wet > (ice ? 0.29 : -0.44);
   if (!pine && (!compact || ice || wet + hash(k + 1) < (woods ? 0.07 : 0.49)))
     return;
   if (id === 2 && i % 610 < 79) return;
@@ -322,7 +324,7 @@ export function bankCover(id, i, side, bank, feature, leaves, quad, compact) {
   const h = pine
     ? (ice ? 4 : 8.5) * (1 + 0.91 * hash(k + 27))
     : (woods ? 1.52 : 1.08) * (0.62 + hash(k + 88));
-  const w = h * (pine ? 0.54 : 1.37);
+  const w = h * (pine ? 0.38 + 0.25 * hash(k + 56) : 0.85 + hash(k + 961));
   root.y -= h * (pine ? 0.124 : 0.19);
   const base = ice
     ? 0xb9d4ee

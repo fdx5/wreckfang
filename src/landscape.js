@@ -1,5 +1,6 @@
 ﻿import * as T from "three";
-import { canopy, valleyFog } from "./vistas.js";
+import { valleyFog } from "./valley-fog.js";
+import { canopy } from "./vistas.js";
 import { textures } from "./scenery.js";
 
 const { sin, cos, PI } = Math;
@@ -47,7 +48,9 @@ function industrialFloor() {
   `,
       );
   };
-  return new T.Mesh(ground, mat);
+  const floor = new T.Mesh(ground, mat);
+  floor.renderOrder = 4;
+  return floor;
 }
 
 // Fill the gaps between road cuttings and the skyline with geometry fixed in
@@ -166,7 +169,7 @@ export function foothills(track, flora) {
     }
     // Preserve the entire crest and every angular sample. Collapse only
     // intermediate rows on the mostly buried, distant flanks.
-    const rows = [0, 3, 5, 7, 9, 10, 11];
+    const rows = [0, 4, 7, 9, 10, 11];
     for (let j = 1; j < rows.length; j++)
       for (let k = 0; k < sides; k++) {
         const a = baseIndex + rows[j - 1] * sides,
@@ -276,6 +279,7 @@ export function foothills(track, flora) {
     geo.setIndex(local);
     geo.computeVertexNormals();
     const patch = new T.Mesh(geo, mat);
+    patch.renderOrder = 4;
     const far = new T.BufferGeometry();
     for (const [key, attribute] of Object.entries(geo.attributes))
       far.setAttribute(key, attribute);

@@ -94,6 +94,7 @@ export function region(scene, track, sun, horizon) {
       }),
     );
     water.rotation.x = -Math.PI / 2;
+    water.renderOrder = 5;
     water.position.set(270, ice ? -8 : -3, -120);
     water.layers.enable(2);
     scene.add(water);
@@ -515,7 +516,7 @@ export function glacier(i, side, rocks, ground) {
       Math.min(-4.4, ground(i, setback) - 2.15),
       -side * 1.57 + (shelf ? 0.33 : 0.81) * (noise(n + 4) - 0.5),
       shelf ? 1.47 + noise(n + 23) * 0.76 : width,
-      (9.1 + rise * 12.8 + 5.2 * noise(n + 13)) / (shelf ? 7.18 : 4.96),
+      (8.3 + rise * 14.8 + 5.2 * noise(n + 13)) / (shelf ? 7.18 : 4.96),
       width,
     );
   }

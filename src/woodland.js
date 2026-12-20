@@ -300,8 +300,13 @@ export function woodland(track, pack, clock) {
             ),
           ]);
         }
-        if (!pits && n % spacing === 0) {
-          const h = 0.76 + 0.79 * rand(n + 31);
+        const plot = Math.floor(n / spacing);
+        const growth = 0.5 + 0.5 * sin(i * 0.056 + side * 1.96);
+        if (
+          !pits &&
+          n - plot * spacing === Math.floor(spacing * rand(plot + 384))
+        ) {
+          const h = 0.49 + 0.38 * growth + 0.82 * rand(n + 31);
           place(
             trees,
             12.81 + rand(n) * 5,
@@ -324,8 +329,12 @@ export function woodland(track, pack, clock) {
             1.18 + rand(n + 3) * 0.72,
           );
         }
-        if (fern && !pits && n % (dense ? 3 : 6) === 0) {
-          const size = 2.87 + rand(n + 9) * 4.6;
+        if (
+          fern &&
+          !pits &&
+          rand(n + 63) < (0.08 + 0.46 * growth) * (dense ? 1 : 0.5)
+        ) {
+          const size = (2.08 + rand(n + 9) * 5.1) * (0.68 + 0.49 * growth);
           place(plants, 10.76 + rand(n + 5) * 2.47, -0.23, size, size);
         }
       }

@@ -1,6 +1,11 @@
 import { bankChart, makeShoulder } from "./shoulder.js";
 import { cutProfile, engineering } from "./trackside.js";
-import { formationMaterial, formBank, talus } from "./formation.js";
+import {
+  formationMaterial,
+  formBank,
+  talus,
+  weatherEdges,
+} from "./formation.js";
 import { hasRail } from "./barrier.js";
 import { tablet } from "./device.js";
 import { roadworks, millStation } from "./sites.js";
@@ -399,6 +404,12 @@ export async function buildCircuit(scene, track, sun, maxTextureSize) {
       float runoff=texture2D(map,vMapUv*vec2(3.,.29)).g;
       vec3 enamel=diffuseColor.rgb*(.27+sheet*2.15+runoff*.74);
         diffuseColor.rgb=mix(enamel,sheet*vec3(.89,.49,.25),oxidation*.83);
+      float course=vMapUv.y*(8./2.1);
+      float gap=abs(fract(course-.476+.5)-.5);
+      float aa=clamp(fwidth(course),.001,.16);
+      float line=1.-smoothstep(.003,.022+aa,gap);
+      diffuseColor.rgb*=1.-.61*line;
+      diffuseColor.rgb*=mix(vec3(1.),vec3(.64,.44,.29),smoothstep(.09,.28,runoff)*exp(-6.*gap));
       float joint=abs(fract(vMapUv.x*4.)-.5);
       float weld=1.-smoothstep(.001,.009+fwidth(joint),joint);
       diffuseColor.rgb*=1.-.37*weld*(1.-smoothstep(.01,.09,fwidth(vMapUv.x)));
@@ -882,6 +893,11 @@ export async function buildCircuit(scene, track, sun, maxTextureSize) {
       const k = data.pos.length / 3;
       const color = new T.Color(col);
       for (const v of [a, b, c, d]) {
+        if (mat === strata && uv.length === 8) {
+          const joints = (data.joints ??= new Map());
+          if (!joints.has(v)) joints.set(v, []);
+          joints.get(v).push(data.pos.length / 3);
+        }
         data.pos.push(v.x, v.y, v.z);
         if (mat.vertexColors) data.colors.push(color.r, color.g, color.b);
       }
@@ -947,11 +963,12 @@ export async function buildCircuit(scene, track, sun, maxTextureSize) {
           center.z + sin(angle) * radius,
         );
       };
-      function course(a, b, col, rad = r) {
+      function course(a, b, col, rad = r, gap = -1) {
         // The cylindrical chart closes at a whole number of panels and
         // continues through painted stripes, rings and the stack base.
         const repeat = Math.max(1, Math.round((2 * Math.PI * rad) / 8));
         for (let m = 0; m < sides; m++) {
+          if (gap === m) continue;
           const u = (m * repeat) / sides + s * 0.051;
           const v = u + repeat / sides;
           quad(
@@ -965,6 +982,7 @@ export async function buildCircuit(scene, track, sun, maxTextureSize) {
           );
         }
       }
+      let exitPanel = -1;
       course(-5, 1, 0x432c27);
       if (stack) {
         stacks.push(at(0, h + 0.12, 0));
@@ -977,8 +995,58 @@ export async function buildCircuit(scene, track, sun, maxTextureSize) {
         course(1, h - 3, 0xc5c3b5);
         course(h - 3, h - 1.5, 0xb64326);
         course(h - 1.5, h, 0xc5c3b5);
-        for (let y = 1; y < h; y += 2.1)
-          course(y, y + 0.065, 0x594138, r + 0.05);
+        // The plate seams are in the material. Spend the faces on an
+        // actual climbing access stair, stringer, posts and safety rail.
+        const front = track.at(s).p.clone().sub(center);
+        const azimuth = Math.atan2(front.z, front.x);
+        const steps = Math.ceil(h / 0.235);
+        const panel = (i) =>
+          ((azimuth + (Math.sign(x) * (i - steps * 0.5) * 0.346) / (r + 0.55)) *
+            sides) /
+          (2 * Math.PI);
+        exitPanel = Math.floor((panel(steps) + sides) % sides);
+        const point = (i, y, offset) => at(panel(i), y, r + offset);
+        const member = (a, b, c, d, tint) =>
+          quad(plain, a, b, c, d, metalUV, tint);
+        for (let i = 0; i < steps; i++) {
+          const floor = (h * (i + 1)) / steps;
+          member(
+            point(i, floor, 0.08),
+            point(i + 1, floor, 0.08),
+            point(i + 1, floor, 1),
+            point(i, floor, 1),
+            0x6f7170,
+          );
+          if (i % 4 !== 0) continue;
+          const j = Math.min(i + 4, steps),
+            a = (h * i) / steps,
+            b = (h * j) / steps;
+          for (const [y, w, tone] of [
+            [-0.07, 0.24, 0x483733],
+            [1, 0.078, 0xf3b343],
+          ])
+            member(
+              point(i, a + y, 1),
+              point(j, b + y, 1),
+              point(j, b + y + w, 1),
+              point(i, a + y + w, 1),
+              tone,
+            );
+          member(
+            point(i, a, 1),
+            point(i + 0.19, a, 1),
+            point(i + 0.19, a + 1, 1),
+            point(i, a + 1, 1),
+            0x574d41,
+          );
+        }
+        member(
+          point(steps, h, 1),
+          point(steps + 0.2, h, 1),
+          point(steps + 0.2, h + 1, 1),
+          point(steps, h + 1, 1),
+          0x574d41,
+        );
         for (let m = 0; m < sides; m++)
           quad(
             plain,
@@ -992,7 +1060,7 @@ export async function buildCircuit(scene, track, sun, maxTextureSize) {
       }
       const top = stack ? h - 5 : h;
       course(top - 0.22, top, 0x332524, r + 0.45);
-      course(top + 0.9, top + 1, 0xe29936, r + 0.42);
+      course(top + 0.9, top + 1, 0xe29936, r + 0.42, exitPanel);
       for (let m = 0; m < sides; m++)
         quad(
           plain,
@@ -1003,6 +1071,7 @@ export async function buildCircuit(scene, track, sun, maxTextureSize) {
           undefined,
           0x36271a,
         );
+      if (!stack) return;
       const toward = track.at(s).p.clone().sub(center).setY(0).normalize();
       const ladder = (u, v) =>
         center
@@ -2084,7 +2153,8 @@ export async function buildCircuit(scene, track, sun, maxTextureSize) {
               -2.22,
               -side * 1.57 + (noise(j) - 0.5) * 0.37,
               factor,
-              factor * (0.88 + noise(j) * 0.96),
+              factor *
+                ((id === 0 && key === "crag" ? 0.56 : 0.88) + noise(j) * 0.96),
               factor,
             );
             if (noise(j) > (textures.range ? 0.77 : 0.57))
@@ -2399,7 +2469,13 @@ export async function buildCircuit(scene, track, sun, maxTextureSize) {
         geo.setAttribute("color", new T.Float32BufferAttribute(data.colors, 3));
       geo.setIndex(data.index);
       geo.computeVertexNormals();
+      if (data.joints) weatherEdges(geo.attributes.normal, data.joints);
       const mesh = new T.Mesh(geo, material);
+      // Let the opaque car and road fill the depth buffer before shading
+      // multi-layer stone. Explicit ordering also applies in the probe.
+      if (material === strata) mesh.renderOrder = 1;
+      if (material === earth) mesh.renderOrder = 2;
+      if (material === rimrock) mesh.renderOrder = 3;
       if (material === meshWire || (material === leaves && tablet))
         mesh.userData.skipProbe = true;
       if (material === leaves && tablet) mesh.name = "bank-cover";
@@ -2409,7 +2485,9 @@ export async function buildCircuit(scene, track, sun, maxTextureSize) {
         material === strata ||
         material === earth ||
         material === rimrock ||
-        material === galvanized;
+        material === galvanized ||
+        material === tank ||
+        material === leaves;
       if (material === strata) {
         mesh.name = "strata";
         mesh.userData.skipProbe = tablet;

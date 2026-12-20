@@ -238,12 +238,22 @@ export function canopy(track, clock) {
     const patch = sin(i * 0.065 + side * 2) + 0.62 * sin(i * 0.148 + id);
     const forest = id === 2 || id === 4;
     const coast = id === 5;
+    // Jitter one candidate inside each stand instead of lining the
+    // verge with trees at exact multiples of the same spacing.
+    const interval = forest ? 7 : coast ? 9 : 17;
+    const cell = Math.floor(key / interval);
     const tree =
       id !== 3 &&
-      key % (forest ? 7 : coast ? 9 : 17) === 0 &&
+      key - cell * interval === Math.floor(interval * hash(cell + 144)) &&
       patch > -0.75 &&
       (!coast || side > 0);
-    if (!tree && (key % 4 || patch < -0.36 || hash(key) > 0.81)) return;
+    const water = T.MathUtils.smoothstep(patch, -0.82, 1.28);
+    if (
+      !tree &&
+      (patch < -0.37 ||
+        hash(key + 33) > (0.085 + 0.214 * water) * (id === 3 ? 0.36 : 1))
+    )
+      return;
     const root = bank(
       i,
       tree ? 2 + (hash(key) > 0.55 ? 1 : 0) : id === 3 ? 3 : 1,
@@ -251,17 +261,26 @@ export function canopy(track, clock) {
     if (coast && root.y < -2.77) return;
     const h = tree
       ? (forest ? 6.2 : 3.38) * (1 + 0.63 * hash(key + 7))
-      : 0.59 + 1.18 * hash(key + 12);
+      : (0.38 + 1.26 * hash(key + 12)) *
+        (0.65 + 0.57 * water) *
+        (id === 3 ? 0.52 : 1);
     const w =
-      h * (tree ? (forest ? 0.64 + hash(key + 13) * 0.52 : 1.32) : 1.65);
+      h *
+      (tree
+        ? forest
+          ? 0.64 + hash(key + 13) * 0.52
+          : 0.81 + 0.64 * hash(key + 23)
+        : 1.12 + 0.87 * hash(key + 81));
     dummy.position.copy(root);
     dummy.rotation.set(0, hash(key + 5) * PI * 2, (hash(key + 4) - 0.5) * 0.16);
     dummy.scale.set(w, h, w * (0.78 + hash(key + 6) * 0.38));
     dummy.updateMatrix();
-    const amber = forest && hash(key + 10) > 0.76;
-    const tint = new T.Color(amber ? 0xff932c : 0xf8ffeb).multiplyScalar(
-      0.61 + hash(key + 2) * 0.75,
-    );
+    const amber = forest && hash(key + 10) > 0.65 + 0.23 * water;
+    const dry = forest ? 0xead69c : id === 3 ? 0xb9ceda : 0xf5c185;
+    const fresh = coast ? 0xdef9b2 : id === 3 ? 0xdce6ee : 0xd6edcf;
+    const tint = new T.Color(dry).lerp(new T.Color(fresh), water);
+    if (amber) tint.set(0xfca24b);
+    tint.multiplyScalar(0.62 + hash(key + 2) * 0.75);
     items.push([dummy.matrix.clone(), tint]);
   }
   function finish(group) {

@@ -1,3 +1,5 @@
+import { escarpment } from "./escarpment.js";
+import { valleyFog } from "./valley-fog.js";
 import { textureAsset, binaryAsset } from "./assets.js";
 import { closeRock, rockMaterial } from "./rock-shell.js";
 import { tablet } from "./device.js";
@@ -240,6 +242,22 @@ export function cutting(id, steep, mask = null, lap = 1) {
         float drift=smoothstep(.04,.4,ledge+.65*deposit+.23*soil.g);
         loose=mix(loose,vec3(.65,.74,.83)*(.72+soil.g*.69),drift);
         stone*=vec3(.49,.59,.64);
+        ${
+          steep
+            ? `
+        // Snow collects on ledges and in the sheltered side of folds.
+        // Dirty slate shows through vertical fractures in the ice.
+        float cap=smoothstep(.24,.66,abs(upN.y)+.38*soil.r+.43*deposit-.13*rock.g);
+        float stress=bank.y*.096+dot(bank.xz,vec2(.031,.013))+.26*deposit;
+        float vein=smoothstep(.13,.36,rock.g+.41*soil.g+.06*sin(stress*7.));
+        vec3 ice=mix(vec3(.034,.106,.131),vec3(.37,.59,.69),vein);
+        float till=smoothstep(.14,.32,deposit+.16*rock.r+.07*sin(stress*3.));
+        stone=mix(ice,rock*vec3(.34,.43,.53),till*.91);
+        loose=vec3(.77,.86,.92)*(.69+.61*soil.g+.37*rock.g);
+        cover=cap;
+        `
+            : ""
+        }
       `
           : id === 2 || id === 4
             ? `
@@ -251,6 +269,21 @@ export function cutting(id, steep, mask = null, lap = 1) {
               ? `
         loose*=mix(vec3(.94,.67,.49),vec3(1.28,1.1,.93),wash);
         stone*=mix(vec3(.71,.53,.48),vec3(1.03,.96,.87),wash);
+        ${
+          steep
+            ? `
+        // Sedimentary beds continue around the buttress. Vary the
+        // thickness of each seam and fade subpixel layers in the distance.
+        float bed=bank.y*.41+.53*fold.x+.32*fold.y+.28*deposit+.17*rock.g;
+        float stripe=bed+.3*sin(bed*.81+deposit);
+        float aa=min(.5,fwidth(stripe));
+        float joint=(1.-smoothstep(.015,.091+aa,abs(fract(stripe)-.5)))*(1.-smoothstep(.08,.48,aa));
+        float rust=smoothstep(.13,.53,deposit+.55*rock.r+.09*sin(bed*1.6));
+        stone*=mix(vec3(.58,.43,.38),vec3(1.41,1.04,.86),rust)*(1.-joint*.49);
+        loose*=vec3(1.26,.91,.69);
+        `
+            : ""
+        }
       `
               : id === 5
                 ? `
@@ -291,99 +324,9 @@ export function cutting(id, steep, mask = null, lap = 1) {
       ${id === 5 ? "roughnessFactor=mix(.88,.29,soaked);" : ""}
     `,
         );
+    if (steep) valleyFog(s, "bank");
   };
   return m;
-}
-
-// Photogrammetry covers the front of the escarpment only. Continue the
-// exposed rim back to the valley floor with a stepped sandstone shoulder.
-function sandstone(track, matrix, bounds, emit) {
-  const size = bounds.getSize(new T.Vector3());
-  const whole = size.x > 13;
-  const offset = whole ? 0.08 : 0.65;
-  const center = new T.Vector3(0, 0, -size.z * offset).applyMatrix4(matrix);
-  let clearance = Infinity;
-  for (let i = 0; i < track.length; i += 5) {
-    const { x, z } = track.frames[i].p;
-    clearance = Math.min(clearance, (center.x - x) ** 2 + (center.z - z) ** 2);
-  }
-  const radius = Math.sqrt(clearance) - 16;
-  if (radius < 8) return;
-  const seed = center.x * 0.047 + center.z * 0.089;
-  const crest = new T.Vector3(0, size.y, 0).applyMatrix4(matrix).y;
-  const scale = new T.Vector3().setFromMatrixScale(matrix);
-  const height = (crest - center.y) * (size.x > 13 ? 0.97 : 0.84);
-  // The tall bluffs need a full silhouette, including the reverse face.
-  const layers = whole
-    ? [
-        [-0.35, 1.4],
-        [0.17, 1.14],
-        [0.38, 1.01],
-        [0.41, 0.92],
-        [0.45, 0.94],
-        [0.66, 0.87],
-        [0.69, 0.81],
-        [0.73, 0.82],
-        [0.88, 0.77],
-        [0.91, 0.7],
-        [0.98, 0.68],
-        [1.025, 0.56],
-        [1.04, 0.34],
-        [1.07, 0],
-      ]
-    : [
-        [-0.35, 1.26],
-        [0.38, 1.04],
-        [0.7, 0.91],
-        [0.76, 0.78],
-        [0.93, 0.74],
-        [1.03, 0.61],
-        [1.09, 0.44],
-        [1.13, 0],
-      ];
-  const sides = whole ? 44 : 24;
-  const edge = (t) => (whole ? Math.sign(t) * Math.pow(Math.abs(t), 0.71) : t);
-  let previous;
-  for (const [f, r] of layers) {
-    const ring = [];
-    for (let j = 0; j < sides; j++) {
-      const a = (j * 2 * Math.PI) / sides;
-      const cut =
-        Math.sin(a * 5 + seed) +
-        0.56 * Math.cos(a * 9 + seed * 0.4) +
-        0.23 * Math.sin(a * 14);
-      // Vertical fissures split the harder caps. Keep neighbouring layers
-      // aligned so that the strata continue around the buttresses.
-      const slot = whole
-        ? Math.max(0, Math.cos(a * 8 + seed + Math.sin(a * 3))) ** 5
-        : 0;
-      const spur =
-        r * (1 + 0.095 * cut + 0.027 * Math.sin(j * 27 + f * 8) - 0.155 * slot);
-      const p = new T.Vector3(
-        size.x * 0.51 * edge(Math.cos(a)) * spur,
-        0,
-        size.z * ((whole ? 0.79 : 0.61) * edge(Math.sin(a)) * spur - offset),
-      ).applyMatrix4(matrix);
-      const dist = Math.hypot(p.x - center.x, p.z - center.z);
-      if (dist > radius) p.lerp(center, 1 - radius / dist);
-      p.y =
-        f < 0
-          ? Math.min(-44, center.y - 4)
-          : center.y +
-            height * f +
-            Math.min(4, scale.y * 0.68) *
-              (whole ? Math.min(1, r * 2.9) * f : r) *
-              (cut + 0.72 * Math.sin(2 * a + seed) - slot * 0.95);
-      ring.push(p);
-    }
-    if (previous)
-      for (let j = 0; j < sides; j++) {
-        const k = (j + 1) % sides;
-        emit(previous[j], ring[j], ring[k], previous[k]);
-      }
-    previous = ring;
-  }
-  return whole;
 }
 
 export function terrainBatch(track) {
@@ -562,11 +505,10 @@ export function terrainBatch(track) {
     function finish(shoulder) {
       for (const { key, center, matrices } of placements.values()) {
         const list =
-          track.id === 0 && key !== "granite"
+          (track.id === 0 || track.id === 3) && key !== "granite"
             ? matrices.filter(
                 (matrix) =>
-                  new T.Vector3().setFromMatrixScale(matrix).y <= 3.6 ||
-                  !sandstone(
+                  !escarpment(
                     track,
                     matrix,
                     scans[key].userData.faceBounds,
