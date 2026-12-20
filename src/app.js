@@ -47,7 +47,7 @@ import "./entry.css";
 import "./shop.css";
 import "./language.css";
 import "./tablet.css";
-import { tabletBudget, tablet } from "./device.js";
+import { tabletGovernor, tablet } from "./device.js";
 if (tablet) document.documentElement.dataset.tablet = "";
 import { store } from "./storefront.js";
 import { difficulties, rates, rewardFor } from "./catalog.js";
@@ -209,8 +209,9 @@ let mode = "loading",
   steady = 0,
   frame = 0,
   total = 0,
-  budget = tablet ? 884736 : 2880000,
+  budget = 2880000,
   cupMode = false;
+const governor = tabletGovernor();
 const audio = new Audio(opts);
 
 const button = (action, symbol, text, primary = false) =>
@@ -282,7 +283,10 @@ function menu(next) {
   clearInputs(mode === "staging" && next === "play");
   editing = null;
   mode = next;
-  if (mode === "play") setDevice(touchMode);
+  if (mode === "play") {
+    setDevice(touchMode);
+    resetSamples();
+  }
   hud.hidden = mode !== "play";
   const road =
     ["login", "home", "play", "garage", "pause", "result", "ending"].includes(
@@ -592,13 +596,24 @@ function menu(next) {
     );
   }
 }
+function resetSamples() {
+  frame = total = steady = 0;
+  governor.reset();
+  sampleAfter = performance.now() + 1200;
+}
+function applyQuality() {
+  view.resize(
+    [budget, 884736, 1536000, 8294400][opts.quality],
+    governor.level,
+    opts.quality,
+  );
+}
 function resize() {
   if (mode === "loading") return;
   if (mode === "garage")
     view.shopEdge = $(".shop").getBoundingClientRect().right / innerWidth;
-  view?.resize(
-    [budget, tablet ? 460800 : 884736, 1536000, 8294400][opts.quality],
-  );
+  if (mode === "play") resetSamples();
+  if (view) applyQuality();
   if (view?.race && document.body.classList.contains("road") && !view.inGarage)
     view.draw(0, false);
 }
@@ -793,12 +808,10 @@ async function prepareGrid(id, cup) {
   $("#feedback").textContent = "";
   aim.x = 0.5;
   aim.y = 0.41;
+  applyQuality();
   await view.start(game, opts.color);
   if (fpsDisplay) fpsDisplay.textContent = "";
   menu("play");
-  view.resize(
-    [budget, tablet ? 460800 : 884736, 1536000, 8294400][opts.quality],
-  );
   updateHud();
 }
 function gridFailure(error) {
@@ -1367,6 +1380,7 @@ function updateInstruments(c, kmh) {
   instruments.classList.toggle("redline", c.rev > 0.925);
   instruments.classList.toggle("slowing", c.braking);
 }
+const route = { element: $("#route") };
 function updateHud() {
   const g = game,
     c = g.player,
@@ -1384,10 +1398,21 @@ function updateHud() {
     "#score",
     `<small>POSITION</small><b>${rank}</b><strong> / 8</strong><div class="lap">LAP　${c.lap} / 3</div>`,
   );
-  set(
-    "#route",
-    `<small>${tracks[round][1]}</small>　${time(g.t)} ${bar(Math.max(0, c.s) / g.goal, "#ff6b18")}<div class="split">BEST　${time(Math.min(opts.records[round]?.lap ?? Infinity, ...c.splits))}</div>`,
+  // Only update the clock and fill transform on a typical HUD tick.
+  // Rebuilding this subtree also invalidated the track label every frame.
+  const best = time(
+    Math.min(opts.records[round]?.lap ?? Infinity, ...c.splits),
   );
+  if (route.track !== round || route.best !== best) {
+    route.track = round;
+    route.best = best;
+    route.element.innerHTML = `<small>${tracks[round][1]}</small>　<span></span> ${bar(1, "#ff6b18")}<div class="split">BEST　${best}</div>`;
+    route.clock = route.element.querySelector("span");
+    route.fill = route.element.querySelector(".bar div");
+    route.fill.style.transformOrigin = "left";
+  }
+  route.clock.textContent = time(g.t);
+  route.fill.style.transform = "scaleX(" + clamp(c.s / g.goal) + ")";
   set(
     "#status",
     `<div>${icon("shield")} HP <b>${c.hp} / ${c.maxHP}</b></div>${bar(c.hp / c.maxHP, c.hp > c.maxHP * 0.28 ? "#fff1dc" : "#ff4122")}<div>${icon("bolt")} ${c.wreckBoost > 0 ? tr("격파 부스트") + " " + c.wreckBoost.toFixed(1) + "s" : c.surge > 0 ? "SURGE " + c.surge.toFixed(1) : g.tow?.ready ? tr("추월 ") + g.tow.remaining.toFixed(1) : c.turbo && c.boost < 1 ? tr("지속 분사") : "NITRO"} <kbd>${keyName("boost")}</kbd></div>${bar(c.boost / 100, c.wreckBoost > 0 || c.surge > 0 ? "#a9ff56" : g.tow?.ready ? "#ffb343" : "#75e4ff")}`,
@@ -1566,7 +1591,8 @@ function updateHud() {
     dot.setAttribute("cy", y);
   }
 }
-let last = 0,
+let sampleAfter = 0,
+  last = 0,
   ui = 0,
   pitElapsed = 0;
 function loop(now) {
@@ -1606,7 +1632,9 @@ function loop(now) {
     if (
       (tablet || !opts.quality) &&
       !document.hidden &&
-      (tablet || elapsed < 0.35)
+      now > sampleAfter &&
+      elapsed > 0 &&
+      elapsed < 0.35
     ) {
       frame++;
       total += elapsed;
@@ -1614,12 +1642,12 @@ function loop(now) {
         const fps = frame / total;
         const previous = budget;
         steady = fps > 58 ? steady + 1 : 0;
-        // If reducing pixels no longer helps, use the same lean pass as the
-        // performance preset. Wait longer before retrying shadows and HDR.
         if (tablet) {
           fpsDisplay.textContent = Math.round(fps) + " FPS";
-          if (!opts.quality) budget = tabletBudget(budget, fps, steady);
-          if (budget !== previous) steady = 0;
+          if (!opts.quality && governor.sample(fps)) {
+            applyQuality();
+            sampleAfter = now + 450;
+          }
         } else if (fps < 34 && budget <= 1036800) budget = 884736;
         else if (fps < 49 && budget > 1036800) {
           budget = Math.max(

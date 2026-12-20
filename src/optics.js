@@ -144,8 +144,11 @@ export const optics = `
  vec3 exposeMotion(vec3 col,vec3 pos,float power,float rush){
     vec4 old=motion*vec4(pos,1.);
     vec2 delta=(.5+.5*old.xy/max(.01,old.w)-v)*shutter;
-    delta*=min(1.,.073/max(.0001,length(delta)));
-    float amount=smoothstep(.006,.24,power)*clamp(.42+rush*.94,0.,1.);
+    // Keep details at the vanishing point crisp. Limit exposure in pixels
+    // so high-resolution views do not turn kerbs into long streaks.
+    vec2 motionPx=delta/stepUV;
+    delta*=min(1.,(15.+14.*rush)/max(.0001,length(motionPx)));
+    float amount=smoothstep(.032,.48,power)*clamp(.26+rush*.86,0.,.94);
     if(length(delta)<stepUV.y||amount<.02||old.w<0.)return col;
     vec3 sum=col*2.;
     float weights=2.;
@@ -159,7 +162,7 @@ export const optics = `
  }
  vec3 grade(vec3 rgb){
     // Luminance-preserving shoulder with gradual highlight desaturation.
-    vec3 c=max(vec3(0.),rgb*1.23-.004);
+    vec3 c=max(vec3(0.),rgb*1.23-.0018);
     float peak=max(max(c.r,c.g),c.b);
     float shoulder=max(0.,peak-.46);
     c*=min(1.,(.46+.54*shoulder/(shoulder+.54))/max(peak,.00001));
@@ -167,7 +170,7 @@ export const optics = `
     c=mix(vec3(y),c,1.012-.36*smoothstep(1.45,5.,peak));
     c*=mix(vec3(.85,.99,1.16),vec3(1.046,1.012,.969),smoothstep(.005,.38,y));
     // S-curve with a shallow toe to keep rubber and shaded metal distinct.
-    c*=.85+.23*smoothstep(.019,.33,y);
+    c*=.924+.15*smoothstep(.019,.33,y);
     return pow(max(c,vec3(0.)),vec3(1.075,1.072,1.066))+.0015;
  }
 `;

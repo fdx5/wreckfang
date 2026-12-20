@@ -175,3 +175,17 @@
     top: calc(var(--top) + 144px);
   }
 }
+
+/* The race resolve already shades the HUD margins. Keep the two full
+   Retina-sized translucent gradients out of the tablet compositor. */
+[data-tablet] .play #hud,
+[data-tablet] .play #shade {
+  background: none;
+}
+[data-tablet] .play #ground[data-composited] {
+  visibility: hidden;
+}
+[data-tablet] .play #map,
+[data-tablet] .play #sight {
+  filter: none;
+}

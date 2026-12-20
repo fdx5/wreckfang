@@ -3,15 +3,39 @@ import { tablet } from "./device.js";
 import { wheelTraces } from "./traces.js";
 import { stoneMaterial, textures } from "./scenery.js";
 
-// Four texture lookups per fragment on tablets. Use the same metre-space
-// coordinates as the full material so stripes and wheel marks stay aligned.
+// Keep the normal-mapped road in the main pass. The tablet uses a single
+// specular lobe and metre-space light footprints instead of ray marching.
 function tabletRoad(track, macro, traces) {
-  const mat = new T.MeshLambertMaterial({ map: textures.race.map });
+  const mat = new T.MeshPhongMaterial({
+    map: textures.race.map,
+    normalMap: textures.race.normalMap,
+    normalScale: new T.Vector2(0.92, 0.92),
+    specular: 0x646464,
+    shininess: 28,
+  });
+  const lamps = Array.from({ length: 4 }, () => new T.Vector4());
   mat.addEventListener("dispose", () => traces.map.dispose());
-  mat.userData.lightRoad = (race) => traces.update(race);
+  mat.userData.lightRoad = (race) => {
+    traces.update(race);
+    let i = 0;
+    for (const c of race.cars) {
+      if (
+        c.dead ||
+        c.flight ||
+        c.ghost ||
+        Math.abs(race.gap(race.player, c)) > 62
+      )
+        continue;
+      lamps[i++].set(c.x, c.s, Math.sin(c.yaw), c.braking ? 1 : 0.32);
+      if (i === lamps.length) break;
+    }
+    while (i < lamps.length) lamps[i++].w = 0;
+  };
   mat.defines = { ...mat.defines, TRACK_ID: track.id };
   mat.onBeforeCompile = (shader) => {
     Object.assign(shader.uniforms, {
+      climate: { value: [0.015, 0.24, 0.91, 0.18, 0.43, 0.095][track.id] },
+      tailLamps: { value: lamps },
       macro: { value: macro },
       traceMap: { value: traces.map },
       earth: { value: textures.rally.map },
@@ -23,15 +47,24 @@ function tabletRoad(track, macro, traces) {
         "#include <begin_vertex>",
         "#include <begin_vertex>\npavingData=vec4(surface.x,surface.y,roadWidth);",
       );
+    shader.vertexShader = shader.vertexShader.replace(
+      "#include <uv_vertex>",
+      `
+      #include <uv_vertex>
+      vNormalMapUv = uv * vec2(.154,.107) + vec2(.03*sin(uv.y*.049),0.);
+    `,
+    );
     shader.fragmentShader =
       `
  varying vec4 pavingData;
  uniform sampler2D macro,traceMap,earth;
- uniform float lapMetres;
+ uniform float lapMetres,climate;
+ uniform vec4 tailLamps[4];
  ` +
-      shader.fragmentShader.replace(
-        "#include <map_fragment>",
-        `
+      shader.fragmentShader
+        .replace(
+          "#include <map_fragment>",
+          `
  vec2 road=vMapUv;
  float x=road.x,s=road.y;
  float lane=x*pavingData.z;
@@ -42,11 +75,20 @@ function tabletRoad(track, macro, traces) {
                    1.-smoothstep(.088-aa,.088+aa,abs(center-8.21)));
  float median=1.-smoothstep(.058-aa,.058+aa,abs(center-.132));
  float grain=texture2D(macro,road*vec2(.43,.19)).r;
- vec3 asphalt=texture2D(map,road*vec2(.154,.107)+vec2(.03*sin(s*.049),0.)).rgb;
+ float drainage=texture2D(macro,road*vec2(.064,.042)).r;
+ vec3 asphalt=texture2D(map,vNormalMapUv).rgb;
+ vec3 chips=texture2D(map,road*.52).rgb;
  vec3 earthColor=texture2D(earth,road*.18).rgb;
  float rubber=1.-smoothstep(.06,.56,abs(abs(x-pavingData.y+.54*sin(.039*s))-1.01));
  float dirt=smoothstep(.24,.82,pavingData.x+.44*(grain-.14));
- asphalt*=1.8+1.85*grain-.44*rubber;
+ float shoulder=smoothstep(6.4,9.34,abs(x)+grain*1.8);
+ float wet=climate*clamp(.16+.93*smoothstep(.065,.24,drainage+.21*grain)-.12*rubber,0.,1.);
+ float seam=abs(mod(s+.07*sin(x*2.)+grain*.41,17.)-8.5);
+ float seal=1.-smoothstep(.019,.057+fwidth(s),seam);
+ asphalt=mix(asphalt,chips,.34)*(2.38+4.5*grain-.55*rubber-.86*seal);
+ asphalt*=1.-.31*wet+.82*shoulder;
+ asphalt=mix(asphalt,earthColor,.23*shoulder);
+ stripe*=clamp(.45+grain*3.4-.27*rubber,.2,1.);
  vec3 soil=earthColor*vec3(1.56,1.12,.83);
  #if TRACK_ID == 3
  soil=vec3(.46,.57,.71)*(.62+grain+earthColor.g);
@@ -61,8 +103,40 @@ function tabletRoad(track, macro, traces) {
  vec3 marks=texture2D(traceMap,vec2(.5+lane/24.,s/lapMetres)).rgb;
  float wear=mix(marks.b*.53,marks.r*.43-marks.g*.26,dirt);
  diffuseColor.rgb*=mix(asphalt,soil*(.89+grain-.21*rubber),dirt)*(1.-wear);
+ diffuseColor.rgb*=1.-.48*smoothstep(8.3,9.47,abs(x));
  `,
-      );
+        )
+        .replace(
+          "#include <specularmap_fragment>",
+          `
+ float specularStrength=(.29+wet*.87+grain*.65+.22*rubber)*(1.-.8*dirt);
+ `,
+        )
+        .replace(
+          "#include <opaque_fragment>",
+          `
+ vec3 eye=normalize(vViewPosition);
+ float fresnel=pow(1.-clamp(dot(eye,normal),0.,1.),4.);
+ outgoingLight+=vec3(.28,.41,.58)*(.128+.28*wet)*fresnel*(1.-.83*dirt);
+ float aggregate=clamp(.72+2.9*grain,.68,1.48);
+ outgoingLight*=mix(aggregate,1.,smoothstep(17.,56.,vViewPosition.z));
+ if(vViewPosition.z<60.){
+   for(int j=0;j<4;j++){
+     vec4 lamp=tailLamps[j];
+     float gap=lamp.y-s;
+     gap-=round(gap/lapMetres)*lapMetres;
+     if(lamp.w==0. || gap<1.7 || gap>9.)continue;
+     float dx=abs(abs(lane-lamp.x+lamp.z*2.2)-.73);
+     float along=abs(gap-2.32);
+     float tail=exp(-along*2.-4.1*dx);
+     float glint=wet*exp(-.51*along-7.4*dx)*(.45+grain*3.);
+     outgoingLight+=vec3(1.,.035,.012)*lamp.w*(.27*tail+glint);
+   }
+ }
+ #include <opaque_fragment>
+ gl_FragColor.a=1.-wet*(1.-.74*dirt)*(.94-.26*rubber);
+ `,
+        );
   };
   return mat;
 }

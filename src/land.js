@@ -213,7 +213,9 @@ export async function buildCircuit(scene, track, sun, maxTextureSize) {
   map.needsUpdate = true;
   scene.fog = new T.FogExp2(
     [0xc09276, 0xa47973, 0x839cac, 0xaccfea, 0x84978c, 0x87c9e4][id],
-    tablet ? 0.006 : [0.00276, 0.00315, 0.00392, 0.0031, 0.0041, 0.00252][id],
+    tablet
+      ? [0.0045, 0.0049, 0.0056, 0.0047, 0.0055, 0.004][id]
+      : [0.00276, 0.00315, 0.00392, 0.0031, 0.0041, 0.00252][id],
   );
   const sky = skyBox(map, scene.fog.color, id, sun);
   scene.add(sky);
@@ -225,7 +227,7 @@ export async function buildCircuit(scene, track, sun, maxTextureSize) {
   const clock = region(scene, track, sun, horizon);
   if (!tablet) districts(scene, track, clock, stacks, assets.tar);
   const trees = canopy(track, clock);
-  const grass = tablet ? null : groundCover(track, clock);
+  const grass = groundCover(track, clock, tablet);
   const stand = woodland(track, grove, clock);
   const batch = terrainBatch(track);
   const sites = tablet ? null : roadworks(track);
@@ -241,7 +243,31 @@ export async function buildCircuit(scene, track, sun, maxTextureSize) {
         side: T.DoubleSide,
         roughness: 0.8,
       });
-  if (!tablet)
+  if (tablet) {
+    plain.onBeforeCompile = (shader) => {
+      shader.uniforms.grunge = { value: assets.tar };
+      shader.vertexShader =
+        "varying vec3 wall;\n" +
+        shader.vertexShader.replace(
+          "#include <begin_vertex>",
+          "#include <begin_vertex>\n wall=position;",
+        );
+      shader.fragmentShader =
+        "varying vec3 wall;uniform sampler2D grunge;\n" +
+        shader.fragmentShader.replace(
+          "#include <color_fragment>",
+          `
+        #include <color_fragment>
+        vec2 form=wall.xz+wall.y*vec2(.64,.41);
+        float grit=texture2D(grunge,form*.46).r;
+        float runoff=texture2D(grunge,wall.xz*.142+wall.y*.008).r;
+        float chip=smoothstep(.24,.39,grit+runoff*.26);
+        diffuseColor.rgb*=clamp(.45+runoff*1.75+grit*1.81,.46,1.19);
+        diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.13,.101,.076),chip*.48);
+        `,
+        );
+    };
+  } else
     plain.onBeforeCompile = (shader) => {
       shader.uniforms.grunge = { value: assets.tar };
       shader.uniforms.castMap = { value: concrete.map };

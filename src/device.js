@@ -15,11 +15,60 @@ export const tablet =
     userAgent: navigator.userAgent,
   });
 
-export function tabletBudget(pixels, fps, stable) {
-  const steps = [320000, 460800, 640000, 884736];
-  const i = steps.indexOf(pixels);
-  if (fps < 31) return steps[Math.max(0, i - 2)];
-  if (fps < 45) return steps[Math.max(0, i - 1)];
-  if (stable >= 6) return steps[Math.min(3, i + 1)];
-  return pixels;
+// Keep the player's car and the road legible even under sustained load.
+// The first fallback sheds reflection captures and distant detail at the
+// same resolution. Only the last two steps reduce the number of pixels.
+const levels = [
+  { pixels: 1152000, reach: 190, probe: 0 },
+  { pixels: 1382400, reach: 218, probe: 0 },
+  { pixels: 1728000, reach: 240, probe: 0 },
+  { pixels: 1728000, reach: 302, probe: 18 },
+  { pixels: 2160000, reach: 324, probe: 24 },
+  { pixels: 2764800, reach: 360, probe: 30 },
+];
+export const initialLevel = 3;
+
+export function tabletProfile(level, quality, area) {
+  const profile = [
+    levels[level],
+    levels[0],
+    levels[initialLevel],
+    { pixels: 3686400, reach: 395, probe: 36 },
+  ][quality];
+  return {
+    ...profile,
+    // Even a 13-inch tablet keeps at least one sample per CSS pixel.
+    pixels: Math.max(profile.pixels, Math.min(area, 1600000)),
+    shadows: quality === 3,
+  };
+}
+
+export function tabletGovernor() {
+  let level = initialLevel;
+  let slow = 0,
+    fast = 0,
+    recovery = 0;
+  return {
+    get level() {
+      return level;
+    },
+    reset() {
+      slow = fast = 0;
+    },
+    // Samples are approximately one second long. A single hitch or a
+    // refresh rate capped at 30 Hz must not cause a multi-step collapse.
+    sample(fps) {
+      slow = fps < 50 ? slow + 1 : 0;
+      fast = fps >= 57 ? fast + 1 : 0;
+      if (recovery) recovery--;
+      if (slow >= 2 && level > 0) {
+        level--;
+        recovery = 9;
+      } else if (fast >= 5 && !recovery && level < levels.length - 1) {
+        level++;
+      } else return false;
+      slow = fast = 0;
+      return true;
+    },
+  };
 }

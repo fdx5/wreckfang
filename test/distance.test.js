@@ -89,29 +89,51 @@ test("Each intact rival switches to a compact body without replacing its damage 
       const update = trafficBody(car);
       const { shell, parts, mats } = car.userData;
       const wheels = car.userData.wheels;
-      const compact = wheels[0].children.at(-1);
+      const compact = car.children.find((o) => o.isInstancedMesh);
+      assert.equal(compact.count, wheels.length);
       assert.ok(compact.geometry.index.count < 1000 && !compact.visible);
       update(32, true);
-      for (const wheel of wheels) {
-        assert.equal(wheel.children.at(-1).geometry, compact.geometry);
-        assert.equal(wheel.children.filter((m) => m.visible).length, 1);
+      car.userData.updateRims();
+      assert.ok(compact.visible && wheels.every((w) => !w.visible));
+      for (let i = 0; i < wheels.length; i++) {
+        const matrix = new T.Matrix4();
+        compact.getMatrixAt(i, matrix);
+        assert.ok(matrix.elements.every(Number.isFinite));
+        assert.deepEqual(
+          matrix.elements,
+          wheels[i].matrix.elements.map(Math.fround),
+        );
       }
       update(28, false);
       assert.ok(compact.visible);
       update(25, false);
-      assert.ok(!compact.visible && wheels[0].children[0].visible);
+      assert.ok(!compact.visible && wheels.every((w) => w.visible));
       update(28, true);
       assert.ok(!compact.visible);
       const far = car.getObjectByName("distant-body");
       update(53, true);
       assert.ok(!shell.visible && far.visible);
       assert.ok(far.children.length >= 2 && far.children.length <= 4);
+      let fullVertices = 0;
+      shell.traverse((o) => {
+        fullVertices += o.geometry?.attributes.skin?.count || 0;
+      });
+      const distantVertices = far.children.reduce(
+        (sum, o) => sum + o.geometry.attributes.position.count,
+        0,
+      );
+      assert.ok(distantVertices < fullVertices * 0.75);
       for (const mesh of far.children) {
         assert.ok(Object.values(mats).includes(mesh.material));
         const { position, normal, color } = mesh.geometry.attributes;
         assert.equal(position.count, normal.count);
         assert.equal(position.count, color.count);
-        assert.ok(position.array.every(Number.isFinite));
+        assert.equal(position, mesh.geometry.attributes.skin);
+        assert.ok(position.count > 0);
+        for (const attr of Object.values(mesh.geometry.attributes)) {
+          assert.equal(attr.count, position.count);
+          assert.ok(attr.array.every(Number.isFinite));
+        }
       }
       update(48, true);
       assert.ok(far.visible);
@@ -150,12 +172,42 @@ test("A failed probe capture restores the original mesh, render target and shado
     },
   };
   const probe = trackProbe(gl, scene, { sky, chunks: [{ group }] }, []);
-  assert.throws(
-    () => probe.capture(new T.Vector3(), true),
-    /test interruption/,
-  );
+  assert.throws(() => probe.capture(new T.Vector3(), 36), /test interruption/);
   assert.equal(target, null);
   assert.equal(mesh.geometry, near);
   assert.ok(gl.shadowMap.autoUpdate);
+  probe.dispose();
+});
+
+test("Moving reflections follow the selected rate and stop on the tablet fallback", () => {
+  const scene = new T.Scene(),
+    sky = new T.Group();
+  const faces = [];
+  const gl = {
+    extensions: { has: () => false },
+    shadowMap: { autoUpdate: true },
+    setRenderTarget(target, face) {
+      if (target) faces.push(face);
+    },
+    render() {},
+  };
+  const probe = trackProbe(gl, scene, { sky, chunks: [] }, []);
+  const pos = new T.Vector3();
+  const drive = (frames, frequency) => {
+    faces.length = 0;
+    for (let i = 0; i < frames; i++) {
+      pos.x += 0.5;
+      probe.capture(pos, frequency, 1 / 60);
+    }
+    return faces.length;
+  };
+  assert.equal(drive(12, 18), 12);
+  assert.equal(probe.weight.value, 1);
+  assert.equal(drive(120, 18), 36);
+  assert.equal(drive(120, 36), 72);
+  assert.equal(drive(60, 0), 0);
+  assert.equal(probe.weight.value, 0);
+  drive(6, 18);
+  assert.deepEqual(faces, [0, 1, 2, 3, 4, 5]);
   probe.dispose();
 });

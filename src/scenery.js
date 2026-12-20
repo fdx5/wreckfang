@@ -82,20 +82,23 @@ export async function scenery(large) {
     ...["crag", "bluff", "granite", "race", "rally"].map(async (key, index) => {
       const scan = index < 3;
       const [map, normalMap, aoMap] = await Promise.all(
-        (tablet && !scan ? ["albedo"] : ["albedo", "normal", "arm"]).map(
-          async (suffix) => {
-            const t = await surface(
-              key + "-" + suffix + ".webp",
-              scan && suffix !== "arm" ? key : null,
-              suffix === "normal",
-            );
-            if (suffix === "albedo") t.colorSpace = T.SRGBColorSpace;
-            t.flipY = !scan;
-            t.anisotropy = tablet ? 2 : scan ? 6 : 8;
-            t.wrapS = t.wrapT = T.RepeatWrapping;
-            return t;
-          },
-        ),
+        (tablet && !scan
+          ? key === "race"
+            ? ["albedo", "normal"]
+            : ["albedo"]
+          : ["albedo", "normal", "arm"]
+        ).map(async (suffix) => {
+          const t = await surface(
+            key + "-" + suffix + ".webp",
+            scan && suffix !== "arm" ? key : null,
+            suffix === "normal",
+          );
+          if (suffix === "albedo") t.colorSpace = T.SRGBColorSpace;
+          t.flipY = !scan;
+          t.anisotropy = tablet ? (scan ? 2 : 4) : scan ? 6 : 8;
+          t.wrapS = t.wrapT = T.RepeatWrapping;
+          return t;
+        }),
       );
       textures[key] = { map, normalMap, aoMap };
       if (scan) {
@@ -314,7 +317,11 @@ export function terrainBatch(track) {
       1.25,
     ));
     m.color.multiplyScalar(track.id === 2 ? 0.83 : 1.12);
-    m.defines = { ...m.defines, TRACK_ID: track.id };
+    m.defines = {
+      ...m.defines,
+      TRACK_ID: track.id,
+      COMPACT_ROCK: Number(tablet),
+    };
     m.onBeforeCompile = (shader) => {
       shader.uniforms.cliffMap = {
         value: (textures.vault || textures.rocks_ground_05).map,
@@ -351,9 +358,14 @@ export function terrainBatch(track) {
          weights*=weights;
          weights/=max(.001,weights.x+weights.y+weights.z);
          vec3 chart=vec3(rockCoord.x,h,rockCoord.z)*mix(.217,.142,strata);
+         #if COMPACT_ROCK
+         // The scanned normals already carry the small-scale relief.
+         vec3 noise=texture2D(cliffMap,p).rgb;
+         #else
          vec3 noise=texture2D(cliffMap,chart.zy).rgb*weights.x+
          texture2D(cliffMap,chart.xz).rgb*weights.y+
          texture2D(cliffMap,chart.xy).rgb*weights.z;
+         #endif
          float ridge=smoothstep(.65,1.,sin(h*4.+sin(h*1.6)+noise.g*2.));
          float grain=texture2D(cliffMap,p*2.31).g;
          // Warp strata across adjacent scans instead of painting parallel lines on each rock.
@@ -417,11 +429,15 @@ export function terrainBatch(track) {
         float closeRock=1.-smoothstep(23.,105.,length(vViewPosition));
         float fineHeight=(grain*.019+fractured.r*.074-.016*strata*fissure)*closeRock;
         vec3 gradient=dFdx(fineHeight)*ax+dFdy(fineHeight)*ay;
+        #if COMPACT_ROCK
+        normal=normalize(normal-sign(det)*gradient/max(1e-5,abs(det)));
+        #else
         vec2 rx=texture2D(cliffNormal,chart.zy).rg*2.-1.;
         vec2 ry=texture2D(cliffNormal,chart.xz).rg*2.-1.;
         vec2 rz=texture2D(cliffNormal,chart.xy).rg*2.-1.;
         vec3 relief=weights.x*vec3(0.,rx.yx)+weights.y*vec3(ry.x,0.,ry.y)+weights.z*vec3(rz,0.);
         normal=normalize(normal-sign(det)*gradient/max(1e-5,abs(det))+mat3(viewMatrix)*relief*(.36+.86*closeRock));
+        #endif
         if(polarRock>.5){
           float drift=smoothstep(.17,.72,inverseTransformDirection(normal,viewMatrix).y+grain*.3);
           roughnessFactor=mix(.41+.18*noise.r,.85,drift);

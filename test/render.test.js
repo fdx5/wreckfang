@@ -58,7 +58,15 @@ test("static light capture restores the circuit and renderer on success and fail
           assert.ok(Math.max(Math.abs(p.x), Math.abs(p.y), Math.abs(p.z)) < 1);
         }
       }
+      assert.equal(atlas.height.image.width, 1024);
       atlas.dispose();
+      frames = 0;
+      const compact = bakeSkylight(gl, scene, sun, true);
+      assert.equal(compact.height.image.width, 512);
+      assert.equal(compact.shadow.image.width, 1536);
+      assert.equal(compact.shadow.image.height, 768);
+      assert.equal(compact.shadow.compareFunction, T.LessEqualCompare);
+      compact.dispose();
     }
     assert.equal(frames, 2);
     assert.equal(rock.geometry, near);

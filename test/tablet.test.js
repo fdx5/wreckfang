@@ -1,18 +1,66 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { gearbox, traction } from "../src/drivetrain.js";
-import { tabletBudget, isTablet } from "../src/device.js";
+import {
+  initialLevel,
+  tabletGovernor,
+  tabletProfile,
+  isTablet,
+} from "../src/device.js";
 import { Audio } from "../src/audio.js";
 
-test("Tablet scale drops rapidly under 31 FPS and waits for sustained recovery", () => {
-  let budget = tabletBudget(884736, 27, 0);
-  assert.equal(budget, 460800);
-  assert.equal(tabletBudget(budget, 19, 0), 320000);
-  assert.equal(tabletBudget(320000, 24, 0), 320000);
-  assert.equal(tabletBudget(budget, 60, 5), budget);
-  assert.equal(tabletBudget(budget, 60, 6), 640000);
-  assert.equal(tabletBudget(884736, 60, 8), 884736);
-  assert.equal(tabletBudget(640000, 42, 0), 460800);
+test("Tablet quality sheds optional passes before pixels and recovers gradually", () => {
+  const controller = tabletGovernor();
+  const profile = () => tabletProfile(controller.level, 0, 1180 * 820);
+  const start = profile();
+  assert.equal(controller.level, initialLevel);
+  assert.ok(start.probe > 0);
+  assert.equal(controller.sample(19), false);
+  controller.reset();
+  assert.equal(controller.sample(27), false);
+  assert.equal(controller.sample(44), true);
+  assert.equal(profile().pixels, start.pixels);
+  assert.equal(profile().probe, 0);
+  assert.ok(profile().reach < start.reach);
+  for (let i = 0; i < 20; i++) controller.sample(30);
+  assert.equal(controller.level, 0);
+  assert.ok(profile().pixels >= 1152000);
+  for (let i = 0; i < 4; i++) assert.equal(controller.sample(60), false);
+  assert.equal(controller.sample(60), true);
+  assert.equal(controller.level, 1);
+  for (let i = 0; i < 40; i++) controller.sample(60);
+  assert.equal(profile().pixels, 2764800);
+});
+
+test("A single slow sample does not lower resolution and promotions have a cooldown", () => {
+  const controller = tabletGovernor();
+  for (const fps of [60, 30, 56, 60, 45, 54])
+    assert.equal(controller.sample(fps), false);
+  controller.sample(29);
+  controller.sample(29);
+  for (let i = 0; i < 8; i++) assert.equal(controller.sample(60), false);
+  assert.equal(controller.sample(60), true);
+  assert.equal(controller.level, initialLevel);
+});
+
+test("Tablet presets respect large viewports in both orientations and ignore automatic changes", () => {
+  for (const [w, h] of [
+    [1180, 820],
+    [1024, 1366],
+    [1376, 1032],
+    [768, 1024],
+  ]) {
+    const area = w * h;
+    for (let level = 0; level <= 5; level++) {
+      const presets = [0, 1, 2, 3].map((q) => tabletProfile(level, q, area));
+      for (const preset of presets) assert.ok(preset.pixels >= area);
+      assert.ok(presets[1].pixels < presets[2].pixels);
+      assert.ok(presets[2].pixels < presets[3].pixels);
+      assert.equal(presets[3].shadows, true);
+      for (const q of [1, 2, 3])
+        assert.deepEqual(presets[q], tabletProfile(0, q, area));
+    }
+  }
 });
 
 test("Shift lockout and downshift hysteresis prevent hunting without altering speed", () => {

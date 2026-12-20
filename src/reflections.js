@@ -1,8 +1,9 @@
+import { tablet } from "./device.js";
 import * as T from "three";
 
 // Convolve the actual race sky once, including a tinted lower hemisphere.
 // The dome, solar axis and textures belong to the circuit and remain shared.
-export function bakeCourseLight(gl, sky, id) {
+export function bakeCourseLight(gl, sky, id, size = 256) {
   if (!gl.extensions.has("EXT_color_buffer_float")) return null;
   const source = sky.material;
   const mat = new T.ShaderMaterial({
@@ -25,7 +26,7 @@ export function bakeCourseLight(gl, sky, id) {
   scene.add(new T.Mesh(sky.geometry, mat));
   const filter = new T.PMREMGenerator(gl);
   try {
-    return filter.fromScene(scene, 0, 0.1, 900, { size: 256 });
+    return filter.fromScene(scene, 0, 0.1, 900, { size });
   } finally {
     filter.dispose();
     mat.dispose();
@@ -36,7 +37,7 @@ export function bakeCourseLight(gl, sky, id) {
 // diffuse illumination. Only track geometry is in layer 2. No car reflects
 // itself or samples the render target currently being written.
 export function trackProbe(gl, scene, land, models) {
-  const target = new T.WebGLCubeRenderTarget(256, {
+  const target = new T.WebGLCubeRenderTarget(tablet ? 128 : 256, {
     type: gl.extensions.has("EXT_color_buffer_float")
       ? T.HalfFloatType
       : T.UnsignedByteType,
@@ -95,19 +96,22 @@ export function trackProbe(gl, scene, land, models) {
          vec3 corrected=normalize(relative+max(reach,.01)*directionWorld);
          directionWorld=normalize(mix(directionWorld,corrected,nearCar*horizonWeight));
          float fr=pow(1.-clamp(dot(coatN,eyeVector),0.,1.),4.);
+         // Filter the cubemap footprint on curved panels and narrow trim.
+         vec3 spread=max(abs(dFdx(directionWorld)),abs(dFdy(directionWorld)));
+         float footprint=max(max(spread.x,spread.y),spread.z)*float(textureSize(localMap,0).x)*.5;
          float blend=localMix*(.66+.34*nearCar);
          float level=${material === glass ? ".16+1.7*wearGlass" : ".34+2.1*damage+1.6*mud"};
-         vec3 probeColor=textureLod(localMap,directionWorld,level+1.08*(1.-nearCar)).rgb;
+         vec3 probeColor=textureLod(localMap,directionWorld,max(level+1.08*(1.-nearCar),log2(max(footprint,1.)))).rgb;
          probeColor=min(vec3(4.),probeColor*(.86+.34*smoothstep(.035,.43,probeColor.g)));
          ${
            material === glass
              ? `float clarity=(1.-.32*band)*(1.-.65*cracks);
                 // Soft film tint deepens toward the roof seal.
-                vec3 film=mix(vec3(.63,.81,.91),vec3(.35,.57,.68),smoothstep(.69,.98,height));
-                outgoingLight=mix(outgoingLight,outgoingLight*.47+probeColor*film*(.46+fr*.82)*clarity,blend);`
-             : `float coat=(.175+fr*.68+.071*rain)*(1.-damage*.78)*(1.-.91*mud);
+                vec3 film=mix(vec3(.69,.85,.94),vec3(.44,.64,.76),smoothstep(.69,.98,height));
+                outgoingLight=mix(outgoingLight,outgoingLight*.47+probeColor*film*(.54+fr*.79)*clarity,blend);`
+             : `float coat=(.20+fr*.68+.081*rain)*(1.-damage*.78)*(1.-.91*mud);
                 float edgeLight=smoothstep(.14,.86,directionWorld.y);
-                outgoingLight=mix(outgoingLight,outgoingLight*(.92-.82*coat)+probeColor*coat*(.88+.25*edgeLight),blend);`
+                outgoingLight=mix(outgoingLight,outgoingLight*(.92-.82*coat)+probeColor*coat*(.95+.32*edgeLight),blend);`
          }
          }
          #include <opaque_fragment>
@@ -119,20 +123,22 @@ export function trackProbe(gl, scene, land, models) {
   let frame = 0;
   const last = new T.Vector3();
   const restore = [];
-  let nextCapture = 0;
-  function capture(pos, enabled, dt = 1 / 60) {
-    if (!enabled) {
+  let captureCredit = 0;
+  function capture(pos, frequency, dt = 1 / 60) {
+    if (!frequency) {
       weight.value = 0;
       frame = 0;
-      nextCapture = 0;
+      captureCredit = 0;
       return;
     }
     // Cap reflection work independently of refresh rate. Always populate
     // the first two complete probes immediately, including on a static grid.
     if (frame >= 12) {
-      nextCapture -= dt;
-      if (nextCapture > 1e-5) return;
-      nextCapture = Math.max(0, nextCapture + 1 / 36);
+      // Accumulate fractions of a face so a rate change cannot queue a
+      // burst. Never attempt to catch up on frames missed during a stall.
+      captureCredit += Math.min(1, dt * frequency);
+      if (captureCredit < 1 - 1e-5) return;
+      captureCredit = Math.max(0, captureCredit - 1);
     }
     // Refresh slowly at a standstill. Keep moving foliage and clouds in the glass.
     if (frame >= 12 && pos.distanceToSquared(last) < 0.0016 && ++idle % 5 !== 0)

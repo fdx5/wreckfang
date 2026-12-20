@@ -6,18 +6,19 @@ import * as T from "three";
 // Resolve the HDR frame once, keeping depth and the road reflection mask.
 export function finishPass(gl) {
   const hdr =
-    !tablet &&
     gl.extensions.has("EXT_color_buffer_float") &&
-    gl
-      .getContext()
-      .getInternalformatParameter(
-        gl.getContext().RENDERBUFFER,
-        gl.getContext().RGBA16F,
-        gl.getContext().SAMPLES,
-      )
-      .some((n) => n >= 2);
+    (tablet ||
+      gl
+        .getContext()
+        .getInternalformatParameter(
+          gl.getContext().RENDERBUFFER,
+          gl.getContext().RGBA16F,
+          gl.getContext().SAMPLES,
+        )
+        .some((n) => n >= 2));
   const target = new T.WebGLRenderTarget(1, 1, {
     type: hdr ? T.HalfFloatType : T.UnsignedByteType,
+    colorSpace: hdr ? T.LinearSRGBColorSpace : T.SRGBColorSpace,
     samples: tablet ? 0 : 2,
     depthTexture: new T.DepthTexture(1, 1),
   });
@@ -28,6 +29,7 @@ export function finishPass(gl) {
   const previous = new T.Matrix4();
   let lastWorld;
   const mat = new T.ShaderMaterial({
+    defines: tablet ? { TABLET: 1 } : {},
     uniforms: {
       cameraWorld: { value: null },
       localScene: { value: null },
@@ -42,6 +44,7 @@ export function finishPass(gl) {
       terrainLight: { value: new T.Matrix4() },
       terrainStrength: { value: 0 },
       time: { value: 0 },
+      lean: { value: false },
       shaftMap: { value: rays.texture },
       rayDensity: { value: 0 },
       brightMap: { value: glare.texture },
@@ -69,6 +72,25 @@ export function finishPass(gl) {
  ${air}
  uniform sampler2D shaftMap;
  uniform float rayDensity;
+ uniform bool lean;
+ // Resolve stair steps along the local edge tangent. Work in relative
+ // luminance so thin dark cables and bright lane paint get equal treatment.
+ vec3 resolveEdge(vec3 center){
+   const vec3 luma=vec3(.2126,.7152,.0722);
+   vec2 dx=vec2(stepUV.x,0.),dy=vec2(0.,stepUV.y);
+   vec3 a=texture2D(screen,v+dx).rgb,b=texture2D(screen,v-dx).rgb;
+   vec3 c=texture2D(screen,v+dy).rgb,e=texture2D(screen,v-dy).rgb;
+   vec3 hi=max(max(a,b),max(c,e)),lo=min(min(a,b),min(c,e));
+   vec3 avg=.25*(a+b+c+e);
+   float edge=dot(hi-lo,luma)/(.045+dot(hi,luma));
+   float blend=smoothstep(.34,.88,edge);
+   vec2 slope=vec2(dot(c-e,luma),dot(b-a,luma));
+   vec3 detail=clamp((center-avg)*.31,-.12*(hi-lo),.12*(hi-lo));
+   if(blend<.01) return center+detail;
+   vec2 along=slope*stepUV/max(.001,max(abs(slope.x),abs(slope.y)));
+   vec3 aa=.5*(textureLod(screen,v+.72*along,0.).rgb+textureLod(screen,v-.72*along,0.).rgb);
+   return mix(center+detail,mix(center,aa,.72),blend);
+ }
  void main(){
  vec2 d=v-vec2(.5,.57);
  float radius=length(d);
@@ -76,23 +98,43 @@ export function finishPass(gl) {
  float power=sides*(1.-smoothstep(.61,.94,v.y))+.23*smoothstep(.38,.72,radius);
  power=clamp(power,0.,1.);
  vec4 pixel=texture2D(screen,v);
- vec3 col=pixel.rgb;
- // Limit local sharpening to neighbouring luminance, avoiding bright halos.
- vec3 dx=vec3(stepUV.x,0.,0.),dy=vec3(0.,stepUV.y,0.);
- vec3 a=texture2D(screen,v+dx.xy).rgb,b=texture2D(screen,v-dx.xy).rgb;
- vec3 c=texture2D(screen,v+dy.xy).rgb,e=texture2D(screen,v-dy.xy).rgb;
- vec3 range=max(max(a,b),max(c,e))-min(min(a,b),min(c,e));
- vec3 avg=.25*(a+b+c+e);
- float edge=dot(range,vec3(.2126,.7152,.0722));
+ vec3 col=resolveEdge(pixel.rgb);
  float z=distanceAt(v);
  vec3 point=viewAt(v,z);
+ #ifdef TABLET
+ // The road writes its water mask to alpha. Reuse the car's cubemap for
+ // wet reflections, with no screen-space search or second scene capture.
+ vec3 slopeN=cross(dFdx(point),dFdy(point));
+ float film=clamp(1.-pixel.a,0.,1.);
+ if(probeWeight>0. && film>.09 && z<74.){
+   vec3 ray=mat3(cameraWorld)*reflect(normalize(point),normalize(slopeN));
+   float gloss=film*probeWeight*(1.-smoothstep(40.,74.,z));
+   vec3 env=textureLod(localScene,ray,1.8+2.1*(1.-film)).rgb;
+   col=mix(col,min(env,vec3(1.6)),gloss*.32*smoothstep(-.02,.14,ray.y));
+ }
+ // Reuse the once-per-course sun atlas even when live shadows are off.
+ // One hardware-filtered comparison replaces a second geometry pass.
+ if(z<320. && terrainStrength>0.){
+   vec3 worldPos=(cameraWorld*vec4(point,1.)).xyz;
+   vec3 light=(terrainLight*vec4(worldPos,1.)).xyz*.5+.5;
+   if(max(abs(light.x-.5),abs(light.y-.5))<.498){
+     float shade=1.-texture(terrainShadow,light-vec3(0.,0.,.00112));
+     float intensity=terrainStrength*(1.-smoothstep(170.,320.,z));
+     col*=1.-shade*intensity*vec3(.37,.30,.205);
+   }
+   if(!lean){
+     float height=textureLod(terrainHeight,(worldPos.xz-vec2(298.,-123.))*vec2(1.,-1.)/1024.+.5,3.).r*191.25-48.;
+     col*=1.-vec3(.18,.15,.12)*smoothstep(1.,12.,height-worldPos.y);
+   }
+ }
+ // Lift the shaded side of the car without clipping the sky.
+ col*=1.+.23*(1.-smoothstep(.05,.58,max(col.r,max(col.g,col.b))));
+ if(!lean){
+   col+=textureLod(brightMap,v,1.1).rgb*.115+textureLod(brightMap,v,3.1).rgb*.074;
+ }
+ #else
  vec3 n=normalize(cross(dFdx(point),dFdy(point)));
  float wetness=clamp((1.-pixel.a)*1.12,0.,1.);
- // Use neighbour information to suppress high-contrast jaggies.
- vec3 along=length(a-b)<length(c-e)?.5*(a+b):.5*(c+e);
- col=mix(col,along,.22*smoothstep(.105,.34,edge));
- float sharpen=.15+.19*smoothstep(.004,.064,edge)*(1.-smoothstep(.13,.53,edge));
- col+=clamp((col-avg)*sharpen,-.124*range,.124*range);
  if(wetness>.07&&z<83.)col=reflectionAt(col,point,n,wetness,mat3(cameraWorld));
  col=aerial(col,point);
  if(rayDensity>0.){
@@ -112,22 +154,26 @@ export function finishPass(gl) {
  vec2 streak=vec2(stepUV.x*14.,0.);
  vec3 hot=textureLod(brightMap,v+streak,1.7).rgb+textureLod(brightMap,v-streak,1.7).rgb;
  col+=max(hot-vec3(.52),vec3(0.))*.036*vec3(.86,.96,1.08);
+ #endif
  // March toward the projected light, with the resolved depth as sky visibility.
  // Ridges, overhead steel and the player's own roof cut off the amber shafts.
- if(sunUv.z>0.){
+ if(sunUv.z>0. && !lean){
  vec2 delta=sunUv.xy-v;
  float r=length(vec2(delta.x*stepUV.y/stepUV.x,delta.y));
  float halo=0.;
+ #ifndef TABLET
  float phase=fract(52.982*fract(dot(gl_FragCoord.xy,vec2(.06711,.00584))));
  for(int i=0;i<10;i++){
  vec2 sampleUV=v+delta*(float(i)+phase)*.094;
  halo+=smoothstep(.99972,.99996,texture2D(depthTex,sampleUV).r);
  }
+ #endif
  float visibility=smoothstep(.99972,.99996,texture2D(depthTex,sunUv.xy).r);
  float glow=halo*.015*exp(-r*3.5)+visibility*(.22*exp(-r*7.)+1.73*exp(-r*44.));
  col+=vec3(1.,.565,.19)*sunUv.z*glow;
  }
  // Occlusion at panel seams and where tyres, kerbs and debris touch the ground.
+ #ifndef TABLET
  if(z<56.){
  float occlusion=0.;
  float projected=clamp(.29/(z*stepUV.y),3.,28.);
@@ -145,7 +191,8 @@ export function finishPass(gl) {
  col*=vec3(1.)-vec3(1.,.959,.876)*min(.51,occlusion*.104)*(1.-smoothstep(30.,56.,z));
  }
 
- col*=1.-.206*power;
+ #endif
+ col*=1.-.174*power;
  float lightness=dot(col,vec3(.2126,.7152,.0722));
  col*=mix(vec3(.958,1.005,1.056),vec3(1.026,1.003,.982),smoothstep(.04,.72,lightness));
  col+=vec3(.53,.023,.006)*damage*power;
@@ -165,6 +212,11 @@ export function finishPass(gl) {
 
  gl_FragColor=vec4(grade(col),1.);
  #include <colorspace_fragment>
+ #ifdef TABLET
+ // Keep the centre clear and darken only behind the instruments and pad.
+ float hudShade=.79*(1.-smoothstep(-.03,.19,v.y))+.66*smoothstep(.79,1.03,v.y);
+ gl_FragColor.rgb=mix(gl_FragColor.rgb,vec3(.015,.024,.046),hudShade);
+ #endif
  }`,
   });
   scene.add(new T.Mesh(new T.PlaneGeometry(2, 2), mat));
@@ -182,8 +234,9 @@ export function finishPass(gl) {
     seconds,
     skylight,
     probe,
+    lean = false,
   ) => {
-    if (!enabled) {
+    if (!tablet && !enabled) {
       lastWorld = null;
       gl.render(world, cam);
       return;
@@ -221,6 +274,7 @@ export function finishPass(gl) {
           ),
         ) * [1, 0.68, 0.3, 0.46, 0.78, 0.54][course]
       : 0;
+    mat.uniforms.lean.value = lean;
     mat.uniforms.rush.value = rush;
     mat.uniforms.damage.value = damage;
     gl.setRenderTarget(target);
@@ -237,6 +291,7 @@ export function finishPass(gl) {
       ? [1, 0.89, 0.55, 0.78, 1, 0.92][course] *
         Math.min(1, keyLight.intensity / 1.5)
       : 0;
+    if (tablet && enabled) mat.uniforms.terrainStrength.value *= 0.56;
     mat.uniforms.hazeStrength.value = [0.147, 0.123, 0.122, 0.12, 0.131, 0.08][
       course
     ];
@@ -248,7 +303,9 @@ export function finishPass(gl) {
       mat.uniforms.hazeStrength.value *= Math.min(1, keyLight.intensity / 2.9);
     const scatter = [0.06, 0.081, 0, 0, 0.19, 0][course];
     const shafts =
-      scatter > 0 && keyLight.shadow.map?.depthTexture?.compareFunction != null;
+      !tablet &&
+      scatter > 0 &&
+      keyLight.shadow.map?.depthTexture?.compareFunction != null;
     mat.uniforms.rayDensity.value = shafts
       ? scatter * Math.min(1, keyLight.intensity / 2.5)
       : 0;
@@ -262,7 +319,7 @@ export function finishPass(gl) {
         : 0;
     previous.multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse);
     lastWorld = world.id;
-    glare.draw(gl, camera, width, height);
+    if (!lean) glare.draw(gl, camera, width, height);
     gl.setRenderTarget(null);
     gl.render(scene, camera);
   };

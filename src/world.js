@@ -5,7 +5,7 @@ import {
   settleBody,
   wheelAngle,
 } from "./motion.js";
-import { tablet } from "./device.js";
+import { initialLevel, tablet, tabletProfile } from "./device.js";
 import { sunlight } from "./range-layout.js";
 import { bakeCourseLight, trackProbe } from "./reflections.js";
 import { trafficBody } from "./traffic.js";
@@ -60,9 +60,11 @@ export class World {
       alpha: false,
       powerPreference: "high-performance",
     });
-    // Some WebKit contexts still expose a transparent canvas despite alpha:false.
+    // On WebKit ports that ignore alpha:false, the composited WebGL
+    // layer can be transparent despite a valid drawing buffer.
     this.transparentCanvas =
       tablet && this.gl.getContext().getContextAttributes()?.alpha;
+    if (this.transparentCanvas) this.gl.domElement.dataset.composited = "";
     await Promise.all([
       preload(),
       tablet ? null : scenery(largeSurfaces(this.gl)),
@@ -80,7 +82,7 @@ export class World {
     this.fx = [];
     this.bits = [];
     this.shake = 0;
-    this.resize(tablet ? 884736 : 2073600);
+    this.resize(2073600);
   }
   warmCircuit() {
     if (!tablet) return;
@@ -100,24 +102,38 @@ export class World {
     const [ready] = await Promise.all([this.warmCircuit(), courseMaps(id)]);
     if (!ready) throw Error("Course textures unavailable");
   }
-  resize(budget) {
-    if (tablet) budget = Math.min(budget, 1920000);
-    this.leanGraphics = tablet && budget <= 460800;
+  resize(budget, level = initialLevel, quality = 0) {
+    if (tablet) {
+      this.profile = tabletProfile(level, quality, innerWidth * innerHeight);
+      budget = this.profile.pixels;
+      this.leanGraphics = !this.profile.probe;
+    }
     const scale = min(
       Math.max(devicePixelRatio, budget >= 8294400 ? 1.35 : 1),
       Math.sqrt(budget / (innerWidth * innerHeight)),
     );
     const w = Math.max(1, Math.floor(innerWidth * scale));
     const h = Math.max(1, Math.floor(innerHeight * scale));
-    this.gl.shadowMap.enabled = budget > 920000;
-    if (w === this.w && h === this.h) return;
-    this.w = w;
-    this.h = h;
-    this.gl.setSize(this.w, this.h, false);
-    this.cam.aspect = this.w / this.h;
-    this.cam.updateProjectionMatrix();
-    this.overlay.width = this.w;
-    this.overlay.height = this.h;
+    this.gl.shadowMap.enabled = tablet ? this.profile.shadows : budget > 920000;
+    if (w !== this.w || h !== this.h) {
+      this.w = w;
+      this.h = h;
+      this.gl.setSize(w, h, false);
+      this.cam.aspect = w / h;
+      this.cam.updateProjectionMatrix();
+    }
+    // Particle sprites and labels use a separate, stable canvas. Avoid
+    // refilling a Retina-sized transparent layer on every frame.
+    const ratio =
+      tablet && !this.transparentCanvas
+        ? Math.min(1.14, devicePixelRatio)
+        : scale;
+    const ow = Math.max(1, Math.floor(innerWidth * ratio));
+    const oh = Math.max(1, Math.floor(innerHeight * ratio));
+    if (this.overlay.width !== ow || this.overlay.height !== oh) {
+      this.overlay.width = ow;
+      this.overlay.height = oh;
+    }
   }
   clear() {
     this.skylight?.dispose();
@@ -159,7 +175,7 @@ export class World {
       sun.target,
       new T.HemisphereLight(0xd3e7ff, 0xbe765b, 0.74),
     );
-    this.ctx.clearRect(0, 0, this.w, this.h);
+    this.ctx.clearRect(0, 0, this.overlay.width, this.overlay.height);
   }
   garage(kit, col, equipped = {}) {
     if (!this.inGarage) {
@@ -309,7 +325,7 @@ export class World {
     this.cam.updateProjectionMatrix();
     this.gl.render(this.scene, this.cam);
     const ctx = this.ctx;
-    ctx.clearRect(0, 0, this.w, this.h);
+    ctx.clearRect(0, 0, this.overlay.width, this.overlay.height);
   }
   async start(race, col) {
     this.clear();
@@ -324,12 +340,15 @@ export class World {
       this.sunVector,
       this.gl.capabilities.maxTextureSize,
     );
-    this.courseLight = tablet
-      ? null
-      : bakeCourseLight(this.gl, this.land.sky, track.id);
+    this.courseLight = bakeCourseLight(
+      this.gl,
+      this.land.sky,
+      track.id,
+      tablet ? 128 : 256,
+    );
     if (this.courseLight) this.scene.environment = this.courseLight.texture;
-    if (this.gl.shadowMap.enabled && largeSurfaces(this.gl))
-      this.skylight = bakeSkylight(this.gl, this.scene, this.sunVector);
+    if (tablet || (this.gl.shadowMap.enabled && largeSurfaces(this.gl)))
+      this.skylight = bakeSkylight(this.gl, this.scene, this.sunVector, tablet);
     if (this.land.coastline && this.skylight)
       this.land.coastline.value = this.skylight.height;
     // Keep fine guardrail shadows on bright tracks and diffuse them under cloud.
@@ -831,7 +850,7 @@ export class World {
       if (c.id)
         obj.userData.detail(
           obj.position.distanceTo(pos) *
-            (tablet ? (this.leanGraphics ? 4 : 2) : 1),
+            (tablet ? (this.leanGraphics ? 4 : 2.6) : 1.18),
           !c.dead && c.parts.length === 0,
         );
       obj.userData.finish.tick(c, dt, dirt && track.id !== 3, track.id === 2);
@@ -887,6 +906,7 @@ export class World {
           );
         }
       }
+      if (obj.visible) obj.userData.updateRims?.();
       obj.userData.updateSprings?.(c.dead);
       if (c.dead && Math.random() < dt * 30)
         this.spark(g.pos(c, 1.2), new V(0, 3, 0), "smoke", 1.5, 3.4);
@@ -1071,7 +1091,7 @@ export class World {
     for (const { group, first } of this.land.chunks) {
       const d =
         wrap(first - p.s + track.length / 2, track.length) - track.length / 2;
-      const rangeLimit = this.leanGraphics ? 155 : 262;
+      const rangeLimit = this.profile?.reach;
       group.visible = tablet
         ? look
           ? d > -rangeLimit - 53 && d < 75
@@ -1095,7 +1115,9 @@ export class World {
             const offset =
               (look ? -1 : 1) * (d + (child.userData.center ?? 42));
             child.visible =
-              offset > -52 && offset < (child.name === "fern" ? 69 : 92);
+              offset > -52 &&
+              offset <
+                (this.leanGraphics ? 35 : child.name === "fern" ? 69 : 92);
           } else if (
             child.name === "outcrop" ||
             child.name.startsWith("site-")
@@ -1110,14 +1132,15 @@ export class World {
                 range < (this.gl.shadowMap.enabled ? (cliff ? 120 : 99) : 82);
               setSceneryDetail(child, near, this.gl.shadowMap.enabled);
               child.visible = this.leanGraphics
-                ? range < 108
+                ? range < rangeLimit - 22
                 : cliff || range < (tablet ? 172 : 313);
             } else child.castShadow = range < 137;
           } else if (child.name === "evergreen" || child.name === "timber") {
             const range = d + child.userData.center;
             const ahead = look ? -range : range;
             child.visible =
-              ahead > -84 && ahead < (this.leanGraphics ? 120 : 302);
+              ahead > -84 &&
+              ahead < (this.leanGraphics ? rangeLimit - 42 : 302);
             const lod = child.userData.lod;
             if (lod) {
               const near =
@@ -1158,7 +1181,11 @@ export class World {
     this.ordnance.render(dt, this.models, camera.position);
     this.wake.draw(dt);
     if (dt > 0)
-      this.reflection.capture(g.pos(p, 1.37), this.gl.shadowMap.enabled, dt);
+      this.reflection.capture(
+        g.pos(p, 1.37),
+        tablet ? this.profile.probe : this.gl.shadowMap.enabled ? 36 : 0,
+        dt,
+      );
     this.post(
       this.scene,
       camera,
@@ -1173,26 +1200,33 @@ export class World {
       g.t,
       this.skylight,
       this.reflection,
+      this.leanGraphics,
     );
     if (this.shock) this.shock.age += dt;
     this.effects(dt, look);
   }
   project(point) {
     const v = point.clone().project(this.cam);
-    return [(v.x + 1) * 0.5 * this.w, (1 - v.y) * 0.5 * this.h, v.z];
+    return [
+      (v.x + 1) * 0.5 * this.overlay.width,
+      (1 - v.y) * 0.5 * this.overlay.height,
+      v.z,
+    ];
   }
   effects(dt, look) {
     this.effectsTime += dt;
     const c = this.ctx,
-      w = this.w,
-      h = this.h,
+      w = this.overlay.width,
+      h = this.overlay.height,
       g = this.race,
       p = g.player;
     const focal = (h * 0.5) / Math.tan((this.cam.fov * Math.PI) / 360);
-    c.clearRect(0, 0, w, h);
-    // Composite in one layer on the lowest setting to keep the scene and HUD in sync.
-    if (this.transparentCanvas && this.leanGraphics)
-      c.drawImage(this.gl.domElement, 0, 0, w, h);
+    if (this.transparentCanvas) {
+      // Replace the previous frame in one operation on affected WebKit ports.
+      c.globalCompositeOperation = "copy";
+      c.drawImage(this.gl.domElement, 0, 0);
+      c.globalCompositeOperation = "source-over";
+    } else c.clearRect(0, 0, w, h);
     const glow = (x, y, size, col, opacity) => {
       const grad = c.createRadialGradient(x, y, 0, x, y, size);
       grad.addColorStop(0, col);

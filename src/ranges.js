@@ -1,3 +1,4 @@
+import { tablet } from "./device.js";
 import * as T from "three";
 import {
   columns,
@@ -144,7 +145,11 @@ export function mountainRange(scene, id, sun) {
     const vertices = [],
       uv = [],
       indices = [];
-    for (let j = 0; j < rings; j++) {
+    // Preserve the full angular skyline and lighting atlas. Sample fewer
+    // radial rows on tablet, always including both boundary rings.
+    const rows = tablet ? Math.ceil(rings / 2) : rings;
+    for (let row = 0; row < rows; row++) {
+      const j = Math.round((row * (rings - 1)) / (rows - 1));
       const t = j / (rings - 1),
         r = radiusAt(t);
       for (let k = 0; k <= span; k++) {
@@ -153,7 +158,7 @@ export function mountainRange(scene, id, sun) {
         const y = heights[j * columns + (i % columns)] / 16;
         vertices.push(298 + Math.sin(a) * r, y, -123 - Math.cos(a) * r);
         uv.push(i / columns, t);
-        const p = j * (span + 1) + k;
+        const p = row * (span + 1) + k;
         if (j && k)
           indices.push(p - span - 2, p - 1, p, p - span - 2, p, p - span - 1);
       }

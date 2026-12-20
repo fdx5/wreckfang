@@ -5,12 +5,12 @@ const hash = (i) => abs(sin(i * 1.421 + 3.62) * 31977.312) % 1;
 
 // Generate one tuft with tapered, arching blades and a few seed heads.
 // Near chunks share the geometry and the material across all biomes.
-export function tuftGeometry() {
+export function tuftGeometry(blades = 47) {
   const g = new T.BufferGeometry();
   const positions = [],
     colors = [],
     indices = [];
-  for (let i = 0; i < 47; i++) {
+  for (let i = 0; i < blades; i++) {
     const a = i * 2.4;
     const x = Math.sqrt(hash(i + 12)) * 0.43;
     const h = (0.58 + 0.53 * hash(i + 91)) * (1 - x * 0.81);
@@ -48,9 +48,9 @@ export function tuftGeometry() {
   g.computeVertexNormals();
   return g;
 }
-export function groundCover(track, clock) {
+export function groundCover(track, clock, compact = false) {
   if (track.id === 3) return null;
-  const geo = tuftGeometry();
+  const geo = tuftGeometry(compact ? 14 : 47);
   const mat = new T.MeshLambertMaterial({
     vertexColors: true,
     side: T.DoubleSide,
@@ -93,7 +93,7 @@ export function groundCover(track, clock) {
       for (const side of [-1, 1]) {
         const key = i + side * 1277;
         if (hash(key) > 0.53 + sin(i * 0.126 + side) * 0.24) continue;
-        for (let j = 0; j < 3; j++) {
+        for (let j = 0; j < (compact ? 2 : 3); j++) {
           const n = key * 7 + j;
           const u = hash(n + 21);
           const z = i + u;

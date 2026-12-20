@@ -3,17 +3,18 @@ import * as T from "three";
 // Capture the static circuit before the cars are added or chunks culled.
 // The overhead map stores height in metres (-48 .. 143.25), so its filtered
 // mip levels measure how much higher the surroundings are than the surface.
-export function bakeSkylight(gl, scene, sun) {
+export function bakeSkylight(gl, scene, sun, compact = false) {
+  const size = compact ? 512 : 1024;
   const center = new T.Vector3(298, 20, -123);
-  const height = new T.WebGLRenderTarget(1024, 1024, {
+  const height = new T.WebGLRenderTarget(size, size, {
     format: T.RedFormat,
     generateMipmaps: true,
     minFilter: T.LinearMipmapLinearFilter,
   });
-  const depth = new T.DepthTexture(3072, 1536, T.UnsignedShortType);
+  const depth = new T.DepthTexture(size * 3, size * 1.5, T.UnsignedShortType);
   depth.compareFunction = T.LessEqualCompare;
   depth.minFilter = depth.magFilter = T.LinearFilter;
-  const shadow = new T.WebGLRenderTarget(3072, 1536, {
+  const shadow = new T.WebGLRenderTarget(size * 3, size * 1.5, {
     format: T.RedFormat,
     depthTexture: depth,
   });

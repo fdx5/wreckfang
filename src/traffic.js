@@ -28,20 +28,75 @@ function rollingWheel() {
   return geo.setAttribute("color", colors);
 }
 
+// Collapse sub-pixel bevels in body space, while retaining corner normals,
+// paint and UV seams. Cluster positions are shared by all adjacent faces.
+function compactPanels(geometry, cell) {
+  const { skin } = geometry.attributes;
+  const clusters = new Map();
+  const ids = new Int32Array(skin.count);
+  const positions = [];
+  for (let i = 0; i < skin.count; i++) {
+    const x = skin.getX(i),
+      y = skin.getY(i),
+      z = skin.getZ(i);
+    const key =
+      (Math.round(x / cell) * 1024 + Math.round(y / cell)) * 1024 +
+      Math.round(z / cell);
+    let id = clusters.get(key);
+    if (id === undefined) {
+      id = positions.length;
+      positions.push([x, y, z, 1]);
+      clusters.set(key, id);
+    } else {
+      const v = positions[id];
+      v[0] += x;
+      v[1] += y;
+      v[2] += z;
+      v[3]++;
+    }
+    ids[i] = id;
+  }
+  const keep = [];
+  for (let i = 0; i < ids.length; i += 3) {
+    const a = ids[i],
+      b = ids[i + 1],
+      c = ids[i + 2];
+    if (a !== b && b !== c && c !== a) keep.push(i, i + 1, i + 2);
+  }
+  for (const [name, attr] of Object.entries(geometry.attributes)) {
+    const n = attr.itemSize;
+    const buffer = new Float32Array(keep.length * n);
+    for (let i = 0; i < keep.length; i++) {
+      if (name === "skin") {
+        const v = positions[ids[keep[i]]];
+        for (let j = 0; j < 3; j++) buffer[3 * i + j] = v[j] / v[3];
+      } else {
+        for (let j = 0; j < n; j++)
+          buffer[n * i + j] = attr.array[n * keep[i] + j];
+      }
+    }
+    geometry.setAttribute(name, new T.BufferAttribute(buffer, n));
+  }
+}
+
 // At roughly 45 pixels across individual fasteners and panel pivots are no
 // longer legible. Reuse the lit car materials, lamp state and damage uniforms
 // and keep the original hierarchy for collisions and part detachment.
 export function trafficBody(car) {
   const { shell, mats, wheels } = car.userData;
-  const wheelGeo = rollingWheel();
-  const rims = wheels.map((wheel) => {
-    const detailed = wheel.children.slice();
-    const compact = new T.Mesh(wheelGeo, mats.tire);
-    compact.receiveShadow = compact.castShadow = true;
-    compact.visible = false;
-    wheel.add(compact);
-    return { detailed, compact };
-  });
+  const rims = new T.InstancedMesh(rollingWheel(), mats.tire, wheels.length);
+  rims.receiveShadow = rims.castShadow = true;
+  rims.visible = false;
+  rims.instanceMatrix.setUsage(T.DynamicDrawUsage);
+  car.add(rims);
+  car.userData.updateRims = () => {
+    if (!rims.visible) return;
+    for (let i = 0; i < wheels.length; i++) {
+      wheels[i].updateMatrix();
+      rims.setMatrixAt(i, wheels[i].matrix);
+    }
+    rims.instanceMatrix.needsUpdate = true;
+  };
   let small = false;
   const group = new T.Group();
   const a = new T.Vector3(),
@@ -89,6 +144,9 @@ export function trafficBody(car) {
       }
       g.setAttribute(key, new T.BufferAttribute(data, width));
     }
+    if (material !== mats.light)
+      compactPanels(g, material === mats.trim ? 0.054 : 0.037);
+    if (!g.attributes.skin.count) continue;
     g.setAttribute("position", g.attributes.skin);
     const mesh = new T.Mesh(g, material);
     mesh.receiveShadow = true;
@@ -101,10 +159,8 @@ export function trafficBody(car) {
     const simplify = distance > (small ? 26 : 31);
     if (small !== simplify) {
       small = simplify;
-      for (const { detailed, compact } of rims) {
-        compact.visible = small;
-        for (const mesh of detailed) mesh.visible = !small;
-      }
+      rims.visible = small;
+      for (const wheel of wheels) wheel.visible = !small;
     }
     const far = intact && distance > (group.visible ? 46 : 52);
     group.visible = far;
