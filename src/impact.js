@@ -1,11 +1,59 @@
 import * as T from "three";
 
+// Shared seamless noise in linear space. Two channels of independent
+// value noise at different scales, plus fine grit, filtered by the GPU.
+let debrisGrain;
+function impactGrain() {
+  if (debrisGrain) return debrisGrain;
+  const size = 256,
+    pixels = new Uint8Array(size * size * 4);
+  let seed = 0x319b;
+  const random = () => {
+    seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
+    return seed >>> 24;
+  };
+  const grid = Uint8Array.from({ length: size * size }, random);
+  for (let y = 0, i = 0; y < size; y++)
+    for (let x = 0; x < size; x++, i += 4) {
+      for (let channel = 0; channel < 2; channel++) {
+        const step = channel ? 4 : 16;
+        const a = x / step,
+          b = y / step,
+          ix = Math.floor(a),
+          iy = Math.floor(b);
+        const width = size / step,
+          u = a - ix,
+          v = b - iy;
+        const row = (iy + channel * 64) * size,
+          col = (ix + 1) % width;
+        const next = (((iy + 1) % width) + channel * 64) * size;
+        pixels[i + channel] =
+          (grid[row + ix] * (1 - u) + grid[row + col] * u) * (1 - v) +
+          (grid[next + ix] * (1 - u) + grid[next + col] * u) * v;
+      }
+      pixels[i + 2] = grid[y * size + x];
+      pixels[i + 3] = 255;
+    }
+  const grain = new T.DataTexture(pixels, size, size);
+  grain.generateMipmaps = true;
+  grain.minFilter = T.LinearMipmapLinearFilter;
+  grain.magFilter = T.LinearFilter;
+  grain.wrapS = grain.wrapT = T.RepeatWrapping;
+  grain.needsUpdate = true;
+  return (debrisGrain = grain);
+}
+
 // Per-vehicle damage in shell coordinates. Eight local marks are evaluated on
 // the existing surface, including trim and panels which later break free.
 const slots = 8;
 export function bodyFinish(mats, noiseMap, player = false) {
   const scars = Array.from({ length: slots }, () => new T.Vector4(0, 0, 0, 0));
-  const energy = Array.from({ length: slots }, () => new T.Vector2());
+  // Heat, mechanism, obliquity and severity. Keep the same uniform
+  // footprint as a vec2 array on implementations with vec4 packing.
+  const energy = Array.from({ length: slots }, () => new T.Vector4());
+  const wreckSource = new T.Vector4(0, 0, 0, 0);
+  const lastPoint = new T.Vector3();
+  const wreckAge = { value: 0 };
   let next = 0;
   const count = { value: 0 },
     grime = { value: 0 },
@@ -25,23 +73,40 @@ export function bodyFinish(mats, noiseMap, player = false) {
     gun: [0.196, 0],
   };
   const glow = new Float32Array(4);
-  function hit(p, kind, amount) {
+  function hit(p, kind, amount, slide = 0) {
     if (!p || kind === "burn") return;
     const [radius, type] = profiles[kind] || profiles.gun;
+    lastPoint.copy(p);
+    const variation = Math.sin(17.61 * p.x + 8.57 * p.y + 23.17 * p.z);
     const w =
       radius *
-      (kind === "contact" ? T.MathUtils.clamp(amount / 20, 0.45, 1.57) : 1);
+      (1 + 0.1 * variation) *
+      (type === 3
+        ? T.MathUtils.clamp(amount / 19, 0.54, 1.64)
+        : type === 0
+          ? 0.65
+          : 1);
+    const tilt =
+      T.MathUtils.clamp(slide, -1, 1) * 0.23 +
+      variation * (type === 3 ? 0.14 : 0.47);
+    const strength = T.MathUtils.clamp(
+      0.3 + amount / (type === 0 ? 14 : 43),
+      0.33,
+      1,
+    );
     let id = -1;
     for (let i = 0; i < count.value; i++) {
       const point = scars[i];
       if (
         energy[i].y === type &&
-        Math.hypot(p.x - point.x, p.y - point.y, p.z - point.z) < w * 0.44
+        Math.hypot(p.x - point.x, p.y - point.y, p.z - point.z) <
+          w * (type === 0 ? 0.19 : 0.35)
       ) {
         id = i;
         break;
       }
     }
+    const severity = id < 0 ? strength : Math.max(strength, energy[id].w);
     if (id < 0) {
       id = next;
       next = (next + 1) % slots;
@@ -49,9 +114,9 @@ export function bodyFinish(mats, noiseMap, player = false) {
     } else {
       // Repeated fire widens the existing scar instead of consuming fresh slots.
       const mark = scars[id];
-      mark.w = Math.min(w * 1.62, mark.w + w * 0.12);
+      mark.w = Math.max(mark.w, Math.min(w * 1.48, mark.w + w * 0.12));
     }
-    energy[id].set(type === 3 ? 0 : 1, type);
+    energy[id].set(type === 3 ? 0 : 1, type, tilt, severity);
     count.value = Math.max(count.value, id + 1);
     if (Math.abs(p.z) > 1.69 && Math.abs(p.x) > 0.33 && p.y < 1.39) {
       const lamp = (p.z > 0 ? 2 : 0) + (p.x > 0 ? 1 : 0);
@@ -71,10 +136,13 @@ export function bodyFinish(mats, noiseMap, player = false) {
         scars: { value: scars },
         energy: { value: energy },
         activeMarks: count,
+        wreckSource: { value: wreckSource },
+        wreckAge,
         grime,
         rain,
         airflow,
         bodyMap: { value: noiseMap },
+        scarMap: { value: impactGrain() },
         lampHits: { value: glow },
       });
       s.vertexShader =
@@ -113,13 +181,38 @@ export function bodyFinish(mats, noiseMap, player = false) {
         }`,
         );
       }
+      const lit = part !== "light";
+      const stage = lit
+        ? "#include <normal_fragment_begin>"
+        : "#include <opaque_fragment>";
+      s.fragmentShader = s.fragmentShader.replace(
+        stage,
+        `
+         ${damageMasks(part)}
+         ${stage}
+         ${lit ? surfaceResponse : ""}
+      `,
+      );
+      if (part === "paint")
+        s.fragmentShader = s.fragmentShader.replace(
+          "#include <lights_physical_fragment>",
+          `
+         #include <lights_physical_fragment>
+         #ifdef USE_CLEARCOAT
+         material.clearcoat*=1.-max(rupture,scorch);
+         material.clearcoatRoughness=max(material.clearcoatRoughness,.62*max(rupture,scorch));
+         clearcoatNormal=normalize(clearcoatNormal+scarBend);
+         #endif
+      `,
+        );
       s.fragmentShader =
         `
        varying vec3 panel;
        uniform int activeMarks;
        uniform vec4 scars[8];
-       uniform vec2 energy[8];
-       uniform sampler2D bodyMap;
+       uniform vec4 energy[8];
+       uniform vec4 wreckSource; uniform float wreckAge;
+       uniform sampler2D bodyMap,scarMap;
        uniform float grime,rain,airflow;uniform float lampHits[4];
      ` +
         s.fragmentShader.replace(
@@ -149,53 +242,10 @@ export function bodyFinish(mats, noiseMap, player = false) {
        }
        outgoingLight=mix(outgoingLight,vec3(.19,.098,.047)*(.27+.82*noise),mud);
        ${part === "light" ? `if(abs(panel.z)>1.76&&abs(panel.x)>.35)outgoingLight*=1.-.985*smoothstep(9.,29.,lampHits[(panel.z>0.?2:0)+(panel.x>0.?1:0)]);` : ""}
-       if(activeMarks>0){
-         for(int i=0;i<8;i++){
-           if(i>=activeMarks)break;
-           vec4 hit=scars[i];
-           vec3 delta=panel-hit.xyz;
-           if(dot(delta,delta)>hit.w*hit.w*1.45)continue;
-           vec2 eventInfo=energy[i];
-           bool scrape=eventInfo.y==3.;
-           bool charred=eventInfo.y>.5&&eventInfo.y<1.5;
-           float d=length(delta)/hit.w;
-           if(scrape)d=length(delta*vec3(1.,2.6,.86))/hit.w;
-           if(eventInfo.y==2.)d=length(delta*vec3(.83,1.93,.83))/hit.w;
-           if(eventInfo.y==4.)d=length(delta*vec3(1.27,1.,1.27))/hit.w;
-           float edge=d+.19*(noise-.52)+.22*(dirtSample.r-.52);
-           float core=1.-smoothstep(.13,.26,edge);
-           float lip=smoothstep(.16,.27,edge)*(1.-smoothstep(.28,.43,edge));
-           float soot=1.-smoothstep(.18,1.,edge);
-           float sr=fract((panel.y+.046*noise)*137.);
-           if(scrape){
-             float scuff=soot*(.41+.56*step(.61,sr));
-             outgoingLight=mix(outgoingLight,vec3(.28,.246,.182)*noise,scuff);
-           }else{
-             outgoingLight*=1.-soot*(charred?.94:.87);
-             outgoingLight+=vec3(.26,.232,.19)*lip*noise*(charred?.079:1.);
-             outgoingLight=mix(outgoingLight,vec3(.003,.002,.002),core*.91);
-             float hot=eventInfo.x*eventInfo.x;
-             vec3 heat=eventInfo.y==5.?vec3(.074,1.78,.92):vec3(2.31,.208,.009);
-             if(eventInfo.y==2.||eventInfo.y==4.){
-               float oxide=soot*(1.-core);
-               vec3 temper=mix(vec3(.025,.042,.117),vec3(.19,.083,.032),smoothstep(.28,.74,edge));
-               outgoingLight=mix(outgoingLight,temper,oxide*.69);
-               heat+=vec3(.1,1.07,.39)*hot;
-             }
-             if(eventInfo.y==0.||eventInfo.y==4.){
-               float chip=step(.46,noise)*smoothstep(.29,.38,edge)*(1.-smoothstep(.41,.73,edge));
-               outgoingLight=mix(outgoingLight,vec3(.295,.261,.213),chip*.68);
-             }
-             outgoingLight+=heat*hot*(charred?soot*speckle:lip+core*.23);
-           }
-           ${
-             part === "glass"
-               ? `float split=fracture(vec2(delta.x+.71*delta.z,delta.y+.23*delta.z));
-           outgoingLight+=vec3(.51,.6,.71)*split;diffuseColor.a=max(diffuseColor.a,split);`
-               : ""
-           }
-         }
-       }
+       outgoingLight*=1.-.78*scorch;
+       outgoingLight+=incandescence;
+       ${part === "glass" ? "outgoingLight+=vec3(.53,.66,.78)*splinters; diffuseColor.a=max(diffuseColor.a,splinters);" : ""}
+       ${part === "light" ? "outgoingLight*=1.-.93*max(pitMark,abrasion);" : ""}
        #include <opaque_fragment>
      `,
         );
@@ -204,11 +254,24 @@ export function bodyFinish(mats, noiseMap, player = false) {
   return {
     hit,
     glow,
+    wreck(kind) {
+      const thermal = ["rocket", "shell", "blast", "flame", "burn"].includes(
+        kind,
+      );
+      const point = count.value ? lastPoint : new T.Vector3(0.22, 0.9, -1.35);
+      wreckSource.set(point.x, point.y, point.z, thermal ? 1 : 0.58);
+      wreckAge.value = 0;
+      return point.clone();
+    },
     reset() {
       count.value = next = grime.value = 0;
       glow.fill(0);
+      wreckSource.set(0, 0, 0, 0);
+      wreckAge.value = 0;
+      lastPoint.set(0, 0, 0);
     },
     tick(c, dt, dirt, wet = false) {
+      if (wreckSource.w > 0) wreckAge.value += dt;
       rain.value = wet ? 1 : 0;
       airflow.value = T.MathUtils.smoothstep(c.v, 5, 58);
       if (dirt && !c.dead)
@@ -222,3 +285,144 @@ export function bodyFinish(mats, noiseMap, player = false) {
     },
   };
 }
+
+// Use factory shell coordinates for one continuous damage field across
+// painted panels, trim, lamp clusters and glass. All texture derivatives
+// are taken outside the per-impact branches so they remain defined at rims.
+function damageMasks(part) {
+  return `
+ float abrasion=0.,pitMark=0.,scorch=0.,primer=0.,relief=0.,splinters=0.;
+ vec3 incandescence=vec3(0.);
+ vec2 chart=vec2(panel.x+.79*panel.z,panel.y-.32*panel.z+.26*panel.x);
+ float pixelWidth=clamp(length(fwidth(panel)),.0007,.048);
+ vec2 grainUV=chart*.73;
+ vec2 grainUV2=vec2(panel.z-.56*panel.y,panel.x+.73*panel.y)*1.68;
+ if(activeMarks>0 || wreckSource.w>0.){
+   vec3 fine=texture2D(scarMap,grainUV2).rgb;
+   vec3 grain=texture2D(scarMap,grainUV).rgb;
+   vec2 irregular=mix(grain.rg,fine.gr,.31);
+   float grit=clamp(dot(grain.gb,vec2(.46,.84))+.47*fine.b-.38,0.,1.);
+   float jag=(irregular.r-.5)*.49+(grit-.5)*.18;
+   for(int i=0;i<8;i++){
+     if(i>=activeMarks)break;
+     vec4 hit=scars[i],eventInfo=energy[i];
+     vec3 delta=panel-hit.xyz;
+     float radius2=dot(delta,delta);
+     if(radius2>hit.w*hit.w*2.2)continue;
+     float tilt=eventInfo.z;
+     float force=eventInfo.w;
+     bool side=abs(hit.x)>.69 && abs(hit.z)<1.93;
+     bool roof=!side && abs(hit.z)<1.85;
+     vec2 coord=side ? delta.zy : roof ? delta.xz : delta.xy;
+     float depth=side ? delta.x : roof ? delta.y : delta.z;
+     vec2 q=vec2(coord.x+tilt*coord.y,coord.y-tilt*coord.x)/hit.w;
+     float aa=min(.35,pixelWidth/hit.w);
+     float heat=eventInfo.x*eventInfo.x;
+     float d=length(vec3(q,depth/hit.w));
+     if(eventInfo.y==3.){
+       // Shallow grazing contact drags streaks across the slipping panel.
+       // Three ribbons with independent taper and interrupted bare edges.
+       float along=abs(q.x);
+       float taper=1.-smoothstep(.41,1.27,along+.3*jag);
+       float path=q.y+.054*q.x*q.x+.025*sin(q.x*6.+tilt*44.)+.05*jag;
+       float gap=abs(path);
+       float scrape=min(gap, min(abs(path-.113+.036*q.x),abs(path+.071-.025*q.x)));
+       float width=(.008+.019*force+.013*grit)*taper;
+       float hair=(1.-smoothstep(width*.36,width+aa*.53,scrape))*taper;
+       float patchiness=smoothstep(.13,.74,grit+.41*irregular.g-.21*along);
+       float rub=(1.-smoothstep(.02,.26,gap+abs(jag)*.44))*taper;
+       float contact=(1.-smoothstep(.1,.53,abs(depth)/hit.w))*force;
+       abrasion=max(abrasion,contact*(hair*(.47+patchiness)+rub*.24));
+       primer=max(primer,contact*rub*(.33+patchiness*.66));
+       relief-=contact*hair*.002;
+     }else if(eventInfo.y==1.){
+       // Convection draws soot up the body. Paint blisters at the hot
+       // boundary, leaving bright fragments between darker carbon deposits.
+       float plume=length(vec3(q.x,q.y*(q.y>0.?.69:1.49),depth/hit.w));
+       float burn=plume+.83*jag+.12*sin(q.x*8.+tilt*23.+q.y*4.);
+       float fringe=1.-smoothstep(.1,.49,abs(burn-.49));
+       scorch=max(scorch,force*(1.-smoothstep(.17,1.08,burn)));
+       primer=max(primer,fringe*.67);
+       abrasion=max(abrasion,fringe*smoothstep(.42,.73,grit)*.76);
+       incandescence+=vec3(1.62,.182,.014)*heat*fringe*smoothstep(.56,.91,grit+.17*(irregular.r-.5));
+       relief-=.009*(1.-smoothstep(.08,.64,plume));
+     }else{
+       // Recessed puncture, raised lip, primer and locally chipped enamel.
+       bool arc=eventInfo.y==2.||eventInfo.y==4.;
+       float edge=d+jag*.43;
+       if(arc)edge+=.49*abs(q.y);
+       float core=1.-smoothstep(.083-aa*.21,.156+aa*.43,edge);
+       float lip=(1.-smoothstep(.022,.109+aa*.3,abs(edge-.188)));
+       float peel=(1.-smoothstep(.21,.59,edge))*(.24+.76*smoothstep(.29,.59,grit+jag));
+       float halo=1.-smoothstep(.12,.97,edge);
+       pitMark=max(pitMark,core);
+       primer=max(primer,peel);
+       abrasion=max(abrasion,lip*.91+peel*.5);
+       scorch=max(scorch,halo*(arc?.74:.37));
+       relief+=lip*.0027-core*.009-halo*.002;
+       vec3 tint=eventInfo.y==5.?vec3(.12,1.6,.91):arc?vec3(2.6,.87,.19):vec3(2.27,.32,.024);
+       incandescence+=tint*heat*(lip+core*.28);
+       if(arc)incandescence+=halo*(1.-core)*mix(vec3(.017,.04,.094),vec3(.11,.048,.013),smoothstep(.21,.64,d));
+     }
+     ${
+       part === "glass"
+         ? `
+       vec2 crackUV=vec2(q.x+q.y*.39,q.y-q.x*.39);
+       float scale=mix(.17,.096,force);
+       float stepMask=(1.-smoothstep(.09,.41,abs(depth)))*smoothstep(.31,.81,force);
+       float fractures=fracture(crackUV*scale+vec2(jag*.006));
+       splinters=max(splinters,stepMask*max(fractures,1.-smoothstep(.04,.16,d)));
+     `
+         : ""
+     }
+   }
+   if(wreckSource.w>0.){
+     vec3 offset=panel-wreckSource.xyz;
+     float wave=length(offset*vec3(.72,.93,.54))+.59*jag+.19*irregular.g;
+     float plume=1.-smoothstep(.18,.94+wreckSource.w*.71,wave);
+     float ash=clamp(plume+.16*irregular.r+.13*(1.-smoothstep(.18,.78,panel.y)),0.,1.);
+     scorch=max(scorch,min(1.,ash+.12*plume));
+     ${
+       part === "glass"
+         ? `
+     // Stress from a failed pillar propagates into the nearest pane.
+     vec3 pillar=vec3(clamp(wreckSource.x,-.68,.68),1.09,clamp(wreckSource.z,-1.25,1.48));
+     vec3 shard=panel-pillar;
+     vec2 sheet=vec2(shard.x-.6*shard.z,shard.y+.51*shard.z);
+     splinters=max(splinters,fracture(sheet*.37+.003*jag)*(1.-smoothstep(.17,.65,length(shard))));
+     `
+         : ""
+     }
+     float flakes=smoothstep(.41,.72,grit+irregular.r*.23)*plume;
+     abrasion=max(abrasion,flakes*.68);
+     float embers=smoothstep(.71,.96,grit+.55*(grain.r-.63))*plume*plume;
+     incandescence+=vec3(2.72,.291,.009)*embers*wreckSource.w*exp(-wreckAge*.84);
+   }
+ }
+ abrasion=clamp(abrasion,0.,1.);
+ float rupture=max(pitMark,max(primer,abrasion));
+ `;
+}
+
+const surfaceResponse = `
+ // Convert a relief field in metres to a screen-space surface gradient.
+ // Scratches bend the specular reflection as well as changing the pigment.
+ vec3 scarBend=vec3(0.);
+ vec3 du=dFdx(-vViewPosition),dv=dFdy(-vViewPosition);
+ vec2 slope=vec2(dFdx(relief),dFdy(relief));
+ if(activeMarks>0||wreckSource.w>0.){
+   vec3 across=cross(dv,normal),up=cross(normal,du);
+   float area=dot(du,across);
+   vec3 gradient=sign(area)*(slope.x*across+slope.y*up)/max(abs(area),.0000001);
+   scarBend=-gradient*.64/(1.+length(gradient));
+   normal=normalize(normal+scarBend);
+   diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.12,.104,.086),primer*.85);
+   diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.58,.54,.49),abrasion);
+   diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.003,.002,.001),pitMark);
+   diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.019,.014,.012),scorch*.89);
+   roughnessFactor=mix(roughnessFactor,.68,primer);
+   roughnessFactor=mix(roughnessFactor,.31,abrasion);
+   roughnessFactor=mix(roughnessFactor,.92,max(scorch,pitMark));
+   metalnessFactor=mix(metalnessFactor,.81,abrasion)*(1.-max(scorch,pitMark));
+ }
+`;

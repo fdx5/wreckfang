@@ -112,12 +112,16 @@ export function coatGlass(material, kit, wear) {
  float shardHash(float x){return fract(sin(x*32.271)*1334.17);}
  float fracture(vec2 p){
  float r=length(p);
- float ray=atan(p.y,p.x)*2.23+.5+sin(r*114.)*.076;
- float jitter=shardHash(floor(ray));
- float radial=abs(fract(ray)-.5)*r;
- float web=abs(fract((r+.018*sin(ray*2.7))*15.)-.5);
- float wire=1.-smoothstep(.001,.0036,radial);
- return max(wire,(1.-smoothstep(.015,.069,web))*.65)*(1.-smoothstep(.068,.13+.241*jitter,r));
+ float theta=atan(p.y,p.x+.000001)*1.90986;
+ float ray=floor(theta+.5);
+ float jitter=shardHash(ray);
+ float kink=.082*sin(r*92.+jitter*6.)+.045*sin(r*231.+ray);
+ float radial=abs(theta-ray+(jitter-.5)*.63+kink)*r;
+ float ring=(r+.018*sin(theta*3.14)+.004*sin(17.*theta))*28.;
+ float web=abs(fract(ring)-.5);
+ float wire=1.-smoothstep(.00042,.0027,radial);
+ float arc=(1.-smoothstep(.007,.067,web))*step(.38,shardHash(floor(ring)+ray));
+ return max(wire,arc*.67)*(1.-smoothstep(.037,.105+.124*jitter,r));
  }
  ` +
       shader.fragmentShader
@@ -167,11 +171,7 @@ export function coatGlass(material, kit, wear) {
  float filterWidth=max(.01,fwidth(pane.y)*10.5);
  float lines=(1.-smoothstep(.0,.033+filterWidth,thread))*rear*(1.-side)*(.038/(.038+filterWidth));
  outgoingLight+=vec3(.115,.057,.024)*lines;
- vec2 plane=mix(pane.xy,pane.zy,side);
- float cracks=fracture(plane-vec2(.293,glassLimits.x+.224))*smoothstep(.19,.51,wearGlass);
- cracks+=fracture(plane-vec2(-.357,glassLimits.y-.14))*smoothstep(.46,.74,wearGlass);
- outgoingLight+=vec3(.43,.55,.67)*cracks;
- diffuseColor.a*=clamp(.48+.12*side+.095*rear+.36*band+.32*seal+.71*fresnel+cracks,.49,1.);
+ diffuseColor.a*=clamp(.48+.12*side+.095*rear+.36*band+.32*seal+.71*fresnel,.49,1.);
  #include <opaque_fragment>
  `,
         );

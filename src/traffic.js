@@ -157,8 +157,8 @@ export function trafficBody(car) {
   group.name = "distant-body";
   group.visible = false;
   car.add(group);
-  return (distance, intact) => {
-    const simplify = distance > (small ? 26 : 31);
+  return (distance, intact, wrecked = false) => {
+    const simplify = !wrecked && distance > (small ? 26 : 31);
     if (small !== simplify) {
       small = simplify;
       rims.visible = small;

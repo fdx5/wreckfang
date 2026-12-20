@@ -355,15 +355,32 @@ export function crumple(
     part === "hood" ? -1 : 0.085,
     part === "rear" ? -1 : part === "front" ? 1 : 0,
   );
+  // Centre a shallow bowl on projectile impacts. Broad impacts crease a
+  // larger area, with most of the displacement along the panel normal.
+  const impactType =
+    kind === "contact"
+      ? "contact"
+      : ["rocket", "blast", "shell"].includes(kind)
+        ? "blast"
+        : "round";
+  const force = T.MathUtils.clamp(amount / 48, 0, 1);
   const radius =
-    { gun: 0.405, scatter: 0.321, twin: 0.58, laser: 0.49, rail: 0.76 }[kind] ??
-    (amount > 19 ? 1.46 : 0.72);
+    impactType === "round"
+      ? kind === "rail"
+        ? 0.37
+        : 0.18
+      : impactType === "blast"
+        ? 0.73 + 0.36 * force
+        : 0.47 + 0.62 * force;
+  if (part === "wing") dir.set(0, -0.67, -0.57);
   const { shell, parts } = obj.userData;
   const panel = parts[part];
   for (const mesh of panel?.visible
     ? [...shell.children, ...panel.children]
     : shell.children) {
     if (!mesh.isMesh || !mesh.geometry.attributes.color) continue;
+    if (mesh.material === obj.userData.mats?.glass && impactType === "round")
+      continue;
     const localHit =
       mesh.parent === shell ? hit : mesh.parent.worldToLocal(point.clone());
     const job = {
@@ -372,6 +389,7 @@ export function crumple(
       dir,
       radius,
       amount,
+      impactType,
       list: impactSections(mesh.geometry),
       next: 0,
     };
@@ -380,8 +398,17 @@ export function crumple(
   }
   const loose = obj.userData.parts[part];
   if (loose && loose.visible) {
-    loose.rotation.z += 0.031 * (hit.x > 0 ? 1 : -1);
-    loose.rotation.x = Math.min(0.145, loose.rotation.x + 0.031);
+    const buckle = impactType === "round" ? 0.001 : 0.009 + 0.045 * force;
+    loose.rotation.x = T.MathUtils.clamp(
+      loose.rotation.x + (hit.z > 0 ? 1 : -1) * buckle,
+      -0.128,
+      0.128,
+    );
+    loose.rotation.y = T.MathUtils.clamp(
+      loose.rotation.y + buckle * hit.x * 0.55,
+      -0.12,
+      0.12,
+    );
   }
 }
 
@@ -412,12 +439,26 @@ export function dentQueue() {
   };
 }
 
-function deform({ mesh, localHit, dir, radius, amount, list }, from, to) {
+function deform(
+  { mesh, localHit, dir, radius, amount, impactType, list },
+  from,
+  to,
+) {
   const { position: p, color, normal } = mesh.geometry.attributes;
   const saved = mesh.userData;
   const v = new T.Vector3(),
     n = new T.Vector3();
-  const force = 0.011 + Math.min(36, amount) * 0.0059;
+  const force =
+    (impactType === "round"
+      ? 0.0016
+      : impactType === "blast"
+        ? 0.0041
+        : 0.0031) * Math.min(49, amount);
+  const sideways = Math.abs(dir.x) > 0.5;
+  const sign = sideways ? dir.x : dir.z;
+  const axis = sideways ? localHit.z : localHit.x;
+  const shear = 0.13 + 0.24 * Math.sin(axis * 4.7 + sign);
+  const limit = sideways ? 0.157 : 0.22;
   const positions = p.array;
   let first = p.count,
     last = -1;
@@ -432,7 +473,9 @@ function deform({ mesh, localHit, dir, radius, amount, list }, from, to) {
       const dx = x - localHit.x,
         dy = y - localHit.y,
         dz = z - localHit.z;
-      const d2 = dx * dx + dy * dy + dz * dz;
+      const along = sideways ? dz : dx;
+      const d2 =
+        dx * dx + dy * dy * (impactType === "contact" ? 2.35 : 1.18) + dz * dz;
       if (d2 >= radius * radius) continue;
       const distance = Math.sqrt(d2);
       const k = 1 - distance / radius;
@@ -444,24 +487,31 @@ function deform({ mesh, localHit, dir, radius, amount, list }, from, to) {
 
       first = Math.min(first, j);
       last = j;
-      const rust = Math.sin(x * 21 + z * 19 + y * 24);
-      const crease = 0.74 + 0.26 * Math.cos((x + y * 0.55 + z) * 18);
-      const strength = k * crease * force;
+      const weight = k * k * (3 - 2 * k);
+      const fold = (dy + along * shear) / radius;
+      const ridge = Math.exp(-34 * fold * fold);
+      const strength = force * weight * (0.79 + 0.21 * ridge);
       n.fromBufferAttribute(normal, j);
-      const slope = (strength * n.dot(dir) * 2.68) / (distance || 1);
-      n.set(n.x + dx * slope, n.y + dy * slope, n.z + dz * slope).normalize();
+      const slope =
+        (force * 6 * k * (1 - k) * n.dot(dir)) / (radius * (distance || 1));
+      const crease = (force * weight * ridge * fold * 9) / radius;
+      n.set(
+        n.x + dx * slope,
+        n.y + dy * slope + crease,
+        n.z + dz * slope,
+      ).normalize();
       normal.setXYZ(j, n.x, n.y, n.z);
-      const push = strength * (1 + rust * 0.42);
+      const push = strength;
       const home = saved.initial;
       // Bound cumulative displacement relative to the factory skin.
       v.set(
         T.MathUtils.clamp(
           x + dir.x * push,
-          home[offset] - 0.234,
-          home[offset] + 0.234,
+          home[offset] - limit,
+          home[offset] + limit,
         ),
         T.MathUtils.clamp(
-          y + dir.y * push + rust * strength * 0.46,
+          y + dir.y * push + fold * strength * 0.21,
           home[offset + 1] - 0.234,
           home[offset + 1] + 0.234,
         ),
@@ -474,7 +524,7 @@ function deform({ mesh, localHit, dir, radius, amount, list }, from, to) {
       p.setXYZ(j, v.x, v.y, v.z);
       // Retain both damaged and factory positions for repair and repeat hits.
       box.expandByPoint(v);
-      const mult = 1 - 0.79 * k;
+      const mult = 1 - 0.22 * weight;
       color.setXYZ(
         j,
         color.getX(j) * mult,
@@ -496,6 +546,7 @@ function deform({ mesh, localHit, dir, radius, amount, list }, from, to) {
 }
 
 export function straighten(obj) {
+  if (obj.userData.knuckle) obj.userData.knuckle.visible = false;
   obj.userData.shell.traverse((mesh) => {
     const { initial, rgb } = mesh.userData;
     if (!initial) return;
@@ -515,6 +566,11 @@ export function straighten(obj) {
   for (const p of Object.values(obj.userData.parts)) {
     p.visible = true;
     p.rotation.set(0, 0, 0);
+    p.userData.buckled = false;
   }
-  for (const w of obj.userData.wheels) w.visible = true;
+  for (const w of obj.userData.wheels) {
+    w.visible = true;
+    w.rotation.z = 0;
+    w.userData.bend = 0;
+  }
 }

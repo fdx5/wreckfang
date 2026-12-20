@@ -99,13 +99,13 @@ export function trackProbe(gl, scene, land, models) {
          // Filter the cubemap footprint on curved panels and narrow trim.
          vec3 spread=max(abs(dFdx(directionWorld)),abs(dFdy(directionWorld)));
          float footprint=max(max(spread.x,spread.y),spread.z)*float(textureSize(localMap,0).x)*.5;
-         float blend=localMix*(.66+.34*nearCar);
+         float blend=localMix*(.66+.34*nearCar)*(1.-.9*max(scorch,max(rupture,splinters)));
          float level=${material === glass ? ".16+1.7*wearGlass" : ".34+2.1*damage+1.6*mud"};
          vec3 probeColor=textureLod(localMap,directionWorld,max(level+1.08*(1.-nearCar),log2(max(footprint,1.)))).rgb;
          probeColor=min(vec3(4.),probeColor*(.86+.34*smoothstep(.035,.43,probeColor.g)));
          ${
            material === glass
-             ? `float clarity=(1.-.32*band)*(1.-.65*cracks);
+             ? `float clarity=(1.-.32*band)*(1.-.65*splinters);
                 // Soft film tint deepens toward the roof seal.
                 vec3 film=mix(vec3(.69,.85,.94),vec3(.44,.64,.76),smoothstep(.69,.98,height));
                 outgoingLight=mix(outgoingLight,outgoingLight*.47+probeColor*film*(.54+fr*.79)*clarity,blend);`

@@ -557,6 +557,31 @@ export function vehicle(
       root.add(w);
       wheels.push(w);
     }
+  // One exposed knuckle per wreck in the same batch format as the
+  // suspension. Keep it outside the shell so LOD and raycasts skip it.
+  cyl(0x2a2725, -0.071, 0, 0, 0.061, 0.215);
+  cyl(0x524841, 0, 0, 0, 0.212, 0.034);
+  cyl(0x908780, 0.018, 0, 0, 0.202, 0.008);
+  cyl(0x4b4542, 0.025, 0, 0, 0.126, 0.027);
+  cyl(0x82766b, 0.05, 0, 0, 0.073, 0.046);
+  for (let bolt = 0; bolt < 5; bolt++) {
+    const angle = bolt * Math.PI * 0.4;
+    cyl(
+      0x938d80,
+      0.054,
+      0.098 * Math.cos(angle),
+      0.098 * Math.sin(angle),
+      0.013,
+      0.052,
+      "x",
+      "trim",
+      6,
+    );
+  }
+  box(0x832e17, 0.006, 0.018, 0.176, 0.094, 0.163, 0.071, 0.013);
+  const knuckle = finish(new T.Group());
+  knuckle.visible = false;
+  root.add(knuckle);
   mats.tire.onBeforeCompile = (s) => {
     s.uniforms.compound = { value: tire };
     s.vertexShader =
@@ -696,14 +721,14 @@ export function vehicle(
  float detailFade=1.-smoothstep(.003,.009,length(fwidth(vMapUv)));
  float patina=texture2D(map,vMapUv*1.65).r;
  float stain=texture2D(map,vMapUv*.68+.22).g;
- float chips=1.-smoothstep(.07,.38,patina-.59*damage);
- float exposed=chips*smoothstep(.11,.51,damage);
+ float chips=1.-smoothstep(.02,.165,patina-.115*damage);
+ float exposed=.21*chips*smoothstep(.35,.97,damage);
  diffuseColor.rgb*=.966+(.11*flake-.053)*detailFade;
  diffuseColor.rgb+=vec3(.036,.023,.016)*smoothstep(.85,1.,flake)*detailFade;
- float ash=damage*smoothstep(.31,.91,1.-patina)*.8;
+ float ash=damage*smoothstep(.31,.91,1.-patina)*.16;
  diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.023,.014,.011),ash);
  diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.092,.073,.063)*stain,exposed*.92);
- diffuseColor.rgb+=vec3(.27,.21,.16)*smoothstep(.785,.88,stain)*chips*damage;
+ diffuseColor.rgb+=vec3(.27,.21,.16)*smoothstep(.785,.88,stain)*exposed*damage;
  `,
         );
       shader.fragmentShader = shader.fragmentShader
@@ -770,6 +795,7 @@ export function vehicle(
   }
   root.userData = {
     nozzle,
+    knuckle,
     guns,
     parts,
     wheels,

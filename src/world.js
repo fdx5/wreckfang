@@ -1,3 +1,4 @@
+import { panelFailure, debrisCopy, buckleAxle } from "./wreck.js";
 import {
   cameraOcclusion,
   suspension,
@@ -634,9 +635,25 @@ export class World {
     if (name === "shed") {
       const item = e.wheel ?? obj.userData.parts[e.part];
       if (!item || !item.visible) return;
+      if (!e.wheel) {
+        const data = obj.userData;
+        if (item.userData.buckled && c.hp > 0 && (c.wounds[e.part] || 0) < 70)
+          return;
+        if (
+          !panelFailure(
+            item,
+            data.lastHit ?? new V(0.22, 0.9, -1.35),
+            data.lastKind,
+            c.wounds[e.part] || 0,
+            !c.hp,
+          )
+        ) {
+          item.userData.buckled = !!c.hp;
+          return;
+        }
+      }
+      const part = debrisCopy(item);
       item.visible = false;
-      const part = item.clone();
-      part.visible = true;
       obj.updateMatrixWorld(true);
       item.getWorldPosition(part.position);
       item.getWorldScale(part.scale);
@@ -657,6 +674,7 @@ export class World {
         .addScaledVector(frame.r, side * (2 + rand() * 4))
         .addScaledVector(frame.u, (e.wheel ? 8 : 3) + rand() * 5);
       this.bits.push({
+        owner: c,
         part,
         v,
         s: c.s,
@@ -666,8 +684,19 @@ export class World {
       return;
     }
     if (name === "respawn") {
+      // Parts share the car's shader uniforms and vertex buffers. Retire
+      // them before restoring the finish and factory skin on respawn.
+      this.bits = this.bits.filter((bit) => {
+        if (bit.owner !== c) return true;
+        this.scene.remove(bit.part);
+        return false;
+      });
       obj.userData.lost = 0;
       obj.userData.finish.reset();
+      obj.userData.wreckOrigin =
+        obj.userData.lastHit =
+        obj.userData.lastKind =
+          null;
       this.dents.reset(obj);
       straighten(obj);
       return;
@@ -760,24 +789,42 @@ export class World {
           (obj.userData.lost || 0) + e.amount,
         );
         if (e.kind !== "burn") {
+          const side = e.part === "left" || e.part === "right";
+          if (!e.impact && e.source && Number.isFinite(e.source.s)) {
+            if (side)
+              pos.addScaledVector(
+                frame.f,
+                clamp(g.gap(c, e.source) * 0.5, -1.6, 1.6),
+              );
+            else
+              pos.addScaledVector(
+                frame.r,
+                clamp((e.source.x - c.x) * 0.5, -0.87, 0.87),
+              );
+          }
           const target = e.impact || pos;
           const center = g.pos(c, c.height * 0.49);
           const point = impactPoint(obj.userData.shell, target, center);
-          obj.userData.finish.hit(
-            obj.userData.shell.worldToLocal(point.clone()),
-            e.kind,
-            e.amount,
-          );
+          const local = obj.userData.shell.worldToLocal(point.clone());
+          obj.userData.lastHit = local;
+          obj.userData.lastKind = e.kind;
+          const slide = side
+            ? (c.v - (e.source?.v ?? 0)) / 26
+            : (c.side - (e.source?.side ?? 0)) / 8;
+          obj.userData.finish.hit(local, e.kind, e.amount, slide);
           if (e.kind !== "flame" && e.kind !== "pulse")
             crumple(obj, point, e.amount, e.part, e.kind, this.dents);
         }
+        if (c.hp && c.parts.includes(e.part) && c.wounds[e.part] >= 70)
+          this.event("shed", { c, part: e.part });
         if (e.amount > 15 || e.impact) {
           this.light.position.copy(e.impact || pos);
           this.light.color.set(
             { laser: 0x39dfff, rail: 0xc494ff, pulse: 0x48ffd6 }[e.kind] ||
               0xff9947,
           );
-          this.light.intensity = e.amount > 14 ? 33 : 8;
+          this.light.intensity =
+            e.kind === "contact" ? 3 : e.amount > 14 ? 18 : 4;
         }
       } else {
         if (pos.distanceTo(g.pos(g.player)) < 51)
@@ -787,12 +834,31 @@ export class World {
             life: 0.423,
             strength: 1.54,
           };
-        for (const w of [
-          obj.userData.wheels[1],
-          obj.userData.wheels[2],
-          ...Object.values(obj.userData.guns),
-        ])
-          this.event("shed", { c, wheel: w });
+        const data = obj.userData;
+        data.wreckOrigin = data.finish.wreck(e.kind);
+        // Revisit sections breached earlier, before this final impact.
+        for (const [part, panel] of Object.entries(data.parts)) {
+          if (panel.visible && panel.userData.buckled) {
+            panel.userData.buckled = false;
+            this.event("shed", { c, part });
+          }
+        }
+        if (c.id) data.detail(0, false, true);
+        const wheel = buckleAxle(data.wheels, data.wreckOrigin, e.kind);
+        if (wheel) {
+          this.event("shed", { c, wheel });
+          const hub = data.knuckle,
+            hand = Math.sign(wheel.position.x);
+          hub.position.copy(wheel.position);
+          hub.position.y -= 0.078;
+          hub.rotation.set(0.1, hand > 0 ? 0.12 : Math.PI - 0.12, hand * -0.29);
+          hub.scale.setScalar(
+            (wheel.userData.radius || wheel.position.y) / 0.442,
+          );
+          hub.visible = true;
+        }
+        for (const gun of Object.values(data.guns))
+          this.event("shed", { c, wheel: gun });
         this.light.color.set(0xff6015);
         this.light.position.copy(pos).addScaledVector(frame.u, 2);
         this.light.intensity = 160;
@@ -855,9 +921,10 @@ export class World {
       camera = this.cam;
     this.shake *= Math.exp(-9 * dt);
     this.light.intensity *= Math.exp(-5 * dt);
+    if (this.light.intensity < 0.37) this.light.intensity = 0;
     for (const c of g.cars) {
       const obj = this.models[c.id],
-        { wheels, shell, mats, parts } = obj.userData;
+        { wheels, shell, mats } = obj.userData;
       const bodyPose = c.wreck || c;
       const a = track.at(bodyPose.s);
       obj.position.copy(track.point(bodyPose.s, bodyPose.x));
@@ -928,12 +995,14 @@ export class World {
             rocket: true,
             secondary: true,
             s: c.s,
-            p: obj.position.clone().addScaledVector(a.u, 0.56),
+            p: shell.localToWorld(obj.userData.wreckOrigin.clone()),
           });
         }
       } else obj.userData.secondary = false;
       if (c.burn && !c.dead && obj.visible && rand() < dt * 29) {
-        const origin = g.track.point(c.s + 1.16, c.x + 0.54, 1.08);
+        const origin = obj.userData.lastHit
+          ? shell.localToWorld(obj.userData.lastHit.clone())
+          : g.track.point(c.s + 1.16, c.x + 0.54, 1.08);
         this.ordnance.flame(origin, 0.241 + rand() * 0.17, a.f, c.v);
       }
       if (
@@ -972,37 +1041,28 @@ export class World {
         obj.userData.detail(
           eyeDistance * (tablet ? (this.leanGraphics ? 3.8 : 2.82) : 1.32),
           !c.dead && c.parts.length === 0,
+          !!c.dead,
         );
       }
       obj.userData.finish.tick(c, dt, dirt && track.id !== 3, track.id === 2);
       obj.userData.wear.value = 1 - c.hp / c.maxHP;
       if (!c.damage)
         obj.userData.lost = max(0, (obj.userData.lost || 0) - dt * 97);
-      for (const [part, panel] of Object.entries(parts)) {
-        if (panel.visible && c.wounds[part]) {
-          panel.rotation.z =
-            clamp(c.wounds[part] / 43) *
-            (0.058 + 0.034 * Math.sin(c.s * 1.91)) *
-            c.hitSide;
-        }
-      }
-      mats.paint.color.setScalar(
-        c.dead ? 0.032 : 0.61 + (0.39 * c.hp) / c.maxHP,
-      );
-      mats.trim.color.setScalar(
-        c.dead ? 0.072 : 0.55 + (0.45 * c.hp) / c.maxHP,
-      );
-      mats.glass.color.setScalar(
-        c.dead ? 0.05 : c.hp < c.maxHP * 0.45 ? 0.39 : 1,
-      );
+      const wear = obj.userData.wear.value;
+      mats.paint.color.setScalar(c.dead ? 0.48 : 1 - 0.12 * wear);
+      mats.trim.color.setScalar(c.dead ? 0.54 : 1 - 0.16 * wear);
+      mats.glass.color.setScalar(c.dead ? 0.58 : 1 - 0.09 * wear);
       obj.userData.setLamps(c, obj.userData.fade || 0);
-      mats.paint.emissive.set(
-        c.ghost ? 0x117799 : c.damage > 0.2 ? 0x220900 : 0x000000,
-      );
+      mats.paint.emissive.set(c.ghost ? 0x117799 : 0x000000);
       for (const w of wheels) {
         w.rotation.order = "YXZ";
         w.rotation.y =
           w.position.z < 0 ? -wheelAngle(c, builds[c.kit], w.position.x) : 0;
+        if (c.dead) {
+          const bend = w.userData.bend || 0;
+          w.rotation.y += bend * 0.61;
+          w.rotation.z = bend;
+        }
         const radius = (w.userData.radius ??= w.position.y);
         const travel = builds[c.kit].travel;
         const station = c.s - w.position.z;
@@ -1030,7 +1090,13 @@ export class World {
       if (obj.visible) obj.userData.updateRims?.();
       obj.userData.updateSprings?.(c.dead);
       if (c.dead && Math.random() < dt * 30)
-        this.spark(g.pos(c, 1.2), new V(0, 3, 0), "smoke", 1.5, 3.4);
+        this.spark(
+          shell.localToWorld(obj.userData.wreckOrigin.clone()),
+          new V(0, 3, 0),
+          "smoke",
+          1.5,
+          3.4,
+        );
 
       if (!c.flight && obj.position.distanceToSquared(pos) < 6400)
         this.wake.tyres(c, dt);
@@ -1428,15 +1494,19 @@ export class World {
       }
       if (car.damage > 0.085 && car.hitForce > 0.15 && obj.userData.lost > 0) {
         const k = (car.damage - 0.085) / 0.195;
-        const [ax, ay] = this.project(g.pos(car, car.height * 0.55));
+        const [ax, ay] = this.project(
+          obj.userData.lastHit
+            ? obj.userData.shell.localToWorld(obj.userData.lastHit.clone())
+            : g.pos(car, car.height * 0.55),
+        );
         c.save();
         c.globalCompositeOperation = "lighter";
         glow(
           ax,
           ay,
-          scale * (0.52 + car.hitForce),
+          scale * (0.14 + car.hitForce * 0.46),
           car.jam ? "#6ec4ff" : "#ff7425",
-          k * 0.31,
+          k * 0.17,
         );
         c.restore();
       }

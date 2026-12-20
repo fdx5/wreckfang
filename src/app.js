@@ -646,7 +646,7 @@ function event(name, e) {
     if (!e.c.id) audio.event("pit");
     return;
   }
-  if (e.kind === "burn") return;
+  if (name === "hit" && e.kind === "burn") return;
   view.event(name, e);
   const car = e.c || e.owner;
   if (car && Math.abs(game.gap(game.player, car)) > 75) return;
