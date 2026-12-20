@@ -122,11 +122,39 @@ export function underframe(
       [0.945, 0.157],
       [0.89, 0.145],
     ]);
-    sleeve(0x211d1e, [
+    // Recess the sooty bore and weld the outer double wall to the
+    // sleeve. Cast rings share its draw and use the same heat tint.
+    sleeve(0x171617, [
       [0.89, 0.145],
       [0.83, 0.041],
-      [0, 0.041],
+      [0.77, -0.066],
+      [0, -0.066],
     ]);
+    if (!id) {
+      sleeve(0x8d8078, [
+        [1.115, 0.076],
+        [1.161, 0.081],
+        [1.16, 0.087],
+        [1.115, 0.091],
+      ]);
+      sleeve(0x52404a, [
+        [0.89, 0.141],
+        [0.816, 0.135],
+        [0.77, 0.108],
+      ]);
+      for (let j = 0; j < 18; j++) {
+        const tip = (i, t) => [
+          ex + bore * (0.82 + 0.035 * t) * Math.cos((i * Math.PI) / 9),
+          y + bore * (0.82 + 0.035 * t) * Math.sin((i * Math.PI) / 9),
+          rear + 0.093 + 0.032 * t,
+        ];
+        face(
+          [tip(j, 0), tip(j + 0.47, 0), tip(j + 0.47, 1), tip(j, 1)],
+          0x18151a,
+          "trim",
+        );
+      }
+    }
     beam(
       [ex, y + bore * 0.87, rear - 0.09],
       [side * rail, ride + 0.22, rear - 0.19],

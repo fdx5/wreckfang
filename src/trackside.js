@@ -67,7 +67,11 @@ export function relief(id, profile, s, j) {
   );
 }
 
-export function engineering(track, profile, { p, quad, slab, plain, light }) {
+export function engineering(
+  track,
+  profile,
+  { p, quad, slab, plain, light, meshWire },
+) {
   // Extruded steel section in a local plane. Exposed webs and flanges
   // have independent normals even on the inverted part of the track.
   function beam(point, x, y, X, Y, width, depth, color) {
@@ -161,10 +165,68 @@ export function engineering(track, profile, { p, quad, slab, plain, light }) {
           at(v, l, x),
           at(v, r, x),
           at(u, r, x),
-          undefined,
+          [10000 + u, 3 + l, 10000 + v, 3 + r],
           color,
         );
       face(a, b, -1, h, 0, base);
+      if (id !== 1 && h > 1.29) {
+        // A drainage outlet with a recessed throat and a rusted collar.
+        const pipe = (j, r, depth) =>
+          at(
+            a + 2.13 + r * cos((j * Math.PI) / 4),
+            0.86 + r * sin((j * Math.PI) / 4),
+            depth,
+          );
+        for (let j = 0; j < 8; j++) {
+          quad(
+            plain,
+            pipe(j, 0.122, -0.02),
+            pipe(j + 1, 0.122, -0.02),
+            pipe(j + 1, 0.087, -0.083),
+            pipe(j, 0.087, -0.083),
+            metal,
+            0x795239,
+          );
+          quad(
+            plain,
+            pipe(j, 0.087, -0.083),
+            pipe(j + 1, 0.087, -0.083),
+            pipe(j + 1, 0.081, -0.021),
+            pipe(j, 0.081, -0.021),
+            metal,
+            0x292621,
+          );
+        }
+        face(a + 2.045, a + 2.215, 0.775, 0.945, -0.017, 0x161718);
+        if (meshWire && height > 2.85 && i >= 16 && i + 18 <= width) {
+          // Rockfall net, angled uprights, continuous top tension cable.
+          const post = (z, up, shift = 0) =>
+            at(z, h + 0.06 + up, 0.13 - 0.314 * up + shift);
+          const span = 1.36 + 0.24 * hash(s);
+          quad(
+            meshWire,
+            post(a, 0),
+            post(b, 0),
+            post(b, span),
+            post(a, span),
+            [0, 0, 3.4, 1.21],
+          );
+          beam(post, a, 0, a, span + 0.085, 0.099, 0.107, steel);
+          if (i + 22 > width)
+            beam(post, b, 0, b, span + 0.085, 0.099, 0.107, steel);
+          beam(post, a, span, b, span, 0.049, 0.059, edge);
+          beam(post, a, 0.49, a + 0.57, 0, 0.069, 0.058, oxide);
+          slab(
+            a,
+            side * (offset + 0.16 * h + 0.12),
+            h,
+            0.29,
+            0.143,
+            0.277,
+            steel,
+          );
+        }
+      }
       face(a, b, 0.12, 0.46, -0.014, 0x4c4a40);
       face(a, b, h - 0.12, h + 0.06, -0.06, cap);
       quad(

@@ -7,7 +7,7 @@ const hash = (i) => abs(sin(i * 39.41 + 2.29) * 19882.422) % 1;
 
 // Give each face its own chart in metres. The normal map follows the
 // bevels and bedding, while the larger mineral streaks continue in world space.
-export function formationMaterial(id) {
+export function formationMaterial(id, weathering) {
   if (id === 1) return null;
   const stone = textures.vault || textures.rocks_ground_05;
   const mat = new T.MeshStandardMaterial({
@@ -19,6 +19,7 @@ export function formationMaterial(id) {
   });
   mat.defines = { ...mat.defines, REGION: id };
   mat.onBeforeCompile = (s) => {
+    s.uniforms.fractureMap = { value: weathering };
     s.vertexShader =
       "varying vec3 shelf;\n" +
       s.vertexShader.replace(
@@ -26,7 +27,7 @@ export function formationMaterial(id) {
         "#include <begin_vertex>\nshelf=position;",
       );
     s.fragmentShader =
-      "varying vec3 shelf;\n" +
+      "uniform sampler2D fractureMap;varying vec3 shelf;\n" +
       s.fragmentShader
         .replace(
           "#include <map_fragment>",
@@ -76,6 +77,16 @@ export function formationMaterial(id) {
        diffuseColor.rgb*=mix(granite,lichen,matting)*(.46+chip*1.87+weather);
        film=(1.-matting)*smoothstep(.1,.48,deposit);
      #endif
+     // Stone flakes, chipped lips and mineral joints share one relief
+     // field. Work in physical face coordinates, including steep returns.
+     vec3 flaws=texture2D(fractureMap,vMapUv*vec2(.72,1.27)+root*.32).rgb;
+     float reach=1.-smoothstep(21.,81.,length(vViewPosition));
+     float splitLine=flaws.r*reach*(.58+.42*(1.-up));
+     float peel=flaws.g*reach;
+     float patina=smoothstep(.12,.37,weather+.31*face.g);
+     diffuseColor.rgb*=1.-.73*splitLine-.32*peel;
+     diffuseColor.rgb*=mix(vec3(1.),vec3(.74,.68,.56),patina*(1.-up)*.51);
+     float relief=(flaws.b*.011-.009*peel-.026*splitLine+.029*chip)*reach;
    `,
         )
         .replace(
@@ -83,7 +94,11 @@ export function formationMaterial(id) {
           `
         vec2 A=texture2D(normalMap,vMapUv).rg*2.-1.;
         vec2 B=(texture2D(normalMap,altUV).rg*2.-1.)*vec2(-1.,1.);
-        normal=normalize(tbn*vec3(mix(A,B,blend)*normalScale,1.));
+        vec3 tx=dFdx(-vViewPosition),ty=dFdy(-vViewPosition);
+        vec3 ax=cross(ty,normal),ay=cross(normal,tx);
+        float det=dot(tx,ax);
+        vec3 grad=(ax*dFdx(relief)+ay*dFdy(relief))*sign(det)/max(abs(det),1e-5);
+        normal=normalize(normalize(tbn*vec3(mix(A,B,blend)*normalScale,1.))-grad);
         `,
         )
         .replace(
@@ -206,7 +221,7 @@ export function formBank(track, s, side, emit) {
       (0.82 + 0.37 * r(key + 333));
     // The stepped cap, recessed joint and basal apron are separate
     // surfaces, including their returns when seen from behind.
-    const ring = (y, radius, level, split, cap = false) =>
+    const ring = (y, radius, level, split) =>
       cuts.map(([z, x, slot], n) => {
         const t = (y - foot) / (tall - foot);
         const size =
@@ -215,19 +230,22 @@ export function formBank(track, s, side, emit) {
               (ice
                 ? 0.29 + 0.3 * r(key + 316)
                 : mesa
-                  ? 0.38 + 0.17 * r(key + 124)
+                  ? 0.26 + 0.18 * r(key + 124)
                   : 0.24) *
                 t) +
-          split * (r(key + n + level * 11) - 0.5);
+          // A persistent vertical fault limits unsupported overhangs.
+          split *
+            (0.21 * (r(key + n + level * 11) - 0.5) +
+              0.42 * (r(key + n + 165) - 0.5));
         const offset = z * size + tilt * t + (r(key + 453) - 0.5) * half * t;
         const vertical =
           y +
           pitch * offset -
           slot * Math.max(0, t) * tall * (ice ? 0.133 : 0.094) +
           (0.15 + abs(pitch) * 0.4) * x +
-          (r(key + n + level * 4) - 0.5) *
+          (r(key + n + 302) - 0.5) *
             (ice ? 1.18 : mesa ? 0.84 : 0.41) *
-            (cap ? 1 : 0.62);
+            (0.58 + 0.4 * t);
         const dist = Math.max(
           11.85,
           setback + depth + x * size + t * (mesa ? 1.55 : tilt),
@@ -243,40 +261,34 @@ export function formBank(track, s, side, emit) {
           : 0xaba89b;
     let prev = ring(foot - 2.4, 1.16, 0, 0.14);
     const base = prev;
+    // Unwrap the entire stack as one continuous chart. Use arclength
+    // along the walls so narrow ledges do not stretch the normal map.
+    const arc = [r(key)],
+      rise = base.map((p) => p.y * scale);
+    for (let a = 0; a < edges; a++)
+      arc.push(
+        arc[a] + 0.67 * scale * base[a].distanceTo(base[(a + 1) % edges]),
+      );
     function belt(row, tint) {
-      let u = r(key);
+      const next = row.map((p, i) => rise[i] + scale * p.distanceTo(prev[i]));
       const colour = new T.Color(stone).multiplyScalar(tint);
       const shaded = new T.Color();
       for (let a = 0; a < edges; a++) {
         const b = (a + 1) % edges;
-        const v =
-          u +
-          scale *
-            0.5 *
-            (prev[a].distanceTo(prev[b]) + row[a].distanceTo(row[b]));
-        const y1 = prev[a].y * scale,
-          y2 = prev[b].y * scale;
+        const u = arc[a],
+          v = arc[a + 1];
         emit(
           prev[a],
           prev[b],
           row[b],
           row[a],
-          [
-            u,
-            y1,
-            v,
-            y2,
-            v,
-            y2 + scale * row[b].distanceTo(prev[b]),
-            u,
-            y1 + scale * row[a].distanceTo(prev[a]),
-          ],
+          [u, rise[a], v, rise[b], v, next[b], u, next[a]],
           shaded
             .copy(colour)
             .multiplyScalar(1 - 0.29 * (cuts[a][2] + cuts[b][2])),
         );
-        u = v;
       }
+      for (let n = 0; n < edges; n++) rise[n] = next[n];
       prev = row;
     }
     for (let t = 1; t <= layers; t++) {
@@ -289,24 +301,24 @@ export function formBank(track, s, side, emit) {
         ((tall - foot) / layers) * 0.23,
         ice ? 0.62 : 0.44,
       );
-      const size = 0.86 + 0.27 * r(key + 13 + t);
+      const size = 1.03 + 0.083 * r(key + 13 + t) - (0.11 * t) / layers;
       // Break up long vertical faces with a second erosion profile.
       if (mesa && tall > 7) {
         const middle = end - ((tall - foot) / layers) * 0.45;
         belt(
-          ring(middle, size + 0.06, t + 13, 0.42),
+          ring(middle, size + 0.017, t + 13, 0.19),
           0.72 + 0.4 * r(key + t + 41),
         );
       }
       belt(
-        ring(end - bevel, size, t, 0.43),
+        ring(end - bevel, size, t, 0.183),
         (0.78 + 0.43 * r(key + 42 + t)) * (t === 1 ? 0.78 : 1),
       );
       belt(
-        ring(end, size - (t === layers ? 0.34 : 0.13), t, 0.23, true),
+        ring(end, size - (t === layers ? 0.27 : 0.057), t, 0.17),
         ice ? 1.32 : 1.12,
       );
-      if (t < layers) belt(ring(end + 0.064, size - 0.19, t, 0.21, true), 0.36);
+      if (t < layers) belt(ring(end + 0.084, size - 0.074, t, 0.165), 0.49);
     }
     const bottom = base
       .reduce((v, p) => v.add(p), new T.Vector3())

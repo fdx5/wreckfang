@@ -60,7 +60,48 @@ const shadowCode = `
    return (1.-edge*edge*.29)*(1.-blocker*vec3(.49,.404,.318));
  }
 `;
-function roadShade(mat, mask) {
+function roadShade(mat, mask, weather) {
+  if (weather) {
+    const before = mat.onBeforeCompile;
+    const key = mat.customProgramCacheKey();
+    mat.customProgramCacheKey = () => key + "-surfacing";
+    mat.onBeforeCompile = (s, gl) => {
+      before(s, gl);
+      s.uniforms.weatherMap = { value: weather };
+      const stage = tablet
+        ? "#include <lights_phong_fragment>"
+        : "#include <lights_physical_fragment>";
+      s.fragmentShader =
+        "uniform sampler2D weatherMap;\n" +
+        s.fragmentShader.replace(
+          stage,
+          `
+        // Project one physical wear chart onto both rendering paths.
+        // Rotate away from the paving seam and break up the footprint.
+        vec2 roadChart=mat2(.119,.077,-.077,.119)*road;
+        roadChart+=.036*sin(road.yx*vec2(.25,.51))+.051*drainage;
+        vec3 defects=texture2D(weatherMap,roadChart).rgb;
+        float edgeDist=smoothstep(5.8,8.9,abs(x));
+        float bond=smoothstep(.048,.27,drainage+.31*edgeDist);
+        float footprint=1.-smoothstep(.051,.24,fwidth(s));
+        float exposedStone=defects.g*(.38+.62*bond);
+        float split=defects.r*(.12+.88*bond)*(1.-dirt);
+        float gritStone=defects.b*(.36+.64*max(dirt,edgeDist));
+        float loss=clamp((.78*split+.56*exposedStone+.34*gritStone)*footprint,0.,1.);
+        vec3 ballast=mix(vec3(.076,.068,.055),diffuseColor.rgb*.61,dirt);
+        diffuseColor.rgb=mix(diffuseColor.rgb,ballast,exposedStone*(1.-dirt)*.71);
+        diffuseColor.rgb*=1.-loss+.57*gritStone*footprint;
+        float relief=(.006*gritStone-.013*split-.004*exposedStone)*footprint;
+        vec3 rx=dFdx(-vViewPosition),ry=dFdy(-vViewPosition);
+        vec3 gx=cross(ry,normal),gy=cross(normal,rx);
+        float handed=dot(rx,gx);
+        vec3 displaced=gx*dFdx(relief)+gy*dFdy(relief);
+        normal=normalize(normal-sign(handed)*displaced/max(abs(handed),1.e-7));
+        ${tablet ? "specularStrength*=1.-.65*loss;" : "roughnessFactor=mix(roughnessFactor,.84,loss);"}
+        ${stage}`,
+        );
+    };
+  }
   if (mask) mat.defines.ROAD_MASK = 1;
   if (mask) mat.addEventListener("dispose", () => mask.dispose());
   return mat;
@@ -325,9 +366,17 @@ function tabletRoad(track, macro, traces, mask) {
 
 // Coordinates are metres from the centreline and metres around the lap.
 // Use one continuous mesh so normals and masks interpolate across surface changes.
-export function roadSurface(track, macro, clock, maxTextureSize, mask) {
+export function roadSurface(
+  track,
+  macro,
+  clock,
+  maxTextureSize,
+  mask,
+  weather,
+) {
   const traces = wheelTraces(track, maxTextureSize);
-  if (tablet) return roadShade(tabletRoad(track, macro, traces, mask), mask);
+  if (tablet)
+    return roadShade(tabletRoad(track, macro, traces, mask), mask, weather);
   const mat = stoneMaterial("race", 0xffffff, 0.82, 1);
   if (textures.paving) Object.assign(mat, textures.paving);
   mat.aoMap = null;
@@ -382,7 +431,6 @@ export function roadSurface(track, macro, clock, maxTextureSize, mask) {
       binder: textures.race.aoMap,
       worn: textures.wear || textures.race.map,
       loose: textures.gravel.map,
-      looseN: textures.gravel.normalMap,
       mud: textures.muddy_tracks.map,
       mudN: textures.muddy_tracks.normalMap,
       earth: (textures.local ?? textures.rally).map,
@@ -649,7 +697,9 @@ export function roadSurface(track, macro, clock, maxTextureSize, mask) {
           `
  vec3 asphaltN=texture2D(normalMap,patchUV).xyz*2.-1.;
  asphaltN.xy+=closeUp*(texture2D(normalMap,road*.614).xy-.5)*1.17;
- vec3 rockN=texture2D(looseN,pebbleUV).xyz*2.-1.;
+ // Reuse the regional rock normal at gravel scale. This keeps the
+ // weathered road inside the 16-sampler budget with shadows enabled.
+ vec3 rockN=texture2D(earthN,pebbleUV).xyz*2.-1.;
  vec3 soilN=mix(texture2D(earthN,road*.18).xyz,texture2D(mudN,rutUV).xyz,erosion)*2.-1.;
  vec3 mixedN=mix(asphaltN*vec3(vec2(mix(2.28,1.21,freshPaving)),1.),soilN,dirt);
  mixedN=mix(mixedN,rockN,mix(.14+.61*shoulder,debris,dirt));
@@ -757,7 +807,7 @@ export function roadSurface(track, macro, clock, maxTextureSize, mask) {
  `,
         );
   };
-  return roadShade(mat, mask);
+  return roadShade(mat, mask, weather);
 }
 export function roadMesh(track, mat, first, end) {
   const g = new T.BufferGeometry(),

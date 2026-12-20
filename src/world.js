@@ -1,3 +1,4 @@
+import { chassisShadow } from "./chassis-shadow.js";
 import { stuntCamera } from "./stunt-camera.js";
 import { gridCamera } from "./grid-camera.js";
 import { landscapeVisibility } from "./sightlines.js";
@@ -182,6 +183,8 @@ export class World {
     }
   }
   clear() {
+    this.carShadow?.dispose();
+    this.carShadow = null;
     this.skylight?.dispose();
     this.skylight = null;
     this.traffic = null;
@@ -318,7 +321,7 @@ export class World {
     // Stretch just the down-sun edges of the existing contact quad.
     // The tyre contact positions remain in chassis metres on banked roads.
     const sunCast = new T.Vector3();
-    const project = tablet && !!car;
+    const project = tablet && !!car?.id;
     if (project) {
       obj.userData.sunCast = sunCast;
       shadow.geometry.computeBoundingSphere();
@@ -551,6 +554,8 @@ export class World {
     // as each new structure entered the cube camera.
     this.light = new T.PointLight(0xff6a10, 0, 18, 1.65);
     this.scene.add(this.light);
+    if (tablet)
+      this.carShadow = chassisShadow(this.models[0], this.land.road, this.gl);
     this.reflection = trackProbe(this.gl, this.scene, this.land, this.models);
     this.traffic = motorPool(this.scene, race, assets, this.reflection);
     this.items = suppliesFX(this.scene, race, this.models);
@@ -1430,6 +1435,18 @@ export class World {
     this.bits = this.bits.filter((b) => b.age <= 3.1);
     this.ordnance.render(dt, this.models, camera.position);
     this.wake.draw(dt);
+    if (this.carShadow) {
+      const sunlit =
+        !this.gl.shadowMap.enabled && !p.dead && !p.ghost && !f.cave;
+      this.carShadow.update(
+        this.gl,
+        this.sunVector,
+        sunlit
+          ? clamp(this.sun.intensity / 2.9) * clamp(f.u.dot(this.sunVector) * 6)
+          : 0,
+        p,
+      );
+    }
     const captured =
       dt > 0 &&
       this.reflection.capture(

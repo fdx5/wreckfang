@@ -23,6 +23,7 @@ import {
   palmLeaves,
 } from "./regions.js";
 import horizons from "./horizons.webp";
+import weathering from "./weathering.png";
 import flora from "./flora.webp";
 import tempest from "./tempest.webp";
 import { ridges } from "./ridges.js";
@@ -42,15 +43,15 @@ const noise = (n) => abs(sin(n * 123.49 + 54) * 4724.11) % 1;
 export const assets = {};
 async function loadMaps(keys) {
   const loader = new T.TextureLoader();
-  const packed = { horizons, flora, storm: tempest };
+  const packed = { horizons, flora, storm: tempest, weathering };
   await Promise.all(
     keys.map(async (key) => {
       if (assets[key]) return;
       const map = await (packed[key]
         ? loader.loadAsync(packed[key])
         : textureAsset(loader, key + ".webp"));
-      map.colorSpace = T.SRGBColorSpace;
-      if (key === "tar") {
+      if (key !== "weathering") map.colorSpace = T.SRGBColorSpace;
+      if (key === "tar" || key === "weathering") {
         map.wrapS = map.wrapT = T.RepeatWrapping;
         map.anisotropy = tablet ? 2 : 8;
       }
@@ -59,7 +60,7 @@ async function loadMaps(keys) {
   );
 }
 export function courseMaps() {
-  return loadMaps(["flora"]);
+  return loadMaps(["flora", "weathering"]);
 }
 export async function preload() {
   await loadMaps(
@@ -73,6 +74,7 @@ export async function preload() {
           "wearplate",
           "horizons",
           "flora",
+          "weathering",
         ],
   );
   assets.wearplate.wrapS = assets.wearplate.wrapT = T.RepeatWrapping;
@@ -236,7 +238,7 @@ export async function buildCircuit(scene, track, sun, maxTextureSize) {
   const stand = woodland(track, grove, clock);
   const batch = terrainBatch(track);
   const sites = roadworks(track);
-  const strata = formationMaterial(id);
+  const strata = formationMaterial(id, assets.weathering);
   // Only the current circuit needs a mask. Keep it linear and one byte per texel.
   const mask = await new T.TextureLoader()
     .loadAsync(new URL(`./sun-${id}.png`, import.meta.url).href)
@@ -245,7 +247,14 @@ export async function buildCircuit(scene, track, sun, maxTextureSize) {
     mask.format = T.RedFormat;
     mask.flipY = false;
   }
-  const road = roadSurface(track, assets.tar, clock, maxTextureSize, mask);
+  const road = roadSurface(
+    track,
+    assets.tar,
+    clock,
+    maxTextureSize,
+    mask,
+    assets.weathering,
+  );
   const earth = cutting(id, false, mask, track.length);
   const fronds = id === 5 ? palmLeaves(clock) : null;
   const vault = id === 4 ? caveStone() : null;
@@ -382,6 +391,55 @@ export async function buildCircuit(scene, track, sun, maxTextureSize) {
     `,
       );
     };
+  // Mark concrete in metre coordinates on the shared fixture batch.
+  // Rails, wood, gantries and signs retain their own surface treatment.
+  const finishFixture = plain.onBeforeCompile;
+  plain.onBeforeCompile = (s, gl) => {
+    finishFixture(s, gl);
+    s.uniforms.flaws = { value: assets.weathering };
+    s.vertexShader =
+      "varying vec2 concreteFace;\n" +
+      s.vertexShader.replace(
+        "#include <begin_vertex>",
+        "#include <begin_vertex>\nconcreteFace=uv;",
+      );
+    s.fragmentShader =
+      "varying vec2 concreteFace;uniform sampler2D flaws;\n" +
+      s.fragmentShader.replace(
+        "#include <normal_fragment_begin>",
+        `
+       #include <normal_fragment_begin>
+       if(concreteFace.x>=9999.){
+         vec2 metric=vec2(concreteFace.x-10000.,concreteFace.y);
+         bool kerb=metric.y<1.5;
+         metric.y-=kerb?0.:3.;
+         vec3 wearField=texture2D(flaws,metric*vec2(.257,.353)).rgb;
+         float seam=abs(fract(metric.x*.25+.5)-.5)*4.;
+         float h=metric.y;
+         float muck=1.-smoothstep(.14,.72,h+.25*wearField.b);
+         float hole=length(vec2(abs(seam-1.03),abs(fract(h*1.62)-.61)*.62));
+         float aa=clamp(fwidth(metric.x),.002,.13);
+         float socket=(1.-smoothstep(.018,.032+aa,hole))*(1.-smoothstep(.017,.079,aa));
+         float streak=texture2D(grunge,metric*vec2(.75,.053)).r;
+         float contactBand=1.-smoothstep(.025,.103,abs(h-.44+.075*sin(metric.x*.43)+.063*wearField.b));
+         float scrape=smoothstep(.086,.27,streak+.21*wearField.g)*contactBand;
+         float chip=clamp(.93*wearField.g+.48*wearField.b+.26*muck+.19*streak,0.,1.);
+         vec3 raw=vec3(.225,.207,.185)*(.76+.47*wearField.b);
+         diffuseColor.rgb=mix(diffuseColor.rgb,raw,chip*(kerb?1.:.76));
+         diffuseColor.rgb*=1.-wearField.r*.59;
+         if(!kerb){
+           diffuseColor.rgb*=1.-.42*muck;
+           diffuseColor.rgb*=1.-.61*scrape;
+           diffuseColor.rgb*=1.-.84*socket;
+           diffuseColor.rgb*=mix(vec3(1.),vec3(.68,.52,.38),smoothstep(.129,.36,streak)*muck);
+         }else{
+           float lip=abs(fract(metric.x+.5)-.5);
+           diffuseColor.rgb*=.69+.32*h-.38*(1.-smoothstep(.008,.033+aa,lip));
+         }
+       }
+    `,
+      );
+  };
   const leaves = vegetation(assets.flora, clock);
   const tank = textures.steel
     ? new T.MeshStandardMaterial({
@@ -1098,6 +1156,7 @@ export async function buildCircuit(scene, track, sun, maxTextureSize) {
       slab,
       plain,
       light: tunnelLight,
+      meshWire,
     });
     for (let i = first; i < end; i++) {
       const feature = track.at(i);
@@ -1374,7 +1433,7 @@ export async function buildCircuit(scene, track, sun, maxTextureSize) {
               p(i, b, 0.046),
               p(i + 1, b, 0.154),
               p(i + 1, a, 0.018),
-              undefined,
+              [10000 + i, 0, 10000 + i, 1, 10001 + i, 1, 10001 + i, 0],
               paint,
             );
             quad(
@@ -1499,6 +1558,40 @@ export async function buildCircuit(scene, track, sun, maxTextureSize) {
         }
         const wallColor = i % 16 < 8 ? (dirt ? 0xe79321 : 0x952b1b) : 0xbab5ab;
         const rail = hasRail(track, i);
+        if (rail && i % 6 === 0) {
+          // A folded splice plate bridges the overlap at a support. Keep
+          // its return and the steel spacer attached to the same post.
+          const plate = (z, o, y) => p(i + z, x + side * o, y);
+          for (const [a, b] of [
+            [
+              [0.34, -0.038],
+              [0.44, 0.052],
+            ],
+            [
+              [0.44, 0.052],
+              [0.51, -0.018],
+            ],
+            [
+              [0.51, -0.018],
+              [0.58, 0.06],
+            ],
+            [
+              [0.58, 0.06],
+              [0.686, -0.043],
+            ],
+          ]) {
+            quad(
+              plain,
+              plate(-0.122, a[1], a[0]),
+              plate(0.122, a[1], a[0]),
+              plate(0.122, b[1], b[0]),
+              plate(-0.122, b[1], b[0]),
+              [i - 0.122, -a[0], i + 0.122, -b[0]],
+              0x9e9d93,
+            );
+          }
+          slab(i, x + side * 0.115, 0.432, 0.169, 0.147, 0.15, 0x403e39);
+        }
         if (tablet) {
           // Give each fold a separate normal within the shared scenery batch.
           const section = rail
@@ -1530,7 +1623,14 @@ export async function buildCircuit(scene, track, sun, maxTextureSize) {
               vertex(1, j),
               vertex(edge, j),
               // Negative V encodes rail height within the shared tablet batch.
-              rail ? [i, -section[j - 1][0], i + 1, -section[j][0]] : undefined,
+              rail
+                ? [i, -section[j - 1][0], i + 1, -section[j][0]]
+                : [
+                    10000 + i + edge,
+                    3 + section[j - 1][0],
+                    10001 + i,
+                    3 + section[j][0],
+                  ],
               section[j][2],
             );
             if (edge)
@@ -1701,7 +1801,12 @@ export async function buildCircuit(scene, track, sun, maxTextureSize) {
               post(1, j - 1),
               post(1, j),
               post(edge, j),
-              undefined,
+              [
+                10000 + i + edge,
+                3 + section[j - 1][0],
+                10001 + i,
+                3 + section[j][0],
+              ],
               section[j][2],
             );
             if (edge) {
@@ -2508,5 +2613,5 @@ export async function buildCircuit(scene, track, sun, maxTextureSize) {
     });
   }
   steam(scene, stacks, clock, assets.tar);
-  return { sky, hills, chunks, panels, line, coastline: clock.coastline };
+  return { road, sky, hills, chunks, panels, line, coastline: clock.coastline };
 }

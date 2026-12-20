@@ -528,7 +528,7 @@ export function coachwork(kit, id, tools) {
       end * (2.25 + 0.069 * sin(PI * v) * (1 - u * u) + p),
     ];
     if (back && kit === 0) {
-      fastbackTail({ patch, line, box, cyl, body, stripe, deck });
+      fastbackTail({ patch, line, box, cyl, body, stripe, deck, id });
       const panel = part("rear", 0, H, z);
       decal(panel, "WF " + number, 0.425, 0.118, 0, 0.662 - H, 0.161);
       continue;
@@ -1143,7 +1143,7 @@ export function coachwork(kit, id, tools) {
 
 // Cross sections run from the deck lip, around the lamp recess, to the splitter.
 // Share the exact boundary of each strip but split normals at folded edges.
-function fastbackTail({ patch, line, box, cyl, body, stripe, deck }) {
+function fastbackTail({ patch, line, box, cyl, body, stripe, deck, id }) {
   const section = (u, i) => {
     const x = 2 * u - 1,
       a = x * x;
@@ -1248,6 +1248,83 @@ function fastbackTail({ patch, line, box, cyl, body, stripe, deck }) {
         "trim",
         12,
       );
+    if (!id) {
+      // The rear lamp sits inside a stepped rubber seal and a brushed
+      // reflector cup. Keep the carriers with the detachable rear panel.
+      for (const edge of [0, 1]) {
+        patch(
+          16,
+          1,
+          (u, v) =>
+            lens(s, u, edge + (edge ? 1 : -1) * v * 0.081, 0.013 - 0.028 * v),
+          0x151118,
+          "trim",
+        );
+        patch(
+          1,
+          3,
+          (u, v) =>
+            lens(s, edge + (edge ? 1 : -1) * u * 0.018, v, 0.019 - 0.032 * u),
+          0x474044,
+          "trim",
+        );
+      }
+      for (let j = 0; j < 6; j++) {
+        const x = (j + 0.86) / 6;
+        patch(
+          1,
+          2,
+          (u, v) =>
+            lens(
+              s,
+              x + 0.019 * u + 0.037 * v,
+              0.12 + 0.66 * v,
+              0.016 - 0.022 * u,
+            ),
+          0x622023,
+          "trim",
+        );
+      }
+      // Slotted extraction vents below each lamp, including the dark
+      // returns. The vanes catch sunlight independently at a low angle.
+      for (let j = 0; j < 16; j++) {
+        const rib = (u, v) =>
+          lens(
+            s,
+            (j + 0.2 + v * 0.27 + u * 0.44) / 16,
+            -0.5 + 0.31 * v,
+            0.019 - 0.022 * u,
+          );
+        patch(1, 1, rib, j % 2 ? 0x303239 : 0x21252a, "trim");
+      }
+      // A shaped lower throat and rolled edge run between the exhausts.
+      const floor = (u, v) => [
+        s * (0.014 + 0.484 * u),
+        0.186 + 0.061 * v + 0.036 * u * u,
+        2.062 + 0.39 * v - 0.027 * u * u,
+      ];
+      patch(8, 3, floor, 0x22262c, "trim");
+      patch(
+        8,
+        1,
+        (u, v) => {
+          const p = floor(u, 1);
+          p[1] += 0.039 * v;
+          p[2] += 0.015 * v;
+          return p;
+        },
+        0x686b6d,
+        "trim",
+      );
+      for (let j = 0; j < 3; j++) {
+        const blade = (u, v) => [
+          s * (0.015 + 0.474 * u),
+          0.296 + 0.039 * j + 0.015 * v - 0.021 * u * u,
+          2.423 + 0.022 * v,
+        ];
+        patch(6, 1, blade, j === 2 ? 0x424449 : 0x26282c, "trim");
+      }
+    }
     // Return the diffuser around each tip with a polished lower edge.
     const surround = (t, v) => {
       const a = t * PI;

@@ -49,12 +49,15 @@ export function tabletGovernor() {
     belowTarget = 0,
     fast = 0,
     recovery = 0;
+  let trial = 0,
+    platformRate = 0;
   return {
     get level() {
       return level;
     },
     reset() {
       slow = fast = belowTarget = 0;
+      trial = platformRate = 0;
     },
     // Samples are approximately one second long. A single hitch or a
     // refresh rate capped at 30 Hz must not cause a multi-step collapse.
@@ -62,13 +65,27 @@ export function tabletGovernor() {
       // On high-refresh displays a good mean can hide a run of long
       // frames. Ignore isolated spikes and only shed load on repetition.
       slow = fps < 50 || lateRatio >= 0.15 ? slow + 1 : 0;
+      // Some browsers present evenly at 55–57 Hz. If dropping the probe
+      // made no measurable difference, restore it and keep the pixel
+      // budget. Abandon this estimate immediately on genuine late frames.
+      const steady = fps >= 55 && fps < 58 && lateRatio < 0.02;
+      if (!steady || Math.abs(platformRate - fps) > 1) platformRate = 0;
+      if (platformRate) return false;
+      if (trial && (!steady || Math.abs(fps - trial) > 1)) trial = 0;
       // Sustained 50–57 FPS also needs intervention, but give short
       // bursts another sample before changing quality.
       belowTarget = fps < 58 || lateRatio >= 0.1 ? belowTarget + 1 : 0;
       fast = allowPromotion && fps >= 59.5 && lateRatio < 0.02 ? fast + 1 : 0;
       if (recovery) recovery--;
       if ((slow >= 2 || belowTarget >= 4) && level > 0) {
-        level--;
+        if (level === initialLevel - 1 && trial && steady && allowPromotion) {
+          platformRate = fps;
+          level++;
+        } else {
+          if (level === initialLevel && steady) trial = fps;
+          else trial = 0;
+          level--;
+        }
         recovery = 9;
       } else if (fast >= 5 && !recovery && level < levels.length - 1) {
         level++;

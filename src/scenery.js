@@ -294,7 +294,16 @@ export function cutting(id, steep, mask = null, lap = 1) {
       `
       }
       cover=clamp(cover+.27*silt-.13*scar*(1.-ledge),0.,1.);
+      // Grain follows the fall line of each cutting. Expose the bed below
+      // runoff channels and retain sediment at the foot of the slope.
+      float rangeFade=1.-smoothstep(17.,68.,length(vViewPosition));
+      float runoff=smoothstep(.14,.45,rock.g+.52*soil.r+.31*deposit);
+      float toe=smoothstep(.26,.84,abs(upN.y))*(1.-ledge);
+      float grit=(soil.r+.64*soil.g)*cover;
+      float eroded=(1.-cover)*(.43*deposit+rock.r);
+      float bankHeight=rangeFade*(.032*grit+.058*eroded-.021*runoff*toe);
       vec3 base=mix(stone,loose,cover);
+      base*=1.+rangeFade*(clamp(.81*grit+.51*eroded,.0,.47)-.16-.29*toe*runoff);
       base*=mix(vec3(.71,.67,.61),vec3(1.19,1.14,1.07),scar);
       diffuseColor.rgb*=base*mix(vec3(1.07,1.045,1.015),vec3(.41,.49,.63),shade);
       diffuseColor.rgb*=1.-.25*shade*silt;
@@ -321,6 +330,10 @@ export function cutting(id, steep, mask = null, lap = 1) {
       roughnessFactor=clamp(.94-.12*scar-.14*silt,.46,1.);
       ${id === 2 || id === 4 ? "roughnessFactor=mix(roughnessFactor,.37,wetBed);" : ""}
       normal=normalize(normal+mat3(viewMatrix)*bump*${id === 3 ? ".51" : "1.18"});
+      vec3 bankX=dFdx(-vViewPosition),bankY=dFdy(-vViewPosition);
+      vec3 horiz=cross(bankY,normal),vert=cross(normal,bankX);
+      float handed=dot(bankX,horiz);
+      normal=normalize(normal-sign(handed)*(horiz*dFdx(bankHeight)+vert*dFdy(bankHeight))/max(1e-6,abs(handed)));
       ${id === 5 ? "roughnessFactor=mix(.88,.29,soaked);" : ""}
     `,
         );

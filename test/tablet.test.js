@@ -142,3 +142,21 @@ test("Sustained near misses shed reflection load before pixels and avoid a prema
   for (let i = 0; i < 4; i++) assert.equal(g.sample(60), false);
   assert.equal(g.sample(60), true);
 });
+
+test("A steady browser cadence keeps the original pixel budget after a reflection trial", () => {
+  const g = tabletGovernor();
+  for (let i = 0; i < 25; i++) {
+    g.sample(56.6 + Math.sin(i) * 0.25, 0);
+    assert.ok(g.level >= initialLevel - 1);
+    if (i === 3) assert.equal(g.level, initialLevel - 1);
+  }
+  assert.equal(g.level, initialLevel);
+  for (let i = 0; i < 4; i++) g.sample(44, 0.21);
+  assert.equal(g.level, initialLevel - 2);
+});
+test("Repeated late frames at the same mean rate still trigger load shedding", () => {
+  const g = tabletGovernor();
+  for (let i = 0; i < 10; i++) g.sample(56);
+  for (let i = 0; i < 5; i++) g.sample(56, 0.2);
+  assert.equal(g.level, initialLevel - 2);
+});
