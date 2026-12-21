@@ -105,9 +105,11 @@ function icon(n) {
   );
 }
 const layout = readTouchLayout();
+const defaultVolume = 82;
 const opts = {
-  music: 39,
-  sfx: 82,
+  music: defaultVolume,
+  sfx: defaultVolume,
+  mixVersion: 1,
   mute: false,
   shake: true,
   quality: 0,

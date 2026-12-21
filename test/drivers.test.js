@@ -161,9 +161,30 @@ test("Guest allocation, ID sign-in, sessions, replay-safe saves, podium and hist
   assert.equal(again.state.records[1].race, 180);
   assert.equal(again.state.wins, 4);
   assert.deepEqual(again.state.cup, state.cup);
-  const touchState = { ...state, buttons: false, assist: false };
+  assert.equal(again.state.music, state.music);
+  const guestSession = await call("session", undefined, guests[0].cookie);
+  assert.equal(guestSession.state.music, state.music);
+  const guestMix = { ...state, music: 39, sfx: 0, mute: true };
+  await call(
+    "save",
+    { state: guestMix, handle: guests[0].handle },
+    guests[0].cookie,
+  );
+  const muted = (await call("session", undefined, guests[0].cookie)).state;
+  assert.equal(muted.music, undefined);
+  assert.equal(muted.sfx, 0);
+  assert.equal(muted.mute, true);
+  const touchState = {
+    ...state,
+    music: 39,
+    mixVersion: 1,
+    buttons: false,
+    assist: false,
+  };
   await call("save", { state: touchState, handle: again.handle }, again.cookie);
   const savedTouch = (await call("session", undefined, again.cookie)).state;
+  assert.equal(savedTouch.music, 39);
+  assert.equal(savedTouch.sfx, state.sfx);
   assert.equal(savedTouch.buttons, false);
   assert.equal(savedTouch.assist, false);
   await call(

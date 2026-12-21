@@ -25,6 +25,7 @@ function settings(s) {
   const difficulty = s.difficulty === undefined ? 0 : s.difficulty;
   requireValid(integer(difficulty, 0, 3));
   const result = { keys: restoreKeys(s.keys), difficulty };
+  if (s.mixVersion === 1) result.mixVersion = 1;
   for (const [k, max] of Object.entries({
     music: 100,
     sfx: 100,
@@ -248,6 +249,9 @@ async function profile(db, d) {
     wins += row.wins;
   }
   const state = JSON.parse(d.settings);
+  // Only the legacy music default falls back to the new client default.
+  // A player can still choose 39 again after the upgrade.
+  if (state.mixVersion === undefined && state.music === 39) delete state.music;
   const cars = inventory(wallet);
   if (d.guest) {
     cars.gold = 0;
