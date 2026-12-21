@@ -197,6 +197,17 @@ test("road light coordinates wrap before the grid, brighten on braking and shut 
   p.dead = 1;
   road.userData.lightRoad(race);
   assert.equal(lamp.w, 0);
+  for (const car of race.cars.slice(1)) car.s = 400;
+  const last = race.cars.at(-1);
+  last.s = course.length - 3;
+  last.thrust = 0.85;
+  road.userData.lightRoad(race);
+  assert.equal(shader.uniforms.lampCount.value, 2);
+  assert.equal(lights[1].y, course.length - 3);
+  assert.equal(shader.uniforms.jetPower.value[1], Math.fround(0.85));
+  last.dead = 1;
+  road.userData.lightRoad(race);
+  assert.equal(shader.uniforms.lampCount.value, 1);
 });
 
 test("Sun masking uses the same shader pass and releases its texture with the track", () => {

@@ -81,9 +81,9 @@ export const localExposure = `
    vec4 weight=1./(1.+delta*delta*78.);
    float base=(dot(weight,taps)+fine*.58)/(.58+dot(weight,vec4(1.)));
    float region=mix(base,dot(taps,vec4(.25)),.34);
-   float balance=clamp((.41-region)*1.27,-.37,.32);
+   float balance=clamp((.405-region)*.92,-.32,.32);
    // Keep the silhouettes of cables, cars and branches free of halos.
-   float textureContrast=clamp((fine-region)*1.74+(stop-fine)*.86,-.26,.26);
+   float textureContrast=clamp((fine-region)*2.04+(stop-fine)*1.23,-.34,.33);
    float matchLight=rangeWeight(stop-fine);
    return exp2((balance+textureContrast*matchLight)*smoothstep(.009,.062,l)
              *(1.-smoothstep(1.25,3.,l)));
@@ -98,18 +98,22 @@ export const displayCurve = `
  float lum=dot(raw,vec3(.2126,.7152,.0722));
  float peak=max(max(raw.r,raw.g),raw.b);
  float saturated=smoothstep(.33,.75,(peak-lum)/max(.001,peak));
- float x=1.54*mix(lum,peak,.26+.47*saturated);
- float toe=.219;
- float slope=1.24;
+ float x=1.63*mix(lum,peak,.21+.43*saturated);
+ float toe=.198;
+ float slope=1.31;
  float middle=toe+(x-toe)*slope;
- float t=max(0.,middle-.42);
- float mapped=x<toe?toe*pow(x/toe,slope):min(middle,.42)+.58*t/(.58+t);
- vec3 film=raw*(mapped*1.54/max(.00001,x));
+ float t=max(0.,middle-.46);
+ // Retain separation between black rubber and painted trim. Fade to
+ // the midtone slope with a continuous tangent at the toe.
+ float foot=clamp(x/toe,0.,1.);
+ float mapped=x<toe?x*(1.-(slope-1.)*(1.-foot)):
+                      min(middle,.46)+.54*t/(.54+t);
+ vec3 film=raw*(mapped*1.63/max(.00001,x));
  float grey=dot(film,vec3(.2126,.7152,.0722));
- vec3 chroma=(film-grey)*(.942-.19*smoothstep(1.15,4.,peak));
+ vec3 chroma=(film-grey)*(.98-.28*smoothstep(.83,3.65,peak));
  float span=max(max(chroma.r,chroma.g),chroma.b);
  float room=max(.00001,1.-grey);
  float over=max(0.,span-.77*room);
  float safe=.77*room+.23*room*over/(.23*room+over);
- return vec3(grey+.00072)+chroma*min(1.,safe/max(span,.00001));
+ return vec3(grey+.00036)+chroma*min(1.,safe/max(span,.00001));
 `;

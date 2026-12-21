@@ -559,17 +559,29 @@ body.garage #shade {
 body.play {
   cursor: none;
 }
+body.play #shade {
+  background: none;
+}
 #hud button {
   cursor: pointer;
 }
 #hud {
-  background: linear-gradient(
-    180deg,
-    #05081181,
-    transparent 22%,
-    transparent 82%,
-    #020308b3
-  );
+  /* Keep contrast behind the instruments without stacking two dark
+     full-width overlays on the exhausts, road surface and sky. */
+  background:
+    radial-gradient(
+      ellipse 32% 30% at 0 100%,
+      #030812e3 12%,
+      #0308128c 57%,
+      transparent
+    ),
+    radial-gradient(
+      ellipse 32% 30% at 100% 100%,
+      #030812e3 12%,
+      #0308128c 57%,
+      transparent
+    ),
+    linear-gradient(180deg, #0508119c, transparent 17%);
 }
 #hud #map .mini {
   width: 100%;

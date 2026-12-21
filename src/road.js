@@ -202,7 +202,7 @@ function tabletRoad(track, macro, traces, mask) {
  float ridge=1.-smoothstep(.08,.38,abs(groove-.47));
  float paired=abs(abs(x+3.68*sign(-x)+.49*sin(s*.091)+.29*sin(s*.033))-1.03);
  float winding=min(groove,paired+.028);
- float trackBed=(1.-smoothstep(.075,.32,winding+.09*grain));
+ float trackBed=(1.-smoothstep(.075,.32,winding+.09*grain))*(.41+.59*smoothstep(.042,.21,drainage+.46*grain));
  float dirt=smoothstep(.24,.82,pavingData.x+.44*(grain-.14));
  float shoulder=smoothstep(6.4,9.34,abs(x)+grain*1.8);
  // The long wave follows runoff. A second scale exposes aggregate between
@@ -226,7 +226,7 @@ function tabletRoad(track, macro, traces, mask) {
  vec3 soil=earthColor*vec3(1.56,1.12,.83);
  vec3 gravel=texture2D(earth,vec2(.38*x+.12*s,.38*s-.12*x)).rgb;
  float sediment=smoothstep(.12,.47,earthColor.g+.47*gravel.g+.29*grain);
- asphalt*=.89+.23*mottling+.097*grit*closeDetail-.12*polish;
+ asphalt*=.83+.26*mottling+.158*grit*closeDetail-.17*polish;
  asphalt=mix(asphalt,gravel*vec3(.93,.84,.72),.33*shoulder*sediment);
  float gravelBed=clamp(.29+shoulder*.36+.31*ridge+.21*mottling-.34*rubber,0.,1.);
  soil=mix(soil,gravel*vec3(1.52,1.21,.98),gravelBed);
@@ -341,7 +341,7 @@ function tabletRoad(track, macro, traces, mask) {
         .replace(
           "#include <specularmap_fragment>",
           `
- float specularStrength=(.24+wet*1.08+grain*.65+.29*polish+jointMask*.41*(1.-dirt)+skid*.12-.14*looseGrit)*(1.-(.86-.39*wet)*dirt);
+ float specularStrength=(.22+wet*1.08+grain*.65+.43*polish+jointMask*.41*(1.-dirt)+skid*.12-.14*looseGrit)*(1.-(.86-.39*wet)*dirt);
  `,
         )
         .replace(
@@ -421,19 +421,26 @@ export function roadSurface(
       if (count === traffic.length) break;
     }
     mat.userData.civilCount.value = count;
+    // Road lighting extends 76 m from the eye. Leave room for camera
+    // setback, bends, the lamp footprint and the backward view at the seam.
+    let lit = 0;
     for (const c of race.cars) {
+      if (c.id && (c.dead || Math.abs(race.gap(race.player, c)) > 124))
+        continue;
       const s = ((c.s % track.length) + track.length) % track.length;
       const active = !c.dead && (!c.finish || c.runout < 8);
-      jets[c.id] = active ? c.thrust : 0;
-      lamps[c.id].set(
+      jets[lit] = active ? c.thrust : 0;
+      lamps[lit++].set(
         c.x,
         s,
         Math.sin(c.yaw),
         active ? (c.braking ? 1 : 0.24) : 0,
       );
     }
+    mat.userData.lampCount.value = lit;
   };
   mat.userData.civilCount = { value: 0 };
+  mat.userData.lampCount = { value: 0 };
   // Specialize each course so dry roads do not pay for snow, rain or
   // forest-specific texture reads in the main and reflection passes.
   mat.defines = {
@@ -468,6 +475,7 @@ export function roadSurface(
     shader.uniforms.jetPower = { value: jets };
     shader.uniforms.civilLights = { value: traffic };
     shader.uniforms.civilCount = mat.userData.civilCount;
+    shader.uniforms.lampCount = mat.userData.lampCount;
     shader.uniforms.lapMetres = { value: track.length };
     shader.uniforms.sunTime = clock;
     shader.vertexShader =
@@ -486,7 +494,7 @@ export function roadSurface(
  uniform vec4 tailLamps[8];
  uniform float jetPower[8];
  uniform vec4 civilLights[4];
- uniform int civilCount;
+ uniform int civilCount,lampCount;
  varying vec2 vWidth;
  varying vec4 vSurface;
  float pairTrack(float x){return abs(abs(x)-1.01);}
@@ -516,7 +524,10 @@ export function roadSurface(
  contact=pairTrack(contact)<pairTrack(lane3)?contact:lane3;
  float offsetTyre=contact-(contact<0.?-1.01:1.01);
  float groove=abs(offsetTyre);
- float rut=1.-smoothstep(.081,.32,groove+stones*.27);
+ // Individual wheel passes fade at different rates. Keep the channels
+ // aligned with the normal, including where sand has filled a section.
+ float trackAge=smoothstep(.055,.238,cloud+.48*stones+.27*grit);
+ float rut=(1.-smoothstep(.068,.295,groove+stones*.29))*(.42+.58*trackAge);
  float drainage=texture2D(macro,road*.052+vec2(.415,.17)).r;
  float water=smoothstep(.46,.69,drainage*2.14+field*.25+vSurface.z*.15+rut*.095);
  float wet=water*climate;
@@ -650,8 +661,8 @@ export function roadSurface(
  }else if(zone==5.){
     vec3 sand=localSoil*mix(vec3(1.62,1.52,1.21),vec3(1.28,1.04,.71),float(SHELL_SAND));
     float wetLine=smoothstep(.39,.69,field+.22*drainage+.18*rut);
-    soil=sand*(.81+grit*.5-.35*rut+.14*ridge-.17*rut*tread*closeUp);
-    soil*=vec3(1.)-vec3(.23,.24,.19)*wetLine;
+    soil=sand*(.76+grit*.72-.22*rut+.16*ridge-.13*rut*tread*closeUp);
+    soil*=vec3(1.)-vec3(.31,.33,.29)*wetLine;
     puddle=wetLine*.26;
     tar=mix(tar,soil,.59*shoulder);
  }
@@ -669,16 +680,25 @@ export function roadSurface(
  tar=mix(tar,vec3(.76,.422,.068)*(.81+.35*pavement.r),median);
  // Per-wheel fine tracks and wind-blown ripples fade before the pixel footprint exceeds a ridge.
  float detailMask=1.-smoothstep(.05,.21,fwidth(s));
+ // The existing height scan drives pits, rolled aggregate and the
+ // specular width together. Keep paint and standing water independent.
+ float exposed=detailMask*(1.-dirt)*(1.-puddle)*(1.-max(stripe,median));
+ float aggregateHeight=clamp((pavement.r-.77)*2.3+(grit-.13)*.9,-.68,.63);
+ #if MATCHED_PAVING
+   aggregateHeight=clamp(aggregateHeight-recess*.72,-.77,.68);
+ #endif
+ float rolled=exposed*(.32+.68*tarWear);
+ tar*=1.+aggregateHeight*exposed*.47-.22*rolled;
  float sandRipple=sin(road.y*17.+x*4.21+2.9*field+sin(x*1.14+.47*s));
  // Paired herringbone blocks, longitudinal land and displaced lips.
  // Fade the pattern before its pitch falls below a pixel on the horizon.
  float printAA=1.-smoothstep(.038,.115,fwidth(s)+bandWidth*.54);
  float bedEdge=groove+grit*.047;
- float contactBed=(1.-smoothstep(.084,.17,bedEdge))*closeUp;
+ float contactBed=(1.-smoothstep(.084,.17,bedEdge))*closeUp*(.42+.58*trackAge);
  float lip=1.-smoothstep(.0,.078,abs(bedEdge-.184));
  float tooth=abs(fract(5.38*s+groove*3.14+.36*offsetTyre+.12*grit)-.5);
  float imprint=printAA*contactBed*smoothstep(.013,.034,groove)*(1.-smoothstep(.11,.245,tooth));
- float gritLip=lip*closeUp*(.45+.55*field);
+ float gritLip=lip*closeUp*(.37+.63*field)*trackAge;
  soil*=1.+.18*gritLip-.31*imprint-.125*contactBed+.096*detailMask*sandRipple*(zone==5.?1.:.32)*shoulderMix;
  // Debris collects outside the swept line and along the painted shoulder.
  float marbles=closeUp*smoothstep(5.58,8.4,abs(x)+field*.88)*smoothstep(.12,.32,grit+.27*stones);
@@ -728,6 +748,7 @@ export function roadSurface(
           `
  float asphaltRough=clamp(.49+.31*pavement.g+.11*dust-.29*tarWear-.18*seal+scuff*(.06+wearSample.g),.32,.92);
  float roughnessFactor=mix(asphaltRough,.94-.28*erosion,dirt);
+ roughnessFactor-=rolled*(.092+.134*aggregateHeight);
  roughnessFactor=mix(roughnessFactor,.38+.16*grit,max(stripe,median));
  if(zone==3.)roughnessFactor=mix(.55,.23+.65*frost,dirt);
  roughnessFactor=clamp(roughnessFactor+.08*marbles*(1.-dirt)-.082*contactBed+.054*gritLip*dirt,.19,.98);
@@ -761,7 +782,11 @@ export function roadSurface(
    mixedN=mix(mixedN,detailN,dirt*(zone==4.?.34+.53*shoulderMix:.91));
  }
  // Face the inward slope into the rut and turn it back at its raised lip.
- mixedN.x+=dirt*closeUp*sign(offsetTyre)*(.19*lip*sign(bedEdge-.184)-.205*smoothstep(.055,.127,groove)*(1.-smoothstep(.126,.18,groove)));
+ mixedN.x+=dirt*closeUp*trackAge*sign(offsetTyre)*(.24*lip*sign(bedEdge-.184)-.26*smoothstep(.055,.127,groove)*(1.-smoothstep(.126,.18,groove)));
+ mixedN.xy*=1.+exposed*.31-rolled*.42;
+ #if TRACK_ID == 5
+   mixedN.y+=.13*sandRipple*detailMask*shoulderMix*dirt*(1.-rut);
+ #endif
  mixedN.y+=dirt*.16*imprint*(tooth*8.-.8);
  mixedN.xy*=mix(.82,1.55,closeUp)*(1.-.965*puddle);
  float waveHeight=0.;
@@ -846,6 +871,7 @@ export function roadSurface(
        vec3(.7,.83,1.)*(beam*(.059+.17*climate+.34*vSurface.w)+streak*.83);
    }
    for(int j=0;j<8;j++){
+     if(j>=lampCount)break;
      vec4 light=tailLamps[j];
      float gap=light.y-s;
      gap-=round(gap/lapMetres)*lapMetres;
@@ -853,8 +879,11 @@ export function roadSurface(
      float along=gap-2.32;
      float crossRoad=abs(laneX-light.x+light.z*2.25)-.73;
      float halo=exp(-2.22*abs(along)-3.45*abs(crossRoad));
-     float glint=exp(-.67*abs(along)-6.1*abs(crossRoad+.052*(field-.5)))*puddle;
-     outgoingLight+=vec3(1.,.039,.009)*light.w*(halo*.29+glint*(.42+field*.61));
+     // A rough wet patch breaks the lamp into a long, uneven streak.
+     // Stretch along the travel direction, not across the tyre tracks.
+     float streakWidth=abs(crossRoad+.092*(field-.5)+.12*(grit-.11));
+     float glint=exp(-(.66-.35*puddle)*abs(along)-5.6*streakWidth)*puddle;
+     outgoingLight+=vec3(1.,.043,.012)*light.w*(halo*.26+glint*(.41+field*.83+grit));
      float jet=jetPower[j];
      if(jet>.05){
        float dx=abs(laneX-light.x+light.z*gap)-.69;

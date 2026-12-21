@@ -326,7 +326,7 @@ export const air = `
     }
     float strength=(1.-smoothstep(125.,430.,distanceToCamera))*coverStrength;
     strength*=1.-smoothstep(.65,1.4,max(col.r,max(col.g,col.b)));
-    vec3 direct=mix(vec3(.46,.578,.733),vec3(1.33,1.235,1.126),opening);
+    vec3 direct=mix(vec3(.396,.516,.686),vec3(1.38,1.29,1.175),opening);
     col*=mix(vec3(1.),direct,strength);
     if(distanceToCamera<18.)return col;
     vec3 posWorld=cameraWorld[3].xyz+dir*min(distanceToCamera,205.)*.72;
@@ -335,17 +335,21 @@ export const air = `
     float mist=.41+1.11*textureLod(clouds,drift*.074,0.).r;
     float facing=max(.0,dot(towardSun,dir));
     float shafts=pow(facing,11.);
-    float weight=low*mist*hazeStrength*(1.-exp(-max(0.,distanceToCamera-18.)*.012));
+    // Thin, shaded air stays clear. The forward lobe scatters sunlight
+    // through openings over the valley, leaving ridges in distinct layers.
+    float path=1.-exp(-(distanceToCamera-18.)*.009);
+    float weight=low*mist*hazeStrength*path*(.46+.51*opening);
     // Cool distant ridges recede even where a valley opens below them.
     float skyline=smoothstep(56.,295.,distanceToCamera)*(1.-smoothstep(430.,765.,distanceToCamera));
-    float veil=skyline*hazeStrength*(.26+.56*mist);
-    col=mix(col,airTint*vec3(.72,.87,1.07),veil*(1.-shafts));
-    vec3 light=mix(airTint,vec3(.96,.72,.48),shafts*.73);
+    float veil=skyline*hazeStrength*(.21+.46*mist);
+    vec3 skyAir=airTint*vec3(.59,.83,1.17);
+    col=mix(col,skyAir,veil*(1.-shafts));
+    vec3 light=mix(skyAir,vec3(.98,.73,.47),shafts*.89);
     col=mix(col,light,weight*(1.-smoothstep(390.,720.,distanceToCamera)));
     // Less air above the road on exposed ridges. In a low cutting
     // only illuminated pockets of mist scatter the warm key light.
-    float forward=shafts*weight*(.35+1.55*opening);
-    float rim=pow(facing,37.)*min(.32,weight*1.59);
+    float forward=shafts*weight*(.32+2.21*opening);
+    float rim=pow(facing,37.)*min(.34,weight*2.35);
     return col+light*forward+vec3(1.,.786,.57)*rim;
  }
 `;
