@@ -1,0 +1,114 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import * as T from "three";
+import { bakeIrradiance, lightCircuit } from "../src/irradiance.js";
+import { temporalResolve } from "../src/temporal.js";
+
+test("course lighting uses one tiled draw and restores the active target on failure", () => {
+  const old = {},
+    atlas = { height: {}, shadow: {}, matrix: new T.Matrix4() };
+  let active = old,
+    draws = 0,
+    disposed = false;
+  const gl = {
+    getRenderTarget: () => active,
+    setRenderTarget: (t) => (active = t),
+    render() {
+      assert.equal(active.depthBuffer, false);
+      assert.equal(active.width * active.height, 256 * 256 * 32);
+      if (++draws > 1) {
+        active.addEventListener("dispose", () => (disposed = true));
+        throw Error("aborted");
+      }
+    },
+  };
+  const bake = () => bakeIrradiance(gl, atlas, new T.Vector3(0, 1, 0), 0);
+  const volume = bake();
+  assert.equal(draws, 1);
+  assert.equal(active, old);
+  volume.dispose();
+  assert.throws(bake, /aborted/);
+  assert.equal(active, old);
+  assert.equal(disposed, true);
+});
+
+test("shared surfaces keep their local shader and detach the previous course", () => {
+  const world = new T.Scene(),
+    material = new T.MeshStandardMaterial(),
+    geometry = new T.BoxGeometry();
+  world.add(new T.Mesh(geometry, material), new T.Mesh(geometry, material));
+  let calls = 0;
+  const hook = (material.onBeforeCompile = () => calls++);
+  const key = material.customProgramCacheKey;
+  for (let i = 0; i < 2; i++) {
+    const volume = { texture: {} };
+    const release = lightCircuit(world, volume, {});
+    const s = { ...T.ShaderLib.standard, uniforms: {} };
+    material.onBeforeCompile(s);
+    assert.equal(s.uniforms.wfVolume.value, volume.texture);
+    assert.equal(calls, i + 1);
+    assert.match(s.vertexShader, /wfIncident=lookupSky/);
+    release();
+    assert.equal(material.onBeforeCompile, hook);
+    assert.equal(material.customProgramCacheKey, key);
+  }
+});
+
+test("temporal history follows continuous frames and rejects cuts, pauses and resizes", () => {
+  const input = new T.WebGLRenderTarget(128, 64, {
+    depthTexture: new T.DepthTexture(128, 64),
+  });
+  const resolve = temporalResolve(input),
+    camera = new T.PerspectiveCamera(60, 2, 0.15, 900);
+  const projection = camera.projectionMatrix.clone(),
+    inverse = camera.projectionMatrixInverse.clone();
+  const car = new T.Group(),
+    quad = new T.OrthographicCamera();
+  let scene = new T.Scene(),
+    active,
+    history,
+    fail = false;
+  const gl = {
+    setRenderTarget: (t) => (active = t),
+    render(s) {
+      if (s === scene) {
+        assert.equal(active, input);
+        assert.ok(!camera.projectionMatrix.equals(projection));
+        if (fail) throw Error("interrupted");
+      } else {
+        const uniforms = s.children[0].material.uniforms;
+        history = uniforms.validHistory.value;
+        assert.notEqual(active.texture, uniforms.previousFrame.value);
+        assert.equal(active.width, input.width);
+      }
+    },
+  };
+  function frame(valid, dt = 1 / 60) {
+    camera.updateMatrixWorld();
+    const texture = resolve(gl, scene, camera, quad, car, dt);
+    assert.equal(history, valid);
+    assert.ok(projection.equals(camera.projectionMatrix));
+    assert.ok(inverse.equals(camera.projectionMatrixInverse));
+    return texture;
+  }
+  const a = frame(false);
+  camera.position.x += 1;
+  assert.notEqual(a, frame(true));
+  assert.equal(a, frame(true));
+  camera.position.x += 30;
+  frame(false);
+  camera.rotation.y += 1;
+  frame(false);
+  frame(false, 0.15);
+  scene = new T.Scene();
+  frame(false);
+  frame(true);
+  input.setSize(64, 32);
+  frame(false);
+  resolve.reset();
+  frame(false);
+  fail = true;
+  assert.throws(() => frame(true), /interrupted/);
+  assert.ok(projection.equals(camera.projectionMatrix));
+  assert.ok(inverse.equals(camera.projectionMatrixInverse));
+});

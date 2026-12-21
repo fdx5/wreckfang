@@ -1,4 +1,5 @@
 import { tablet } from "./device.js";
+import { temporalResolve } from "./temporal.js";
 import {
   highlights,
   metering,
@@ -66,26 +67,19 @@ export function primeDraws(gl, world, camera, target) {
 
 // Resolve the HDR frame once, keeping depth and the road reflection mask.
 export function finishPass(gl) {
-  const hdr =
-    gl.extensions.has("EXT_color_buffer_float") &&
-    (tablet ||
-      gl
-        .getContext()
-        .getInternalformatParameter(
-          gl.getContext().RENDERBUFFER,
-          gl.getContext().RGBA16F,
-          gl.getContext().SAMPLES,
-        )
-        .some((n) => n >= 2));
+  // Both HDR paths now rasterize a single sample. Float MSAA support
+  // is independent of the ability to render to the temporal buffers.
+  const hdr = gl.extensions.has("EXT_color_buffer_float");
   const target = new T.WebGLRenderTarget(1, 1, {
     type: hdr ? T.HalfFloatType : T.UnsignedByteType,
     colorSpace: hdr ? T.LinearSRGBColorSpace : T.SRGBColorSpace,
-    samples: tablet ? 0 : 2,
+    samples: tablet || hdr ? 0 : 2,
     depthTexture: new T.DepthTexture(1, 1),
   });
   const scene = new T.Scene(),
     camera = new T.OrthographicCamera(-1, 1, 1, -1, 0, 1);
   const glare = highlights(target.texture, hdr);
+  const temporal = !tablet && hdr ? temporalResolve(target) : null;
   const rays = sunlight(target.depthTexture, tablet);
   const previous = new T.Matrix4();
   let lastWorld;
@@ -105,6 +99,7 @@ export function finishPass(gl) {
       terrainShadow: { value: null },
       terrainLight: { value: new T.Matrix4() },
       terrainStrength: { value: 0 },
+      volumeLight: { value: false },
       time: { value: 0 },
       lean: { value: false },
       focus: { value: new T.Vector2() },
@@ -116,6 +111,8 @@ export function finishPass(gl) {
       motion: { value: new T.Matrix4() },
       shutter: { value: 0 },
       screen: { value: target.texture },
+      rawScene: { value: target.texture },
+      accumulated: { value: false },
       depthTex: { value: target.depthTexture },
       concussion: { value: new T.Vector4(0, 0, 0, 1) },
       sunUv: { value: new T.Vector3() },
@@ -126,6 +123,8 @@ export function finishPass(gl) {
     vertexShader: metering,
     fragmentShader: `varying vec2 v;
  uniform sampler2D screen,depthTex;
+ uniform sampler2D rawScene;
+ uniform bool accumulated;
  float distanceAt(vec2 uv){
  float z=textureLod(depthTex,uv,0.).r;
  return 135./(900.-z*899.85);
@@ -198,11 +197,11 @@ export function finishPass(gl) {
    float blend=smoothstep(.34,.88,edge);
    vec2 slope=vec2(dot(c-e,luma),dot(b-a,luma));
    // Bound sharpening by the neighbourhood to avoid light rims on dark trim.
-   vec3 detail=clamp((center-avg)*.36,min(lo-center,vec3(0.)),max(hi-center,vec3(0.)));
+   vec3 detail=clamp((center-avg)*(accumulated?.39:.36),min(lo-center,vec3(0.)),max(hi-center,vec3(0.)));
    if(blend<.01) return center+detail;
    vec2 along=slope*stepUV/max(.001,max(abs(slope.x),abs(slope.y)));
    vec3 aa=.5*(textureLod(screen,v+.72*along,0.).rgb+textureLod(screen,v-.72*along,0.).rgb);
-   return mix(center+detail,mix(center,aa,.72),blend);
+   return mix(center+detail,mix(center,aa,accumulated?.53:.72),blend);
  }
  void main(){
  vec2 d=v-vec2(.5,.57);
@@ -300,11 +299,17 @@ export function finishPass(gl) {
     float contact=shelter(point,n);
     col*=1.-contact*vec3(1.,.937,.833);
  }
- float wetness=clamp((1.-pixel.a)*1.12,0.,1.);
+ float filmAlpha=accumulated?texture2D(rawScene,v).a:pixel.a;
+ float wetness=clamp((1.-filmAlpha)*1.12,0.,1.);
  // The road supplies a continuous coverage field including ripple rings
  // and tyre cuts. Tilt the reflection at the pool rim, never at silhouettes.
  vec2 slope=clamp(vec2(dFdx(wetness),dFdy(wetness)),vec2(-.17),vec2(.17));
- if(wetness>.07&&z<83.){
+ if(filmAlpha<0. && z<184.){
+   float code=round(-filmAlpha*1024.)-1.;
+   vec2 tilt=(vec2(mod(code,32.),floor(code/32.))-15.5)/78.;
+   vec3 coastNormal=transpose(mat3(cameraWorld))*normalize(vec3(tilt.x*.49,1.,tilt.y*.49));
+   col=reflectionAt(col,point,coastNormal,-1.,mat3(cameraWorld));
+ }else if(filmAlpha>=0. && wetness>.07&&z<83.){
    n.xy-=slope*vec2(.083,.042)*(1.-smoothstep(10.,32.,z));
    col=reflectionAt(col,point,normalize(n),wetness,mat3(cameraWorld));
  }
@@ -420,8 +425,10 @@ export function finishPass(gl) {
     probe,
     lean = false,
     shot = null,
+    player = null,
   ) => {
     if (!tablet && !enabled) {
+      temporal?.reset();
       lastWorld = null;
       gl.render(world, cam);
       return;
@@ -469,8 +476,16 @@ export function finishPass(gl) {
     );
     mat.uniforms.rush.value = rush;
     mat.uniforms.damage.value = damage;
-    gl.setRenderTarget(target);
-    gl.render(world, cam);
+    if (temporal && player && !lean) {
+      mat.uniforms.screen.value = temporal(gl, world, cam, camera, player, dt);
+      mat.uniforms.accumulated.value = true;
+    } else {
+      temporal?.reset();
+      mat.uniforms.screen.value = target.texture;
+      mat.uniforms.accumulated.value = false;
+      gl.setRenderTarget(target);
+      gl.render(world, cam);
+    }
     mat.uniforms.cameraWorld.value = cam.matrixWorld;
     mat.uniforms.localScene.value = probe?.texture ?? null;
     mat.uniforms.probeWeight.value = probe?.weight.value ?? 0;
@@ -479,6 +494,7 @@ export function finishPass(gl) {
     mat.uniforms.terrainHeight.value = skylight?.height ?? null;
     mat.uniforms.terrainShadow.value = skylight?.shadow ?? null;
     if (skylight) mat.uniforms.terrainLight.value.copy(skylight.matrix);
+    mat.uniforms.volumeLight.value = !!skylight?.volume;
     mat.uniforms.terrainStrength.value = skylight
       ? [1, 0.89, 0.55, 0.78, 1, 0.92][course] *
         Math.min(1, keyLight.intensity / 1.5)
@@ -525,7 +541,7 @@ export function finishPass(gl) {
         : 0;
     previous.multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse);
     lastWorld = world.id;
-    if (!lean) glare.draw(gl, camera, width, height);
+    if (!lean) glare.draw(gl, camera, width, height, mat.uniforms.screen.value);
     gl.setRenderTarget(null);
     gl.render(scene, camera);
   };

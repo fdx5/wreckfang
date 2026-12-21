@@ -44,6 +44,9 @@ export function trackProbe(gl, scene, land, models) {
     generateMipmaps: true,
     minFilter: T.LinearMipmapLinearFilter,
   });
+  // Preserve depth from the existing six captures. No additional
+  // geometry pass, and no depth allocation on the compact path.
+  if (!tablet) target.depthTexture = new T.CubeDepthTexture(target.width);
   const probe = new T.CubeCamera(0.28, 125, target);
   probe.layers.set(2);
   probe.coordinateSystem = T.WebGLCoordinateSystem;
@@ -74,10 +77,13 @@ export function trackProbe(gl, scene, land, models) {
       material.onBeforeCompile = (shader, renderer) => {
         original(shader, renderer);
         shader.uniforms.localMap = { value: target.texture };
+        if (!tablet)
+          shader.uniforms.wfProbeDepth = { value: target.depthTexture };
         shader.uniforms.localMix = weight;
         shader.uniforms.localOrigin = { value: origin };
         shader.uniforms.faceOrigins = { value: faces };
         shader.fragmentShader =
+          (tablet ? "" : "uniform highp samplerCube wfProbeDepth;\n") +
           "uniform samplerCube localMap;uniform float localMix;uniform vec3 localOrigin; uniform vec3 faceOrigins[6];\n" +
           shader.fragmentShader.replace(
             "#include <opaque_fragment>",
@@ -110,7 +116,31 @@ export function trackProbe(gl, scene, land, models) {
          vec3 lag=localOrigin-stamp;
          float slip=dot(lag,lag);
          vec3 corrected=normalize(enclosure+lag*inversesqrt(1.+.056*slip));
-         directionWorld=normalize(mix(directionWorld,corrected,nearCar*horizonWeight));
+         ${
+           tablet
+             ? `directionWorld=normalize(mix(directionWorld,corrected,nearCar*horizonWeight));`
+             : `
+         // Perspective depth is measured along the cube face axis. Turn
+         // it into a radial distance before projecting the specular ray.
+         if(nearCar>.001){
+           vec3 origin=relative+lag;
+           vec3 ray=corrected;
+           float trust=1.;
+           for(int k=0;k<2;k++){
+             float depth=textureLod(wfProbeDepth,ray,0.).r;
+             float viewDepth=35./(125.-124.72*depth);
+             vec3 axisSize=abs(ray);
+             float hit=viewDepth/max(axisSize.x,max(axisSize.y,axisSize.z));
+             float travel=dot(ray*hit-origin,directionWorld);
+             trust=min(trust,smoothstep(.1,1.6,travel)*(1.-smoothstep(74.,120.,viewDepth)));
+             vec3 nextRay=normalize(origin+directionWorld*max(.05,travel));
+             trust*=smoothstep(.63,.94,dot(nextRay,ray));
+             ray=nextRay;
+           }
+           float confidence=trust*(1.-smoothstep(12.,144.,slip));
+           directionWorld=normalize(mix(directionWorld,ray,nearCar*confidence));
+         }`
+         }
          float fr=pow(1.-clamp(dot(coatN,eyeVector),0.,1.),5.);
          // Filter the cubemap footprint on curved panels and narrow trim.
          vec3 spread=max(abs(dFdx(directionWorld)),abs(dFdy(directionWorld)));
@@ -131,10 +161,13 @@ export function trackProbe(gl, scene, land, models) {
                 float clear=(.066+fr*.934+.038*rain)*(1.-damage*.78)*(1.-.91*mud);
                 float lightBreak=smoothstep(.22,1.12,max(probeColor.r,probeColor.g));
                 vec3 reflected=probeColor*(.82+.91*lightBreak);
-                vec3 pigment=mix(vec3(1.),sqrt(diffuseColor.rgb),metalnessFactor);
+                vec3 pigment=mix(vec3(1.),sqrt(max(vec3(0.),diffuseColor.rgb)),metalnessFactor);
                 vec3 specular=reflected*(clear+pigment*.124*polishBand);
                 vec3 shelter=min(outgoingLight,reflectedLight.indirectSpecular*.64);
-                outgoingLight+=blend*(specular-shelter);`
+                float incidence=1.-clamp(dot(coatN,eyeVector),0.,1.);
+                float coat=polishBand*(1.-mud)*(1.-damage);
+                float gloss=coat*(.053+.22*incidence*incidence);
+                outgoingLight+=blend*(specular+gloss*(reflected-outgoingLight)-shelter);`
          }
          }
          #include <opaque_fragment>

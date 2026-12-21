@@ -67,7 +67,8 @@ export function highlights(source, hdr) {
   layer.add(new T.Mesh(new T.PlaneGeometry(2, 2), mat));
   return {
     texture: buffer.texture,
-    draw(gl, camera, width, height) {
+    draw(gl, camera, width, height, frame = source) {
+      mat.uniforms.frame.value = frame;
       buffer.setSize(Math.max(1, width >> 2), Math.max(1, height >> 2));
       mat.uniforms.texel.value.set(1 / width, 1 / height);
       gl.setRenderTarget(buffer);
@@ -117,6 +118,8 @@ export const optics = `
  uniform samplerCube localScene;
  uniform float probeWeight;
  vec3 reflectionAt(vec3 color,vec3 pos,vec3 surface,float film,mat3 toWorld){
+   bool ocean=film<0.;
+   film=abs(film);
    vec3 eye=normalize(pos);
    float cosine=abs(dot(surface,eye));
    vec3 ray=reflect(eye,surface);
@@ -126,7 +129,7 @@ export const optics = `
    float fresnel=.075+.925*pow(1.-cosine,4.);
    float specular=probeWeight*film*(.105+.58*fresnel)*smoothstep(.015,.12,worldRay.y);
    vec3 fallback=color;
-   if(probeWeight>0.){
+   if(!ocean && probeWeight>0.){
      vec3 local=textureLod(localScene,worldRay,1.35+2.6*(1.-film)).rgb;
      fallback=mix(color,min(local,vec3(2.)),specular);
    }
@@ -142,7 +145,7 @@ export const optics = `
    // Fade to the filtered track probe before abandoning the depth trace.
    if(film<.205 && probeWeight>.99)return fallback;
    float low=.08;
-   float stride=clamp(-pos.z*.027,.17,1.1);
+   float stride=ocean?clamp(-pos.z*.027,.68,2.9):clamp(-pos.z*.027,.17,1.1);
    float travel=stride;
    const int STEPS=16, REFINE=4;
    #endif
@@ -163,6 +166,11 @@ export const optics = `
        uv=projectView(hit);
        float err=abs(hit.z+distanceAt(uv));
        float fade=(1.-smoothstep(.32,1.35,err))*(1.-smoothstep(22.,46.,hi));
+       if(ocean){
+         float height=(toWorld*(hit-pos)).y;
+         fade=(1.-smoothstep(.58,3.8,err))*(1.-smoothstep(71.,135.,hi))*
+           smoothstep(.31,1.3,height)*(1.-smoothstep(124.,184.,-pos.z));
+       }
        fade*=1.-smoothstep(.425,.5,max(abs(uv.x-.5),abs(uv.y-.5)));
        if(fade<.015)break;
        vec2 blur=stepUV*vec2(.76,2.28)*clamp(hi*.21,.54,2.8)*(1.6-film);
@@ -175,6 +183,7 @@ export const optics = `
             textureLod(screen,uv+vec2(blur.x,-blur.y),0.).rgb+
             textureLod(screen,uv+vec2(-blur.x,blur.y),0.).rgb);
        #endif
+       if(ocean) return mix(fallback,min(bounce,vec3(1.6))*vec3(.73,.91,.96),fade*(.21+.49*fresnel));
        return mix(fallback,min(bounce,vec3(3.)),fade*film*(.27+.69*fresnel));
      }
      low=travel;
@@ -209,6 +218,21 @@ export const optics = `
     return mix(col,sum/weights,amount);
  }
  vec3 grade(vec3 rgb){
+    #ifndef TABLET
+    // Compress the peak more gently than the other channels to keep
+    // highlights coloured. Gradually converge towards sensor white.
+    vec3 raw=max(rgb*1.42-.0011,vec3(0.));
+    float maxChannel=max(max(raw.r,raw.g),raw.b);
+    float knee=max(0.,maxChannel-.29);
+    vec3 film=raw*min(1.,(.29+.71*knee/(knee+.71))/max(maxChannel,.00001));
+    float grey=dot(film,vec3(.2126,.7152,.0722));
+    vec3 neutral=mix(film,vec3(grey),.096+.47*smoothstep(.88,5.1,maxChannel));
+    float key=smoothstep(.005,.32,grey);
+    neutral*=mix(vec3(.787,.84,.887),vec3(1.246,1.22,1.18),key);
+    neutral*=1.-.172*smoothstep(.37,.94,grey);
+    vec3 shoulder=1.-.18/(1.+max(neutral-.82,vec3(0.))/.18);
+    return pow(mix(neutral,shoulder,step(vec3(.82),neutral)),vec3(1.065))+.0011;
+    #else
     // Luminance-preserving shoulder with gradual highlight desaturation.
     vec3 c=max(vec3(0.),rgb*1.29-.0014);
     float peak=max(max(c.r,c.g),c.b);
@@ -227,6 +251,7 @@ export const optics = `
     c*=mix(vec3(.81,.83,.86),vec3(1.17,1.15,1.14),key);
     c*=1.-.125*smoothstep(.56,.94,y);
     return pow(max(c,vec3(0.)),vec3(1.067,1.064,1.058))+.0007;
+    #endif
  }
 `;
 // Integrate distance haze close to the track elevation. Use world coordinates
@@ -241,6 +266,7 @@ export const air = `
  uniform highp sampler2DShadow terrainShadow;
  uniform mat4 terrainLight;
  uniform float terrainStrength;
+ uniform bool volumeLight;
  vec3 terrainVisibility(vec3 surface,float dist){
     vec2 uv=(surface.xz-vec2(298.,-123.))*vec2(1.,-1.)/1024.+.5;
     float envelope=1.-smoothstep(.45,.49,max(abs(uv.x-.5),abs(uv.y-.5)));
@@ -278,7 +304,7 @@ export const air = `
     if(distanceToCamera>840.)return col;
     vec3 dir=mat3(cameraWorld)*normalize(pos);
     vec3 surface=cameraWorld[3].xyz+dir*distanceToCamera;
-    if(terrainStrength>0. && distanceToCamera<355.){
+    if(!volumeLight && terrainStrength>0. && distanceToCamera<355.){
       float factor=terrainStrength*(1.-smoothstep(140.,355.,distanceToCamera));
       factor*=1.-smoothstep(.76,1.64,max(col.r,max(col.g,col.b)));
       col*=mix(vec3(1.),terrainVisibility(surface,distanceToCamera),factor);

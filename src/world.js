@@ -1,4 +1,5 @@
 import { chassisShadow } from "./chassis-shadow.js";
+import { bakeIrradiance, lightCircuit } from "./irradiance.js";
 import { stuntCamera } from "./stunt-camera.js";
 import { gridCamera } from "./grid-camera.js";
 import { landscapeVisibility } from "./sightlines.js";
@@ -191,8 +192,12 @@ export class World {
   clear() {
     this.carShadow?.dispose();
     this.carShadow = null;
+    this.releaseLight?.();
+    this.releaseLight = null;
     this.skylight?.dispose();
     this.skylight = null;
+    this.volume?.dispose();
+    this.volume = null;
     this.traffic = null;
     this.labels = null;
     this.dents = null;
@@ -573,6 +578,16 @@ export class World {
     this.reflection = trackProbe(this.gl, this.scene, this.land, this.models);
     this.traffic = motorPool(this.scene, race, assets, this.reflection);
     this.items = suppliesFX(this.scene, race, this.models);
+    if (!tablet && this.skylight) {
+      this.volume = bakeIrradiance(
+        this.gl,
+        this.skylight,
+        this.sunVector,
+        track.id,
+      );
+      this.releaseLight = lightCircuit(this.scene, this.volume, this.skylight);
+      this.skylight.volume = true;
+    }
     this.lastLook = null;
     this.camX = race.player.x;
     this.pull = this.pullRate = 0;
@@ -1522,6 +1537,7 @@ export class World {
       this.reflection,
       this.leanGraphics,
       shot,
+      this.models[0],
     );
     if (this.shock) this.shock.age += dt;
     this.effects(dt, look);

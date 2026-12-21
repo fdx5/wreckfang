@@ -7,7 +7,7 @@ export function bakeSkylight(gl, scene, sun, compact = false) {
   const size = compact ? 512 : 1024;
   const center = new T.Vector3(298, 20, -123);
   const height = new T.WebGLRenderTarget(size, size, {
-    format: T.RedFormat,
+    format: compact ? T.RedFormat : T.RGBAFormat,
     generateMipmaps: true,
     minFilter: T.LinearMipmapLinearFilter,
   });
@@ -27,19 +27,38 @@ export function bakeSkylight(gl, scene, sun, compact = false) {
   light.lookAt(center);
   const originals = [];
   const materials = new Map();
-  function proxy(map) {
-    if (!materials.has(map)) {
+  function proxy(source) {
+    const map = source.map;
+    const mask = source.alphaTest && map;
+    const key = compact ? mask || null : source;
+    if (!materials.has(key)) {
       materials.set(
-        map,
+        key,
         new T.ShaderMaterial({
           side: T.DoubleSide,
-          uniforms: { leaves: { value: map } },
-          defines: map ? { CUTOUT: 1 } : {},
+          uniforms: {
+            leaves: { value: map },
+            tint: { value: source.color ?? new T.Color(0.24, 0.24, 0.24) },
+          },
+          vertexColors: !compact && !!source.vertexColors,
+          defines: {
+            ...(mask ? { CUTOUT: 1 } : {}),
+            ...(!compact && map ? { PIGMENT: 1 } : {}),
+          },
           vertexShader: `
           varying float altitude;
           varying vec2 chart;
+          varying vec3 pigment;
+          uniform vec3 tint;
           void main(){
             vec4 p=vec4(position,1.);
+            pigment=tint;
+            #if defined(USE_COLOR) || defined(USE_COLOR_ALPHA)
+              pigment*=color.rgb;
+            #endif
+            #ifdef USE_INSTANCING_COLOR
+              pigment*=instanceColor;
+            #endif
             #ifdef USE_INSTANCING
               p=instanceMatrix*p;
             #endif
@@ -52,16 +71,22 @@ export function bakeSkylight(gl, scene, sun, compact = false) {
           uniform sampler2D leaves;
           varying float altitude;
           varying vec2 chart;
+          varying vec3 pigment;
           void main(){
-            #ifdef CUTOUT
-              if(texture2D(leaves,chart).a<.28)discard;
+            vec3 albedo=pigment;
+            #if defined(PIGMENT) || defined(CUTOUT)
+              vec4 sampleColor=texture2D(leaves,chart);
+              albedo*=sampleColor.rgb;
             #endif
-            gl_FragColor=vec4(altitude,0.,0.,1.);
+            #ifdef CUTOUT
+              if(sampleColor.a<.28)discard;
+            #endif
+            gl_FragColor=vec4(altitude,sqrt(clamp(albedo,.012,.69)));
           }`,
         }),
       );
     }
-    return materials.get(map);
+    return materials.get(key);
   }
   const oldTarget = gl.getRenderTarget();
   const updates = gl.shadowMap.autoUpdate;
@@ -88,7 +113,7 @@ export function bakeSkylight(gl, scene, sun, compact = false) {
         o.visible = false;
         return;
       }
-      o.material = proxy(m.alphaTest ? m.map : null);
+      o.material = proxy(m);
       if (o.userData.lod) o.geometry = o.userData.lod.far;
     });
     gl.shadowMap.autoUpdate = false;

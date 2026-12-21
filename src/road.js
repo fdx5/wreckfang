@@ -448,7 +448,6 @@ export function roadSurface(
       macro,
       binder: textures.race.aoMap,
       worn: textures.wear || textures.race.map,
-      loose: textures.gravel.map,
       mud: textures.muddy_tracks.map,
       mudN: textures.muddy_tracks.normalMap,
       earth: (textures.local ?? textures.rally).map,
@@ -537,7 +536,9 @@ export function roadSurface(
  if(zone==4.)wet+=.048+.15*vSurface.w;
  // Compress fine grit beneath the racing line. The shaded shoulder retains loose aggregate.
  vec2 pebbleUV=road*vec2(.61,.42);
- vec3 pebble=texture2D(loose,pebbleUV).rgb;
+ // Sample the local bank at the same scale as its gravel normal. This
+ // also keeps a sampler free for the circuit's indirect lighting.
+ vec3 pebble=texture2D(earth,pebbleUV).rgb;
  vec2 patchUV=road*vec2(.154,.107)+freshPaving*vec2(.034*sin(s*.049)+.007*cloud,.022*sin(x*.61));
  vec3 paving=texture2D(map,patchUV).rgb;
  vec2 pavement=texture2D(binder,patchUV).rg;

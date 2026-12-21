@@ -1,5 +1,6 @@
 import * as T from "three";
 import { textures } from "./scenery.js";
+import { tablet } from "./device.js";
 const { sin, cos, abs } = Math;
 const noise = (i) => abs(sin(i * 31.223 + 4.72) * 47813.7) % 1;
 export const spans = [
@@ -23,6 +24,7 @@ export function region(scene, track, sun, horizon) {
   // A separate sea level lets the road rise over the water at the bridges.
   if (ice || sea) {
     clock.coastline = { value: null };
+    clock.traceWater = { value: false };
     const water = new T.Mesh(
       new T.PlaneGeometry(2200, 2200, ice ? 1 : 64, ice ? 1 : 64),
       new T.ShaderMaterial({
@@ -30,6 +32,7 @@ export function region(scene, track, sun, horizon) {
           t: clock,
           ripple: { value: textures.gravel.normalMap },
           coastline: clock.coastline,
+          traceWater: clock.traceWater,
           polar: { value: ice ? 1 : 0 },
           sunDir: { value: sun },
           panorama: { value: horizon },
@@ -40,7 +43,7 @@ export function region(scene, track, sun, horizon) {
         pos.y+=(1.-polar)*(.28*sin(dot(pos.xz,vec2(.063,.041))-t)+.14*sin(dot(pos.xz,vec2(.086,-.07))-t*.74));
         gl_Position=projectionMatrix*viewMatrix*vec4(pos,1.);}`,
         fragmentShader: `varying vec3 pos;uniform float t,polar;uniform sampler2D ripple;
-      uniform sampler2D panorama,coastline; uniform bool useSky;uniform vec3 sunDir;
+      uniform sampler2D panorama,coastline; uniform bool useSky,traceWater;uniform vec3 sunDir;
       void main(){
         vec2 q=pos.xz;
         vec3 eye=normalize(cameraPosition-pos);
@@ -120,10 +123,27 @@ export function region(scene, track, sun, horizon) {
         color+=vec3(1.,.93,.76)*glint*3.;
         color=mix(color,vec3(.32,.58,.71),smoothstep(235.,805.,dist));
         gl_FragColor=vec4(color,1.);
+        // The HDR frame has signed coverage. Reserve the negative range
+        // for ocean slopes, leaving positive wet-road coverage unchanged.
+        ${
+          !tablet && sea
+            ? `
+          if(traceWater){
+            vec2 tilt=clamp(floor(normal.xz*78.+16.),vec2(0.),vec2(31.));
+            gl_FragColor.a=-(1.+tilt.x+32.*tilt.y)/1024.;
+          }`
+            : ""
+        }
         #include <colorspace_fragment>
       }`,
       }),
     );
+    water.onBeforeRender = (renderer) => {
+      const surface = renderer.getRenderTarget();
+      clock.traceWater.value =
+        surface?.texture.type === T.HalfFloatType &&
+        !surface.isWebGLCubeRenderTarget;
+    };
     water.rotation.x = -Math.PI / 2;
     water.renderOrder = 5;
     water.position.set(270, ice ? -8 : -3, -120);
