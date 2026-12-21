@@ -576,6 +576,12 @@ export function finishPass(gl) {
   render.prepare = (world, camera) => {
     const previousTarget = gl.getRenderTarget();
     try {
+      // The first concrete barrier can be more than a kilometre from
+      // the grid. Compiling its shader leaves both shared maps on the
+      // CPU until that first bend. Upload once, including on low quality.
+      const block = world.getObjectByName("site-block0")?.material;
+      if (block?.map) gl.initTexture(block.map);
+      if (block?.normalMap) gl.initTexture(block.normalMap);
       if (tablet || gl.shadowMap.enabled) {
         resize(gl.domElement.width, gl.domElement.height);
         gl.setRenderTarget(target);

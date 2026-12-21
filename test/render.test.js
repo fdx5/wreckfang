@@ -60,6 +60,37 @@ test("Grid compilation restores the target and initializes the first frame's pix
   assert.equal(current, null);
 });
 
+test("First roadside block uploads shared maps before driving even without shadow priming", async () => {
+  const scene = new T.Scene();
+  const material = new T.MeshStandardMaterial({
+    map: new T.Texture(),
+    normalMap: new T.Texture(),
+  });
+  const loaded = [];
+  const gl = {
+    extensions: { has: () => false },
+    shadowMap: { enabled: false },
+    getRenderTarget: () => null,
+    setRenderTarget() {},
+    initTexture(texture) {
+      loaded.push(texture);
+    },
+    compileAsync: async () => {},
+  };
+  const prepare = finishPass(gl).prepare;
+  const camera = new T.PerspectiveCamera();
+  await prepare(scene, camera);
+  assert.equal(loaded.length, 0);
+  for (let i = 0; i < 2; i++) {
+    const block = new T.Mesh(new T.BoxGeometry(), material);
+    block.name = "site-block0";
+    block.visible = false;
+    scene.add(block);
+  }
+  await prepare(scene, camera);
+  assert.deepEqual(loaded, [material.map, material.normalMap]);
+});
+
 test("Each lamp halo consists of two triangles anchored on a single lamp", () => {
   const obj = new T.Group();
   obj.userData = {
