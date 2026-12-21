@@ -2599,7 +2599,7 @@ pavingData=vec4(surface.x,surface.y,roadWidth);`),i.vertexShader=i.vertexShader.
  float ridge=1.-smoothstep(.08,.38,abs(groove-.47));
  float paired=abs(abs(x+3.68*sign(-x)+.49*sin(s*.091)+.29*sin(s*.033))-1.03);
  float winding=min(groove,paired+.028);
- float trackBed=(1.-smoothstep(.075,.32,winding+.09*grain));
+ float trackBed=(1.-smoothstep(.075,.32,winding+.09*grain))*(.41+.59*smoothstep(.042,.21,drainage+.46*grain));
  float dirt=smoothstep(.24,.82,pavingData.x+.44*(grain-.14));
  float shoulder=smoothstep(6.4,9.34,abs(x)+grain*1.8);
  // The long wave follows runoff. A second scale exposes aggregate between
@@ -2623,7 +2623,7 @@ pavingData=vec4(surface.x,surface.y,roadWidth);`),i.vertexShader=i.vertexShader.
  vec3 soil=earthColor*vec3(1.56,1.12,.83);
  vec3 gravel=texture2D(earth,vec2(.38*x+.12*s,.38*s-.12*x)).rgb;
  float sediment=smoothstep(.12,.47,earthColor.g+.47*gravel.g+.29*grain);
- asphalt*=.89+.23*mottling+.097*grit*closeDetail-.12*polish;
+ asphalt*=.83+.26*mottling+.158*grit*closeDetail-.17*polish;
  asphalt=mix(asphalt,gravel*vec3(.93,.84,.72),.33*shoulder*sediment);
  float gravelBed=clamp(.29+shoulder*.36+.31*ridge+.21*mottling-.34*rubber,0.,1.);
  soil=mix(soil,gravel*vec3(1.52,1.21,.98),gravelBed);
@@ -2730,7 +2730,7 @@ pavingData=vec4(surface.x,surface.y,roadWidth);`),i.vertexShader=i.vertexShader.
  normal=normalize(mix(normal,normalize(vNormal),pool*.92));
  #endif
  `).replace(`#include <specularmap_fragment>`,`
- float specularStrength=(.24+wet*1.08+grain*.65+.29*polish+jointMask*.41*(1.-dirt)+skid*.12-.14*looseGrit)*(1.-(.86-.39*wet)*dirt);
+ float specularStrength=(.22+wet*1.08+grain*.65+.43*polish+jointMask*.41*(1.-dirt)+skid*.12-.14*looseGrit)*(1.-(.86-.39*wet)*dirt);
  `).replace(`#include <opaque_fragment>`,`
  vec3 eye=normalize(vViewPosition);
  float fresnel=pow(1.-clamp(dot(eye,normal),0.,1.),4.);
@@ -2761,8 +2761,8 @@ pavingData=vec4(surface.x,surface.y,roadWidth);`),i.vertexShader=i.vertexShader.
  #if TRACK_ID==2 || TRACK_ID==4 || TRACK_ID==1
  gl_FragColor.a=min(gl_FragColor.a,1.-pool*(.97-.17*trackBed-.14*pebbles-.18*marks.b));
  #endif
- `)},i}function e8(e,t,n,r,i,a){let o=d2(e,r);if(H)return Tb(Eb(e,t,o,i),i,a);let s=yu(`race`,0xffffff,.82,1);U.paving&&Object.assign(s,U.paving),s.aoMap=null,s.roughnessMap=null,s.side=0;let c=Array.from({length:8},()=>new ae(0,0,0,0)),l=Array.from({length:4},()=>new ae),u=new Float32Array(c.length);return s.addEventListener(`dispose`,()=>o.map.dispose()),s.userData.lightRoad=t=>{o.update(t);let n=0;for(let e of t.traffic)if(!(e.dead||e.ghost||Math.abs(t.gap(t.player,e))>83)&&(l[n++].set(e.x,e.s,e.dir*e.halfLength,e.braking?1:.31),n===l.length))break;s.userData.civilCount.value=n;for(let n of t.cars){let t=(n.s%e.length+e.length)%e.length,r=!n.dead&&(!n.finish||n.runout<8);u[n.id]=r?n.thrust:0,c[n.id].set(n.x,t,Math.sin(n.yaw),r?n.braking?1:.24:0)}},s.userData.civilCount={value:0},s.defines={...s.defines,TRACK_ID:e.id,HAS_PAVING:+!!U.paving,SHELL_SAND:+(U.local?.map.userData.surface===`beach`),MATCHED_PAVING:+!!U.paving?.aoMap},s.onBeforeCompile=r=>{i&&(r.uniforms.sunMask={value:i});let a={traceMap:o.map,macro:t,binder:U.paving?.aoMap??U.race.aoMap,worn:U.wear||U.race.map,mud:U.muddy_tracks.map,mudN:U.muddy_tracks.normalMap,earth:(U.local??U.rally).map,earthN:(U.local??U.rally).normalMap},d=Object.keys(a).map(e=>(r.uniforms[e]={value:a[e]},`uniform sampler2D `+e+`;`)).join(`
-`);r.uniforms.climate={value:[0,.24,.76,.28,.37,.08][e.id]},r.uniforms.tailLamps={value:c},r.uniforms.jetPower={value:u},r.uniforms.civilLights={value:l},r.uniforms.civilCount=s.userData.civilCount,r.uniforms.lapMetres={value:e.length},r.uniforms.sunTime=n,r.vertexShader=`attribute vec4 surface; varying vec4 vSurface;attribute vec2 roadWidth;varying vec2 vWidth;
+ `)},i}function e8(e,t,n,r,i,a){let o=d2(e,r);if(H)return Tb(Eb(e,t,o,i),i,a);let s=yu(`race`,0xffffff,.82,1);U.paving&&Object.assign(s,U.paving),s.aoMap=null,s.roughnessMap=null,s.side=0;let c=Array.from({length:8},()=>new ae(0,0,0,0)),l=Array.from({length:4},()=>new ae),u=new Float32Array(c.length);return s.addEventListener(`dispose`,()=>o.map.dispose()),s.userData.lightRoad=t=>{o.update(t);let n=0;for(let e of t.traffic)if(!(e.dead||e.ghost||Math.abs(t.gap(t.player,e))>83)&&(l[n++].set(e.x,e.s,e.dir*e.halfLength,e.braking?1:.31),n===l.length))break;s.userData.civilCount.value=n;let r=0;for(let n of t.cars){if(n.id&&(n.dead||Math.abs(t.gap(t.player,n))>124))continue;let i=(n.s%e.length+e.length)%e.length,a=!n.dead&&(!n.finish||n.runout<8);u[r]=a?n.thrust:0,c[r++].set(n.x,i,Math.sin(n.yaw),a?n.braking?1:.24:0)}s.userData.lampCount.value=r},s.userData.civilCount={value:0},s.userData.lampCount={value:0},s.defines={...s.defines,TRACK_ID:e.id,HAS_PAVING:+!!U.paving,SHELL_SAND:+(U.local?.map.userData.surface===`beach`),MATCHED_PAVING:+!!U.paving?.aoMap},s.onBeforeCompile=r=>{i&&(r.uniforms.sunMask={value:i});let a={traceMap:o.map,macro:t,binder:U.paving?.aoMap??U.race.aoMap,worn:U.wear||U.race.map,mud:U.muddy_tracks.map,mudN:U.muddy_tracks.normalMap,earth:(U.local??U.rally).map,earthN:(U.local??U.rally).normalMap},d=Object.keys(a).map(e=>(r.uniforms[e]={value:a[e]},`uniform sampler2D `+e+`;`)).join(`
+`);r.uniforms.climate={value:[0,.24,.76,.28,.37,.08][e.id]},r.uniforms.tailLamps={value:c},r.uniforms.jetPower={value:u},r.uniforms.civilLights={value:l},r.uniforms.civilCount=s.userData.civilCount,r.uniforms.lampCount=s.userData.lampCount,r.uniforms.lapMetres={value:e.length},r.uniforms.sunTime=n,r.vertexShader=`attribute vec4 surface; varying vec4 vSurface;attribute vec2 roadWidth;varying vec2 vWidth;
 `+r.vertexShader.replace(`#include <begin_vertex>`,`#include <begin_vertex>
 vSurface=surface;vWidth=roadWidth;`),r.fragmentShader=d+`
  const float zone=float(TRACK_ID),freshPaving=float(HAS_PAVING);
@@ -2772,7 +2772,7 @@ vSurface=surface;vWidth=roadWidth;`),r.fragmentShader=d+`
  uniform vec4 tailLamps[8];
  uniform float jetPower[8];
  uniform vec4 civilLights[4];
- uniform int civilCount;
+ uniform int civilCount,lampCount;
  varying vec2 vWidth;
  varying vec4 vSurface;
  float pairTrack(float x){return abs(abs(x)-1.01);}
@@ -2798,7 +2798,10 @@ vSurface=surface;vWidth=roadWidth;`),r.fragmentShader=d+`
  contact=pairTrack(contact)<pairTrack(lane3)?contact:lane3;
  float offsetTyre=contact-(contact<0.?-1.01:1.01);
  float groove=abs(offsetTyre);
- float rut=1.-smoothstep(.081,.32,groove+stones*.27);
+ // Individual wheel passes fade at different rates. Keep the channels
+ // aligned with the normal, including where sand has filled a section.
+ float trackAge=smoothstep(.055,.238,cloud+.48*stones+.27*grit);
+ float rut=(1.-smoothstep(.068,.295,groove+stones*.29))*(.42+.58*trackAge);
  float drainage=texture2D(macro,road*.052+vec2(.415,.17)).r;
  float water=smoothstep(.46,.69,drainage*2.14+field*.25+vSurface.z*.15+rut*.095);
  float wet=water*climate;
@@ -2932,8 +2935,8 @@ vSurface=surface;vWidth=roadWidth;`),r.fragmentShader=d+`
  }else if(zone==5.){
     vec3 sand=localSoil*mix(vec3(1.62,1.52,1.21),vec3(1.28,1.04,.71),float(SHELL_SAND));
     float wetLine=smoothstep(.39,.69,field+.22*drainage+.18*rut);
-    soil=sand*(.81+grit*.5-.35*rut+.14*ridge-.17*rut*tread*closeUp);
-    soil*=vec3(1.)-vec3(.23,.24,.19)*wetLine;
+    soil=sand*(.76+grit*.72-.22*rut+.16*ridge-.13*rut*tread*closeUp);
+    soil*=vec3(1.)-vec3(.31,.33,.29)*wetLine;
     puddle=wetLine*.26;
     tar=mix(tar,soil,.59*shoulder);
  }
@@ -2951,16 +2954,25 @@ vSurface=surface;vWidth=roadWidth;`),r.fragmentShader=d+`
  tar=mix(tar,vec3(.76,.422,.068)*(.81+.35*pavement.r),median);
  // Per-wheel fine tracks and wind-blown ripples fade before the pixel footprint exceeds a ridge.
  float detailMask=1.-smoothstep(.05,.21,fwidth(s));
+ // The existing height scan drives pits, rolled aggregate and the
+ // specular width together. Keep paint and standing water independent.
+ float exposed=detailMask*(1.-dirt)*(1.-puddle)*(1.-max(stripe,median));
+ float aggregateHeight=clamp((pavement.r-.77)*2.3+(grit-.13)*.9,-.68,.63);
+ #if MATCHED_PAVING
+   aggregateHeight=clamp(aggregateHeight-recess*.72,-.77,.68);
+ #endif
+ float rolled=exposed*(.32+.68*tarWear);
+ tar*=1.+aggregateHeight*exposed*.47-.22*rolled;
  float sandRipple=sin(road.y*17.+x*4.21+2.9*field+sin(x*1.14+.47*s));
  // Paired herringbone blocks, longitudinal land and displaced lips.
  // Fade the pattern before its pitch falls below a pixel on the horizon.
  float printAA=1.-smoothstep(.038,.115,fwidth(s)+bandWidth*.54);
  float bedEdge=groove+grit*.047;
- float contactBed=(1.-smoothstep(.084,.17,bedEdge))*closeUp;
+ float contactBed=(1.-smoothstep(.084,.17,bedEdge))*closeUp*(.42+.58*trackAge);
  float lip=1.-smoothstep(.0,.078,abs(bedEdge-.184));
  float tooth=abs(fract(5.38*s+groove*3.14+.36*offsetTyre+.12*grit)-.5);
  float imprint=printAA*contactBed*smoothstep(.013,.034,groove)*(1.-smoothstep(.11,.245,tooth));
- float gritLip=lip*closeUp*(.45+.55*field);
+ float gritLip=lip*closeUp*(.37+.63*field)*trackAge;
  soil*=1.+.18*gritLip-.31*imprint-.125*contactBed+.096*detailMask*sandRipple*(zone==5.?1.:.32)*shoulderMix;
  // Debris collects outside the swept line and along the painted shoulder.
  float marbles=closeUp*smoothstep(5.58,8.4,abs(x)+field*.88)*smoothstep(.12,.32,grit+.27*stones);
@@ -3006,6 +3018,7 @@ vSurface=surface;vWidth=roadWidth;`),r.fragmentShader=d+`
  `).replace(`#include <roughnessmap_fragment>`,`
  float asphaltRough=clamp(.49+.31*pavement.g+.11*dust-.29*tarWear-.18*seal+scuff*(.06+wearSample.g),.32,.92);
  float roughnessFactor=mix(asphaltRough,.94-.28*erosion,dirt);
+ roughnessFactor-=rolled*(.092+.134*aggregateHeight);
  roughnessFactor=mix(roughnessFactor,.38+.16*grit,max(stripe,median));
  if(zone==3.)roughnessFactor=mix(.55,.23+.65*frost,dirt);
  roughnessFactor=clamp(roughnessFactor+.08*marbles*(1.-dirt)-.082*contactBed+.054*gritLip*dirt,.19,.98);
@@ -3035,7 +3048,11 @@ vSurface=surface;vWidth=roadWidth;`),r.fragmentShader=d+`
    mixedN=mix(mixedN,detailN,dirt*(zone==4.?.34+.53*shoulderMix:.91));
  }
  // Face the inward slope into the rut and turn it back at its raised lip.
- mixedN.x+=dirt*closeUp*sign(offsetTyre)*(.19*lip*sign(bedEdge-.184)-.205*smoothstep(.055,.127,groove)*(1.-smoothstep(.126,.18,groove)));
+ mixedN.x+=dirt*closeUp*trackAge*sign(offsetTyre)*(.24*lip*sign(bedEdge-.184)-.26*smoothstep(.055,.127,groove)*(1.-smoothstep(.126,.18,groove)));
+ mixedN.xy*=1.+exposed*.31-rolled*.42;
+ #if TRACK_ID == 5
+   mixedN.y+=.13*sandRipple*detailMask*shoulderMix*dirt*(1.-rut);
+ #endif
  mixedN.y+=dirt*.16*imprint*(tooth*8.-.8);
  mixedN.xy*=mix(.82,1.55,closeUp)*(1.-.965*puddle);
  float waveHeight=0.;
@@ -3116,6 +3133,7 @@ vSurface=surface;vWidth=roadWidth;`),r.fragmentShader=d+`
        vec3(.7,.83,1.)*(beam*(.059+.17*climate+.34*vSurface.w)+streak*.83);
    }
    for(int j=0;j<8;j++){
+     if(j>=lampCount)break;
      vec4 light=tailLamps[j];
      float gap=light.y-s;
      gap-=round(gap/lapMetres)*lapMetres;
@@ -3123,8 +3141,11 @@ vSurface=surface;vWidth=roadWidth;`),r.fragmentShader=d+`
      float along=gap-2.32;
      float crossRoad=abs(laneX-light.x+light.z*2.25)-.73;
      float halo=exp(-2.22*abs(along)-3.45*abs(crossRoad));
-     float glint=exp(-.67*abs(along)-6.1*abs(crossRoad+.052*(field-.5)))*puddle;
-     outgoingLight+=vec3(1.,.039,.009)*light.w*(halo*.29+glint*(.42+field*.61));
+     // A rough wet patch breaks the lamp into a long, uneven streak.
+     // Stretch along the travel direction, not across the tyre tracks.
+     float streakWidth=abs(crossRoad+.092*(field-.5)+.12*(grit-.11));
+     float glint=exp(-(.66-.35*puddle)*abs(along)-5.6*streakWidth)*puddle;
+     outgoingLight+=vec3(1.,.043,.012)*light.w*(halo*.26+glint*(.41+field*.83+grit));
      float jet=jetPower[j];
      if(jet>.05){
        float dx=abs(laneX-light.x+light.z*gap)-.69;
@@ -3714,9 +3735,9 @@ metres=toApex;`),e.fragmentShader=`uniform vec3 approach; varying float metres;
    vec4 weight=1./(1.+delta*delta*78.);
    float base=(dot(weight,taps)+fine*.58)/(.58+dot(weight,vec4(1.)));
    float region=mix(base,dot(taps,vec4(.25)),.34);
-   float balance=clamp((.41-region)*1.27,-.37,.32);
+   float balance=clamp((.405-region)*.92,-.32,.32);
    // Keep the silhouettes of cables, cars and branches free of halos.
-   float textureContrast=clamp((fine-region)*1.74+(stop-fine)*.86,-.26,.26);
+   float textureContrast=clamp((fine-region)*2.04+(stop-fine)*1.23,-.34,.33);
    float matchLight=rangeWeight(stop-fine);
    return exp2((balance+textureContrast*matchLight)*smoothstep(.009,.062,l)
              *(1.-smoothstep(1.25,3.,l)));
@@ -3993,20 +4014,24 @@ metres=toApex;`),e.fragmentShader=`uniform vec3 approach; varying float metres;
  float lum=dot(raw,vec3(.2126,.7152,.0722));
  float peak=max(max(raw.r,raw.g),raw.b);
  float saturated=smoothstep(.33,.75,(peak-lum)/max(.001,peak));
- float x=1.54*mix(lum,peak,.26+.47*saturated);
- float toe=.219;
- float slope=1.24;
+ float x=1.63*mix(lum,peak,.21+.43*saturated);
+ float toe=.198;
+ float slope=1.31;
  float middle=toe+(x-toe)*slope;
- float t=max(0.,middle-.42);
- float mapped=x<toe?toe*pow(x/toe,slope):min(middle,.42)+.58*t/(.58+t);
- vec3 film=raw*(mapped*1.54/max(.00001,x));
+ float t=max(0.,middle-.46);
+ // Retain separation between black rubber and painted trim. Fade to
+ // the midtone slope with a continuous tangent at the toe.
+ float foot=clamp(x/toe,0.,1.);
+ float mapped=x<toe?x*(1.-(slope-1.)*(1.-foot)):
+                      min(middle,.46)+.54*t/(.54+t);
+ vec3 film=raw*(mapped*1.63/max(.00001,x));
  float grey=dot(film,vec3(.2126,.7152,.0722));
- vec3 chroma=(film-grey)*(.942-.19*smoothstep(1.15,4.,peak));
+ vec3 chroma=(film-grey)*(.98-.28*smoothstep(.83,3.65,peak));
  float span=max(max(chroma.r,chroma.g),chroma.b);
  float room=max(.00001,1.-grey);
  float over=max(0.,span-.77*room);
  float safe=.77*room+.23*room*over/(.23*room+over);
- return vec3(grey+.00072)+chroma*min(1.,safe/max(span,.00001));
+ return vec3(grey+.00036)+chroma*min(1.,safe/max(span,.00001));
 
     #else
     // Luminance-preserving shoulder with gradual highlight desaturation.
@@ -4102,7 +4127,7 @@ metres=toApex;`),e.fragmentShader=`uniform vec3 approach; varying float metres;
     }
     float strength=(1.-smoothstep(125.,430.,distanceToCamera))*coverStrength;
     strength*=1.-smoothstep(.65,1.4,max(col.r,max(col.g,col.b)));
-    vec3 direct=mix(vec3(.46,.578,.733),vec3(1.33,1.235,1.126),opening);
+    vec3 direct=mix(vec3(.396,.516,.686),vec3(1.38,1.29,1.175),opening);
     col*=mix(vec3(1.),direct,strength);
     if(distanceToCamera<18.)return col;
     vec3 posWorld=cameraWorld[3].xyz+dir*min(distanceToCamera,205.)*.72;
@@ -4111,17 +4136,21 @@ metres=toApex;`),e.fragmentShader=`uniform vec3 approach; varying float metres;
     float mist=.41+1.11*textureLod(clouds,drift*.074,0.).r;
     float facing=max(.0,dot(towardSun,dir));
     float shafts=pow(facing,11.);
-    float weight=low*mist*hazeStrength*(1.-exp(-max(0.,distanceToCamera-18.)*.012));
+    // Thin, shaded air stays clear. The forward lobe scatters sunlight
+    // through openings over the valley, leaving ridges in distinct layers.
+    float path=1.-exp(-(distanceToCamera-18.)*.009);
+    float weight=low*mist*hazeStrength*path*(.46+.51*opening);
     // Cool distant ridges recede even where a valley opens below them.
     float skyline=smoothstep(56.,295.,distanceToCamera)*(1.-smoothstep(430.,765.,distanceToCamera));
-    float veil=skyline*hazeStrength*(.26+.56*mist);
-    col=mix(col,airTint*vec3(.72,.87,1.07),veil*(1.-shafts));
-    vec3 light=mix(airTint,vec3(.96,.72,.48),shafts*.73);
+    float veil=skyline*hazeStrength*(.21+.46*mist);
+    vec3 skyAir=airTint*vec3(.59,.83,1.17);
+    col=mix(col,skyAir,veil*(1.-shafts));
+    vec3 light=mix(skyAir,vec3(.98,.73,.47),shafts*.89);
     col=mix(col,light,weight*(1.-smoothstep(390.,720.,distanceToCamera)));
     // Less air above the road on exposed ridges. In a low cutting
     // only illuminated pockets of mist scatter the warm key light.
-    float forward=shafts*weight*(.35+1.55*opening);
-    float rim=pow(facing,37.)*min(.32,weight*1.59);
+    float forward=shafts*weight*(.32+2.21*opening);
+    float rim=pow(facing,37.)*min(.34,weight*2.35);
     return col+light*forward+vec3(1.,.786,.57)*rim;
  }
 `;function px(e,n=!1){let r=new t(1,1,{depthBuffer:!1}),i=new s({uniforms:{depth:{value:e},atlas:{value:null},heightField:{value:null},clouds:{value:null},valleyLayer:{value:null},time:{value:0},hasField:{value:!1},worldToLight:{value:null},inverseLens:{value:null},cameraWorld:{value:null}},vertexShader:`varying vec2 coord;void main(){coord=uv;gl_Position=vec4(position.xy,0.,1.);}`,fragmentShader:`
