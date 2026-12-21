@@ -55,7 +55,7 @@ import "./entry.css";
 import "./shop.css";
 import "./language.css";
 import "./tablet.css";
-import { tabletGovernor, tablet } from "./device.js";
+import { desktopGovernor, tabletGovernor, tablet } from "./device.js";
 if (tablet) document.documentElement.dataset.tablet = "";
 import { store } from "./storefront.js";
 import { difficulties, rates, rewardFor } from "./catalog.js";
@@ -226,13 +226,12 @@ let mode = "loading",
   back = "home",
   game,
   view,
-  steady = 0,
   frame = 0,
   late = 0,
   total = 0,
-  budget = 2880000,
   cupMode = false;
 const governor = tabletGovernor();
+const desktop = desktopGovernor();
 const audio = new Audio(opts);
 
 const button = (action, symbol, text, primary = false) =>
@@ -618,13 +617,14 @@ function menu(next) {
   }
 }
 function resetSamples() {
-  frame = late = total = steady = 0;
+  frame = late = total = 0;
   governor.reset();
+  desktop.reset();
   sampleAfter = performance.now() + 1200;
 }
 function applyQuality() {
   view.resize(
-    [budget, 884736, 1536000, 8294400][opts.quality],
+    [desktop.pixels, 884736, 1536000, 8294400][opts.quality],
     governor.level,
     opts.quality,
   );
@@ -815,7 +815,7 @@ async function prepareGrid(id, cup) {
   ]);
   if (mode !== "staging") return;
   cupMode = cup;
-  steady = total = frame = late = 0;
+  total = frame = late = 0;
   round = id;
   opts.course = id;
   save();
@@ -981,7 +981,7 @@ async function act(a) {
   else if (["mute", "shake", "quality"].includes(a)) {
     if (a === "quality") {
       opts.quality = (opts.quality + 1) % 4;
-      steady = total = frame = late = 0;
+      total = frame = late = 0;
       resize();
     } else opts[a] = !opts[a];
     audio.apply();
@@ -1747,29 +1747,20 @@ function loop(now) {
       total += elapsed;
       if (total > (tablet ? 1.05 : 2)) {
         const fps = frame / total;
-        const previous = budget;
         // Don't upgrade the render targets on the strength of a static
         // countdown. Let the busy launch and first volley settle first.
         const settled = g.t >= 4;
         const lateRatio = late / frame;
-        steady = settled && fps > 58 && lateRatio < 0.05 ? steady + 1 : 0;
         if (tablet) {
           fpsDisplay.textContent = Math.round(fps) + " FPS";
           if (!opts.quality && governor.sample(fps, lateRatio, settled)) {
             applyQuality();
             sampleAfter = now + 450;
           }
-        } else if (fps < 34 && budget <= 1036800) budget = 884736;
-        else if (fps < 49 && budget > 1036800) {
-          budget = Math.max(
-            1036800,
-            Math.min(budget, view.w * view.h) * (fps < 35 ? 0.73 : 0.88),
-          );
-        } else if (steady >= (budget < 920000 ? 10 : 3)) {
-          budget = budget < 920000 ? 1036800 : Math.min(2880000, budget * 1.12);
-          steady = 0;
+        } else if (desktop.sample(fps, lateRatio, settled, view.w * view.h)) {
+          applyQuality();
+          sampleAfter = now + 450;
         }
-        if (budget !== previous) view.resize(budget);
         frame = late = total = 0;
       }
     }

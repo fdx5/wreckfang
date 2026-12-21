@@ -264,9 +264,12 @@ export function verge(
     new T.MeshLambertMaterial(),
     matrices.length,
   );
+  // Store the end of the road section first. As the car advances the
+  // near end can leave the instance range without any buffer copies.
   matrices.forEach((m, i) => {
-    gravel.setMatrixAt(i, m);
-    gravel.setColorAt(i, tints[i]);
+    const dest = matrices.length - i - 1;
+    gravel.setMatrixAt(dest, m);
+    gravel.setColorAt(dest, tints[i]);
   });
   gravel.userData.skipProbe = true;
   gravel.name = "loose-gravel";

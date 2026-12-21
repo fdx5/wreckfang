@@ -96,6 +96,47 @@ export function tabletGovernor() {
   };
 }
 
+// Desktop samples span two seconds. Count uneven delivery separately
+// from throughput: a fast monitor can hide a series of missed frames.
+// Hold recovery after a drop so busy corners don't resize HDR twice.
+export function desktopGovernor() {
+  const floor = 1036800,
+    low = 884736,
+    ceiling = 2880000;
+  let pixels = ceiling,
+    uneven = 0,
+    fast = 0,
+    hold = 0;
+  return {
+    get pixels() {
+      return pixels;
+    },
+    reset() {
+      uneven = fast = hold = 0;
+    },
+    sample(fps, lateRatio, settled, area) {
+      const previous = pixels;
+      uneven = lateRatio >= 0.1 ? uneven + 1 : 0;
+      fast = settled && fps > 58 && lateRatio < 0.03 ? fast + 1 : 0;
+      if (hold) hold--;
+      if (fps < 34 && pixels <= floor) {
+        pixels = low;
+      } else if (pixels > floor && (fps < 49 || uneven >= 2)) {
+        const scale = fps < 35 ? 0.73 : 0.88;
+        const next = Math.min(pixels, area) * scale;
+        // Skip an extra resize when the next step nearly hits the floor.
+        pixels = next < floor * 1.05 ? floor : next;
+      } else if (!hold && fast >= (pixels === low ? 10 : 3)) {
+        pixels = pixels === low ? floor : Math.min(ceiling, pixels * 1.12);
+      }
+      if (previous === pixels) return false;
+      if (pixels < previous) hold = 6;
+      fast = uneven = 0;
+      return true;
+    },
+  };
+}
+
 // Keep one isolated late frame from reallocating the HDR and depth
 // buffers. Yield a reflection face promptly, then resume on the normal
 // credit schedule. At very low frame rates still refresh occasionally.

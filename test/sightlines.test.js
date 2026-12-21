@@ -122,6 +122,61 @@ test("Mirror and shadow draws retain off-screen trees without submitting them in
   assert.equal(tree.userData.caster.count, 1);
 });
 
+test("A narrow light and an empty mirror trim shared instances without reordering the road", () => {
+  const mesh = new T.InstancedMesh(
+    new T.BoxGeometry(),
+    new T.MeshBasicMaterial(),
+    3,
+  );
+  for (let i = 0; i < 3; i++)
+    mesh.setMatrixAt(i, new T.Matrix4().makeTranslation(0, 0, -12 - 20 * i));
+  mesh.userData.caster = {};
+  const trim = staticBatch(mesh);
+  const camera = new T.PerspectiveCamera(60, 1, 0.1, 80);
+  const front = facing(camera, new T.Vector3(0, 0, -1));
+  const rear = facing(camera, new T.Vector3(0, 0, 1));
+  const light = new T.Box3(new T.Vector3(-4, -4, -18), new T.Vector3(4, 4, -5));
+  assert.equal(trim(front, camera.position, 0, rear, light), 3);
+  assert.equal(mesh.count, 0);
+  assert.equal(mesh.userData.caster.count, 1);
+  mesh.onBeforeShadow();
+  assert.equal(mesh.count, 1);
+  assert.equal(mesh.instanceMatrix.array[14], -12);
+  mesh.onAfterShadow();
+  assert.equal(mesh.count, 3);
+  trim(front, camera.position, 0, light, rear);
+  assert.equal(mesh.count, 1);
+  assert.equal(mesh.userData.caster.count, 0);
+  assert.equal(mesh.instanceMatrix.version, 0);
+});
+
+test("Gravel trims whole roadside blocks and recovers a partial last block on a turn", () => {
+  const scene = new T.Scene(),
+    parent = new T.Group();
+  const mesh = new T.InstancedMesh(
+    new T.IcosahedronGeometry(1),
+    new T.MeshBasicMaterial(),
+    65,
+  );
+  mesh.name = "loose-gravel";
+  parent.position.set(0, 0, -10);
+  parent.add(mesh);
+  scene.add(parent);
+  for (let i = 0; i < mesh.count; i++)
+    mesh.setMatrixAt(i, new T.Matrix4().makeTranslation(0, 0, i < 32 ? 2 : 40));
+  const trim = landscapeVisibility(scene);
+  const camera = new T.PerspectiveCamera(60, 1, 0.1, 80);
+  trim(camera, false, false);
+  assert.equal(mesh.count, 32);
+  facing(camera, new T.Vector3(1, 0, 0));
+  trim(camera, false, false);
+  assert.equal(mesh.count, 0);
+  facing(camera, new T.Vector3(0, 0, 1));
+  trim(camera, false, false);
+  assert.equal(mesh.count, 65);
+  assert.equal(mesh.instanceMatrix.version, 0);
+});
+
 test("Skyline culling ignores far depth, keeps all reflection faces, and covers every triangle", () => {
   const camera = new T.PerspectiveCamera(56, 1.45, 0.15, 900);
   const frustum = facing(camera, new T.Vector3(0, 0, -1));

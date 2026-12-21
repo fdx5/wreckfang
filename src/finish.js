@@ -305,6 +305,9 @@ export function finishPass(gl) {
    col+=textureLod(brightMap,v,1.1).rgb*.112+textureLod(brightMap,v,3.1).rgb*.066;
  }
  #else
+ // The automatic desktop fallback keeps the same linear scene target.
+ // Only AA, the film curve and damage feedback are needed on this path.
+ if(!lean){
  vec3 surface=cross(dFdx(point),dFdy(point));
  vec3 n=surface*inversesqrt(max(dot(surface,surface),1e-18));
  if(!accumulated && z<122.){
@@ -334,6 +337,7 @@ export function finishPass(gl) {
  vec2 streak=vec2(stepUV.x*14.,0.);
  vec3 hot=textureLod(brightMap,v+streak,1.7).rgb+textureLod(brightMap,v-streak,1.7).rgb;
  col+=max(hot-vec3(.52),vec3(0.))*.036*vec3(.86,.96,1.08);
+ }
  #endif
  // Clip the low-resolution shaft integral against full-resolution
  // geometry. Body panels cannot inherit the sky behind a silhouette.

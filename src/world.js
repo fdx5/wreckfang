@@ -170,7 +170,13 @@ export class World {
     );
     const w = Math.max(1, Math.floor(innerWidth * scale));
     const h = Math.max(1, Math.floor(innerHeight * scale));
-    this.gl.shadowMap.enabled = tablet ? this.profile.shadows : budget > 920000;
+    // Switching shadow defines and output colour space mid-race makes
+    // the driver compile the entire circuit while the player is moving.
+    // Desktop auto keeps one pipeline, even on its lowest rung.
+    if (!tablet) this.leanGraphics = this.auto && budget <= 920000;
+    this.gl.shadowMap.enabled = tablet
+      ? this.profile.shadows
+      : this.auto || budget > 920000;
     if (w !== this.w || h !== this.h) {
       this.w = w;
       this.h = h;
@@ -1004,9 +1010,21 @@ export class World {
     }
   }
   draw(dt, shake, look = false) {
-    const adaptive =
-      this.auto &&
-      (tablet ? this.profile.probe > 0 : this.gl.shadowMap.enabled);
+    const shadows = this.gl.shadowMap.enabled && !this.leanGraphics;
+    const adaptive = this.auto && (tablet ? this.profile.probe > 0 : shadows);
+    if (!tablet) {
+      // Keep a valid depth texture on the grid. Route subsequent lookups
+      // outside the PCF footprint when the sun pass is suspended. Three
+      // rebuilds the light matrix on the first full-quality frame.
+      const shadow = this.sun.shadow;
+      shadow.autoUpdate = !this.leanGraphics || !shadow.map;
+      shadow.intensity = this.leanGraphics ? 0 : 1;
+      if (!shadow.autoUpdate) {
+        shadow.matrix.elements.fill(0);
+        shadow.matrix.elements[12] = 2;
+        shadow.matrix.elements[15] = 1;
+      }
+    }
     const frameStart = adaptive ? performance.now() : 0;
     this.dents.draw(1.45);
     const g = this.race,
@@ -1042,7 +1060,7 @@ export class World {
         sunCast.set(
           across * cs - forward * sn,
           -forward * cs - across * sn,
-          this.gl.shadowMap.enabled || c.dead || a.cave
+          shadows || c.dead || a.cave
             ? 0
             : 0.62 * clamp(up * 6) * clamp(this.sun.intensity / 3),
         );
@@ -1121,7 +1139,6 @@ export class World {
       shell.rotation.x = body.pitch;
       shell.position.y = body.lift;
       obj.userData.accessories?.(c, dt);
-      if (obj.visible) obj.userData.syncPanels?.();
       if (c.id) {
         // Use the eye distance, not the gap to the player's bumper. The
         // chase camera adds several metres at the crowded start and flips
@@ -1131,7 +1148,14 @@ export class World {
             ? obj.position.distanceTo(camera.position)
             : obj.position.distanceTo(pos);
         const detailDistance =
-          eyeDistance * (tablet ? (this.leanGraphics ? 3.8 : 2.82) : 1.32);
+          eyeDistance *
+          (tablet
+            ? this.leanGraphics
+              ? 3.8
+              : 2.82
+            : this.leanGraphics
+              ? 2.6
+              : 1.32);
         obj.userData.rackDetail?.(detailDistance, !!c.dead);
         obj.userData.detail(
           detailDistance,
@@ -1139,6 +1163,9 @@ export class World {
           !!c.dead,
         );
       }
+      // An intact distant shell is represented by the traffic mesh. Sync
+      // the full panels on the same frame they first become visible again.
+      if (obj.visible && shell.visible) obj.userData.syncPanels?.();
       obj.userData.finish.tick(c, dt, dirt && track.id !== 3, track.id === 2);
       obj.userData.wear.value = 1 - c.hp / c.maxHP;
       if (!c.damage)
@@ -1396,14 +1423,15 @@ export class World {
     for (const { group, first, span = 0 } of this.land.chunks) {
       const d =
         wrap(first - p.s + track.length / 2, track.length) - track.length / 2;
-      const rangeLimit = this.profile?.reach;
-      group.visible = tablet
-        ? look
-          ? d > -rangeLimit - 53 - span && d < 75
-          : d > -111 - span && d < rangeLimit
-        : look
-          ? d > -520 - span && d < 90
-          : d > -156 - span && d < 490;
+      const rangeLimit = this.profile?.reach ?? 324;
+      group.visible =
+        tablet || this.leanGraphics
+          ? look
+            ? d > -rangeLimit - 53 - span && d < 75
+            : d > -111 - span && d < rangeLimit
+          : look
+            ? d > -520 - span && d < 90
+            : d > -156 - span && d < 490;
       if (
         track.stunt?.span &&
         (track.at(first).deck || track.at(first + 83).deck) &&
@@ -1441,7 +1469,7 @@ export class World {
                   range <
                     (child.name === "outcrop" ? 38 : 58) +
                       (child.geometry === lod.near ? 9 : 0)
-                : range < (this.gl.shadowMap.enabled ? (cliff ? 120 : 99) : 82);
+                : range < (shadows ? (cliff ? 120 : 99) : 82);
               if (near && child.userData.rockBounds) {
                 const limit = tablet
                   ? child.geometry === lod.near
@@ -1458,7 +1486,7 @@ export class World {
                   }
                 }
               }
-              setSceneryDetail(child, near, this.gl.shadowMap.enabled);
+              setSceneryDetail(child, near, shadows);
               child.visible = this.leanGraphics
                 ? range < rangeLimit - 22
                 : cliff || range < (tablet ? 172 : 313);
@@ -1484,9 +1512,9 @@ export class World {
                 ? child.name === "evergreen" &&
                   !this.leanGraphics &&
                   Math.abs(range) < 50
-                : Math.abs(range) < (this.gl.shadowMap.enabled ? 78 : 64);
+                : Math.abs(range) < (shadows ? 78 : 64);
               if (child.name === "timber" || lod.shadow)
-                setSceneryDetail(child, near, this.gl.shadowMap.enabled);
+                setSceneryDetail(child, near, shadows);
               else {
                 child.geometry = near ? lod.near : lod.far;
                 child.castShadow = near;
@@ -1519,8 +1547,7 @@ export class World {
     this.ordnance.render(dt, this.models, camera.position);
     this.wake.draw(dt);
     if (this.carShadow) {
-      const sunlit =
-        !this.gl.shadowMap.enabled && !p.dead && !p.ghost && !f.cave;
+      const sunlit = !shadows && !p.dead && !p.ghost && !f.cave;
       this.carShadow.update(
         this.gl,
         this.sunVector,
@@ -1530,11 +1557,7 @@ export class World {
         p,
       );
     }
-    const frequency = tablet
-      ? this.profile.probe
-      : this.gl.shadowMap.enabled
-        ? 36
-        : 0;
+    const frequency = tablet ? this.profile.probe : shadows ? 36 : 0;
     const allowance = adaptive
       ? this.faceBudget(frequency, dt, performance.now() - frameStart)
       : frequency;
@@ -1547,7 +1570,7 @@ export class World {
         camera,
         allowance < 0,
       );
-    if (!captured) this.land.cull(camera, this.gl.shadowMap.enabled, false);
+    if (!captured) this.land.cull(camera, shadows, false);
     // The cube pass has already updated every world matrix in this pose.
     // Culling restores only geometry and draw ranges, never transforms.
     const updateWorld = this.scene.matrixWorldAutoUpdate;

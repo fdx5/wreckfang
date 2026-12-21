@@ -13,6 +13,11 @@ const launch = pulse || process.argv[6] === "launch";
 const preset = process.argv[5] || "balanced";
 const quality = ["auto", "performance", "balanced", "high"].indexOf(preset);
 assert.ok(quality >= 0, "Unknown quality preset");
+// node scripts/benchmark.mjs fallback 0,4,2 desktop auto cycle
+// Cross the last automatic step twice on identical geometry. A full new
+// set of material programs here can stall the first lap for seconds.
+const cycle = process.argv[6] === "cycle";
+if (cycle) assert.ok(!tablet && !quality, "Use desktop auto to cycle quality");
 const folder = ".tmp/bench/" + label;
 await mkdir(folder, { recursive: true });
 const server = await createServer({
@@ -76,13 +81,14 @@ try {
     await page.waitForSelector(".play #hud");
     if (launch && !tablet) await page.keyboard.down("ArrowUp");
     const report = await page.evaluate(
-      async ({ id, launch, pulse }) => {
+      async ({ id, launch, pulse, cycle }) => {
         const { gl } = world;
         if (race.random !== window.gridRandom) throw Error("Unseeded race");
         if (!launch) race.step = () => {};
         const start = [140, 1220, 115, 430, 205, 880][id];
         gl.info.autoReset = false;
         const stats = [];
+        const switches = [];
         const p = race.player;
         let shots = 0,
           hits = 0;
@@ -103,7 +109,7 @@ try {
             if (!launch) {
               race.t = 9 + frame / 60;
               race.cars.forEach((c, i) => {
-                c.s = start + 0.7 * frame + i * 13;
+                c.s = start + (cycle ? 0 : 0.7 * frame) + i * 13;
                 c.v = 42;
                 c.gear = 4;
                 c.x = [0, 3, -3, 2, -2, 1, -4, 4][i];
@@ -112,11 +118,22 @@ try {
             }
             gl.info.reset();
             const begin = performance.now();
+            const change = cycle && frame >= 0 && frame % 45 === 0;
+            const programs = change ? gl.info.programs.length : 0;
+            if (change) world.resize(frame % 90 === 0 ? 884736 : 1036800);
             if (pulse && race.t >= 0 && !p.gun && !p.hot)
               race.fire(p, world.direction(0.5, 0.41));
             if (launch) draw(...args);
             else draw(1 / 60, false, false);
             const now = performance.now();
+            if (change)
+              switches.push({
+                width: world.w,
+                lean: world.leanGraphics,
+                shadows: world.sun.shadow.autoUpdate,
+                newPrograms: gl.info.programs.length - programs,
+                ms: +(now - last).toFixed(1),
+              });
             if (launch ? race.t >= 0 && last != null : frame >= 0)
               stats.push([
                 now - last,
@@ -160,6 +177,7 @@ try {
                 fps: +(1000 / avg(0)).toFixed(1),
                 p95: +percentile(0, 0.95).toFixed(1),
                 p99: +percentile(0, 0.99).toFixed(1),
+                ...(cycle && { switches, maxMs: +percentile(0, 1).toFixed(1) }),
                 ...(pulse && {
                   shots,
                   hits,
@@ -178,11 +196,22 @@ try {
           };
         });
       },
-      { id, launch, pulse },
+      { id, launch, pulse, cycle },
     );
     if (launch && !tablet) await page.keyboard.up("ArrowUp");
     if (launch) assert.ok(report.metres > 50);
     console.log(JSON.stringify(report));
+    if (cycle) {
+      assert.equal(report.switches.length, 4);
+      for (const [i, step] of report.switches.entries()) {
+        assert.equal(step.lean, i % 2 === 0);
+        assert.equal(step.shadows, !step.lean);
+        assert.ok(
+          step.newPrograms < 5,
+          "Circuit shaders recompiled on quality change",
+        );
+      }
+    }
     if (pulse)
       assert.ok(
         report.shots >= 3 && report.hits > 0,

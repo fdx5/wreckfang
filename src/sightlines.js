@@ -42,6 +42,13 @@ export function staticBatch(mesh) {
   // Pack the camera first, then off-camera casters, then mirror-only
   // instances. A low-poly shadow child shares this same matrix buffer.
   const tail = new Uint32Array(count);
+  // A pass with no exclusive instances can still have a long prefix
+  // of unrelated geometry. Trim the end in-place. The camera keeps its
+  // original order and rotating a probe does not repack visible trees.
+  function prefix(volume, end) {
+    while (end && !volume.intersectsBox(boxes[indices[end - 1]])) end--;
+    return end;
+  }
   let visible = count,
     casters = count;
   mesh.onBeforeShadow = () => {
@@ -82,13 +89,17 @@ export function staticBatch(mesh) {
     }
     visible = written;
     for (let j = 0; j < shadowEnd; j++) append(tail[j]);
-    casters = written;
+    casters = light && !shadowEnd ? prefix(light, written) : written;
     for (let j = count - 1; j >= mirrorStart; j--) append(tail[j]);
     if (last >= first) {
       upload(mesh.instanceMatrix, first, last);
       if (colors) upload(mesh.instanceColor, first, last);
     }
-    mesh.count = capture ? written : visible;
+    mesh.count = capture
+      ? mirrorStart === count
+        ? prefix(capture, written)
+        : written
+      : visible;
     if (mesh.userData.caster) mesh.userData.caster.count = casters;
     return visible;
   };
@@ -157,15 +168,49 @@ export function stripVisibility(geometry) {
     geometry.setDrawRange(start, Math.min(b * stride, index.length) - start);
   };
 }
+// Stones are laid out in reverse road order and never cast shadows or
+// enter reflections. Bound a few metres at once, not every pebble.
+function gravelVisibility(mesh) {
+  const stride = 32,
+    count = mesh.count;
+  const boxes = [],
+    point = new T.Vector3(),
+    matrix = new T.Matrix4();
+  mesh.updateWorldMatrix(true, false);
+  mesh.computeBoundingSphere();
+  for (let i = 0; i < count; i += stride) {
+    const box = new T.Box3();
+    let radius = 0;
+    for (let j = i; j < Math.min(i + stride, count); j++) {
+      mesh.getMatrixAt(j, matrix);
+      point.setFromMatrixPosition(matrix);
+      box.expandByPoint(point);
+      radius = Math.max(radius, matrix.getMaxScaleOnAxis());
+    }
+    // The gravel is a unit icosahedron before the instance transform.
+    boxes.push(
+      box.expandByScalar(radius + 0.25).applyMatrix4(mesh.matrixWorld),
+    );
+  }
+  return (frustum) => {
+    let end = boxes.length;
+    while (end && !frustum.intersectsBox(boxes[end - 1])) end--;
+    mesh.count = Math.min(count, end * stride);
+  };
+}
+
 export function landscapeVisibility(scene, sun) {
   const strips = [];
   const horizon = [];
+  const gravel = [];
   const batches = [],
     matrix = new T.Matrix4(),
     frustum = new T.Frustum(),
     lightVolume = new T.Frustum();
   scene.traverse((mesh) => {
     if (mesh.userData.rangeCells) horizon.push(mesh);
+    if (mesh.isInstancedMesh && mesh.name === "loose-gravel")
+      gravel.push([mesh, gravelVisibility(mesh)]);
     if (
       mesh.userData.hillside ||
       (mesh.userData.trackStrip && mesh.geometry.index.count > 768)
@@ -255,6 +300,9 @@ export function landscapeVisibility(scene, sun) {
       : null;
     matrix.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse);
     frustum.setFromProjectionMatrix(matrix);
+    for (const [mesh, trim] of gravel) {
+      if (mesh.parent.visible && mesh.visible) trim(frustum);
+    }
     // Build the incoming sun volume without changing the previous shadow
     // matrix still in use by the reflection pass. Both nodes are scene roots.
     if (sun && shadows) {
