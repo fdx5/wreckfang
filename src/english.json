@@ -148,7 +148,7 @@
   " · 대기 30초": " · 30s cooldown",
   "장착 중": "Fitted",
   "보유": "Owned",
-  " · 반동 감속 30%": " · 30% recoil",
+  " · 반동 감속 {percent}%": " · {percent}% recoil",
   "<button data-listen>소리 듣기</button>": "<button data-listen>Listen</button>",
   "장착 해제": "Remove",
   "장착하기": "Equip",

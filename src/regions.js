@@ -50,7 +50,11 @@ export function region(scene, track, sun, horizon) {
         float chop=cos(.39*q.x-1.25*q.y-t*2.04+3.7*n.y+wave);
         float dist=length(pos-cameraPosition);
         float detail=1.-smoothstep(62.,287.,dist);
-        vec3 normal=normalize(vec3((n.x*.29+.058*wave)*detail+.033*swell,1.,(n.y*.29+.039*chop)*detail+.041*swell));
+        // Cross-wind ripples break up reflection bands. Attenuate their
+        // normals gradually as the underlying texels become subpixel.
+        vec2 capillary=texture2D(ripple,q*vec2(.27,.43)+n*.13+vec2(.063,-.029)*t).rg-.5;
+        n+=capillary*(1.-smoothstep(32.,135.,dist))*.53;
+        vec3 normal=normalize(vec3((n.x*.32+.049*wave)*detail+.024*swell,1.,(n.y*.27+.045*chop)*detail+.026*swell));
         normal=normalize(mix(normal,vec3(n.x*.095,1.,n.y*.085),polar));
         vec3 ray=reflect(-eye,normal);
         float cosine=max(0.,dot(ray,sunDir));
@@ -64,8 +68,8 @@ export function region(scene, track, sun, horizon) {
         float reef=textureLod(coastline,coastUV,4.).r*191.25-48.;
         float lagoon=textureSize(coastline,0).x>1 ?
           max(shallows,.62*smoothstep(-46.,-9.,reef)) : .68*(1.-far);
-        vec3 color=mix(vec3(.003,.058,.146),vec3(.013,.56,.41),lagoon*lagoon);
-        color=mix(color,vec3(.008,.21,.39),far*.53);
+        vec3 color=mix(vec3(.003,.057,.107),vec3(.009,.46,.329),lagoon*lagoon);
+        color=mix(color,vec3(.008,.17,.28),far*.51);
         color=mix(color,vec3(.023,.16,.26),polar);
         float caustic=texture2D(ripple,q*.008+n*.023+t*.002).r;
         color*=.65+.63*caustic+.41*n.y+.089*wave+.086*chop;
@@ -78,6 +82,8 @@ export function region(scene, track, sun, horizon) {
         float shelf=smoothstep(-9.,-3.,bed)*(1.-smoothstep(-2.1,1.4,bed));
         float lace=smoothstep(-.19,.56,n.y+caustic*.53+.38*chop);
         foam=max(foam,shelf*breaker*(.31+.69*lace)*(1.-polar));
+        float bubbles=smoothstep(-.22,.29,capillary.r+.56*capillary.g+.19*wave);
+        foam*=.42+.58*bubbles;
         color*=mix(vec3(1.),vec3(.45,.84,.91),.69*shelf*(1.-polar));
         // Wind drives broken crests across the channel. Attenuate
         // unresolved wave fronts before they shimmer in the distance.
@@ -109,7 +115,7 @@ export function region(scene, track, sun, horizon) {
         sky=mix(sky,vec3(.026,.072,.066)*(.84+.46*caustic),shore);
         glint*=1.-shore;
         float fresnel=.022+.978*pow(1.-clamp(dot(normal,eye),0.,1.),5.);
-        color=mix(color,sky,(.54+.13*polar)*fresnel+.09*far);
+        color=mix(color,sky,(.72-.05*polar)*fresnel+.067*far);
         color=mix(color,vec3(.8,.91,.98),foam*(1.-far)*.82);
         color+=vec3(1.,.93,.76)*glint*3.;
         color=mix(color,vec3(.32,.58,.71),smoothstep(235.,805.,dist));

@@ -456,7 +456,7 @@ export function canopy(group, track, positions, indices, map) {
     b = new T.Vector3(),
     c = new T.Vector3();
   for (let i = 0; i < indices.length; i += 3) {
-    if (seed(i + 7) > (snowy ? 0.42 : 0.71)) continue;
+    if (seed(i + 7) > (snowy ? 0.53 : 0.83)) continue;
     a.fromArray(positions, indices[i] * 3);
     b.fromArray(positions, indices[i + 1] * 3);
     c.fromArray(positions, indices[i + 2] * 3);
@@ -469,32 +469,51 @@ export function canopy(group, track, positions, indices, map) {
       point.y > (snowy ? 42 : coast ? 84 : 106)
     )
       continue;
-    const area = b.sub(a).cross(c.sub(a));
-    if (area.y < (coast ? 0.32 : 0.41) * area.length() || area.y < 7) continue;
+    const area = new T.Vector3().crossVectors(b.sub(a), c.sub(a));
+    if (area.y < (coast ? 0.28 : 0.36) * area.length() || area.y < 6) continue;
     const density =
       0.5 +
       0.3 * sin(0.071 * point.x + 0.035 * point.z) +
       0.2 * sin(point.z * 0.13);
-    if (seed(i + 29) > 0.45 + density) continue;
-    const h = (coast ? 4.1 : 6) * (0.69 + 1.34 * seed(i + 20) + 0.54 * density);
-    const broad = coast || (!snowy && seed(i + 27) > 0.89);
-    const width = (broad ? 0.85 : 0.43) + seed(i + 47) * 0.32;
-    const k = root.length / 3;
-    for (const [x, y] of [
-      [0, 0],
-      [1, 0],
-      [1, 1],
-      [0, 1],
-    ]) {
-      root.push(point.x, point.y - h * 0.135, point.z);
-      const flip = seed(i) > 0.5 ? 1 - x : x;
-      uv.push(
-        (broad ? 830 + flip * 420 : 441 + flip * 349) / 1254,
-        1 - (414 - y * 411) / 1254,
-      );
-      size.push((x - 0.5) * h * width, y * h, y, seed(i + 13));
+    if (seed(i + 29) > 0.4 + density) continue;
+    // Large patches have space for multiple crowns. Plant each one
+    // directly in the source triangle, keeping all of them in one draw.
+    const trees =
+      1 + Math.min(3, Math.floor((area.y * density) / (coast ? 41 : 73)));
+    for (let j = 0; j < trees; j++) {
+      const key = i + 17971 * j;
+      if (j) {
+        const u = Math.sqrt(seed(key + 57)),
+          v = seed(key + 29);
+        point
+          .copy(a)
+          .addScaledVector(b, u * (1 - v))
+          .addScaledVector(c, u * v);
+        if (point.y < (coast ? 0.4 : -5)) continue;
+      }
+      const h =
+        (coast ? 4.1 : 6) *
+        (0.69 + 1.34 * seed(key + 20) + 0.54 * density) *
+        (j ? 0.72 : 1);
+      const broad = coast || (!snowy && seed(i + 27) > 0.89);
+      const width = (broad ? 0.85 : 0.43) + seed(key + 47) * 0.32;
+      const k = root.length / 3;
+      for (const [x, y] of [
+        [0, 0],
+        [1, 0],
+        [1, 1],
+        [0, 1],
+      ]) {
+        root.push(point.x, point.y - h * 0.135, point.z);
+        const flip = seed(key) > 0.5 ? 1 - x : x;
+        uv.push(
+          (broad ? 830 + flip * 420 : 441 + flip * 349) / 1254,
+          1 - (414 - y * 411) / 1254,
+        );
+        size.push((x - 0.5) * h * width, y * h, y, seed(key + 13));
+      }
+      index.push(k, k + 1, k + 2, k, k + 2, k + 3);
     }
-    index.push(k, k + 1, k + 2, k, k + 2, k + 3);
   }
   const g = new T.BufferGeometry();
   g.setIndex(index);
@@ -525,7 +544,8 @@ export function canopy(group, track, positions, indices, map) {
    // cutout turns to face the driver. Let deep stands share a shadow.
    float side=dot(right,sunAxis)*offset.x;
    float key=smoothstep(-2.,3.,side+1.9*offset.z+sin(dot(position.xz,vec2(.17,.061))));
-   tones=vec3(offset.zw,key);place=transformed;
+   float back=max(0.,dot(normalize(position-cameraPosition),sunAxis));
+   tones=vec3(offset.zw,key+.26*back*back*offset.z);place=transformed;
    `,
       );
     s.fragmentShader =
@@ -536,7 +556,9 @@ export function canopy(group, track, positions, indices, map) {
    #include <map_fragment>
    float top=tones.x;
    diffuseColor.rgb*=mix(vec3(.13,.23,.32),vec3(1.09,1.12,.97),top)*(.56+tones.y*.86);
-   diffuseColor.rgb*=mix(vec3(.34,.46,.63),vec3(1.25,1.13,.82),tones.z);
+   diffuseColor.rgb*=mix(vec3(.26,.4,.58),vec3(1.31,1.14,.84),tones.z);
+   float colour=smoothstep(-1.,1.,sin(place.x*.106+place.z*.24)+.44*tones.y);
+   diffuseColor.rgb*=mix(vec3(.72,.94,1.07),vec3(1.24,1.03,.72),colour);
    ${snowy ? "diffuseColor.rgb+=vec3(.45,.63,.84)*top*smoothstep(.016,.074,diffuseColor.g);" : ""}
    `,
       );

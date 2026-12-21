@@ -1,9 +1,9 @@
 {
-  "source": "9b06dd810e65408bc899ae096c6c92e79c5296e47e48b8200982e5a0394cb8b8",
-  "revision": "8bc306645374164e3c8b79fe01abb8052ed72956",
+  "source": "d2f4fc2911c05e616a0b2bb65eb9c83cc4a546f90342584b1cfaf2261b1152b8",
+  "revision": "fa5152a884f6214ff86c0a67f9029816a2ab24c7",
   "textures": "843d5cafec9629fabfbffd11434b03633f44d2f6",
   "tags": [
-    "<script type=\"module\" crossorigin src=\"./assets/index-463M5VsO.js\"></script>",
+    "<script type=\"module\" crossorigin src=\"./assets/index-B9p53PI3.js\"></script>",
     "<link rel=\"modulepreload\" crossorigin href=\"./assets/three-core-kxGDlzlr.js\">",
     "<link rel=\"modulepreload\" crossorigin href=\"./assets/visual-models-B_QiV-2s.js\">",
     "<link rel=\"modulepreload\" crossorigin href=\"./assets/body-contacts-CfY0-Tvh.js\">",

@@ -7,6 +7,7 @@ import {
   bindStaticLabels,
 } from "./language.js";
 import { stuntHint } from "./stunts.js";
+import { recoilPercent } from "./special.js";
 import { loadDetail } from "./detail.js";
 import {
   session,
@@ -1599,7 +1600,9 @@ function updateHud() {
   const special = c.special;
   const recoil = special?.recoil
     ? tr(" · 반동 −") +
-      Math.round((30 * special.recoil.elapsed) / special.recoil.duration) +
+      Math.round(
+        (recoilPercent * special.recoil.elapsed) / special.recoil.duration,
+      ) +
       "%"
     : "";
   $("#weapon").classList.toggle("special", !!special?.selected);

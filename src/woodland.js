@@ -199,7 +199,12 @@ export function woodland(track, pack, clock) {
     );
     // The first ten nine-sided sections form the trunk. Twigs and roots disappear first.
     const trunk = reduced(wood, wood.index.array.slice(0, 10 * 9 * 6));
-    return { wood, needles, distant, trunk };
+    // Retain every branch and its alpha-tested tip in the shadow map.
+    // Only the bent midpoint of each six-vertex spray is expendable.
+    const flat = new Uint16Array(needles.attributes.position.count);
+    for (let i = 0; i < flat.length; i += 6)
+      flat.set([i, i + 1, i + 4, i + 4, i + 1, i + 5], i);
+    return { wood, needles, distant, trunk, shadow: reduced(needles, flat) };
   });
   const compact = !pack.data;
   const fern = compact ? null : fernGeometry(pack.data);
@@ -274,8 +279,13 @@ export function woodland(track, pack, clock) {
     bracken = fern && foliage(pack.fern, true);
   const dummy = new T.Object3D();
   return (group, first, end, shoulders) => {
-    const { wood, needles, distant, trunk } =
-      variants[Math.floor(rand(first + track.id) * variants.length)];
+    const {
+      wood,
+      needles,
+      distant,
+      trunk,
+      shadow: flatSprays,
+    } = variants[Math.floor(rand(first + track.id) * variants.length)];
     const trees = [],
       plants = [];
     const dense = track.id === 4;
@@ -359,7 +369,7 @@ export function woodland(track, pack, clock) {
       mesh.userData.skipProbe = compact || name === "fern";
       if (name === "timber") mesh.userData.lod = { near: wood, far: trunk };
       if (name === "evergreen")
-        mesh.userData.lod = { near: needles, far: distant };
+        mesh.userData.lod = { near: needles, far: distant, shadow: flatSprays };
       list.forEach(([matrix, tint], i) => {
         mesh.setMatrixAt(i, matrix);
         mesh.setColorAt(i, tint);

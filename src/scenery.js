@@ -20,7 +20,7 @@ export function setSceneryDetail(mesh, near, shadows) {
   let caster = mesh.userData.caster;
   if (near && shadows && !caster) {
     caster = new T.InstancedMesh(
-      lod.far,
+      lod.shadow || lod.far,
       mesh.material,
       mesh.instanceMatrix.count,
     );

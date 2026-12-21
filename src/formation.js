@@ -83,7 +83,12 @@ export function formationMaterial(id, weathering) {
        float shear=foldY+.043*face.g+.19*field+.058*weather;
        float column=texture2D(map,vec2(dot(shelf.xz,vec2(.37,.33))+.067*field,shelf.y*.036)).g;
        float upward=gl_FrontFacing?rockN.y:-rockN.y;
-       float snow=smoothstep(.19,.66,upward+.36*field+.23*chip);
+       // Wind strips the exposed wall. Thin snow fingers persist in
+       // the lee of a crack and build a soft, irregular rim on ledges.
+       vec2 fall=vec2(dot(shelf.xz,vec2(.173,-.244)),shelf.y*.049);
+       vec3 flutes=texture2D(map,fall+.124*face.gr+weather*.087).rgb;
+       float scour=smoothstep(.043,.31,flutes.g+.4*column-.32*chip);
+       float snow=smoothstep(.23,.71,upward+.39*field+.32*chip+.25*scour-.18);
        float rind=smoothstep(.11,.46,column+.41*face.g+.12*deposit);
        float dust=smoothstep(.29,.7,field+weather*.52+.14*rind+.15*sin(shear*2.9));
        float rate=fwidth(shear);
@@ -101,9 +106,14 @@ export function formationMaterial(id, weathering) {
        shell+=vec3(.33,.52,.64)*crack*(.28+.61*rind);
        shell*=.69+.48*rind;
        shell+=vec3(.19,.26,.24)*ribbon*(.46+.54*rind);
-       diffuseColor.rgb*=mix(shell,vec3(.79,.91,1.)*(.88+.37*chip),snow);
+       float cleft=smoothstep(.29,.77,scour-.45*upward+.23*weather-.36*rind);
+       vec3 slate=vec3(.046,.069,.081)*(.29+1.91*face.g+1.27*flutes.r+.92*deposit);
+       shell=mix(shell*(.69+.43*rind+.3*chip),slate,.59*cleft);
+       vec3 powder=vec3(.78,.858,.92)*(.69+.33*chip+.21*scour+.25*face.r);
+       diffuseColor.rgb*=mix(shell,powder,snow);
+       diffuseColor.rgb*=.64+.36*smoothstep(-.67,.13,upward+.21*scour);
        film=(1.-snow)*(.95-.37*dust);
-       strata=.008*ribbon-.009*parting+.012*column;
+       strata=.008*ribbon-.009*parting+.014*column+.041*flutes.r-.041*cleft;
      #elif REGION == 5
        film=1.-smoothstep(-2.95,-.54,shelf.y+weather*.96);
        diffuseColor.rgb*=face*mix(vec3(.42,.46,.51),vec3(1.19,1.06,.87),smoothstep(.12,.63,weather+deposit*.56));
@@ -152,7 +162,7 @@ export function formationMaterial(id, weathering) {
         vec3 grad=(ax*dFdx(relief)+ay*dFdy(relief))*sign(det)/max(abs(det),1e-5);
         #if REGION == 3
           // Limit the high-frequency slope on white snow and clear ice.
-          grad*= (.18+.38*film)*inversesqrt(1.+dot(grad,grad)*1.82);
+          grad*= (.36+.57*film)*inversesqrt(1.+dot(grad,grad)*1.82);
         #endif
         normal=normalize(normalize(tbn*vec3(mix(A,B,blend)*normalScale,1.))-grad);
         `,
@@ -179,7 +189,7 @@ export function formationMaterial(id, weathering) {
 
 // Separate UV charts share a physical corner. Blend normals there once
 // while building the mesh, retaining sharp breaks at recessed joints.
-export function weatherEdges(normals, joints) {
+export function weatherEdges(normals, joints, ice = false) {
   const mean = new T.Vector3(),
     v = new T.Vector3();
   for (const indices of joints.values()) {
@@ -188,11 +198,66 @@ export function weatherEdges(normals, joints) {
     mean.normalize();
     for (const i of indices) {
       v.fromBufferAttribute(normals, i);
-      const weight = T.MathUtils.smoothstep(v.dot(mean), 0.22, 0.77) * 0.79;
+      const weight = ice
+        ? T.MathUtils.smoothstep(v.dot(mean), 0.05, 0.81) * 0.94
+        : T.MathUtils.smoothstep(v.dot(mean), 0.22, 0.77) * 0.79;
       v.lerp(mean, weight).normalize();
       normals.setXYZ(i, v.x, v.y, v.z);
     }
   }
+}
+
+// Bisect long exposed edges once, in world space. UV islands keep their
+// own attributes but share the displaced point and its smoothing group.
+export function splitIce(data) {
+  const { pos, uv, colors, joints, index } = data;
+  const points = [];
+  for (const [p, ids] of joints) for (const i of ids) points[i] = p;
+  const edges = new Map(),
+    out = [];
+  function cut(a, b) {
+    const p = points[a],
+      q = points[b];
+    if (!p || !q || p.distanceToSquared(q) < 5.76) return -1;
+    const l = joints.get(p)[0],
+      r = joints.get(q)[0];
+    const key = Math.min(l, r) * points.length + Math.max(l, r);
+    let m = edges.get(key);
+    if (!m) {
+      m = p.clone().lerp(q, 0.5);
+      const t = 2.26 * m.x + 0.83 * m.y + 1.17 * m.z;
+      const amp = Math.min(0.29, p.distanceTo(q) * 0.061);
+      m.x += amp * sin(t);
+      m.z += amp * cos(t * 1.53);
+      m.y += amp * 0.66 * sin(t * 0.51);
+      joints.set(m, []);
+      edges.set(key, m);
+    }
+    const k = pos.length / 3;
+    joints.get(m).push(k);
+    pos.push(m.x, m.y, m.z);
+    for (let i = 0; i < 2; i++) uv.push(0.5 * (uv[2 * a + i] + uv[2 * b + i]));
+    for (let i = 0; i < 3; i++)
+      colors.push(0.5 * (colors[3 * a + i] + colors[3 * b + i]));
+    return k;
+  }
+  function triangle(a, b, c, ab, bc, ca) {
+    if (ab < 0 && bc < 0 && ca < 0) {
+      out.push(a, b, c);
+      return;
+    }
+    if (ab < 0 || (bc < 0 && ca >= 0)) return triangle(b, c, a, bc, ca, ab);
+    if (bc < 0) out.push(a, ab, c, ab, b, c);
+    else if (ca < 0) out.push(a, ab, c, ab, b, bc, ab, bc, c);
+    else out.push(a, ab, ca, ab, b, bc, ca, bc, c, ab, bc, ca);
+  }
+  for (let i = 0; i < index.length; i += 3) {
+    const a = index[i],
+      b = index[i + 1],
+      c = index[i + 2];
+    triangle(a, b, c, cut(a, b), cut(b, c), cut(c, a));
+  }
+  data.index = out;
 }
 
 // A stack of irregular, broken rock beds. Radius changes independently

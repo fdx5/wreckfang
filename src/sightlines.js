@@ -124,7 +124,7 @@ export function inSkyline(box, planes) {
 export function stripVisibility(geometry) {
   const index = geometry.index.array,
     pos = geometry.attributes.position;
-  const stride = 3 * 256,
+  const stride = 3 * 128,
     boxes = [],
     point = new T.Vector3();
   for (let start = 0; start < index.length; start += stride) {
@@ -166,20 +166,44 @@ export function landscapeVisibility(scene, sun) {
     lightVolume = new T.Frustum();
   scene.traverse((mesh) => {
     if (mesh.userData.rangeCells) horizon.push(mesh);
-    // A hillside sector can straddle both sides of the camera. Prepare
-    // both index layouts once, then trim just the active LOD per pass.
-    if (mesh.userData.hillside) {
-      const { near, far } = mesh.userData.lod;
+    if (
+      mesh.userData.hillside ||
+      (mesh.userData.trackStrip && mesh.geometry.index.count > 768)
+    ) {
+      // The probe switches to the coarse indices after culling. Trim the
+      // exact geometry that each pass will submit, even when they differ.
+      const lod = mesh.userData.lod;
+      const near = lod?.near || mesh.geometry,
+        far = lod?.far || near;
       const full = stripVisibility(near),
-        reduced = stripVisibility(far);
+        reduced = far === near ? full : stripVisibility(far);
+      let shadowStart = 0,
+        shadowCount = Infinity;
+      if (mesh.castShadow && sun) {
+        let start, count;
+        mesh.onBeforeShadow = () => {
+          const g = mesh.geometry;
+          start = g.drawRange.start;
+          count = g.drawRange.count;
+          g.setDrawRange(shadowStart, shadowCount);
+        };
+        mesh.onAfterShadow = () => mesh.geometry.setDrawRange(start, count);
+      }
       strips.push([
         mesh,
-        (eye, probe, keep) =>
-          (mesh.geometry === near ? full : reduced)(eye, probe, keep),
+        (eye, light, all) => {
+          const trim = mesh.geometry === near ? full : reduced;
+          if (light) {
+            trim(light, null, false);
+            shadowStart = mesh.geometry.drawRange.start;
+            shadowCount = mesh.geometry.drawRange.count;
+          }
+          trim(eye, null, all);
+        },
+        far,
+        reduced,
       ]);
     }
-    if (mesh.userData.trackStrip && mesh.geometry.index.count > 768)
-      strips.push([mesh, stripVisibility(mesh.geometry)]);
     if (
       mesh.isInstancedMesh &&
       (mesh.name.startsWith("site-") ||
@@ -285,7 +309,7 @@ export function landscapeVisibility(scene, sun) {
         );
       }
     }
-    for (const [mesh, trim] of strips) {
+    for (const [mesh, trim, far, reduced] of strips) {
       if (!mesh.parent.visible || !mesh.visible) continue;
       const mirror = mesh.layers.isEnabled(2);
       trim(
@@ -294,8 +318,8 @@ export function landscapeVisibility(scene, sun) {
         (mesh.castShadow && shadows && !sun) || (mirror && probe === true),
       );
       if (mirror && capture) {
-        save(mesh.geometry);
-        trim(capture, null, false);
+        save(far);
+        reduced(capture, null, false);
       }
     }
     for (const batch of batches) {

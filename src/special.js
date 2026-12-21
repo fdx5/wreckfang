@@ -1,6 +1,8 @@
 import { tr } from "./language.js";
 import { byId, stats } from "./catalog.js";
 
+export const recoilPercent = 10;
+
 // Local coordinates in the same shell frame as the sockets on the model.
 export function sockets(height, id) {
   const h = height + 0.32;
@@ -182,7 +184,7 @@ export function applyRecoil(c, dt) {
   if (!kick) return;
   kick.elapsed = Math.min(kick.duration, kick.elapsed + dt);
   const fraction = kick.elapsed / kick.duration;
-  const limit = kick.speed * (1 - 0.3 * fraction);
+  const limit = kick.speed * (1 - (recoilPercent / 100) * fraction);
   c.v = Math.min(c.v, Math.max(c.inLoop ? 36 : 0, limit));
   if (kick.elapsed >= kick.duration - 1e-8) c.special.recoil = null;
 }

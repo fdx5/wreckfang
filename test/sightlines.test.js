@@ -251,6 +251,44 @@ test("Rear probe and front camera use separate strip ranges and restore shadow c
     });
     assert.equal(geometry.index.version, 0);
   }
+  // A mirror renders the reduced geometry even next to a detailed bank.
+  const far = geometry.clone();
+  mesh.userData.lod = { near: geometry, far };
+  const cull = landscapeVisibility(scene);
+  const restore = cull(main, false, rear);
+  assert.deepEqual(far.drawRange, { start: 768, count: 768 });
+  assert.deepEqual(geometry.drawRange, { start: 0, count: 768 });
+  restore();
+  assert.deepEqual(far.drawRange, { start: 0, count: 1536 });
+});
+
+test("Sunlit strips use their own index range and restore the driving view", () => {
+  const sun = new T.DirectionalLight();
+  sun.position.set(0, 25, 20);
+  sun.target.position.set(0, 0, 20);
+  sun.shadow.camera.up.set(0, 0, -1);
+  const geo = new T.BufferGeometry(),
+    indices = [],
+    pos = [];
+  for (const z of [-15, 20, 50]) {
+    const n = pos.length / 3;
+    pos.push(-1, 0, z, 1, 0, z, 0, 1, z);
+    for (let i = 0; i < 256; i++) indices.push(n, n + 1, n + 2);
+  }
+  geo.setIndex(indices);
+  geo.setAttribute("position", new T.Float32BufferAttribute(pos, 3));
+  const mesh = new T.Mesh(geo);
+  mesh.castShadow = mesh.userData.trackStrip = true;
+  const scene = new T.Scene();
+  scene.add(mesh);
+  const update = landscapeVisibility(scene, sun);
+  update(new T.PerspectiveCamera(60, 1, 0.1, 100), true, false);
+  assert.deepEqual(geo.drawRange, { start: 0, count: 768 });
+  mesh.onBeforeShadow();
+  assert.deepEqual(geo.drawRange, { start: 768, count: 768 });
+  mesh.onAfterShadow();
+  assert.deepEqual(geo.drawRange, { start: 0, count: 768 });
+  assert.equal(geo.index.version, 0);
 });
 
 test("Palm roots follow steep banks and avoid submerged ground", () => {

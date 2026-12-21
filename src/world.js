@@ -1400,8 +1400,14 @@ export class World {
                     (child.name === "outcrop" ? 38 : 58) +
                       (child.geometry === lod.near ? 9 : 0)
                 : range < (this.gl.shadowMap.enabled ? (cliff ? 120 : 99) : 82);
-              if (tablet && near && child.userData.rockBounds) {
-                const limit = child.geometry === lod.near ? 25 : 19;
+              if (near && child.userData.rockBounds) {
+                const limit = tablet
+                  ? child.geometry === lod.near
+                    ? 25
+                    : 19
+                  : child.geometry === lod.near
+                    ? 84
+                    : 72;
                 near = false;
                 for (const box of child.userData.rockBounds) {
                   if (box.distanceToPoint(this.cam.position) < limit) {
@@ -1415,6 +1421,13 @@ export class World {
                 ? range < rangeLimit - 22
                 : cliff || range < (tablet ? 172 : 313);
             } else child.castShadow = range < 137;
+          } else if (child.name === "strata" && child.userData.lod) {
+            const { near, far } = child.userData.lod;
+            const limit = child.geometry === near ? 102 : 86;
+            child.geometry =
+              near.boundingBox.distanceToPoint(camera.position) < limit
+                ? near
+                : far;
           } else if (child.name === "bank-cover") {
             child.visible = Math.abs(d + 42) < (this.leanGraphics ? 108 : 198);
           } else if (child.name === "evergreen" || child.name === "timber") {
@@ -1430,8 +1443,7 @@ export class World {
                   !this.leanGraphics &&
                   Math.abs(range) < 50
                 : Math.abs(range) < (this.gl.shadowMap.enabled ? 78 : 64);
-              // Preserve the full foliage silhouette through alpha testing.
-              if (child.name === "timber")
+              if (child.name === "timber" || lod.shadow)
                 setSceneryDetail(child, near, this.gl.shadowMap.enabled);
               else {
                 child.geometry = near ? lod.near : lod.far;

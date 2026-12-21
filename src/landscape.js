@@ -161,6 +161,12 @@ export function foothills(track, flora) {
         const warpScale = textures.range ? 0.67 : 1;
         const notch = shoulder * (0.085 * drainage + 0.062 * gully);
         const spine = (0.174 * abs(along) - 0.072 + 0.084 * along) * shoulder;
+        // Break up the straight, radial faces immediately below each
+        // summit. The last ring must still collapse to a single point.
+        const crestBreak =
+          Math.min(1, 11 * (1 - f)) * Math.max(0, (f - 0.54) * 2.25);
+        const crag =
+          (0.055 * cut - 0.132 * drainage + 0.073 * along) * crestBreak;
         const y =
           base +
           height *
@@ -168,7 +174,7 @@ export function foothills(track, flora) {
               warpScale *
                 (warp * (desert ? 0.38 : 0.81) + spur * ledge - 0.063 * gully) *
                 Math.min(1, f * 3, (1 - f) * 8)) +
-          radius * (spine - notch) * (desert ? 0.49 : 1);
+          radius * (spine - notch + crag) * (desert ? 0.49 : snow ? 1.16 : 0.9);
         const luma =
           (0.56 + 0.47 * f) * (0.84 + 0.22 * cut + 0.26 * random(i + j));
         pos.push(
@@ -269,11 +275,13 @@ export function foothills(track, flora) {
       diffuseColor.rgb+=vec3(.019,.018,.017)*shelf*relief;
       ${
         snow
-          ? `float drift=smoothstep(.27,.73,w.y+.13*face+.23*stoneValue+.12*relief+.071*sin(place.y*.49+vein*7.));
+          ? `float drift=smoothstep(.31,.76,w.y+.14*face+.29*stoneValue+.14*relief+.11*sin(place.y*.49+vein*7.));
           vec3 slate=vec3(.079,.104,.136)*(.28+1.8*stoneValue+.91*face);
           float scour=texture2D(stone,place.xz*.012+vec2(.01,.04)*place.y).r;
           vec3 powder=vec3(.69,.8,.9)*(.46+.45*stoneValue+.29*scour+.24*relief);
-          diffuseColor.rgb=mix(slate,powder,drift);`
+          float chute=smoothstep(.077,.34,vein+.47*stoneValue-.18*scour);
+          slate*=.46+.91*chute+.82*face;
+          diffuseColor.rgb=mix(slate,powder,drift*(.68+.32*chute));`
           : desert
             ? `float shale=place.y+.6*sin(place.x*.14)+1.4*sin(place.z*.077)+face*.72;
       float mineral=texture2D(stone,vec2(place.x*.013+place.z*.016,shale*.047+erosion.r*.18)).g;

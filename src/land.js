@@ -7,6 +7,7 @@ import {
   formBank,
   talus,
   weatherEdges,
+  splitIce,
 } from "./formation.js";
 import { hasRail } from "./barrier.js";
 import { tablet } from "./device.js";
@@ -2678,6 +2679,8 @@ export async function buildCircuit(scene, track, sun, maxTextureSize, clouds) {
     sites?.chunk(group, first, end, quad, glazing);
     rocks.finish((a, b, c, d) => quad(rimrock, a, b, c, d, [0, 0, 0, 0]));
     for (const [material, data] of meshes) {
+      const original = data.index;
+      if (!tablet && id === 3 && data.joints) splitIce(data);
       const geo = new T.BufferGeometry();
       geo.setAttribute("position", new T.Float32BufferAttribute(data.pos, 3));
       geo.setAttribute("uv", new T.Float32BufferAttribute(data.uv, 2));
@@ -2685,10 +2688,21 @@ export async function buildCircuit(scene, track, sun, maxTextureSize, clouds) {
         geo.setAttribute("color", new T.Float32BufferAttribute(data.colors, 3));
       geo.setIndex(data.index);
       geo.computeVertexNormals();
-      if (data.joints) weatherEdges(geo.attributes.normal, data.joints);
+      if (data.joints)
+        weatherEdges(geo.attributes.normal, data.joints, id === 3);
       const mesh = new T.Mesh(geo, material);
       // Let the opaque car and road fill the depth buffer before shading
       // multi-layer stone. Explicit ordering also applies in the probe.
+      if (original !== data.index) {
+        // The distant ice and cubemap use the unsplit silhouette.
+        // Both index buffers address the same point and normal arrays.
+        const far = new T.BufferGeometry();
+        for (const [key, attribute] of Object.entries(geo.attributes))
+          far.setAttribute(key, attribute);
+        far.setIndex(original);
+        geo.computeBoundingBox();
+        mesh.userData.lod = { near: geo, far };
+      }
       if (material === strata) mesh.renderOrder = 1;
       if (material === earth) mesh.renderOrder = 2;
       if (material === rimrock) mesh.renderOrder = 3;

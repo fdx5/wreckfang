@@ -4,9 +4,50 @@ import { readFileSync } from "node:fs";
 import * as T from "three";
 import { Circuit } from "../src/race.js";
 import { openEdges, closeRock } from "../src/rock-shell.js";
-import { formBank } from "../src/formation.js";
+import { formBank, splitIce } from "../src/formation.js";
 import { reducedRock } from "../src/scenery.js";
 import { millWindow, unpackSite } from "../src/sites.js";
+
+test("Ice edge refinement keeps both UV charts watertight", () => {
+  const p = [
+    new T.Vector3(),
+    new T.Vector3(4, 0, 0),
+    new T.Vector3(1, 2, 0),
+    new T.Vector3(0, 0, 5),
+  ];
+  const ids = [0, 2, 1, 0, 1, 3, 0, 3, 2, 1, 2, 3];
+  const data = {
+    pos: [],
+    colors: [],
+    uv: [],
+    joints: new Map(p.map((v) => [v, []])),
+    index: [],
+  };
+  ids.forEach((j, i) => {
+    data.pos.push(...p[j].toArray());
+    data.colors.push(1, 1, 1);
+    data.uv.push(i, 0);
+    data.joints.get(p[j]).push(i);
+    data.index.push(i);
+  });
+  splitIce(data);
+  const pos = new T.Float32BufferAttribute(data.pos, 3);
+  assert.equal(openEdges(pos, data.index).length, 0);
+  assert.equal(pos.count * 2, data.uv.length);
+  assert.equal(data.colors.length, data.pos.length);
+  assert.ok(data.index.length > ids.length);
+  assert.ok(data.index.every((i) => i >= 0 && i < pos.count));
+  for (const [point, indices] of data.joints) {
+    for (const i of indices)
+      assert.ok(
+        point.distanceTo(new T.Vector3().fromBufferAttribute(pos, i)) < 1e-5,
+      );
+    if (!p.includes(point)) {
+      assert.equal(indices.length, 2);
+      assert.notEqual(data.uv[indices[0] * 2], data.uv[indices[1] * 2]);
+    }
+  }
+});
 
 function scan(name) {
   if (name === "headland") {

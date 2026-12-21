@@ -87,7 +87,7 @@ export function icefall(track, s, side, mass, r, emit) {
     const w = (breaks[j + 1] - breaks[j]) * 0.5;
     const depth = 4.1 + 2.3 * r(key);
     const x = 13.63 + 2.62 * r(key + 3) + 0.81 * sin(z * 0.42 + s);
-    const h = height * (0.49 + 0.79 * r(key + 4)) * (1 - 0.025 * Math.abs(z));
+    const h = height * (0.41 + 0.86 * r(key + 4)) * (1 - 0.024 * Math.abs(z));
     const pitch = (r(key + 43) - 0.5) * 0.66;
     // A split starts at the exposed rim and penetrates the column.
     // Keep its two lips close at the foot, splayed at the top.
@@ -114,23 +114,42 @@ export function icefall(track, s, side, mass, r, emit) {
       points.map(([u, v], i) => {
         const t = Math.max(0, level);
         const shear = (flow + shearAngle) * t + pitch * (v - 0.5);
+        // A single shear line runs through the ablation zone. Vary the
+        // height of each bed without opening seams between the belts.
+        const furrow = sin(6.4 * u + 1.9 * v + key) + 0.53 * sin(11 * u - key);
+        const scallop =
+          sin(t * PI) * (0.13 * furrow + 0.12 * (r(key + i + 76) - 0.5));
         const dz =
           z +
-          u * w * spread +
+          (u * spread + 0.096 * t * furrow) * w +
           shear +
           (i === 6 ? 0.29 : i === 4 ? -0.14 : 0) * t;
         const split = i === 5 ? 1 : 0;
         const flake = (r(key + i + Math.floor(193 * t)) - 0.5) * t;
         const lip = (1 - v) * (step + skew * (r(key + 62 + i) - 0.5));
         const cut =
-          (r(key + i + 12) - 0.5) * 0.204 +
+          (r(key + i + 12) - 0.5) * 0.22 +
+          0.072 * furrow +
           pitch * u * 0.81 -
           (i === 5 ? 0.28 : i === 7 ? 0.09 : 0);
         const y =
           level < 0
             ? -8.8
-            : level * h + t * h * cut + tilt * dz + 0.16 * (v - 0.5);
-        return at(dz, x + v * depth + lip + 0.57 * flake + split * t * 0.81, y);
+            : level * h +
+              t * h * cut +
+              0.57 * h * scallop +
+              tilt * dz +
+              0.16 * (v - 0.5);
+        return at(
+          dz,
+          x +
+            v * depth +
+            lip +
+            0.36 * furrow * t +
+            0.69 * flake +
+            split * t * 0.81,
+          y,
+        );
       });
     const notch = 0.26 + 0.39 * r(key + 77);
     const base = ring(-1, 1.12, -1.27, 0.62);
@@ -138,8 +157,8 @@ export function icefall(track, s, side, mass, r, emit) {
     const throat = ring(notch, 1.01, -0.21 + opening * 1.29, 1.19);
     const lip = ring(notch + 0.049, 0.99, -0.31 - opening * 0.58, 1.07);
     const wall = ring(0.84, 0.93, 0.09, 1.41);
-    const rim = ring(0.936, 0.88, -0.54, 0.92);
-    const cap = ring(1, 0.71, 0.64, 0.73);
+    const rim = ring(0.936, 0.85, -0.18, 1.12);
+    const cap = ring(1, 0.52 + 0.23 * r(key + 71), 0.93, 1.18);
     seal(base.slice().reverse(), -0.12, 0.27);
     belt(base, foot, 0.51);
     belt(foot, throat, 0.79);

@@ -1,4 +1,5 @@
 import { tr } from "./language.js";
+import { recoilPercent } from "./special.js";
 import {
   carPrices,
   carId,
@@ -164,7 +165,11 @@ export function store(main, view, driver, opts, save, audio) {
           .join("") +
         "</div>";
       title = choice.name;
-      info = choice.info + (tab === "special" ? tr(" · 반동 감속 30%") : "");
+      info =
+        choice.info +
+        (tab === "special"
+          ? tr(" · 반동 감속 {percent}%").replace("{percent}", recoilPercent)
+          : "");
       const owned = driver.owned.includes(choice.id),
         using = driver.equipped[slot] === choice.id;
       const actionId = using ? "remove" : owned ? "equip" : "buy";

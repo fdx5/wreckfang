@@ -7,7 +7,7 @@ import { openStore, initializeSchema } from "../server/api.js";
 import { signIn, trade } from "../server/accounts.js";
 
 const course = new Circuit(0);
-test("Special recoil is gradual, frame independent and cannot undo braking", () => {
+test("One special burst loses 10% progressively at any frame rate without undoing braking", () => {
   for (const [special, duration] of [
     ["avenger", 5],
     ["swarm", 1],
@@ -30,13 +30,13 @@ test("Special recoil is gradual, frame independent and cannot undo braking", () 
       for (let i = 1; i <= fps * duration; i++) {
         c.v += 22 / fps;
         applyRecoil(c, 1 / fps);
-        if (i === (fps * duration) / 2) assert.ok(Math.abs(c.v - 51) < 1e-6);
+        if (i === (fps * duration) / 2) assert.ok(Math.abs(c.v - 57) < 1e-6);
       }
-      assert.ok(Math.abs(c.v - 42) < 1e-6);
+      assert.ok(Math.abs(c.v - 54) < 1e-6);
       assert.equal(c.special.recoil, null);
       c.v += 1;
       applyRecoil(c, 1 / fps);
-      assert.ok(c.v > 42.99);
+      assert.ok(c.v > 54.99);
     }
   }
   const race = new Race(

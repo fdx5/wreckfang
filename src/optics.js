@@ -268,9 +268,9 @@ export const air = `
                      texture(terrainShadow,light+vec3(-delta.x,delta.y,0.)));
       shade=reach*(1.-sun);
     }
-    vec3 direct=mix(vec3(1.07,1.045,1.02),vec3(.48,.59,.73),shade);
+    vec3 direct=mix(vec3(1.09,1.056,1.018),vec3(.39,.51,.665),shade);
     vec3 sky=mix(vec3(1.04,1.015,.995),vec3(.72,.82,.94),pocket);
-    vec3 bounce=vec3(.16,.089,.044)*pocket*valley;
+    vec3 bounce=vec3(.167,.103,.061)*pocket*valley;
     return (sky*direct+bounce)*(1.-occlusion*vec3(1.,.93,.83));
  }
  vec3 aerial(vec3 col,vec3 pos){
@@ -290,7 +290,8 @@ export const air = `
     float density=.75*textureLod(clouds,q,0.).r+.25*textureLod(clouds,q*3.65,0.).r;
     float strength=(1.-smoothstep(125.,430.,distanceToCamera))*coverStrength;
     strength*=1.-smoothstep(.65,1.4,max(col.r,max(col.g,col.b)));
-    vec3 direct=mix(vec3(1.17,1.12,1.04),vec3(.53,.66,.81),smoothstep(.39,.64,density));
+    float opening=1.-smoothstep(.408,.61,density);
+    vec3 direct=mix(vec3(.46,.578,.733),vec3(1.33,1.235,1.126),opening);
     col*=mix(vec3(1.),direct,strength);
     if(distanceToCamera<18.)return col;
     vec3 posWorld=cameraWorld[3].xyz+dir*min(distanceToCamera,205.)*.72;
@@ -302,11 +303,15 @@ export const air = `
     float weight=low*mist*hazeStrength*(1.-exp(-max(0.,distanceToCamera-18.)*.012));
     // Cool distant ridges recede even where a valley opens below them.
     float skyline=smoothstep(56.,295.,distanceToCamera)*(1.-smoothstep(430.,765.,distanceToCamera));
-    float veil=skyline*hazeStrength*(.38+.48*mist);
+    float veil=skyline*hazeStrength*(.26+.56*mist);
     col=mix(col,airTint*vec3(.72,.87,1.07),veil*(1.-shafts));
     vec3 light=mix(airTint,vec3(.96,.72,.48),shafts*.73);
     col=mix(col,light,weight*(1.-smoothstep(390.,720.,distanceToCamera)));
-    return col+shafts*weight*light;
+    // Less air above the road on exposed ridges. In a low cutting
+    // only illuminated pockets of mist scatter the warm key light.
+    float forward=shafts*weight*(.35+1.55*opening);
+    float rim=pow(facing,37.)*min(.32,weight*1.59);
+    return col+light*forward+vec3(1.,.786,.57)*rim;
  }
 `;
 // Use 1/3 linear resolution on desktop and 1/5 on tablets. March only

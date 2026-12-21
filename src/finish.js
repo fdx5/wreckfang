@@ -138,6 +138,34 @@ export function finishPass(gl) {
  uniform vec3 valleyLayer;
  uniform bool lean;
  uniform vec2 focus;
+ #ifndef TABLET
+ // Project the depth samples onto the visible hemisphere. A flat,
+ // tilted surface contributes zero even near the side of a bend.
+ float contactAt(vec3 p,vec3 n,vec2 duv,float reach){
+   float z=distanceAt(v+duv);
+   vec3 delta=vec3((p.xy+duv*vec2(invLens[0][0],invLens[1][1])*(-2.*p.z))*(z/-p.z)-p.xy,-z-p.z);
+   float r2=dot(delta,delta);
+   float cosine=dot(delta,n)*inversesqrt(max(r2,.000001));
+   return max(0.,cosine-.105)*max(0.,1.-r2/(reach*reach));
+ }
+ float shelter(vec3 p,vec3 n){
+   float z=-p.z;
+   float reach=min(3.6,.39+.037*z);
+   float scale=clamp(reach/(2.*z*invLens[1][1]*stepUV.y),4.,46.);
+   // Two interleaved rings, stable under camera motion. Short radii
+   // resolve panel seams. The wider ring grounds stone, trees and cars.
+   vec2 dir=vec2(.961,.276);
+   float sum=0.;
+   for(int i=0;i<5;i++){
+     float f=float(i);
+     vec2 tap=dir*stepUV*(1.35+scale*(.041+.041*f*f));
+     float r=reach*(.33+.192*f);
+     sum+=contactAt(p,n,tap,r)+contactAt(p,n,-tap,r);
+     dir=mat2(-.309017,.951057,-.951057,-.309017)*dir;
+   }
+   return min(.61,sum*.206)*(1.-smoothstep(69.,122.,z));
+ }
+ #endif
  // Aperture in pixels scales with render height. Only blur behind the
  // subject. Depth rejection prevents dark bodywork bleeding into the sky.
  vec3 rackFocus(vec3 crisp,float z){
@@ -266,7 +294,12 @@ export function finishPass(gl) {
    col+=textureLod(brightMap,v,1.1).rgb*.112+textureLod(brightMap,v,3.1).rgb*.066;
  }
  #else
- vec3 n=normalize(cross(dFdx(point),dFdy(point)));
+ vec3 surface=cross(dFdx(point),dFdy(point));
+ vec3 n=surface*inversesqrt(max(dot(surface,surface),1e-18));
+ if(z<122.){
+    float contact=shelter(point,n);
+    col*=1.-contact*vec3(1.,.937,.833);
+ }
  float wetness=clamp((1.-pixel.a)*1.12,0.,1.);
  // The road supplies a continuous coverage field including ripple rings
  // and tyre cuts. Tilt the reflection at the pool rim, never at silhouettes.
@@ -334,26 +367,6 @@ export function finishPass(gl) {
  float glow=halo*.015*exp(-r*3.5)+visibility*(.22*exp(-r*7.)+1.73*exp(-r*44.));
  col+=vec3(1.,.565,.19)*sunUv.z*glow;
  }
- // Occlusion at panel seams and where tyres, kerbs and debris touch the ground.
- #ifndef TABLET
- if(z<56.){
- float occlusion=0.;
- float projected=clamp(.34/(z*stepUV.y),3.,35.);
- for(int i=0;i<6;i++){
- float a=float(i)*.5236+.21;
- vec2 offset=vec2(cos(a),sin(a))*stepUV*projected*(.11+float(i)*.16);
- float s=z-distanceAt(v+offset),t=z-distanceAt(v-offset);
- // Opposing samples cancel first-order depth slope on a bank. Reject
- // foreground silhouettes so a passing car cannot darken the far hill.
- float deltaZ=s+t;
- float radius=.037+.047*float(i);
- float valid=1.-smoothstep(radius*2.4,radius*6.4,max(abs(s),abs(t)));
- occlusion+=smoothstep(.004,radius,deltaZ)*valid;
- }
- col*=vec3(1.)-vec3(1.,.959,.876)*min(.59,occlusion*.134)*(1.-smoothstep(30.,56.,z));
- }
-
- #endif
  col*=exposure;
  col*=1.-.138*power;
  float lightness=dot(col,vec3(.2126,.7152,.0722));
