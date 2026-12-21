@@ -109,11 +109,27 @@ export function formationMaterial(id, weathering) {
        float cleft=smoothstep(.29,.77,scour-.45*upward+.23*weather-.36*rind);
        vec3 slate=vec3(.046,.069,.081)*(.29+1.91*face.g+1.27*flutes.r+.92*deposit);
        shell=mix(shell*(.69+.43*rind+.3*chip),slate,.59*cleft);
-       vec3 powder=vec3(.78,.858,.92)*(.69+.33*chip+.21*scour+.25*face.r);
+       // Trace vertical melt channels continuously across chart seams.
+       // Sample the steepest projections in world metres, then let wind
+       // redistribute the snow into the resulting recesses.
+       vec2 projected=rockN.xz*rockN.xz;
+       float sideWeight=projected.x/max(.0001,projected.x+projected.y);
+       vec3 flowUV=shelf*vec3(.263,.053,.263);
+       flowUV.xz+=.054*sin(.91*shelf.y+shelf.zx*.71)+.093*field;
+       float ribs=mix(texture2D(map,flowUV.xy).g,texture2D(map,flowUV.zy).g,sideWeight);
+       float foot=smoothstep(.12,.44,ribs+.31*chip+.19*weather);
+       float channel=smoothstep(.13,.54,.49-ribs+.23*column-.53*face.r);
+       // Windblown coverage varies across a single face, even on a broad cap.
+       float wind=texture2D(map,shelf.xz*.177+shelf.y*.081+face.rg*.14).g;
+       float firn=.43*wind+.24*foot+.56*upward+.12*field+.12*chip-.21*channel;
+       snow=smoothstep(.35,.81,firn+.14*snow);
+       shell=mix(shell*vec3(.81,1.06,1.),vec3(.014,.168,.219)*(.47+1.39*ribs),channel*.61);
+       shell+=vec3(.097,.152,.175)*foot*(.51+crack);
+       vec3 powder=vec3(.83,.901,.94)*(.43+.61*wind+.41*chip+.34*foot+.29*face.r);
        diffuseColor.rgb*=mix(shell,powder,snow);
        diffuseColor.rgb*=.64+.36*smoothstep(-.67,.13,upward+.21*scour);
        film=(1.-snow)*(.95-.37*dust);
-       strata=.008*ribbon-.009*parting+.014*column+.041*flutes.r-.041*cleft;
+       strata=.013*ribbon-.012*parting+.022*column+.047*flutes.r-.041*cleft+.081*foot+.12*wind+.104*snow-.061*channel;
      #elif REGION == 5
        film=1.-smoothstep(-2.95,-.54,shelf.y+weather*.96);
        diffuseColor.rgb*=face*mix(vec3(.42,.46,.51),vec3(1.19,1.06,.87),smoothstep(.12,.63,weather+deposit*.56));
@@ -136,7 +152,11 @@ export function formationMaterial(id, weathering) {
      // Stone flakes, chipped lips and mineral joints share one relief
      // field. Work in physical face coordinates, including steep returns.
      vec3 flaws=texture2D(fractureMap,vMapUv*vec2(.72,1.27)+root*.32).rgb;
-     float reach=1.-smoothstep(21.,81.,length(vViewPosition));
+     #if REGION == 3
+       float reach=1.-smoothstep(42.,139.,length(vViewPosition));
+     #else
+       float reach=1.-smoothstep(21.,81.,length(vViewPosition));
+     #endif
      float splitLine=flaws.r*reach*(.58+.42*(1.-up));
      float peel=flaws.g*reach;
      float patina=smoothstep(.12,.37,weather+.31*face.g);
@@ -162,7 +182,7 @@ export function formationMaterial(id, weathering) {
         vec3 grad=(ax*dFdx(relief)+ay*dFdy(relief))*sign(det)/max(abs(det),1e-5);
         #if REGION == 3
           // Limit the high-frequency slope on white snow and clear ice.
-          grad*= (.36+.57*film)*inversesqrt(1.+dot(grad,grad)*1.82);
+          grad*= (.56+.56*film)*inversesqrt(1.+dot(grad,grad)*1.62);
         #endif
         normal=normalize(normalize(tbn*vec3(mix(A,B,blend)*normalScale,1.))-grad);
         `,
@@ -179,7 +199,10 @@ export function formationMaterial(id, weathering) {
       // darkens the recessed underside even under a bright winter sky.
       float grazing=1.-abs(dot(normal,normalize(vViewPosition)));
       float forwardIce=max(0.,dot(normalize(-vViewPosition),directionalLights[0].direction));
-      outgoingLight+=vec3(.009,.081,.093)*film*vColor.g*(.51+grazing*grazing+.91*forwardIce);
+      float wrap=smoothstep(-.71,.34,dot(normal,directionalLights[0].direction));
+      float through=pow(forwardIce,3.)*(.28+.72*grazing);
+      outgoingLight+=vec3(.013,.127,.148)*film*vColor.g*(.25+.6*wrap+grazing*grazing+1.56*through);
+      outgoingLight+=vec3(.053,.073,.075)*snow*through*vColor.g;
       #include <opaque_fragment>
     `,
       );
@@ -209,16 +232,35 @@ export function weatherEdges(normals, joints, ice = false) {
 
 // Bisect long exposed edges once, in world space. UV islands keep their
 // own attributes but share the displaced point and its smoothing group.
-export function splitIce(data) {
+export function splitIce(data, refine = false) {
   const { pos, uv, colors, joints, index } = data;
   const points = [];
-  for (const [p, ids] of joints) for (const i of ids) points[i] = p;
+  for (const [p, ids] of joints) {
+    // Face tints describe broad glacial recesses. Carry the average
+    // across chart seams before interpolation to avoid horizontal bands.
+    for (const i of ids) points[i] = p;
+    if (!refine && ids.length > 1) {
+      for (let channel = 0; channel < 3; channel++) {
+        let avg = 0;
+        for (const i of ids) avg += colors[i * 3 + channel];
+        avg /= ids.length;
+        for (const i of ids)
+          colors[i * 3 + channel] = 0.87 * avg + 0.13 * colors[i * 3 + channel];
+      }
+    }
+  }
   const edges = new Map(),
     out = [];
+  const threshold = refine ? 3.92 : 5.76;
+  const chart = new Map();
   function cut(a, b) {
     const p = points[a],
       q = points[b];
-    if (!p || !q || p.distanceToSquared(q) < 5.76) return -1;
+    if (!p || !q || p.distanceToSquared(q) < threshold) return -1;
+    // A face diagonal can share its UV and normal. A boundary between
+    // separate texture charts shares only the displaced position.
+    const pair = Math.min(a, b) * points.length + Math.max(a, b);
+    if (chart.has(pair)) return chart.get(pair);
     const l = joints.get(p)[0],
       r = joints.get(q)[0];
     const key = Math.min(l, r) * points.length + Math.max(l, r);
@@ -226,14 +268,23 @@ export function splitIce(data) {
     if (!m) {
       m = p.clone().lerp(q, 0.5);
       const t = 2.26 * m.x + 0.83 * m.y + 1.17 * m.z;
-      const amp = Math.min(0.29, p.distanceTo(q) * 0.061);
+      const amp = refine
+        ? Math.min(0.253, p.distanceTo(q) * 0.079)
+        : Math.min(0.29, p.distanceTo(q) * 0.061);
       m.x += amp * sin(t);
       m.z += amp * cos(t * 1.53);
       m.y += amp * 0.66 * sin(t * 0.51);
+      if (refine) {
+        const drift = sin(0.92 * m.x + 0.74 * m.y - 1.67 * m.z);
+        // Broken cornices on the exposed top, less undercut at the foot.
+        m.y += amp * (0.48 + 1.29 * drift) * T.MathUtils.smoothstep(m.y, -3, 4);
+        m.z += amp * 0.66 * drift;
+      }
       joints.set(m, []);
       edges.set(key, m);
     }
     const k = pos.length / 3;
+    chart.set(pair, k);
     joints.get(m).push(k);
     pos.push(m.x, m.y, m.z);
     for (let i = 0; i < 2; i++) uv.push(0.5 * (uv[2 * a + i] + uv[2 * b + i]));

@@ -1,3 +1,4 @@
+import { eyeAdaptation, localExposure } from "./adaptation.js";
 import { tablet } from "./device.js";
 import { temporalResolve } from "./temporal.js";
 import {
@@ -80,11 +81,12 @@ export function finishPass(gl) {
     camera = new T.OrthographicCamera(-1, 1, 1, -1, 0, 1);
   const glare = highlights(target.texture, hdr);
   const temporal = !tablet && hdr ? temporalResolve(target) : null;
+  const adapt = temporal ? eyeAdaptation(glare.texture) : null;
   const rays = sunlight(target.depthTexture, tablet);
   const previous = new T.Matrix4();
   let lastWorld;
   const mat = new T.ShaderMaterial({
-    defines: tablet ? { TABLET: 1 } : {},
+    defines: tablet ? { TABLET: 1 } : adapt ? { ADAPT_EYE: 1 } : {},
     uniforms: {
       cameraWorld: { value: null },
       localScene: { value: null },
@@ -105,6 +107,7 @@ export function finishPass(gl) {
       focus: { value: new T.Vector2() },
       shaftMap: { value: rays.texture },
       rayDensity: { value: 0 },
+      eyeState: { value: null },
       brightMap: { value: glare.texture },
       lens: { value: null },
       invLens: { value: null },
@@ -138,6 +141,7 @@ export function finishPass(gl) {
  uniform bool lean;
  uniform vec2 focus;
  #ifndef TABLET
+ ${localExposure}
  // Project the depth samples onto the visible hemisphere. A flat,
  // tilted surface contributes zero even near the side of a bend.
  float contactAt(vec3 p,vec3 n,vec2 duv,float reach){
@@ -295,7 +299,7 @@ export function finishPass(gl) {
  #else
  vec3 surface=cross(dFdx(point),dFdy(point));
  vec3 n=surface*inversesqrt(max(dot(surface,surface),1e-18));
- if(z<122.){
+ if(!accumulated && z<122.){
     float contact=shelter(point,n);
     col*=1.-contact*vec3(1.,.937,.833);
  }
@@ -313,6 +317,7 @@ export function finishPass(gl) {
    n.xy-=slope*vec2(.083,.042)*(1.-smoothstep(10.,32.,z));
    col=reflectionAt(col,point,normalize(n),wetness,mat3(cameraWorld));
  }
+ if(accumulated)col*=sceneGain(v,pixel.rgb,clamp(log2(1./stepUV.y)-6.5,2.45,5.));
  col=exposeMotion(col,point,power,rush);
  col=aerial(col,point);
  vec3 bloom=textureLod(brightMap,v,.62).rgb*.096+textureLod(brightMap,v,1.95).rgb*.062+textureLod(brightMap,v,3.37).rgb*.047;
@@ -540,8 +545,16 @@ export function finishPass(gl) {
         ? Math.min(0.93, 0.0068 / dt)
         : 0;
     previous.multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse);
-    lastWorld = world.id;
-    if (!lean) glare.draw(gl, camera, width, height, mat.uniforms.screen.value);
+    if (!lean) {
+      glare.draw(gl, camera, width, height, mat.uniforms.screen.value);
+      if (adapt)
+        mat.uniforms.eyeState.value = adapt(
+          gl,
+          camera,
+          lastWorld === world.id ? dt : 0,
+        );
+    }
+    lastWorld = lean ? null : world.id;
     gl.setRenderTarget(null);
     gl.render(scene, camera);
   };

@@ -1,5 +1,12 @@
 # WRECKFANG 그래픽 제작 기록
 
+## 터널에서 햇빛으로 나올 때의 노출과 그림자
+
+- PC의 HDR 렌더링 경로는 도로 앞 15개 구역과 전체 화면의 밝기를 함께 측정합니다. `src/adaptation.js`에서 빠른 반응과 느린 기준값을 GPU에 보관합니다. 밝은 곳에 들어갈 때 더 빨리 적응하고 코스가 바뀌면 초기화합니다. [Polyphony Digital의 SIGGRAPH 2025 발표](https://cdn.polyphony.co.jp/s2025_PBS_Physically_Based_Tone_Mapping_GT7.pdf)에서 두 시간 척도의 시각 적응과 색역 처리 원리를 참고했습니다. 여기서는 게임의 상대 밝기와 일반 디스플레이에 맞춰 직접 계산합니다.
+- [Epic Games의 국부 노출 설명](https://dev.epicgames.com/documentation/unreal-engine/auto-exposure-in-unreal-engine?lang=en-US)을 참고해 넓은 영역의 명암과 작은 질감을 분리합니다. 빛 번짐용 텍스처의 여러 해상도에서 밝기를 읽고 경계 너머의 값에는 작은 가중치를 줍니다.
+- [Intel XeGTAO](https://github.com/GameTechDev/XeGTAO)의 단면별 가림과 거리 감쇠 방식을 참고했습니다. `src/horizon-ao.js`에서 직교하는 두 단면을 따라 양쪽으로 세 점씩 검사합니다. 카메라 깊이와 표면 방향으로 가려진 빛을 추정하고 프레임마다 단면을 회전시켜 기존 시간축 필터에서 결과를 누적합니다.
+- 프리즘 아이스의 근거리 빙벽은 큰 면을 두 번 나누어 골을 만들고, UV 경계를 공유하는 꼭짓점의 색을 연결합니다. 먼 빙벽과 반사 화면에는 원래의 삼각형 목록을 사용합니다.
+
 ## 충돌과 폭발
 
 - 피트 구간에는 안쪽으로 꺾인 철망과 와이어를 설치했습니다. 차체 범퍼의 냉각구와 윙 끝판은 분리 가능한 부품에 포함하며 금속 표면과 탄소섬유의 반사 특성을 구분합니다.

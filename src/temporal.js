@@ -1,3 +1,4 @@
+import { horizonAO } from "./horizon-ao.js";
 import * as T from "three";
 
 // Eight centred subpixel locations. Store linear colour and view distance
@@ -35,6 +36,7 @@ export function temporalResolve(input) {
     currentFrame: { value: input.texture },
     previousFrame: { value: null },
     depthMap: { value: input.depthTexture },
+    sliceAxis: { value: new T.Vector2() },
     texel: { value: new T.Vector2() },
     invProjection: { value: new T.Matrix4() },
     previousClip: { value: new T.Matrix4() },
@@ -51,12 +53,15 @@ export function temporalResolve(input) {
      uniform mat4 invProjection,previousClip,carSpace,previousCar;
      uniform bool validHistory;
      uniform sampler2D currentFrame,previousFrame,depthMap;
+     ${horizonAO}
      vec3 compress(vec3 c){return c/(1.+dot(c,vec3(.25,.5,.25)));}
      void main(){
        float d=texture2D(depthMap,v).r;
        vec4 view=invProjection*vec4(2.*v-1.,2.*d-1.,1.);
        vec3 p=view.xyz/view.w;
        vec3 raw=max(vec3(0.),texture2D(currentFrame,v).rgb);
+       vec3 shade=occlusion(p,raw);
+       raw*=shade;
        gl_FragColor=vec4(raw,-p.z);
        if(!validHistory)return;
        vec4 prior=previousClip*vec4(p,1.);
@@ -76,10 +81,10 @@ export function temporalResolve(input) {
        trust=max(trust,.82*(1.-smoothstep(.09,.69,motion)));
        if(trust<.001)return;
        vec2 x=vec2(texel.x,0.),y=vec2(0.,texel.y);
-       vec3 a=compress(textureLod(currentFrame,v+x,0.).rgb);
-       vec3 b=compress(textureLod(currentFrame,v-x,0.).rgb);
-       vec3 c=compress(textureLod(currentFrame,v+y,0.).rgb);
-       vec3 e=compress(textureLod(currentFrame,v-y,0.).rgb);
+       vec3 a=compress(shade*textureLod(currentFrame,v+x,0.).rgb);
+       vec3 b=compress(shade*textureLod(currentFrame,v-x,0.).rgb);
+       vec3 c=compress(shade*textureLod(currentFrame,v+y,0.).rgb);
+       vec3 e=compress(shade*textureLod(currentFrame,v-y,0.).rgb);
        vec3 now=compress(raw), past=compress(history.rgb);
        vec3 lo=min(now,min(min(a,b),min(c,e))),hi=max(now,max(max(a,b),max(c,e)));
        // Clip in compressed linear light. Newly exposed surfaces and
@@ -115,7 +120,10 @@ export function temporalResolve(input) {
         camera.matrixWorld.elements[10] * lastCamera.elements[10] >
         0.91 &&
       position.distanceToSquared(lastPosition) < 81;
-    const [jx, jy] = offsets[frame % 8];
+    const phase = dt > 0 ? frame % 8 : 0;
+    const [jx, jy] = offsets[phase];
+    const angle = (Math.PI / 16) * (((phase * 3) % 8) + 0.5);
+    uniforms.sliceAxis.value.set(Math.cos(angle), Math.sin(angle));
     projection.copy(camera.projectionMatrix);
     inverse.copy(camera.projectionMatrixInverse);
     try {

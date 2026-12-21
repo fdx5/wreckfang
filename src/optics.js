@@ -1,3 +1,4 @@
+import { displayCurve } from "./adaptation.js";
 import * as T from "three";
 
 // Tileable density field in metres. Generate once, independent of window size,
@@ -80,6 +81,9 @@ export function highlights(source, hdr) {
 // Meter just the four corners of the fullscreen quad, not every pixel.
 export const metering = `
  uniform bool lean;
+ #ifdef ADAPT_EYE
+ uniform sampler2D eyeState;
+ #endif
  uniform sampler2D brightMap;
  varying vec2 v;
  varying float exposure;
@@ -93,7 +97,11 @@ export const metering = `
     return exp2(clamp((.388-meter)*2.34,-.29,.76));
  }
  void main(){
+    #ifdef ADAPT_EYE
+    exposure=lean?1.:exp2(texelFetch(eyeState,ivec2(0),0).r);
+    #else
     exposure=lean?1.:exposureScale();
+    #endif
     v=uv;
     gl_Position=vec4(position.xy,0.,1.);
  }
@@ -219,19 +227,7 @@ export const optics = `
  }
  vec3 grade(vec3 rgb){
     #ifndef TABLET
-    // Compress the peak more gently than the other channels to keep
-    // highlights coloured. Gradually converge towards sensor white.
-    vec3 raw=max(rgb*1.42-.0011,vec3(0.));
-    float maxChannel=max(max(raw.r,raw.g),raw.b);
-    float knee=max(0.,maxChannel-.29);
-    vec3 film=raw*min(1.,(.29+.71*knee/(knee+.71))/max(maxChannel,.00001));
-    float grey=dot(film,vec3(.2126,.7152,.0722));
-    vec3 neutral=mix(film,vec3(grey),.096+.47*smoothstep(.88,5.1,maxChannel));
-    float key=smoothstep(.005,.32,grey);
-    neutral*=mix(vec3(.787,.84,.887),vec3(1.246,1.22,1.18),key);
-    neutral*=1.-.172*smoothstep(.37,.94,grey);
-    vec3 shoulder=1.-.18/(1.+max(neutral-.82,vec3(0.))/.18);
-    return pow(mix(neutral,shoulder,step(vec3(.82),neutral)),vec3(1.065))+.0011;
+    ${displayCurve}
     #else
     // Luminance-preserving shoulder with gradual highlight desaturation.
     vec3 c=max(vec3(0.),rgb*1.29-.0014);

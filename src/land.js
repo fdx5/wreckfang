@@ -2680,7 +2680,11 @@ export async function buildCircuit(scene, track, sun, maxTextureSize, clouds) {
     rocks.finish((a, b, c, d) => quad(rimrock, a, b, c, d, [0, 0, 0, 0]));
     for (const [material, data] of meshes) {
       const original = data.index;
-      if (!tablet && id === 3 && data.joints) splitIce(data);
+      if (!tablet && id === 3 && data.joints) {
+        splitIce(data);
+        // Only the near mesh receives the finer wind-cut silhouette.
+        splitIce(data, true);
+      }
       const geo = new T.BufferGeometry();
       geo.setAttribute("position", new T.Float32BufferAttribute(data.pos, 3));
       geo.setAttribute("uv", new T.Float32BufferAttribute(data.uv, 2));

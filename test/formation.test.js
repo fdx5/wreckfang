@@ -30,6 +30,7 @@ test("Ice edge refinement keeps both UV charts watertight", () => {
     data.joints.get(p[j]).push(i);
     data.index.push(i);
   });
+  const initial = data.index;
   splitIce(data);
   const pos = new T.Float32BufferAttribute(data.pos, 3);
   assert.equal(openEdges(pos, data.index).length, 0);
@@ -47,6 +48,15 @@ test("Ice edge refinement keeps both UV charts watertight", () => {
       assert.notEqual(data.uv[indices[0] * 2], data.uv[indices[1] * 2]);
     }
   }
+  const firstPass = data.index.length;
+  splitIce(data, true);
+  const refined = new T.Float32BufferAttribute(data.pos, 3);
+  assert.ok(data.index.length > firstPass);
+  assert.equal(openEdges(refined, data.index).length, 0);
+  assert.equal(openEdges(refined, initial).length, 0);
+  assert.equal(refined.count * 2, data.uv.length);
+  assert.equal(data.colors.length, data.pos.length);
+  assert.ok(data.pos.every(Number.isFinite));
 });
 
 function scan(name) {

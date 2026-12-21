@@ -3,6 +3,36 @@ import assert from "node:assert/strict";
 import * as T from "three";
 import { bakeIrradiance, lightCircuit } from "../src/irradiance.js";
 import { temporalResolve } from "../src/temporal.js";
+import { eyeAdaptation } from "../src/adaptation.js";
+
+test("exposure keeps separate read and write pixels and resets after stalls", () => {
+  const light = new T.Texture();
+  const adapt = eyeAdaptation(light);
+  const quad = new T.OrthographicCamera();
+  let active, previous, elapsed;
+  const gl = {
+    setRenderTarget(t) {
+      active = t;
+    },
+    render(layer, camera) {
+      const u = layer.children[0].material.uniforms;
+      assert.equal(camera, quad);
+      assert.equal(active.width * active.height, 1);
+      assert.equal(active.depthBuffer, false);
+      assert.equal(u.light.value, light);
+      assert.notEqual(active.texture, u.prior.value);
+      if (previous) assert.equal(u.prior.value, previous);
+      previous = active.texture;
+      elapsed = u.elapsed.value;
+    },
+  };
+  const first = adapt(gl, quad, 0);
+  assert.equal(elapsed, 0);
+  assert.notEqual(first, adapt(gl, quad, 1 / 60));
+  assert.equal(elapsed, 1 / 60);
+  assert.equal(first, adapt(gl, quad, 1.2));
+  assert.equal(elapsed, 0);
+});
 
 test("course lighting uses one tiled draw and restores the active target on failure", () => {
   const old = {},
