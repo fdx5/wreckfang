@@ -257,7 +257,7 @@ export async function buildCircuit(
   scene.add(hills);
   districts(scene, track, clock, stacks, assets.tar, tablet);
   const trees = canopy(track, clock);
-  const grass = groundCover(track, clock, tablet);
+  const grass = groundCover(track, clock, tablet, textures.understory?.map);
 
   const batch = terrainBatch(track);
   const sites = roadworks(track);
@@ -2695,7 +2695,7 @@ export async function buildCircuit(
       const before = group.children.length;
       const to = Math.min(s + 42, end);
       stand?.(group, s, to, shoulders);
-      grass?.(group, s, to);
+      grass?.(group, s, to, shoulders);
       for (let i = before; i < group.children.length; i++)
         group.children[i].userData.center = (s + to) * 0.5 - first;
     }

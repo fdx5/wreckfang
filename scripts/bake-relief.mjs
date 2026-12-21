@@ -187,6 +187,8 @@ async function bake(id) {
     const a = (i * PI) / 6;
     return [cos(a), sin(a)];
   });
+  const fine = process.argv.includes("--peaks");
+  const access = fine ? new Uint8Array(1024 * 1024 * 2) : null;
   const field = new Uint8Array(1024 * 1024 * 2);
   for (let y = 0; y < 1024; y++)
     for (let x = 0; x < 1024; x++) {
@@ -216,11 +218,29 @@ async function bake(id) {
       const sky = 1 - blocked / bearings.length;
       const ambient = 0.066 + 0.24 * sky * sky;
       const k = (x + y * 1024) * 2;
+      if (access) {
+        access[k] = Math.round(255 * sky);
+        access[k + 1] = Math.round(255 * (1 - shadow));
+      }
       field[k] = Math.round(
         255 * clamp(ambient + sun * (0.79 - 0.766 * shadow)),
       );
       field[k + 1] = Math.round(255 * clamp(1.43 * (1 - normalY)));
     }
+  if (fine) {
+    const { bakePeaks } = await import("./peak-mesh.mjs");
+    const bytes = await bakePeaks((angle, t) => {
+      const d = radius(t),
+        x = cx + sin(angle - yaw) * d,
+        y = cy - cos(angle - yaw) * d;
+      const k = 2 * (Math.round(x) + Math.round(y) * 1024);
+      return [sample(x, y) * scale, access[k] / 255, access[k + 1] / 255];
+    });
+    fs.mkdirSync("src/peaks", { recursive: true });
+    fs.writeFileSync("src/peaks/" + rangeNames[id] + "_hi.bin", bytes);
+    console.log(rangeNames[id], bytes.length);
+    return;
+  }
   for (let i = 0; i < lightWidth; i++) {
     const theta = ((i + 0.5) / lightWidth) * 2 * PI - yaw;
     for (let j = 0; j < lightHeight; j++) {

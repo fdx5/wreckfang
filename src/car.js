@@ -754,8 +754,17 @@ export function vehicle(
         #include <clearcoat_normal_fragment_maps>
         #ifdef USE_CLEARCOAT
         vec2 peel=texture2D(map,vMapUv*12.).rg-.5;
+        // Bind microtexture to the stamped panel. Transform surface slopes
+        // through the local tangent frame so highlights turn with the car.
+        vec3 px=dFdx(-vViewPosition),py=dFdy(-vViewPosition);
+        vec2 ux=dFdx(vMapUv),uy=dFdy(vMapUv);
+        vec3 alongY=cross(py,normal),alongX=cross(normal,px);
+        vec3 tu=alongY*ux.x+alongX*uy.x;
+        vec3 tv=alongY*ux.y+alongX*uy.y;
+        float invSpan=inversesqrt(max(1.e-21,max(dot(tu,tu),dot(tv,tv))));
+        vec3 orangePeel=(tu*peel.x+tv*peel.y)*invSpan;
         vec3 bent=mat3(viewMatrix)*vWorldCurve;
-        clearcoatNormal=normalize(clearcoatNormal+vec3(peel*.011,0.)+bent);
+        clearcoatNormal=normalize(clearcoatNormal+orangePeel*.017+bent);
         normal=normalize(normal+bent*.74);
         // Angle-dependent pigment under the clear coat. Break up highlights
         // at flake scale only inside the camera's sampling limit.
@@ -770,8 +779,16 @@ export function vehicle(
         float flop=smoothstep(.06,.81,grazingCoat)*intactCoat*polishBand;
         diffuseColor.rgb*=1.-.32*flop;
         diffuseColor.rgb+=sqrt(diffuseColor.rgb)*vec3(.059,.081,.095)*flop;
-        float sparkle=smoothstep(.92,1.,flake)*detailFade*intactCoat;
-        normal=normalize(normal+vec3(peel*vec2(.13,-.16),.04)*sparkle);
+        float coverage=1.-smoothstep(.33,1.62,length(fwidth(vMapUv*339.)));
+        vec2 grainId=floor(vMapUv*339.);
+        vec2 scatter=fract(vec2(.75487766,.56984029)*dot(grainId,vec2(31.73,17.39)))-.5;
+        float sparkle=coverage*intactCoat*smoothstep(.015,.18,dot(scatter,scatter));
+        normal=normalize(normal+invSpan*(tu*scatter.x+tv*scatter.y)*(.18*sparkle));
+        roughnessFactor=clamp(roughnessFactor+.024*(1.-coverage)-.024*sparkle,.105,.96);
+        // Saturated colour under a transparent top coat. Preserve white
+        // decals and bare metal even on the edge facing away from the sun.
+        float chroma=max(diffuseColor.r,max(diffuseColor.g,diffuseColor.b))-min(diffuseColor.r,min(diffuseColor.g,diffuseColor.b));
+        diffuseColor.rgb*=mix(vec3(1.),.76+.27*sqrt(max(diffuseColor.rgb,vec3(0.))),intactCoat*smoothstep(.02,.28,chroma));
         #endif
       `,
         );

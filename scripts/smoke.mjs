@@ -170,6 +170,7 @@ try {
             "sandstone-surface",
             "ledge-diff",
             "ledge-nor_gl",
+            "understory",
           ];
     assert.equal(
       scans.length,
@@ -186,6 +187,11 @@ try {
       !mobile && largeSurfaces,
     );
     assert.ok(![...loaded].some((url) => /\/(strand|bole)-.*\.bin$/.test(url)));
+    const fineRanges = [...loaded].filter(
+      (url) => url.includes("_hi-") && url.endsWith(".bin"),
+    );
+    assert.equal(fineRanges.length, !mobile && largeSurfaces ? 1 : 0);
+    if (fineRanges.length) assert.ok(fineRanges[0].includes("zion_hi-"));
     const ranges = [...loaded].filter((url) =>
       /\/(zion|wasatch|yosemite|rainier|glacier|kauai)-.*\.bin$/.test(url),
     );

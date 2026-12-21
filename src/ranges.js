@@ -1,3 +1,4 @@
+import { decodePeaks } from "./peak-mesh.js";
 import { skyField } from "./cloud-deck.js";
 import { tablet } from "./device.js";
 import * as T from "three";
@@ -12,7 +13,23 @@ import {
 } from "./range-layout.js";
 import { textures } from "./scenery.js";
 
-export async function readRange(id) {
+async function loadPeaks(id) {
+  const url = new URL(`./peaks/${rangeNames[id]}_hi.bin`, import.meta.url).href;
+  const read = async (uri) => {
+    const response = await fetch(uri);
+    if (!response.ok) throw Error("Fine elevation unavailable");
+    return decodePeaks(await response.arrayBuffer());
+  };
+  try {
+    return await read(url);
+  } catch (error) {
+    if (url.includes("cdn.jsdelivr.net"))
+      return read(url.replace("cdn.jsdelivr.net", "fastly.jsdelivr.net"));
+    throw error;
+  }
+}
+export async function readRange(id, large = false) {
+  const peaks = large ? loadPeaks(id).catch(() => null) : null;
   const url = new URL(`./ranges/${rangeNames[id]}.bin`, import.meta.url).href;
   const offset = columns * rings * 2;
   async function load(uri) {
@@ -38,7 +55,11 @@ export async function readRange(id) {
   field.minFilter = T.LinearMipMapLinearFilter;
   field.magFilter = T.LinearFilter;
   field.needsUpdate = true;
-  return { heights: new Int16Array(data, 0, columns * rings), field };
+  return {
+    heights: new Int16Array(data, 0, columns * rings),
+    field,
+    peaks: await peaks,
+  };
 }
 
 // True world-space parallax. The extended terrain uses the back of the
@@ -51,7 +72,7 @@ export function mountainRange(
   clouds,
   deck = null,
 ) {
-  const { heights, field } = textures.range;
+  const { heights, field, peaks } = textures.range;
   const mat = new T.ShaderMaterial({
     side: T.DoubleSide,
     uniforms: {
@@ -63,11 +84,21 @@ export function mountainRange(
       air: { value: scene.fog.color },
       sun: { value: sun },
     },
-    defines: { REGION: id, MOVING_CLOUDS: clouds ? 1 : 0 },
+    defines: {
+      REGION: id,
+      FINE_RANGE: peaks ? 1 : 0,
+      MOVING_CLOUDS: clouds ? 1 : 0,
+    },
     vertexShader: `
+ #if FINE_RANGE
+ attribute vec2 skyAccess;varying vec2 accessLight;
+ #endif
    varying vec2 chart;varying vec3 terrain;
    void main(){
     chart=uv;terrain=position;
+    #if FINE_RANGE
+    accessLight=skyAccess;
+    #endif
     vec4 eye=viewMatrix*vec4(position,1.);
     float depth=-eye.z;
     // The road probe only reaches 125 m. Reserve its last metre
@@ -81,6 +112,9 @@ export function mountainRange(
     gl_Position=projectionMatrix*eye;
    }`,
     fragmentShader: `
+ #if FINE_RANGE
+ varying vec2 accessLight;
+ #endif
    varying vec2 chart;varying vec3 terrain;
    uniform sampler2D lighting,rock,weather;
    uniform float seconds;
@@ -172,6 +206,27 @@ export function mountainRange(
      key=vec3(.72,.84,1.);
      skylight+=.18;
     #endif
+    #if FINE_RANGE
+      // Sky visibility and occlusion along the solar ray were traced
+      // separately. A valley can see cool sky even in direct shadow.
+      float skyView=accessLight.x;
+      float litFace=accessLight.y;
+      float canopySky=.065+.24*skyView*skyView;
+      float beam=max(0.,bake.r-canopySky);
+      float ledge=smoothstep(.018,.19,beam+relief*.11);
+      light=mix(light,clamp(beam*1.64+relief*.28,0.,1.25),.58)*(.55+.45*litFace);
+      skylight=mix(skylight,.095+.31*skyView*skyView+.052*ledge,.68);
+      bounce=mix(bounce*vec3(.72,.86,1.06),bounce,litFace);
+      // Diffuse interreflection from the opposite sunlit slope.
+      float spill=(1.-skyView)*(1.-litFace)*smoothstep(.22,.54,flank.r);
+      bounce+=vec3(.44,.27,.14)*spill;
+      #if REGION == 3
+       albedo=mix(albedo,vec3(.052,.086,.124)*(1.+fracture.g),.55*smoothstep(.25,.59,slope+.14*relief));
+       skylight+=.052;
+      #elif REGION==5
+       albedo*=mix(vec3(.79,.87,.82),vec3(1.24,1.33,1.07),skyView);
+      #endif
+    #endif
     // Broad cloud shadows use a world-space projection, independent
     // of camera angle. Preserve blue skylight in shaded ravines.
     #if MOVING_CLOUDS
@@ -214,6 +269,17 @@ export function mountainRange(
     lit*=mix(vec3(.68,.74,.83),vec3(1.12,1.06,.98),smoothstep(.16,.62,bake.r));
     float clearAir=1.-smoothstep(540.,1870.,dist);
     float path=mist*(.82-clearAir*(.38-.16*valley));
+    #if FINE_RANGE
+      // Keep the first crest clear, then build up optical depth in the
+      // lowlands between successive ridges. Preserve high snow in the sun.
+      float nearRidge=1.-smoothstep(710.,1910.,dist);
+      float basin=1.-smoothstep(18.,194.,y);
+      float sheltered=(1.-skyView)*basin;
+      path=path*(.77+.25*smoothstep(930.,2180.,dist));
+      path+=.105*smoothstep(920.,2420.,dist)*basin+.16*sheltered;
+      lit*=mix(vec3(.82,.9,1.),vec3(1.17,1.1,1.02),clamp(litFace*ledge+.19*skyView,0.,1.));
+      lit*=1.+nearRidge*clamp(.87*relief,-.21,.18);
+    #endif
     vec3 rgb=mix(lit,haze,clamp(path+.12*belt,0.,.94))+key*ray;
     rgb+=key*(.072*belt+.037*sunward)*drift;
     #if REGION >= 2
@@ -230,6 +296,19 @@ export function mountainRange(
     #include <colorspace_fragment>
    }`,
   });
+  if (peaks) {
+    for (const { geometry, cells, bandStarts } of peaks) {
+      const patch = new T.Mesh(geometry, mat);
+      patch.frustumCulled = false;
+      patch.userData.rangeCells = cells;
+      patch.userData.bandStarts = bandStarts;
+      patch.matrixAutoUpdate = false;
+      patch.layers.enable(2);
+      patch.renderOrder = 6;
+      scene.add(patch);
+    }
+    return;
+  }
   // Each wedge can be culled separately, including when the camera looks back.
   const layout = reliefRows(heights, tablet ? Math.ceil(rings / 2) : rings);
   const span = columns / 8;

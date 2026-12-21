@@ -1,5 +1,13 @@
 # WRECKFANG 그래픽 제작 기록
 
+## 산맥의 능선과 길가 군락, 차체 도장
+
+기존 미국 지질조사국 고도 자료에서 1,024방위와 257개 반경을 표본으로 추출한다. `node scripts/bake-relief.mjs --peaks`로 PC용 추가 지형을 만든다. 경계 정점을 고정한 채 64개 영역을 따로 단순화하고 위치마다 하늘이 보이는 비율과 태양광이 도달하는 비율을 기록한다. 해상도가 낮은 기기나 추가 자료를 받지 못한 경우 기존 지형을 사용한다.
+
+Poly Haven의 [Grass Medium 01](https://polyhaven.com/a/grass_medium_01), [Shrub 02](https://polyhaven.com/a/shrub_02), [Wild Rooibos Bush](https://polyhaven.com/a/wild_rooibos_bush), [Flower Gazania](https://polyhaven.com/a/flower_gazania)를 [CC0](https://polyhaven.com/license)로 사용했다. 모델을 서로 다른 각도와 형태로 투영해 16칸에 담았다. 개별 풀잎과 군락의 뿌리는 노면 가장자리에서 해당 구간의 경사면 높이를 보간해 배치한다.
+
+도장의 투명층에서는 주변의 선명한 반사광을, 그 아래 금속성 안료에서는 거칠기에 맞게 퍼진 반사광을 읽는다. 입사각별 투과율을 적용하고 하늘 반사가 이중으로 더해지는 부분을 줄였다.
+
 ## 도로변 입체 모델과 차량 반사
 
 [Poly Haven의 CC0 모델](https://polyhaven.com/license)을 코스마다 하나씩 추가했다. glTF의 위치, 노멀, UV를 보존하며 meshoptimizer로 단순화했다. 근거리와 원거리 인덱스가 같은 정점 배열을 공유한다. 작은 화면용 기존 재질과 배치는 유지한다.

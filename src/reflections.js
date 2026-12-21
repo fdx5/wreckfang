@@ -176,7 +176,28 @@ float footprint=max(max(spread.x,spread.y),spread.z)*float(textureSize(localMap,
                 // Soft film tint deepens toward the roof seal.
                 vec3 film=mix(vec3(.69,.85,.94),vec3(.44,.64,.76),smoothstep(.69,.98,height));
                 outgoingLight=mix(outgoingLight,outgoingLight*.36+probeColor*film*(.235+fr*.96)*clarity,blend);`
-             : `// Replace the broad sky reflection by local radiance, leaving
+             : high
+               ? `// The sky convolution is still used for illumination. Substitute the
+                // local reflection once, at distinct clear and pigmented widths.
+                float intact=clamp((1.-damage*.78)*(1.-.96*mud)*(1.-rupture),0.,1.);
+                float varnish=material.clearcoat*intact;
+                vec3 varnishF=Fcc*varnish;
+                vec3 transmittance=vec3(1.)-varnishF;
+                float underLod=clamp(log2(float(textureSize(localMap,0).x)*max(.005,roughnessFactor*roughnessFactor)*.59),.6,5.9);
+                vec3 wideReflection=textureLod(localMap,directionWorld,underLod).rgb;
+                vec3 pigmentF=mix(vec3(.04),diffuseColor.rgb,metalnessFactor);
+                vec3 baseF=mix(pigmentF,vec3(1.),fr*.84);
+                // Compensate for the compressed highlight range in the captured
+                // sky and keep the edge reflection neutral over dark paint.
+                float brightSky=smoothstep(.24,1.12,max(probeColor.r,probeColor.g));
+                vec3 localCoat=probeColor*varnishF*(1.53+.69*polishBand+1.86*brightSky);
+                localCoat+=.039*varnish*polishBand*probeColor;
+                vec3 localBase=wideReflection*baseF*transmittance*transmittance*(.62+.21*polishBand);
+                vec3 oldSky=clearcoatSpecularIndirect*varnish+reflectedLight.indirectSpecular*transmittance;
+                float strength=blend*intact*(.54+.45*nearCar);
+                outgoingLight=max(vec3(0.),outgoingLight-strength*min(outgoingLight*.59,oldSky*.82));
+                outgoingLight+=strength*(localCoat+localBase);`
+               : `// Replace the broad sky reflection by local radiance, leaving
                 // the direct sun and light from the pigmented base intact.
                 float clear=(.066+fr*.934+.038*rain)*(1.-damage*.78)*(1.-.91*mud);
                 float lightBreak=smoothstep(.22,1.12,max(probeColor.r,probeColor.g));

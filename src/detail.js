@@ -208,9 +208,23 @@ export async function loadDetail(id, renderer) {
       console.warn("Using standard material", key, e);
     }
   };
+  async function understory() {
+    if (!large || id === 3 || textures.understory) return;
+    const url = new URL("./understory.avif", import.meta.url).href;
+    try {
+      const map = await loader.loadAsync(url);
+      map.flipY = false;
+      map.colorSpace = T.SRGBColorSpace;
+      map.anisotropy = 4;
+      textures.understory = { map };
+    } catch {
+      console.warn("Falling back to blade geometry");
+    }
+  }
   const common = tablet
     ? shared("concrete", "concrete_wall_004")
     : Promise.all([
+        understory(),
         shared("paving", "asphalt_02"),
         shared("concrete", "concrete_wall_004"),
       ]);
@@ -231,7 +245,7 @@ export async function loadDetail(id, renderer) {
           read(wear + "-Diffuse"),
         )
       : read(wear + "-Diffuse"),
-    readRange(id),
+    readRange(id, large),
     !tablet && id !== 1 && id !== 4 ? pair("rusty_metal_sheet") : null,
   ]);
   for (const result of next)

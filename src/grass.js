@@ -48,9 +48,11 @@ export function tuftGeometry(blades = 47) {
   g.computeVertexNormals();
   return g;
 }
-export function groundCover(track, clock, compact = false) {
+export function groundCover(track, clock, compact = false, atlas = null) {
   if (track.id === 3) return null;
-  const geo = tuftGeometry(compact ? 14 : 47);
+  const geo = tuftGeometry(compact ? 14 : atlas ? 35 : 47);
+  const brush = atlas && understoryGeometry(),
+    leaves = atlas && brushMaterial(atlas, clock);
   const mat = new T.MeshLambertMaterial({
     vertexColors: true,
     side: T.DoubleSide,
@@ -79,8 +81,9 @@ export function groundCover(track, clock, compact = false) {
   const color = new T.Color(
     [0xccaa67, 0xb29855, 0x62954c, 0, 0x759944, 0xb5b862][track.id],
   );
-  return (group, start, end) => {
-    const placements = [];
+  return (group, start, end, shoulders) => {
+    const placements = [],
+      items = [];
     for (let i = start; i < end; i++) {
       if (track.at(i).deck || track.at(i).gap) continue;
       if (
@@ -92,6 +95,9 @@ export function groundCover(track, clock, compact = false) {
         continue;
       for (const side of [-1, 1]) {
         const key = i + side * 1277;
+        const ground = shoulders?.[side > 0 ? 1 : 0].ground;
+        if (brush && ground)
+          scatterBrush(track, side, i, key, ground, items, temp);
         if (hash(key) > 0.53 + sin(i * 0.126 + side) * 0.24) continue;
         for (let j = 0; j < (compact ? 2 : 3); j++) {
           const n = key * 7 + j;
@@ -102,20 +108,9 @@ export function groundCover(track, clock, compact = false) {
           const x =
             9.29 +
             v * (coast ? 18 + 5 * sin(z * 0.033) + 3 * cos(z * 0.071) : 14.71);
-          const height =
-            1.34 * sin(z * 0.048) +
-            0.86 * sin(z * 0.149) +
-            0.59 +
-            (track.id === 2
-              ? 1.55
-              : track.id === 4
-                ? 2.65 + 1.65 * sin(z * 0.037)
-                : 0);
-          const y = coast
-            ? -0.16 + sin(v * Math.PI) * 0.65 * sin(z * 0.12)
-            : -0.13 +
-              height * v +
-              sin(v * Math.PI) * 0.88 * sin(z * 0.083 + v * 8);
+          const y = ground
+            ? T.MathUtils.lerp(ground(i, x), ground(i + 1, x), u) - 0.06
+            : -0.14;
           temp.position.copy(track.roadside(z, x * side, y));
           temp.rotation.y = hash(n + 1) * 6.28;
           const w = 0.54 + 0.59 * hash(n + 3);
@@ -128,15 +123,164 @@ export function groundCover(track, clock, compact = false) {
         }
       }
     }
-    if (!placements.length) return;
-    const mesh = new T.InstancedMesh(geo, mat, placements.length);
-    mesh.receiveShadow = true;
-    mesh.name = "grass";
-    mesh.userData.skipProbe = true;
-    placements.forEach(([m, c], i) => {
-      mesh.setMatrixAt(i, m);
-      mesh.setColorAt(i, c);
-    });
-    group.add(mesh);
+    function addClumps(placements, geo, mat) {
+      if (!placements.length) return;
+      const mesh = new T.InstancedMesh(geo, mat, placements.length);
+      mesh.receiveShadow = true;
+      mesh.name = "grass";
+      mesh.userData.skipProbe = true;
+      placements.forEach(([m, c], i) => {
+        mesh.setMatrixAt(i, m);
+        mesh.setColorAt(i, c);
+      });
+      group.add(mesh);
+    }
+    addClumps(placements, geo, mat);
+    if (items.length) addClumps(items, brush, leaves);
   };
+}
+
+// Keep one draw per verge section. Each clump uses three folded planes,
+// with a different view of the plant on each. The green and blue channels
+// carry light and tint; the red channel selects a cell in the atlas.
+export function understoryGeometry() {
+  const xyz = [],
+    uv = [],
+    indices = [];
+  for (let plane = 0; plane < 3; plane++) {
+    const angle = (plane * Math.PI) / 3;
+    for (let j = 0; j < 3; j++) {
+      const s = j * 0.5 - 0.5;
+      for (const y of [0, 1]) {
+        const w = s * (0.82 + 0.18 * y),
+          bow = 0.21 * Math.abs(s) + 0.05 * y;
+        xyz.push(
+          w * cos(angle) - bow * sin(angle),
+          y,
+          bow * cos(angle) + w * sin(angle),
+        );
+        uv.push(j * 0.5 + 2 * plane, y);
+      }
+      const p = xyz.length / 3 - 2;
+      if (j) indices.push(p - 2, p, p + 1, p - 2, p + 1, p - 1);
+    }
+  }
+  const geo = new T.BufferGeometry();
+  geo.setAttribute("position", new T.Float32BufferAttribute(xyz, 3));
+  geo.setAttribute("uv", new T.Float32BufferAttribute(uv, 2));
+  geo.setIndex(indices);
+  geo.computeVertexNormals();
+  return geo;
+}
+
+function brushMaterial(map, clock) {
+  const mat = new T.MeshLambertMaterial({
+    map,
+    side: T.DoubleSide,
+    alphaTest: 0.26,
+    alphaToCoverage: true,
+  });
+  mat.onBeforeCompile = (s) => {
+    s.uniforms.windClock = clock;
+    s.vertexShader =
+      "uniform float windClock;varying float tipHeight;\n" +
+      s.vertexShader
+        .replace(
+          "#include <uv_vertex>",
+          `
+    #include <uv_vertex>
+    float viewIndex=floor(uv.x*.5);
+    vec2 cell=vec2(mod(instanceColor.r+viewIndex,4.),floor(instanceColor.r*.25));
+    vMapUv=(cell+vec2(uv.x-2.*viewIndex,1.-uv.y))*.25;
+   `,
+        )
+        .replace(
+          "#include <color_vertex>",
+          `
+    #include <color_vertex>
+    vColor.rgb=instanceColor.g*mix(vec3(.73,.96,.84),vec3(1.22,1.,.66),instanceColor.b);
+   `,
+        )
+        .replace(
+          "#include <begin_vertex>",
+          `
+    #include <begin_vertex>
+    tipHeight=position.y;
+    float gust=windClock*1.87+dot(instanceMatrix[3].xz,vec2(.29,.47));
+    transformed.xz+=tipHeight*vec2(.065*sin(gust),.041*cos(gust*1.74));
+    transformed.y*=1.-smoothstep(55.,81.,length(cameraPosition-instanceMatrix[3].xyz));
+   `,
+        );
+    s.fragmentShader =
+      "varying float tipHeight;\n" +
+      s.fragmentShader
+        .replace(
+          "#include <normal_fragment_begin>",
+          `
+     #include <normal_fragment_begin>
+     normal=normalize(normal*.37+mat3(viewMatrix)*vec3(0.,.81,0.));
+   `,
+        )
+        .replace(
+          "#include <opaque_fragment>",
+          `
+     float backLight=pow(max(0.,dot(normalize(-vViewPosition),directionalLights[0].direction)),3.);
+     outgoingLight*=mix(vec3(.47,.56,.64),vec3(1.31,1.24,1.09),tipHeight);
+     outgoingLight+=diffuseColor.rgb*vec3(1.82,1.38,.42)*backLight*tipHeight;
+     #include <opaque_fragment>
+   `,
+        );
+  };
+  return mat;
+}
+
+function scatterBrush(track, side, i, key, ground, items, temp) {
+  const forest = track.id === 2 || track.id === 4;
+  const dry = track.id <= 1;
+  const growth = sin(0.068 * i + side * 1.31) + 0.67 * cos(i * 0.229 + side);
+  const n = key * 37;
+  if (
+    growth < -0.96 ||
+    hash(n + 6) > (forest ? 0.77 : dry ? 0.42 : 0.56) + 0.2 * growth
+  )
+    return;
+  const bloom = hash(Math.floor(i / 13) + side * 467) > (forest ? 0.86 : 0.67);
+  const density = 2 + Math.floor(2.6 * hash(n + 2) + Math.max(0, growth));
+  for (let j = 0; j < density; j++) {
+    const k = n + j * 141;
+    const pick = hash(k + 26);
+    const species =
+      pick < 0.28 && bloom
+        ? 3
+        : pick < 0.59
+          ? 0
+          : dry
+            ? 2
+            : pick < 0.94
+              ? 1
+              : 2;
+    const u = hash(k + 51),
+      x =
+        10.23 +
+        hash(k + 73) * (species === 3 ? 1.1 : species === 0 ? 2.4 : 4.3);
+    const h = T.MathUtils.lerp(ground(i, x), ground(i + 1, x), u);
+    const scale = (0.74 + 0.82 * hash(k + 92)) * (1 + growth * 0.14);
+    const height = [0.84, 1.43, 1.39, 0.54][species] * scale;
+    const width = [1.21, 1.24, 1.68, 0.68][species] * scale;
+    temp.position.copy(
+      track.roadside(i + u, side * x, h - 0.08 * height - 0.025),
+    );
+    if (track.id === 5 && temp.position.y < -2.93) continue;
+    temp.rotation.y = hash(k + 101) * 6.283;
+    temp.scale.set(width, height, width);
+    temp.updateMatrix();
+    items.push([
+      temp.matrix.clone(),
+      new T.Color(
+        4 * species + Math.floor(4 * hash(k + 33)),
+        0.81 + hash(k + 47) * 0.67,
+        dry ? 0.66 + hash(k) * 0.34 : 0.45 * hash(k),
+      ),
+    ]);
+  }
 }
