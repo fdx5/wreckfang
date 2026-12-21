@@ -1,11 +1,11 @@
 {
-  "source": "ecd0133112690f3d440a768276150a982dc1e30a457042c10270611135ba986e",
-  "revision": "241914cd01ccf94facaa6625f51800f3a547ca1f",
+  "source": "dd7f518d0e67edfe9ad0cf4d357c0f9b090f5a15c54671a4bda8fc6fc547db80",
+  "revision": "35c3c443cdafcf9fdd96ed07aee1b029e85e519f",
   "textures": "1fc1df0429c0b6ebcb01a77776be5947ea542143",
   "scans": "2b4972a98b557760d220f0215586bde5df9f17db",
   "soundtrack": "22415af9af5ece6d94f2541b771071625e3bec75",
   "tags": [
-    "<script type=\"module\" crossorigin src=\"./assets/index-Cnhb1hbA.js\"></script>",
+    "<script type=\"module\" crossorigin src=\"./assets/index-DGgIHFV6.js\"></script>",
     "<link rel=\"modulepreload\" crossorigin href=\"./assets/three-core-kxGDlzlr.js\">",
     "<link rel=\"modulepreload\" crossorigin href=\"./assets/visual-models-Ik9wOox1.js\">",
     "<link rel=\"modulepreload\" crossorigin href=\"./assets/body-contacts-ChkY1Qqu.js\">",

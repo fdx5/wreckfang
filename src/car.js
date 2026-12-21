@@ -227,7 +227,7 @@ export function vehicle(
         metalness: 0.14,
         roughness: 0.4,
         emissiveMap: map,
-        emissive: text.length > 2 ? 0x606060 : 0x989898,
+        emissive: text.length > 2 ? 0x323738 : 0x787878,
       }),
     );
     m.position.set(x, y, z);
@@ -734,7 +734,7 @@ export function vehicle(
       // Give the tail a convex return below the lip. Use continuous
       // body coordinates so the stripes follow the same reflection.
       float tail=smoothstep(1.9,2.37,skin.z)*smoothstep(.44,.86,skin.y);
-      crease+=tail*vec3(.108*skin.x,.137*sin(clamp((skin.y-.94)*12.,-1.57,1.57)),0.);
+      crease+=tail*vec3(.156*skin.x,.19*sin(clamp((skin.y-.94)*12.,-1.57,1.57)),0.);
       vWorldCurve=mat3(modelMatrix)*(vec3(skin.x*(.069+.117*roll*belt),.033*roll*belt,skin.z*.034)+crease);`,
         );
       shader.fragmentShader =
@@ -809,7 +809,12 @@ export function vehicle(
         // Saturated colour under a transparent top coat. Preserve white
         // decals and bare metal even on the edge facing away from the sun.
         float chroma=max(diffuseColor.r,max(diffuseColor.g,diffuseColor.b))-min(diffuseColor.r,min(diffuseColor.g,diffuseColor.b));
-        diffuseColor.rgb*=mix(vec3(1.),.76+.27*sqrt(max(diffuseColor.rgb,vec3(0.))),intactCoat*smoothstep(.02,.28,chroma));
+        float pigment=clamp(intactCoat*smoothstep(.02,.23,chroma),0.,1.);
+        // Saturated base coats absorb stray light on both passes through
+        // the binder. Keep the dielectric clear layer and vinyl neutral.
+        vec3 tintRoot=sqrt(max(diffuseColor.rgb,vec3(0.)));
+        diffuseColor.rgb*=mix(vec3(1.),.49+.39*tintRoot,pigment);
+        roughnessFactor=mix(roughnessFactor,max(roughnessFactor,.234),pigment*.73);
         #endif
       `,
         );

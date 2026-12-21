@@ -142,7 +142,10 @@ export function trackProbe(gl, scene, land, models, high = false) {
              ray=nextRay;
            }
            float confidence=trust*(1.-smoothstep(12.,144.,slip));
-           directionWorld=normalize(mix(directionWorld,ray,nearCar*confidence));
+           // A missed depth intersection at a post edge should return to
+           // the local enclosure, not jump to the infinitely distant sky.
+           vec3 fallback=mix(directionWorld,corrected,.76*horizonWeight);
+           directionWorld=normalize(mix(directionWorld,mix(fallback,ray,confidence),nearCar));
          }`
          }
          float fr=pow(1.-clamp(dot(coatN,eyeVector),0.,1.),5.);
@@ -170,13 +173,21 @@ ${
 float footprint=max(max(spread.x,spread.y),spread.z)*float(textureSize(localMap,0).x)*.5;
          vec3 probeColor=textureLod(localMap,directionWorld,max(level+1.08*(1.-nearCar),log2(max(footprint,1.)))).rgb;`
 }
-         probeColor=min(vec3(4.),probeColor*(.86+.34*smoothstep(.035,.43,probeColor.g)));
+         // Preserve a neutral specular highlight while retaining reflected
+         // colour in the shadows. A hard per-channel clamp turns sunlit
+         // rock and cloud edges into identical white bands.
+         float probePeak=max(probeColor.r,max(probeColor.g,probeColor.b));
+         float knee=max(0.,probePeak-1.32);
+         probeColor*=min(1.,(1.32+2.68*knee/(2.68+knee))/max(probePeak,.001));
          ${
            material === glass
              ? `float clarity=(1.-.32*band)*(1.-.65*splinters)*(1.-.92*seal);
                 // Soft film tint deepens toward the roof seal.
-                vec3 film=mix(vec3(.69,.85,.94),vec3(.44,.64,.76),smoothstep(.69,.98,height));
-                outgoingLight=mix(outgoingLight,outgoingLight*.36+probeColor*film*(.235+fr*.96)*clarity,blend);`
+                vec3 film=mix(vec3(.72,.88,.97),vec3(.41,.61,.74),smoothstep(.69,.98,height));
+                float reflectance=.128+.78*fresnel+.22*fr;
+                vec3 laminate=outgoingLight*.44+probeColor*film*reflectance*clarity;
+                outgoingLight=mix(outgoingLight,laminate,blend);
+                diffuseColor.a=mix(diffuseColor.a,1.,blend*clarity*fresnel);`
              : high
                ? `// The sky convolution is still used for illumination. Substitute the
                 // local reflection once, at distinct clear and pigmented widths.
@@ -191,12 +202,16 @@ float footprint=max(max(spread.x,spread.y),spread.z)*float(textureSize(localMap,
                 // Compensate for the compressed highlight range in the captured
                 // sky and keep the edge reflection neutral over dark paint.
                 float brightSky=smoothstep(.24,1.12,max(probeColor.r,probeColor.g));
-                vec3 localCoat=probeColor*varnishF*(1.53+.69*polishBand+1.86*brightSky);
-                localCoat+=.039*varnish*polishBand*probeColor;
-                vec3 localBase=wideReflection*baseF*transmittance*transmittance*(.62+.21*polishBand);
+                float coatReturn=1.11+.46*polishBand+1.26*brightSky;
+                vec3 localCoat=probeColor*varnishF*coatReturn;
+                // Resolve narrow clear-coat highlights against a broad
+                // metallic base without adding another environment lookup.
+                vec3 contour=max(probeColor-wideReflection,vec3(0.));
+                localCoat+=contour*varnish*(.104+.18*fr)*polishBand;
+                vec3 localBase=wideReflection*baseF*transmittance*transmittance*(.52+.19*polishBand);
                 vec3 oldSky=clearcoatSpecularIndirect*varnish+reflectedLight.indirectSpecular*transmittance;
                 float strength=blend*intact*(.54+.45*nearCar);
-                outgoingLight=max(vec3(0.),outgoingLight-strength*min(outgoingLight*.59,oldSky*.82));
+                outgoingLight=max(vec3(0.),outgoingLight-strength*min(outgoingLight*.72,oldSky*.92));
                 outgoingLight+=strength*(localCoat+localBase);`
                : `// Replace the broad sky reflection by local radiance, leaving
                 // the direct sun and light from the pigmented base intact.

@@ -7,32 +7,54 @@ import { footprint } from "./traces.js";
 export function wake(scene, track, vapour, detailed = false) {
   const spray = detailed ? wheelSpray(scene, track) : null;
   const capacity = 340;
-  const pool = [],
-    free = [],
-    dummy = new T.Object3D(),
-    color = new T.Color();
-  const geo = new T.PlaneGeometry(1, 1);
-  const props = new T.InstancedBufferAttribute(
-    new Float32Array(capacity * 4),
-    4,
-  ).setUsage(T.DynamicDrawUsage);
-  geo.setAttribute("props", props);
+  const color = new T.Color(),
+    time = { value: 0 };
+  const geo = new T.InstancedBufferGeometry();
+  const plane = new T.PlaneGeometry(1, 1);
+  geo.setIndex(plane.index);
+  geo.setAttribute("position", plane.attributes.position);
+  geo.setAttribute("uv", plane.attributes.uv);
+  function channel(name, size) {
+    const attr = new T.InstancedBufferAttribute(
+      new Float32Array(capacity * size),
+      size,
+    ).setUsage(T.DynamicDrawUsage);
+    geo.setAttribute(name, attr);
+    return attr;
+  }
+  const origins = channel("birth", 4),
+    speeds = channel("drift", 4);
+  const props = channel("props", 3),
+    colors = channel("plume", 3);
+  const channels = [origins, speeds, props, colors];
   const material = new T.ShaderMaterial({
-    uniforms: { vapour: { value: vapour } },
+    uniforms: { vapour: { value: vapour }, seconds: time },
     transparent: true,
     depthWrite: false,
     vertexShader: `
- attribute vec4 props;
+ attribute vec4 birth,drift;
+ attribute vec3 props,plume;
+ uniform float seconds;
  varying vec2 local;
  varying vec3 tint;
  varying vec4 params;
  varying float fade;
  void main(){
- vec4 p=modelViewMatrix*instanceMatrix*vec4(0.,0.,0.,1.);
- fade=smoothstep(1.8,4.4,-p.z);
- p.xy+=position.xy*vec2(props.x,props.x*.76);
+ float age=seconds-birth.w;
+ if(age>=drift.w||age<0.){gl_Position=vec4(2.,2.,2.,1.);return;}
+ float t=age/drift.w;
+ // Integrate exponential drag and buoyancy directly from birth. No
+ // dependence on frame rate, including the first frame after a hitch.
+ vec3 point=birth.xyz+drift.xyz*((1.-exp(-1.62*age))/1.62);
+ point.y+=.8*t*age;
+ vec4 p=modelViewMatrix*vec4(point,1.);
+ fade=smoothstep(2.15,5.36,-p.z);
+ if(fade<=0.){gl_Position=vec4(2.,2.,2.,1.);return;}
+ float radius=props.x*(.22+sqrt(t)*1.67);
+ p.xy+=position.xy*vec2(radius,radius*.76);
  local=uv*2.-1.;
- params=props;tint=instanceColor;
+ params=vec4(radius,props.y*pow(1.-t,1.59),props.z,t);
+ tint=plume;
  gl_Position=projectionMatrix*p;
  }`,
     fragmentShader: `
@@ -51,33 +73,33 @@ export function wake(scene, track, vapour, detailed = false) {
  float billow=texture2D(vapour,q*2.7+flow*.14).r;
  float n=clamp(1.8*flow+.78*billow-.75,0.,1.);
  float edge=1.-smoothstep(.045,1.,r2);
- float opacity=fade*params.y*edge*edge*(.19+1.27*n);
- gl_FragColor=vec4(tint*(.59+n*.64+.14*local.y),opacity);
+ float opacity=fade*params.y*edge*edge*(.13+1.31*n);
+ // A thin illuminated perimeter and denser shadowed interior.
+ gl_FragColor=vec4(tint*(.89-.29*n+.26*billow+.18*local.y),opacity);
  #include <colorspace_fragment>
  }`,
   });
-  const cloud = new T.InstancedMesh(geo, material, capacity);
-  cloud.instanceMatrix.setUsage(T.DynamicDrawUsage);
+  const cloud = new T.Mesh(geo, material);
+  cloud.name = "wake";
+  cloud.userData.launchDraw = true;
   cloud.frustumCulled = false;
-  cloud.count = 0;
-  cloud.setColorAt(0, color);
+  geo.instanceCount = 0;
   cloud.renderOrder = 2;
   scene.add(cloud);
   const accum = new Float32Array(8);
+  let cursor = 0,
+    dirty = 0,
+    until = 0;
   function puff(p, v, r, opacity, hue, life) {
-    if (pool.length >= capacity) return;
-    const a = free.pop() || {};
-    Object.assign(a, {
-      p,
-      v,
-      r,
-      opacity,
-      hue,
-      life,
-      t: 0,
-      seed: Math.random() * 30,
-    });
-    pool.push(a);
+    if (dirty >= capacity || life <= 0 || opacity <= 0) return;
+    color.set(hue);
+    origins.setXYZW(cursor, p.x, p.y, p.z, time.value);
+    speeds.setXYZW(cursor, v.x, v.y, v.z, life);
+    colors.setXYZ(cursor, color.r, color.g, color.b);
+    props.setXYZ(cursor, r, opacity, Math.random() * 30);
+    until = Math.max(until, time.value + life);
+    cursor = (cursor + 1) % capacity;
+    dirty++;
   }
   function tyres(c, dt) {
     const frame = track.at(c.s);
@@ -123,8 +145,8 @@ export function wake(scene, track, vapour, detailed = false) {
                     ? 0.225
                     : 0.29
                   : c.id
-                    ? 0.33
-                    : 0.24
+                    ? 0.29
+                    : 0.19
                 : 0.39),
           dirt
             ? [0xba875e, 0x97775e, 0x8a9195, 0xe1f5ff, 0x877658, 0xead2a0][
@@ -140,37 +162,25 @@ export function wake(scene, track, vapour, detailed = false) {
   }
   function draw(dt) {
     spray?.draw(dt);
-    let count = 0;
-    for (const a of pool) {
-      a.t += dt;
-      const t = a.t / a.life;
-      if (t >= 1) {
-        free.push(a);
-        continue;
-      }
-      pool[count] = a;
-      a.v.multiplyScalar(Math.exp(-dt * 1.62));
-      a.p.addScaledVector(a.v, dt);
-      a.p.y += dt * t * 1.6;
-      dummy.position.copy(a.p);
-      dummy.updateMatrix();
-      cloud.setMatrixAt(count, dummy.matrix);
-      cloud.setColorAt(count, color.set(a.hue));
-      props.setXYZW(
-        count,
-        a.r * (0.22 + Math.sqrt(t) * 1.67),
-        a.opacity * (1 - t) ** 1.59,
-        a.seed,
-        t,
-      );
-      count++;
+    time.value += dt;
+    cloud.visible = time.value < until;
+    if (!cloud.visible) {
+      cursor = dirty = geo.instanceCount = 0;
+      return;
     }
-    pool.length = cloud.count = count;
-    if (count)
-      props.needsUpdate =
-        cloud.instanceMatrix.needsUpdate =
-        cloud.instanceColor.needsUpdate =
-          true;
+    if (!dirty) return;
+    // Only transfer newly emitted parcels, splitting once at ring wrap.
+    geo.instanceCount = Math.min(capacity, geo.instanceCount + dirty);
+    const start = (cursor + capacity - dirty) % capacity;
+    const first = Math.min(dirty, capacity - start);
+    for (const channel of channels) {
+      const width = channel.itemSize;
+      channel.clearUpdateRanges();
+      channel.addUpdateRange(start * width, first * width);
+      if (first < dirty) channel.addUpdateRange(0, (dirty - first) * width);
+      channel.needsUpdate = true;
+    }
+    dirty = 0;
   }
   return { tyres, puff, draw };
 }

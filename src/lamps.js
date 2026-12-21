@@ -103,7 +103,7 @@ export function lamps(root, kit, player) {
        float cell=panel.x*52.+panel.y*21.;
        float detail=1.-smoothstep(.24,.73,fwidth(cell));
        float lens=sin(cell*6.28318);
-       float driver=(stopOnly?.105+braking*18.:2.32+braking*4.1);
+       float driver=(stopOnly?.082+braking*18.:1.76+braking*5.2);
        // Lens ribs over individual light pipes on the rear cluster.
        float strip=abs(panel.x)*23.+.07;
        float pipeAA=clamp(fwidth(strip),.002,.65);
@@ -111,8 +111,12 @@ export function lamps(root, kit, player) {
        float module=mix(.72,pipe,1.-smoothstep(.31,.64,pipeAA));
        float ruby=1.-smoothstep(.034,.083,abs(panel.y-.69));
        float axis=smoothstep(.21,.96,incidence);
-       diffuseColor.rgb*=driver*(.38+.91*module+.31*detail*lens)*(.63+.5*axis);
-       diffuseColor.gb+=diffuseColor.r*vec2(.032,.004)*module*(.56+.44*ruby);
+       // Keep the dark partitions visible through the tinted housing.
+       // Resolve the narrow core into the same average at a distance.
+       float core=smoothstep(.7,1.,module)*axis;
+       diffuseColor.rgb*=driver*(.28+1.09*module+.27*detail*lens)*(.58+.52*axis);
+       diffuseColor.gb+=diffuseColor.r*vec2(.022,.003)*module*(.56+.44*ruby);
+       diffuseColor.gb+=vec2(.046,.01)*core*(.28+braking);
        diffuseColor.gb+=vec2(.11,.019)*braking+vColor.r*vec2(.042,.012)*detail*smoothstep(.43,1.,lens);
     }else {
        float prism=panel.y*91.;

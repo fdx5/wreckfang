@@ -103,7 +103,7 @@ export function coatGlass(material, kit, wear) {
       "varying vec3 pane,glassCurve;\n" +
       shader.vertexShader.replace(
         "#include <begin_vertex>",
-        "#include <begin_vertex>\npane=position;glassCurve=mat3(modelMatrix)*vec3(.14*pane.x,.086*(pane.y-1.),0.);",
+        "#include <begin_vertex>\npane=skin;glassCurve=mat3(modelMatrix)*vec3(.21*pane.x,.13*(pane.y-1.),0.);",
       );
     shader.fragmentShader =
       `varying vec3 pane,glassCurve;
@@ -131,7 +131,9 @@ export function coatGlass(material, kit, wear) {
  #include <normal_fragment_maps>
  // Gentle cylindrical curvature across the rear laminate. Keep it attached
  // to the vehicle even while the chase camera swings around a bend.
- float aft=smoothstep(.4,.95,pane.z)*(1.-smoothstep(.58,.89,abs(pane.x)));
+ // Use the factory chart across the door pivots as well as the rear
+ // screen. Dents must not shift a heater wire or move the ceramic edge.
+ float aft=smoothstep(.36,.91,abs(pane.z))*(1.-smoothstep(.59,.96,abs(pane.x)));
  normal=normalize(normal+mat3(viewMatrix)*glassCurve*aft);
  #ifdef MOVING_DROPS
  float filmLight=0.;
@@ -175,14 +177,15 @@ export function coatGlass(material, kit, wear) {
  outgoingLight=outgoingLight*.46+tint*(.27+.41*side);
  outgoingLight=mix(outgoingLight,vec3(.008,.011,.016),seal*.83);
  outgoingLight*=1.-.51*band-.18*edge;
- float thread=abs(fract(pane.y*21.+.18*pane.x*pane.x)-.5);
- float filterWidth=max(.01,fwidth(pane.y)*10.5);
- float lines=(1.-smoothstep(.0,.033+filterWidth,thread))*rear*(1.-side)*(.038/(.038+filterWidth));
+ float wire=pane.y*19.+.34*pane.x*pane.x;
+ float thread=abs(fract(wire)-.5);
+ float filterWidth=max(.01,fwidth(wire)*.5);
+ float lines=(1.-smoothstep(.0,.035+filterWidth,thread))*rear*(1.-side)*(.038/(.038+filterWidth));
  #ifdef MOVING_DROPS
  outgoingLight+=vec3(.51,.66,.77)*filmLight*(1.-seal);
  #endif
- outgoingLight+=vec3(.115,.057,.024)*lines;
- diffuseColor.a*=clamp(.57+.14*side+.11*rear+.33*band+.39*seal+.65*fresnel,.57,1.);
+ outgoingLight+=vec3(.148,.081,.032)*lines;
+ diffuseColor.a*=clamp(.62+.13*side+.155*rear+.33*band+.39*seal+.65*fresnel,.62,1.);
  #include <opaque_fragment>
  `,
         );
