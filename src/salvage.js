@@ -117,7 +117,9 @@ export function suppliesFX(scene, g, models) {
     const icon = new T.Mesh(
       new T.PlaneGeometry(1.98, 1.98),
       new T.MeshBasicMaterial({
+        // Flat signs have no overlapping front and back surfaces.
         map: icons[p.type],
+        forceSinglePass: true,
         transparent: true,
         side: T.DoubleSide,
         depthWrite: false,
@@ -181,6 +183,7 @@ export function suppliesFX(scene, g, models) {
         new T.PlaneGeometry(3.5, 0.96),
         new T.MeshBasicMaterial({
           map,
+          forceSinglePass: true,
           transparent: true,
           depthWrite: false,
           side: T.DoubleSide,

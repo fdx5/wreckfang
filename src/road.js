@@ -881,12 +881,10 @@ export function roadMesh(track, mat, first, end) {
     width = [],
     uv = [],
     idx = [];
-  const columns = tablet ? 14 : 34;
-  // Paved strips are straight across the width. Keep the full row on
-  // dirt and either side of transitions. A zipper triangulation shares
-  // the exact same edge on consecutive rows, including chunk boundaries.
-  const stride = (wetSoil) => (wetSoil > 0 ? 1 : 2);
-  let previous = 1;
+  // Sample the full profile on gravel. Paved cross-sections are flat, so
+  // place fewer vertices there, keeping the exact kerb and shoulder edges.
+  let previous = 0,
+    prior = 0;
   const weight = (s) => {
     let value = 0;
     for (let j = -6; j <= 6; j++) if (track.at(s + j).dirt) value += 1 / 13;
@@ -898,9 +896,30 @@ export function roadMesh(track, mat, first, end) {
       bend = track.at(i + 9).k;
     const apex = T.MathUtils.clamp(bend * 156, -3.4, 3.4);
     const load = Math.min(1, Math.abs(bend) * 65);
-    const current = stride(dirt);
+    const row = pos.length / 3;
+    const columns = dirt ? (tablet ? 14 : 34) : tablet ? 6 : 10;
+    const pushPoint = (x, h, slope) => {
+      const lateral = x + T.MathUtils.clamp(x / 9.3, -1, 1) * a.widthDelta;
+      pos.push(
+        a.p.x + a.r.x * lateral + a.u.x * h,
+        a.p.y + a.r.y * lateral + a.u.y * h,
+        a.p.z + a.r.z * lateral + a.u.z * h,
+      );
+      normal.push(
+        a.u.x - a.r.x * slope,
+        a.u.y - a.r.y * slope,
+        a.u.z - a.r.z * slope,
+      );
+      surface.push(dirt, apex, load, a.cave ? 1 : 0);
+      width.push(1 + a.widthDelta / 9.3, a.works);
+      uv.push(x, i);
+    };
     for (let j = 0; j <= columns; j++) {
       const x = (j / columns - 0.5) * 18.94;
+      if (!dirt) {
+        pushPoint(x, 0, 0);
+        continue;
+      }
       const offset =
         x - apex + 0.67 * Math.sin(i * 0.038) + 0.19 * Math.sin(i * 0.109);
       const groove = Math.abs(offset) - 1.01;
@@ -911,7 +930,6 @@ export function roadMesh(track, mat, first, end) {
           0.008 * Math.sin(x * 2 - i * 0.5) -
           0.04 * Math.exp(-groove * groove * 6) +
           mound * (0.126 + 0.083 * Math.sin(i * 0.42 + x)));
-      pos.push(...track.roadside(i, x, height).toArray());
       // Differentiate the wheel rut and shoulder profile in track space.
       const slope =
         dirt *
@@ -919,49 +937,31 @@ export function roadMesh(track, mat, first, end) {
           0.016 * Math.cos(x * 2 - i * 0.5) +
           0.48 * groove * Math.exp(-groove * groove * 6) * Math.sign(offset) +
           mound * 0.083 * Math.cos(i * 0.42 + x));
-      normal.push(
-        a.u.x - a.r.x * slope,
-        a.u.y - a.r.y * slope,
-        a.u.z - a.r.z * slope,
-      );
-      surface.push(dirt, apex, load, a.cave ? 1 : 0);
-      width.push(1 + a.widthDelta / 9.3, a.works);
-      uv.push(x, i);
+      pushPoint(x, height, slope);
     }
     if (i > first && !track.at(i - 1).gap) {
-      const row = pos.length / 3 - columns - 1,
-        prior = row - columns - 1;
-      let above = 0,
-        below = 0;
-      while (above < columns || below < columns) {
-        if (
-          above + previous === below + current &&
-          above < columns &&
-          below < columns
-        ) {
+      // Compare rational progress without rounding. Each edge advances
+      // exactly once, also where full and compact rows meet.
+      let upper = 0,
+        lower = 0;
+      while (upper < previous || lower < columns) {
+        const delta = (upper + 1) * columns - (lower + 1) * previous;
+        if (delta <= 0) {
           idx.push(
-            prior + above,
-            prior + above + previous,
-            row + below + current,
-            prior + above,
-            row + below + current,
-            row + below,
+            prior + upper,
+            prior + upper + 1,
+            row + lower + (delta === 0 ? 1 : 0),
           );
-          above += previous;
-          below += current;
-        } else if (
-          below === columns ||
-          (above < columns && above + previous < below + current)
-        ) {
-          idx.push(prior + above, prior + above + previous, row + below);
-          above += previous;
-        } else {
-          idx.push(prior + above, row + below + current, row + below);
-          below += current;
         }
+        if (delta >= 0) {
+          idx.push(prior + upper, row + lower + 1, row + lower);
+          lower++;
+        }
+        if (delta <= 0) upper++;
       }
     }
-    previous = current;
+    previous = columns;
+    prior = row;
   }
   g.setAttribute("position", new T.Float32BufferAttribute(pos, 3));
   g.setAttribute("uv", new T.Float32BufferAttribute(uv, 2));

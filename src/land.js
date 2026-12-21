@@ -1,3 +1,10 @@
+import {
+  wayfinding,
+  brakingBoards,
+  banners,
+  markers,
+  direction,
+} from "./wayfinding.js";
 import { timingFace, timingLights, startPhase } from "./timing.js";
 import {
   gridBay,
@@ -81,17 +88,7 @@ export async function preload() {
   await loadMaps(
     tablet
       ? ["tar", "wearplate"]
-      : [
-          "raceFans",
-          "panorama",
-          "tar",
-          "refinery",
-          "storm",
-          "wearplate",
-          "horizons",
-          "flora",
-          "weathering",
-        ],
+      : ["raceFans", "tar", "wearplate", "flora", "weathering"],
   );
   assets.wearplate.wrapS = assets.wearplate.wrapT = T.RepeatWrapping;
   assets.soft = texture(128, 128, (c) => {
@@ -107,21 +104,6 @@ export async function preload() {
     c.shadowColor = "#000";
     c.fillStyle = "#000";
     for (let i = 0; i < 3; i++) c.fillRect(45, 37, 166, 182);
-  });
-}
-export function signMap(text, theme = 0) {
-  return texture(1024, 128, (c, w, h) => {
-    c.fillStyle = theme ? "#f94c12" : "#10151b";
-    c.fillRect(0, 0, w, h);
-    c.fillStyle = theme ? "#15191b" : "#fff2d7";
-    c.font = "italic 100px Anton,Impact";
-    c.textAlign = "center";
-    c.fillText(text, w / 2, 108, 702);
-    for (let i = 0; i < 8; i++)
-      for (let j = 0; j < 4; j++) {
-        if ((i + j) % 2 === 0)
-          c.fillRect(i * 32 + (i > 3 ? 768 : 0), j * 32, 32, 32);
-      }
   });
 }
 function skyBox(map, haze, id, sun, clock, clouds, weather) {
@@ -237,6 +219,7 @@ export async function buildCircuit(
   maxTextureSize,
   clouds,
   weather = null,
+  sunlightMap = null,
 ) {
   const id = track.id;
   // Do not fetch two panoramas for a single race. The atlas is needed
@@ -278,9 +261,7 @@ export async function buildCircuit(
     coastalStand(track, clock, sites?.addition);
   const strata = formationMaterial(id, assets.weathering);
   // Only the current circuit needs a mask. Keep it linear and one byte per texel.
-  const mask = await new T.TextureLoader()
-    .loadAsync(new URL(`./sun-${id}.png`, import.meta.url).href)
-    .catch(() => null);
+  const mask = await sunlightMap;
   if (mask) {
     mask.format = T.RedFormat;
     mask.flipY = false;
@@ -623,52 +604,16 @@ export async function buildCircuit(
   const [trimColor, girderColor] = circuits[id];
   const trimHex = "#" + trimColor.toString(16).padStart(6, "0");
   const darkHex = "#" + girderColor.toString(16).padStart(6, "0");
-  const panels = [
-    "WRECKFANG",
-    "OVERDRIVE",
-    tracks[id][1],
-    "FINISH",
-    "START",
-  ].map(
-    (v, i) =>
+  const panels = ["FINISH", "START"].map(
+    (v) =>
       new T.MeshStandardMaterial({
-        map: i >= 3 ? timingFace(v, texture, trimHex) : signMap(v, i % 2),
+        map: timingFace(v, texture, trimHex),
         side: T.DoubleSide,
       }),
   );
-  const signals = timingLights(panels[4]);
-  const arrow = texture(768, 384, (c) => {
-    c.scale(3, 3);
-    c.fillStyle = "#c4b7a0";
-    c.fillRect(0, 0, 256, 128);
-    c.fillStyle = "#191b1c";
-    c.fillRect(1.65, 1.65, 252.7, 124.7);
-    c.fillStyle = "#ffad23";
-    c.save();
-    c.translate(6, 3);
-    c.scale(0.95, 0.95);
-    for (let i = 0; i < 3; i++) {
-      c.beginPath();
-      for (const [x, y] of [
-        [0, 5],
-        [36, 5],
-        [84, 64],
-        [36, 123],
-        [0, 123],
-        [48, 64],
-      ])
-        c.lineTo(x + i * 85, y);
-      c.fill();
-    }
-    c.restore();
-    for (const x of [6, 250])
-      for (const y of [6, 122]) {
-        c.fillStyle = "#c8c0ad";
-        c.beginPath();
-        c.arc(x, y, 1.85, 0, Math.PI * 2);
-        c.fill();
-      }
-  });
+  const signals = timingLights(panels[1]);
+  const boards = brakingBoards(track);
+  const arrow = wayfinding(texture, tracks[id][1], trimHex, darkHex);
   const arrows = new T.MeshStandardMaterial({
     map: arrow,
     side: T.DoubleSide,
@@ -682,19 +627,24 @@ export async function buildCircuit(
       s.fragmentShader.replace(
         "#include <opaque_fragment>",
         `
-      float dust=texture2D(wearMap,vMapUv*vec2(1.7,.44)).r;
-      vec2 rim=min(vMapUv,1.-vMapUv)*vec2(2.,1.);
+      bool title=vMapUv.y>.5;
+      bool metres=!title && vMapUv.x>.625;
+      vec2 face=title?vec2(vMapUv.x,fract(vMapUv.y*6.)):
+          metres?vec2((vMapUv.x-.625)/.375,fract(vMapUv.y*4.)):
+          vec2(vMapUv.x*1.6,(vMapUv.y-.083333)*2.4);
+      float dust=texture2D(wearMap,face*vec2(1.7,.44)).r;
+      vec2 rim=min(face,1.-face)*vec2(2.,1.);
       float rolled=1.-smoothstep(.01,.021,min(rim.x,rim.y));
-      float rain=smoothstep(.11,.39,texture2D(wearMap,vMapUv*vec2(4.7,.24)).g);
+      float rain=smoothstep(.11,.39,texture2D(wearMap,face*vec2(4.7,.24)).g);
       float bolt=length(rim-vec2(.055,.046));
-      outgoingLight*=1.-.41*rain*(1.-vMapUv.y);
+      outgoingLight*=1.-.41*rain*(1.-face.y);
       outgoingLight=mix(outgoingLight,vec3(.32,.30,.26),.79*rolled);
       outgoingLight=mix(outgoingLight,vec3(.097+.58*smoothstep(.039,.051,rim.y)),1.-smoothstep(.011,.024,bolt));
       float backscatter=pow(abs(dot(normalize(vViewPosition),normal)),6.);
-      float grit=texture2D(wearMap,vMapUv*vec2(.96,2.34)).g;
-      float film=(1.-smoothstep(.0,.35,vMapUv.y+grit*.47))*.45;
-      vec2 wear=texture2D(signWear,vMapUv*vec2(1.86,.83)).rg;
-      float stain=exp(-125.*abs(rim.x-.055))*rain*(1.-vMapUv.y);
+      float grit=texture2D(wearMap,face*vec2(.96,2.34)).g;
+      float film=(1.-smoothstep(.0,.35,face.y+grit*.47))*.45;
+      vec2 wear=texture2D(signWear,face*vec2(1.86,.83)).rg;
+      float stain=exp(-125.*abs(rim.x-.055))*rain*(1.-face.y);
       float edgeChip=wear.g*(1.-smoothstep(.02,.15,min(rim.x,rim.y)));
       float signLight=(.22+.52*backscatter)*(1.-film);
       outgoingLight=mix(outgoingLight,vec3(.24,.21,.17),edgeChip);
@@ -1018,6 +968,7 @@ export async function buildCircuit(
   const shoulders = terrain.profiles.map((profile, n) =>
     makeShoulder(track, n ? 1 : -1, profile, noise),
   );
+  const swatches = new Map();
   let batchStart = performance.now();
   for (let first = 0; first < track.length; first += 84) {
     if (tablet && performance.now() - batchStart > 50) {
@@ -1060,16 +1011,36 @@ export async function buildCircuit(
       ) {
         const cache = (data.lookup ??= new Map());
         const index = (p, u, v) => {
-          const key = [p.x, p.y, p.z, u, v]
-            .map((x) => Math.round(x * 4096))
-            .join(",");
+          // Use an integer bucket, then compare all five quantized values.
+          // Collisions must never weld a distinct face or UV seam.
+          const x = Math.round(p.x * 4096),
+            y = Math.round(p.y * 4096),
+            z = Math.round(p.z * 4096),
+            a = Math.round(u * 4096),
+            b = Math.round(v * 4096);
+          const key =
+            Math.imul(x, 73856093) ^
+            Math.imul(y, 19349663) ^
+            Math.imul(z, 83492791) ^
+            Math.imul(a, 48611) ^
+            b;
           let j = cache.get(key);
-          if (j === undefined) {
-            j = data.pos.length / 3;
-            data.pos.push(p.x, p.y, p.z);
-            data.uv.push(u, v);
-            cache.set(key, j);
+          while (j !== undefined) {
+            if (
+              Math.round(data.pos[j * 3] * 4096) === x &&
+              Math.round(data.pos[j * 3 + 1] * 4096) === y &&
+              Math.round(data.pos[j * 3 + 2] * 4096) === z &&
+              Math.round(data.uv[j * 2] * 4096) === a &&
+              Math.round(data.uv[j * 2 + 1] * 4096) === b
+            )
+              return j;
+            j = data.next?.get(j);
           }
+          j = data.pos.length / 3;
+          data.pos.push(p.x, p.y, p.z);
+          data.uv.push(u, v);
+          if (cache.has(key)) (data.next ??= new Map()).set(j, cache.get(key));
+          cache.set(key, j);
           return j;
         };
         const [l, t, r, f] = uv;
@@ -1081,7 +1052,14 @@ export async function buildCircuit(
         return;
       }
       const k = data.pos.length / 3;
-      const color = new T.Color(col);
+      let color;
+      if (mat.vertexColors) {
+        color = swatches.get(col);
+        if (!color) {
+          color = new T.Color(col);
+          if (typeof col === "number") swatches.set(col, color);
+        }
+      }
       for (const v of [a, b, c, d]) {
         if (mat === strata && uv.length === 8) {
           const joints = (data.joints ??= new Map());
@@ -1126,7 +1104,7 @@ export async function buildCircuit(
     }
     // Set the face just ahead of the folded backing. Reuse the static
     // scenery batch for the rim, steel stanchions and mounting feet.
-    function chevron(s, center, dir, bottom, w, h) {
+    function chevron(s, center, dir, bottom, w, h, chart = direction) {
       const a = center - (dir * w) / 2,
         b = center + (dir * w) / 2;
       quad(
@@ -1135,6 +1113,7 @@ export async function buildCircuit(
         p(s, b, bottom),
         p(s, b, bottom + h),
         p(s, a, bottom + h),
+        chart,
       );
       slab(
         s + 0.083,
@@ -2045,9 +2024,22 @@ export async function buildCircuit(
         }
         // Denser arrow banks on hairpins. Give gentler bends a wider
         // interval so the scenery remains readable through the turn.
+        const marker = boards.get(i);
+        if (marker?.side === side) {
+          chevron(
+            i,
+            x + side * 1.16,
+            1,
+            1.29,
+            2.03,
+            1.04,
+            markers[marker.distance],
+          );
+        }
         const severe = abs(k) > 0.012;
         if (
           i % (severe ? 12 : 18) === 0 &&
+          ![i - 1, i, i + 1].some((s) => boards.get(s)?.side === side) &&
           Math.abs(k) > 0.006 &&
           k * side < 0
         ) {
@@ -2065,11 +2057,12 @@ export async function buildCircuit(
           const z = i + 1;
           const a = x - 0.05 * side;
           quad(
-            panels[(i / 48) % 3],
+            arrows,
             p(z + (side < 0 ? 0 : 7), a, 0.09),
             p(z + (side < 0 ? 7 : 0), a, 0.09),
             p(z + (side < 0 ? 7 : 0), a, 0.83),
             p(z + (side < 0 ? 0 : 7), a, 0.83),
+            banners[(i / 48) % 3],
           );
         }
         const j = i + (side < 0 ? 371 : 0);
@@ -2737,11 +2730,12 @@ export async function buildCircuit(
         for (const sign of [-1, 1])
           slab(i - 0.55, sign * 8.02, 5.62, 0.086, 2, 0.15, 0x515454);
         quad(
-          panels[i === 0 ? 4 : i % 3],
+          i === 0 ? panels[1] : arrows,
           p(i - 0.54, -8, 5.69),
           p(i - 0.54, 8, 5.69),
           p(i - 0.54, 8, 7.55),
           p(i - 0.54, -8, 7.55),
+          i === 0 ? undefined : banners[i % 3],
         );
         for (let j = -3; j <= 3; j++) {
           const x = j * 2.5;

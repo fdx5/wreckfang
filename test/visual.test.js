@@ -157,10 +157,21 @@ test("Road segments meet at the same height and with the same normal on every co
     for (let j = 84; j < course.length; j += 84) {
       const left = segment(j - 1, j),
         right = segment(j, j + 1);
-      for (const key of ["position", "normal", "uv", "surface"]) {
+      // Paved and rutted rows have different vertex counts. Find the
+      // common boundary by its metre coordinate rather than halving a buffer.
+      const boundary = left.attributes.uv.array.findIndex(
+        (v, k) => k % 2 === 1 && v === j,
+      );
+      assert.ok(boundary > 0);
+      const start = (boundary - 1) / 2;
+      const count = left.attributes.uv.count - start;
+      assert.equal(right.attributes.uv.getY(count - 1), j);
+      assert.equal(right.attributes.uv.getY(count), j + 1);
+      for (const key of ["position", "normal", "uv", "surface", "roadWidth"]) {
         const a = left.attributes[key].array,
           b = right.attributes[key].array;
-        assert.deepEqual(a.slice(a.length / 2), b.slice(0, b.length / 2));
+        const size = left.attributes[key].itemSize;
+        assert.deepEqual(a.slice(start * size), b.slice(0, count * size));
       }
     }
   }

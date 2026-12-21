@@ -444,7 +444,7 @@ export class World {
     const ctx = this.ctx;
     ctx.clearRect(0, 0, this.overlay.width, this.overlay.height);
   }
-  async start(race, col) {
+  async start(race, col, sunlightMap, uploads) {
     this.clear();
     this.inGarage = false;
     this.model = null;
@@ -463,7 +463,9 @@ export class World {
       this.gl.capabilities.maxTextureSize,
       this.post.vapour,
       weather,
+      sunlightMap,
     );
+    if (uploads) await uploads;
     this.land.cull = landscapeVisibility(this.scene, this.sun);
     this.courseLight = bakeCourseLight(
       this.gl,
@@ -1359,8 +1361,8 @@ export class World {
     this.land.sky.position.copy(camera.position);
     if (p.lap === g.laps && !this.land.final) {
       this.land.final = true;
-      this.land.panels[4].map.dispose();
-      this.land.panels[4].map = this.land.panels[3].map;
+      this.land.panels[1].map.dispose();
+      this.land.panels[1].map = this.land.panels[0].map;
     }
     this.sun.target.position.copy(pos).addScaledVector(f.f, 12);
     // Snap in light space so static edges stay on the same shadow texels.

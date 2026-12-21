@@ -40,10 +40,56 @@ const skies = [
   "belfast_sunset_puresky",
   "kloofendal_overcast_puresky",
 ];
+export function loadSunlight(id) {
+  return new T.TextureLoader()
+    .loadAsync(new URL(`./sun-${id}.png`, import.meta.url).href)
+    .catch(() => null);
+}
 export let horizon, grove;
 export async function loadDetail(id, renderer) {
   if (active === id) return;
   const large = largeSurfaces(renderer);
+  // Decode only the largest scans in the background while the circuit
+  // is assembled. Each course has at most two 4K charts. Avoid holding
+  // decoded copies of the smaller maps or tying up the mobile GPU.
+  const uploads = [];
+  function prime(map) {
+    const image = map.image;
+    if (
+      !large ||
+      image.width < 4096 ||
+      !image.decode ||
+      !renderer.initTexture ||
+      typeof createImageBitmap !== "function"
+    )
+      return map;
+    const upload = async () => {
+      let bitmap;
+      try {
+        bitmap = await createImageBitmap(image, {
+          imageOrientation: map.flipY ? "flipY" : "none",
+          colorSpaceConversion: "none",
+          premultiplyAlpha: "none",
+        });
+      } catch {
+        return;
+      }
+      try {
+        map.image = bitmap;
+        renderer.initTexture(map);
+      } finally {
+        map.image = image;
+        bitmap.close();
+      }
+    };
+    // A failed pre-upload must not prevent the regular draw-time upload.
+    uploads.push(
+      upload().catch(() => {
+        map.needsUpdate = true;
+      }),
+    );
+    return map;
+  }
   const stream = streamSite(id, large, tablet);
   const region = zones[id - 3];
   const loader = new T.TextureLoader();
@@ -159,6 +205,7 @@ export async function loadDetail(id, renderer) {
           ? scanned(key, "surface")
           : null,
       ]);
+      prime(map);
       map.userData.surface = key;
       return properties
         ? { map, normalMap, aoMap: properties }
@@ -282,6 +329,7 @@ export async function loadDetail(id, renderer) {
   textures.steel = id === 1 ? surface : null;
   textures.wear = wearMap;
   await Promise.all([common, stream]);
+  return { uploads: Promise.all(uploads) };
 }
 
 // The tunnel uses a continuous chart in metres, with warm pools of light

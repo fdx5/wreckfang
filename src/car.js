@@ -273,6 +273,17 @@ export function vehicle(
     shell.add(gun);
     anchorWear(gun, gun);
   }
+  // Tint the actual rim lip, dished spokes and hub. No second hoop or
+  // material per wheel; both follow the existing wheel LOD and pivots.
+  const rimFinish = [
+    null,
+    0xcad2e1,
+    0xffb22f,
+    0xf26324,
+    0x1e89ff,
+    0xdc1646,
+    0xfdf9ff,
+  ][byId[equipped.rim]?.level ?? 0];
   const tire = byId[equipped.tire]?.level || 0;
   const tireColor = [0xefe7c8, 0x65ddfa, 0xffc427, 0xff4840, 0xb994ff][tire];
   // Independent wheels, drilled rotors, recessed rims and spoke faces.
@@ -343,13 +354,23 @@ export function vehicle(
             s * half,
           );
         }
-      add(rimLoop(0.317, 0.014, 40), 0x858889, 0.212 * s, 0, 0, 0, half);
+      add(
+        rimLoop(0.317, rimFinish ? 0.017 : 0.014, 40),
+        rimFinish ?? 0x858889,
+        (rimFinish ? 0.218 : 0.212) * s,
+        0,
+        0,
+        0,
+        half,
+      );
       add(rimLoop(0.379, 0.013, 38), 0x0d0e10, 0.172 * s, 0, 0, 0, half);
       const spokes = [5, 7, 6, 15, 6, 5, 8, 12][kit];
-      const rimColor = [
-        0x60646a, 0x433e38, 0xa48662, 0x20242c, 0xe1a431, 0xb0aba5, 0x6b675b,
-        0xe7e5d3,
-      ][kit];
+      const rimColor =
+        rimFinish ??
+        [
+          0x60646a, 0x433e38, 0xa48662, 0x20242c, 0xe1a431, 0xb0aba5, 0x6b675b,
+          0xe7e5d3,
+        ][kit];
       const offroad = [1, 4, 6].includes(kit);
       for (let i = 0; i < spokes; i++) {
         const a = (i * 2 * Math.PI) / spokes;
@@ -404,7 +425,7 @@ export function vehicle(
         add(rimLoop(0.29, 0.022, 36), rimColor, 0.223 * s, 0, 0, 0, half);
       }
       cyl(steel, 0.226 * s, 0, 0, 0.081, 0.048);
-      cyl(accent, 0.25 * s, 0, 0, 0.052, 0.016);
+      cyl(rimFinish ?? accent, 0.25 * s, 0, 0, 0.052, 0.016);
       if (!id) {
         // Recessed hub socket, machined lip and valve, batched with the rim.
         cyl(steel, 0.261 * s, 0, 0, 0.038, 0.012, "x", "trim", 6);

@@ -48,6 +48,39 @@ export function casting(w, h, d) {
 
 // Static parts share a vertex-colour batch. Use body-space coordinates
 // for machining, with no extra textures or material splits per fitting.
+export function lensMaterial() {
+  const m = new T.MeshBasicMaterial({ vertexColors: true });
+  m.onBeforeCompile = (s) => {
+    s.vertexShader =
+      "varying vec3 lampAxis;varying vec2 opticUV;\n" +
+      s.vertexShader.replace(
+        "#include <begin_vertex>",
+        "#include <begin_vertex>\nlampAxis=normal;opticUV=uv;",
+      );
+    s.fragmentShader =
+      "varying vec3 lampAxis;varying vec2 opticUV;\n" +
+      s.fragmentShader.replace(
+        "#include <color_fragment>",
+        `
+      #include <color_fragment>
+      vec2 lens=opticUV*2.-1.;
+      float radius=length(lens);
+      float cap=smoothstep(.86,.98,abs(lampAxis.z));
+      float glint=1.-smoothstep(.02,.23,length(lens-vec2(-.24,.32)));
+      float lensAA=max(.008,fwidth(radius));
+      float core=1.-smoothstep(.33,.96,radius);
+      float edge=1.-smoothstep(.78,1.,radius);
+      float angle=atan(lens.y,lens.x+.0001);
+      float facet=cos(angle*24.)*(1.-smoothstep(.035,.125,lensAA));
+      float slit=1.-smoothstep(.16,.46,abs(opticUV.y-.5));
+      diffuseColor.rgb*=mix(.18+.91*slit,.115+.52*edge+.106*facet+core*.83,cap);
+      diffuseColor.rgb+=vColor.rgb*(.12+.23*core)*cap+vec3(.54,.66,.72)*glint*cap;
+    `,
+      );
+  };
+  return m;
+}
+
 export function hardwareMaterial(map) {
   const mat = new T.MeshStandardMaterial({
     vertexColors: true,
@@ -70,6 +103,16 @@ export function hardwareMaterial(map) {
           "#include <color_fragment>",
           `
       #include <color_fragment>
+      // Work in metres so the diagonal twill changes direction across a
+      // rolled edge. Fade the weave to its mean below a pixel footprint.
+      float carbon=(1.-smoothstep(.019,.042,diffuseColor.g))*step(.009,diffuseColor.g);
+      vec2 cloth=mat2(.8,.6,-.6,.8)*vec2(fitting.x+fitting.y,fitting.z-.61*fitting.y)*99.;
+      float detail=1.-smoothstep(.23,.68,length(fwidth(cloth)));
+      float over=step(1.5,mod(floor(cloth.x)-floor(cloth.y),4.));
+      float yarn=cos(6.28318*mix(cloth.x,cloth.y,over));
+      float twill=carbon*detail*(.4-over+.44*yarn);
+      float facing=clamp(abs(dot(normalize(vViewPosition),normalize(vNormal))),0.,1.);
+      diffuseColor.rgb*=1.+twill*.48+carbon*.25;
       diffuseColor.rgb=mix(diffuseColor.rgb,ink.rgb,ink.a*.94);
       float metalTone=dot(diffuseColor.rgb,vec3(.27,.62,.11));
       float anodized=smoothstep(.10,.42,abs(diffuseColor.r-diffuseColor.b));
@@ -79,9 +122,17 @@ export function hardwareMaterial(map) {
       float resolve=1.-smoothstep(.22,.66,length(fwidth(grain)));
       float tool=sin(grain.y*6.283+sin(grain.x*.61))*resolve;
       float dust=fract(52.982*fract(dot(floor(grain*vec2(.42,1.)),vec2(.06711,.00584))))-.5;
-      float cut=reach*(.48*tool+.67*dust*resolve);
+      float cut=reach*(.48*tool+.67*dust*resolve)*(1.-carbon);
       diffuseColor.rgb*=1.+cut*.32+bare*.15;
-      float rim=1.-abs(dot(normalize(vViewPosition),normalize(vNormal)));
+      vec2 lattice=vec2(fitting.z+fitting.x,fitting.y)*49.;
+      float footprint=length(fwidth(lattice));
+      if(vMapUv.x>1.5) {
+        lattice.x+=.5*mod(floor(lattice.y),2.);
+        vec2 hole=fract(lattice)-.5;
+        float port=1.-smoothstep(.29,.44,length(hole));
+        diffuseColor.rgb*=mix(.46,1.1-.98*port,1.-smoothstep(.22,1.,footprint));
+      }
+      float rim=1.-facing;
       diffuseColor.rgb+=vec3(.043,.057,.069)*rim*rim*(1.-anodized);
     `,
         )
@@ -89,14 +140,14 @@ export function hardwareMaterial(map) {
           "#include <roughnessmap_fragment>",
           `
       #include <roughnessmap_fragment>
-      roughnessFactor=clamp(.43-.19*bare-.13*anodized+.14*cut,.16,.57);
+      roughnessFactor=clamp(.49-.28*bare-.19*anodized+.17*cut-.18*carbon+.11*twill+.085*ink.a,.145,.61);
     `,
         )
         .replace(
           "#include <metalnessmap_fragment>",
           `
       #include <metalnessmap_fragment>
-      metalnessFactor=.51+.39*bare-.21*anodized;
+      metalnessFactor=mix(.42+.53*bare-.22*anodized,.12,carbon)*(1.-.87*ink.a);
     `,
         );
   };
@@ -181,6 +232,6 @@ export function inkChart(g, region) {
     else if (region === "armor" && side) uv.setXY(i, 0.48 * u, 0.48 * v);
     else if (region === "warning" && top)
       uv.setXY(i, 0.52 + 0.48 * u, 0.48 * v);
-    else uv.setXY(i, 0, 1);
+    else uv.setXY(i, region === "grille" ? 2 : 0, 1);
   }
 }

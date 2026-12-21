@@ -46,6 +46,7 @@ test("Equipped body, aerofoil and roof hardware share the moving shadow; rival l
         wing: "wing-4",
         engine: "engine-3",
         tire: "tire-3",
+        spring: "spring-3",
         rim: "rim-2",
         armor: "armor-3",
         turbo: "turbo-3",
@@ -58,6 +59,45 @@ test("Equipped body, aerofoil and roof hardware share the moving shadow; rival l
         assert.equal(parts.wing.children.length, 1);
         assert.equal(parts.wing.children[0].name, "equipment");
       }
+      // An upper clevis is in chassis space. If it is merged into the
+      // moving coil it appears outside the vehicle on compression.
+      const coils = car.children.filter((x) => x.name === "coilover");
+      assert.equal(coils.length, car.userData.wheels.length);
+      for (const coil of coils) {
+        const g = coil.children[0].geometry;
+        g.computeBoundingBox();
+        assert.ok(g.boundingBox.min.x > -0.4 && g.boundingBox.max.x < 0.4);
+        assert.ok(g.boundingBox.min.z > -0.3 && g.boundingBox.max.z < 0.3);
+      }
+      for (const wheel of car.userData.wheels) {
+        const rim = wheel.children.find(
+          (m) => m.material === car.userData.mats.trim,
+        );
+        assert.ok(rim);
+        assert.ok(
+          !wheel.children.some((m) => m.geometry?.type === "TorusGeometry"),
+        );
+        const color = rim.geometry.attributes.color;
+        const gold = new T.Color(0xffb22f);
+        let custom = 0;
+        for (let j = 0; j < color.count; j++)
+          if (
+            Math.abs(color.getX(j) - gold.r) +
+              Math.abs(color.getY(j) - gold.g) +
+              Math.abs(color.getZ(j) - gold.b) <
+            0.001
+          )
+            custom++;
+        assert.ok(custom > 50);
+      }
+      const opaque = new Set(),
+        lamps = new Set();
+      car.traverse((m) => {
+        if (m.name === "equipment") opaque.add(m.material);
+        if (m.name === "equipment-lights") lamps.add(m.material);
+      });
+      assert.equal(opaque.size, 1);
+      assert.equal(lamps.size, 1);
       const caster = casterShape(car);
       assert.ok(caster.attributes.position.array.every(Number.isFinite));
       const first = caster.drawRange.count;

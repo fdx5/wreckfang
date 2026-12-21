@@ -1,3 +1,4 @@
+import { rolledOutlet, rackMount, aeroBrackets } from "./fitments.js";
 import * as T from "three";
 import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
 import { byId, finishAt } from "./catalog.js";
@@ -5,6 +6,7 @@ import { sockets } from "./special.js";
 import {
   casting,
   hardwareMaterial,
+  lensMaterial,
   aerofoil,
   inkChart,
   workshopSheet,
@@ -81,7 +83,8 @@ function performanceParts(
     alloy = 0x9daab6,
     steel = 0x4d5d68;
   if (spring) {
-    const coils = [];
+    const coils = [],
+      anchors = [];
     const enamel = [0, 0xffbb0c, 0xfa3432, 0x16deff][spring];
     root.userData.damping = 1 - spring * 0.11;
     const axis = new T.Vector3(0, 1, 0),
@@ -106,8 +109,7 @@ function performanceParts(
       );
       const length = head.distanceTo(foot);
       // Tie the lower perch to the hub and the upper clevis to the sill.
-      box(edge - side * 0.245, head.y, head.z, 0.57, 0.1, 0.17, black);
-      box(edge, head.y, head.z, 0.055, 0.074, 0.095, alloy);
+      anchors.push({ edge, side, head });
       const unit = new T.Group();
       unit.name = "coilover";
       box(-0.16 * side, 0.032, 0, 0.39, 0.072, 0.11, steel);
@@ -135,7 +137,7 @@ function performanceParts(
           new T.CatmullRomCurve3(points),
           turns * 10,
           0.014 + spring * 0.001,
-          6,
+          5,
           false,
         ),
         0,
@@ -146,6 +148,12 @@ function performanceParts(
       bake(unit);
       root.add(unit);
       coils.push({ unit, wheel, head, foot, length, y });
+    }
+    // These positions are already in chassis space. Adding them to the
+    // suspension batch applies the wheel offset and rotation twice.
+    for (const { edge, side, head } of anchors) {
+      box(edge - side * 0.245, head.y, head.z, 0.57, 0.1, 0.17, black);
+      box(edge, head.y, head.z, 0.055, 0.074, 0.095, alloy);
     }
     root.userData.updateSprings = (dead) => {
       for (const { unit, wheel, head, foot, length, y } of coils) {
@@ -171,12 +179,44 @@ function performanceParts(
     // The cab-over truck uses a roof intake in place of a bonnet scoop.
     box(0, h - 0.043, -1.6, width + 0.055, 0.18, 0.62, black);
     box(0, h + rise * 0.5, -1.58, width, rise, 0.51, steel);
-    box(0, h + rise, -1.58, width + 0.035, 0.04, 0.55, color);
-    box(0, h + rise * 0.55, -1.842, width - 0.03, rise * 0.73, 0.025, 0x04070b);
+    if (detailed) {
+      // A rolled lip projects past the dark intake. The perforated face
+      // uses the common hardware batch rather than a translucent screen.
+      const lip = casting(width + 0.052, 0.049, 0.583);
+      const p = lip.attributes.position;
+      for (let j = 0; j < p.count; j++) {
+        const back = p.getZ(j) + 0.292;
+        p.setX(j, p.getX(j) * (1 - 0.25 * back));
+        p.setY(j, p.getY(j) - 0.059 * back);
+      }
+      lip.computeVertexNormals();
+      piece(lip, 0, h + rise + 0.015, -1.59, color);
+      piece(
+        new T.BoxGeometry(width - 0.03, rise * 0.73, 0.024),
+        0,
+        h + rise * 0.55,
+        -1.842,
+        0x353f48,
+        false,
+        "grille",
+      );
+      box(0, h + 0.013, -1.852, width + 0.006, 0.027, 0.069, black);
+    } else {
+      box(0, h + rise, -1.58, width + 0.035, 0.04, 0.55, color);
+      box(
+        0,
+        h + rise * 0.55,
+        -1.842,
+        width - 0.03,
+        rise * 0.73,
+        0.025,
+        0x04070b,
+      );
+    }
     for (let j = 0; j < engine + 1; j++)
       box(
         0,
-        h + rise + 0.026,
+        h + rise + (detailed ? 0.024 + j * 0.005 : 0.026),
         -1.385 - j * 0.09,
         width * 0.82,
         0.026,
@@ -240,16 +280,53 @@ function performanceParts(
           d / armor - 0.077,
           0xf89521,
         );
-        for (const sign of [-1, 1])
-          box(
-            x + side * 0.114,
-            y + 0.09,
-            at + sign * ((d / armor) * 0.5 - 0.058),
-            0.026,
-            0.037,
-            0.037,
-            alloy,
-          );
+        if (detailed) {
+          // Recessed hex fittings and a rolled dark seal on every plate.
+          for (const sign of [-1, 1]) {
+            const center = at + sign * ((0.5 * d) / armor - 0.061);
+            piece(
+              new T.CylinderGeometry(0.031, 0.031, 0.012, 8).rotateZ(
+                Math.PI / 2,
+              ),
+              x + side * 0.111,
+              y + 0.108,
+              center,
+              0x10161b,
+            );
+            piece(
+              new T.CylinderGeometry(0.021, 0.021, 0.018, 6).rotateZ(
+                Math.PI / 2,
+              ),
+              x + side * 0.115,
+              y + 0.108,
+              center,
+              0x9eaaad,
+            );
+          }
+          const span = d / armor - 0.099;
+          box(x + side * 0.109, y - 0.028, at, 0.012, 0.016, span, 0x101215);
+          box(x + side * 0.111, y - 0.02, at, 0.012, 0.005, span, 0x626e7c);
+          if (i !== Math.floor(armor / 2))
+            piece(
+              new T.BoxGeometry(0.013, 0.069, span),
+              x + side * 0.109,
+              y + 0.038,
+              at,
+              0x49545f,
+              false,
+              "grille",
+            );
+        } else
+          for (const sign of [-1, 1])
+            box(
+              x + side * 0.114,
+              y + 0.09,
+              at + sign * ((d / armor) * 0.5 - 0.058),
+              0.026,
+              0.037,
+              0.037,
+              alloy,
+            );
       }
     }
     if (turbo) {
@@ -259,6 +336,15 @@ function performanceParts(
         z = 2.5 + 0.055 * turbo;
       root.userData.nozzle = z + 0.012;
       const color = [0, 0xff8816, 0x2dbeff, 0x8f58ff][turbo];
+      if (detailed) {
+        // A hollow, heat-stained lip with the emitter deep inside the pipe.
+        piece(rolledOutlet(r), x, y, z, null);
+        const length = z - 0.148 - 2.19;
+        cylinder(x, y, 2.19 + length / 2, r * 0.97, length, black);
+        cylinder(x, y, z - 0.128, r * 0.84, 0.014, color, true);
+        cylinder(x, y, z - 0.115, r * 0.61, 0.021, 0x090b0f);
+        continue;
+      }
       cylinder(x, y, (2.19 + z) / 2, r, z - 2.19, black);
       for (let i = 0; i <= turbo; i++)
         cylinder(
@@ -272,30 +358,6 @@ function performanceParts(
       cylinder(x, y, z - 0.026, r * 1.08, 0.052, alloy);
       cylinder(x, y, z + 0.002, r * 0.89, 0.008, color, true);
       cylinder(x, y, z + 0.009, r * 0.69, 0.006, 0x040710);
-      if (detailed) {
-        // Rolled titanium outlet with a heat-tinted inner wall.
-        for (const [scale, lip, tint] of [
-          [0.93, 0.021, 0x776291],
-          [0.82, 0.024, 0x4c7399],
-          [0.69, 0.018, 0x9e7658],
-        ])
-          piece(
-            new T.CylinderGeometry(
-              r * scale,
-              r * scale,
-              0.047,
-              20,
-              1,
-              true,
-            ).rotateX(Math.PI / 2),
-            x,
-            y,
-            z + lip,
-            tint,
-          );
-        cylinder(x, y, z + 0.015, 0.046, 0.012, steel);
-        cylinder(x, y, z + 0.022, 0.031, 0.012, black);
-      }
     }
   }
 }
@@ -303,7 +365,7 @@ function performanceParts(
 export function accessories(root, spec, equip, kit, detailed = true) {
   const { shell, wheels } = root.userData;
   const level = (slot) => byId[equip[slot]]?.level || 0;
-  let sheet;
+  let fittings, emitters;
   const batch = new Map(),
     coal = 0x131d26,
     metal = 0x687680,
@@ -322,10 +384,12 @@ export function accessories(root, spec, equip, kit, detailed = true) {
   function piece(g, x, y, z, c, glow = false, region) {
     if (detailed && !glow) inkChart(g, region);
     g.translate(x, y, z);
-    const color = new T.Color(c),
-      arr = new Float32Array(g.attributes.position.count * 3);
-    for (let i = 0; i < arr.length; i += 3) color.toArray(arr, i);
-    g.setAttribute("color", new T.BufferAttribute(arr, 3));
+    if (c !== null) {
+      const color = new T.Color(c),
+        arr = new Float32Array(g.attributes.position.count * 3);
+      for (let i = 0; i < arr.length; i += 3) color.toArray(arr, i);
+      g.setAttribute("color", new T.BufferAttribute(arr, 3));
+    }
     if (!batch.has(glow)) batch.set(glow, []);
     batch.get(glow).push(g);
   }
@@ -348,9 +412,11 @@ export function accessories(root, spec, equip, kit, detailed = true) {
       const m = new T.Mesh(
         mergeGeometries(geos),
         lit
-          ? new T.MeshBasicMaterial({ vertexColors: true })
+          ? (emitters ??= detailed
+              ? lensMaterial()
+              : new T.MeshBasicMaterial({ vertexColors: true }))
           : detailed
-            ? hardwareMaterial((sheet ??= workshopSheet()))
+            ? (fittings ??= hardwareMaterial(workshopSheet()))
             : new T.MeshStandardMaterial({
                 vertexColors: true,
                 metalness: 0.61,
@@ -388,7 +454,6 @@ export function accessories(root, spec, equip, kit, detailed = true) {
   });
   const bumper = level("bumper"),
     wing = level("wing"),
-    rim = level("rim"),
     neon = level("neon");
   if (bumper) {
     for (const side of [-1, 1]) {
@@ -429,6 +494,24 @@ export function accessories(root, spec, equip, kit, detailed = true) {
       }
       if (detailed) {
         for (const sideX of [-1, 1]) {
+          piece(
+            new T.BoxGeometry(0.21, 0.081, 0.015),
+            sideX * 0.606,
+            0.421,
+            z + side * 0.093,
+            0x566169,
+            false,
+            "grille",
+          );
+          box(
+            sideX * 0.606,
+            0.369,
+            z + side * 0.095,
+            0.23,
+            0.013,
+            0.028,
+            0x939b9c,
+          );
           box(
             sideX * 0.929,
             0.44,
@@ -491,7 +574,8 @@ export function accessories(root, spec, equip, kit, detailed = true) {
           z + 0.04,
           metal,
         );
-        box(s * 0.614, h - 0.056, z, 0.126, 0.05, 0.271, 0x646f79);
+        if (detailed) aeroBrackets(s * 0.614, h, z, { piece, box });
+        else box(s * 0.614, h - 0.056, z, 0.126, 0.05, 0.271, 0x646f79);
         const x = s * (span * 0.5 - 0.012);
         const blade = casting(0.047, 0.193 + 0.019 * wing, 0.483);
         const pts = blade.attributes.position;
@@ -545,33 +629,8 @@ export function accessories(root, spec, equip, kit, detailed = true) {
       }
     }
   }
-  if (rim || level("tire"))
-    for (const w of wheels) {
-      const color = [
-        metal,
-        0xcad2e1,
-        0xffb22f,
-        0xf26324,
-        0x1e89ff,
-        0xdc1646,
-        0xfdf9ff,
-      ][rim];
-      const side = Math.sign(w.position.x);
-      if (rim) {
-        const hoop = new T.Mesh(
-          new T.TorusGeometry(0.31, 0.021, 5, 36),
-          new T.MeshStandardMaterial({
-            color,
-            metalness: 0.57,
-            roughness: 0.25,
-          }),
-        );
-        hoop.rotation.y = Math.PI / 2;
-        hoop.position.x = 0.224 * side;
-        w.add(hoop);
-      }
-      if (level("tire")) w.scale.x *= 1 + 0.035 * level("tire");
-    }
+  if (level("tire"))
+    for (const w of wheels) w.scale.x *= 1 + 0.035 * level("tire");
   if (neon) {
     const color = [
       0, 0x50ceff, 0xff770a, 0x924aff, 0x84ff00, 0xff1154, 0x00ffbe,
@@ -610,10 +669,11 @@ export function accessories(root, spec, equip, kit, detailed = true) {
     h = spec.height + 0.32;
   rig.scale.x = 1 / spec.breadth;
   root.add(rig);
+  if (detailed) rackMount(h, id, { box, piece, cylinder });
   box(0, h - 0.23, 0, 1.53, 0.105, 1.02, coal);
   for (const s of [-1, 1]) {
     box(s * 0.495, h - 0.395, 0, 0.14, 0.39, 0.8, metal);
-    box(s * 0.665, h - 0.17, 0, 0.076, 0.054, 1.01, amber);
+    if (!detailed) box(s * 0.665, h - 0.17, 0, 0.076, 0.054, 1.01, amber);
   }
   if (id === "avenger") {
     cylinder(0, h, 0.25, 0.28, 1.05, coal);
@@ -633,7 +693,7 @@ export function accessories(root, spec, equip, kit, detailed = true) {
         piece(
           new T.BoxGeometry(0.234, 0.034, 0.207),
           0.39 * s,
-          h + 0.23,
+          h + 0.238,
           0.319,
           0x435664,
           false,
@@ -654,14 +714,26 @@ export function accessories(root, spec, equip, kit, detailed = true) {
       const a = (j * Math.PI * 2) / 7,
         x = Math.cos(a) * 0.162,
         y = Math.sin(a) * 0.162;
-      cylinder(x, y, -0.93, 0.052, 1.38, metal);
+      cylinder(x, y, -0.93, 0.052, 1.38, 0x54616f);
       cylinder(x, y, -1.621, 0.039, 0.006, 0x020408);
       if (detailed) {
         cylinder(x, y, -1.593, 0.059, 0.039, 0x958776);
         cylinder(x, y, -1.572, 0.061, 0.015, 0x303744);
       }
     }
-    for (const z of [-1.48, -0.94, -0.45]) cylinder(0, 0, z, 0.224, 0.09, coal);
+    for (const z of [-1.48, -0.94, -0.45]) {
+      cylinder(0, 0, z, 0.224, 0.09, coal);
+      if (detailed)
+        piece(
+          new T.CylinderGeometry(0.226, 0.226, 0.021, 20, 1, true).rotateX(
+            Math.PI / 2,
+          ),
+          0,
+          0,
+          z - 0.024,
+          0xb28b64,
+        );
+    }
     bake(rotor);
   } else
     for (const [x, y, z] of sockets(spec.height, id)) {
@@ -671,7 +743,15 @@ export function accessories(root, spec, equip, kit, detailed = true) {
       for (let i = 0; i < 5; i++)
         box(x, y, 0.61 - i * 0.195, r * 2.11, 0.408, 0.045, metal);
       cylinder(x, y, 0.69, r, 0.065, metal);
-      cylinder(x, y, 0.735, r * 0.74, 0.04, missile ? amber : 0x36fafa, true);
+      cylinder(
+        x,
+        y,
+        0.735,
+        r * 0.74,
+        0.04,
+        missile ? 0xf16012 : 0x28b4d9,
+        true,
+      );
       if (detailed) {
         // Recess the optics behind a physical bezel. The illuminated
         // aperture remains visible around the cooler central assembly.
@@ -752,8 +832,11 @@ export function accessories(root, spec, equip, kit, detailed = true) {
       );
       if (!missile) {
         cylinder(x, y, -0.985, 0.112, 0.47, metal);
-        for (let i = 0; i < 4; i++)
-          cylinder(x, y, -0.86 - i * 0.099, 0.14, 0.043, 0x25faff, true);
+        for (let i = 0; i < 4; i++) {
+          const at = -0.86 - i * 0.099;
+          cylinder(x, y, at, 0.14, detailed ? 0.018 : 0.043, 0x36c6ff, true);
+          if (detailed) cylinder(x, y, at + 0.028, 0.146, 0.032, 0x374655);
+        }
       }
     }
   bake(rig);

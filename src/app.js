@@ -9,7 +9,7 @@ import {
 } from "./language.js";
 import { stuntHint } from "./stunts.js";
 import { recoilPercent } from "./special.js";
-import { loadDetail } from "./detail.js";
+import { loadDetail, loadSunlight } from "./detail.js";
 import {
   session,
   login,
@@ -806,8 +806,11 @@ function start(id, cup) {
   );
 }
 async function prepareGrid(id, cup) {
-  if (tablet) await Promise.all([view.loadCircuit(), loadDetail(id, view.gl)]);
-  else await loadDetail(id, view.gl);
+  const sunlightMap = loadSunlight(id);
+  const [detail] = await Promise.all([
+    loadDetail(id, view.gl),
+    tablet ? view.loadCircuit() : null,
+  ]);
   if (mode !== "staging") return;
   cupMode = cup;
   steady = total = frame = late = 0;
@@ -839,7 +842,7 @@ async function prepareGrid(id, cup) {
   aim.x = 0.5;
   aim.y = 0.41;
   applyQuality();
-  await view.start(game, opts.color);
+  await view.start(game, opts.color, sunlightMap, detail?.uploads);
   if (fpsDisplay) fpsDisplay.textContent = "";
   menu("play");
   updateHud();
