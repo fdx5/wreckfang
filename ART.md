@@ -1,5 +1,28 @@
 # WRECKFANG 그래픽 제작 기록
 
+## 고해상도 노면과 코스별 자연 소재
+
+아래에 기록한 초기 재질 중 일부를 교체했다. [ambientCG](https://docs.ambientcg.com/license/)와 [Poly Haven](https://polyhaven.com/license)의 CC0 자료에서 골랐다. 원본을 축소하고 AVIF 4:4:4로 인코딩했다. 색상은 sRGB, 노멀과 표면 특성은 선형 데이터로 읽는다.
+
+| 원본 | 파일명 앞부분 | 위치 | 색상 / OpenGL 노멀 한 변(px) |
+| --- | --- | --- | --- |
+| [Asphalt 033](https://ambientcg.com/view?id=Asphalt033) | tarmac | 공통 포장면 | 4096 / 2048 |
+| [Asphalt 019](https://ambientcg.com/view?id=Asphalt019) | patchwork | 마모된 포장면 | 2048 / — |
+| [Rock 06](https://polyhaven.com/a/rock_06) | sandstone | 협곡 암벽 | 4096 / 3072 |
+| [Rock 051](https://ambientcg.com/view?id=Rock051) | schist | 산림과 해안의 암벽 | 3072 / 2048 |
+| [Ground 106](https://ambientcg.com/view?id=Ground106) | leafbed | 숲속 낙엽층 | 2048 / 2048 |
+| [Ground 056](https://ambientcg.com/view?id=Ground056) | beach | 조개껍데기가 섞인 모래 | 3072 / 2048 |
+| [Snow 01](https://polyhaven.com/a/snow_01) | powder | 설원 지면 | 3072 / 2048 |
+| [Snow Floor](https://polyhaven.com/a/snow_floor) | crust | 눈 덮인 도로 | 3072 / — |
+
+포장면과 사암은 같은 위치의 가림, 거칠기, 높이를 1536px 표면 지도의 R, G, B 채널에 각각 담았다. 아스팔트 한 장은 실제 2.5m에 맞췄다. 넓은 범위의 색 변화와 마모를 따로 섞고, 오목한 곳은 젖을 때 주변보다 더 강하게 빛을 반사하게 했다.
+
+최대 텍스처 크기가 8192px 이상이고 정밀 포인터를 쓰는 PC에서 선택한 코스에 필요한 파일만 읽는다. 공통 포장은 재사용하고 이전 코스의 지면과 암벽은 해제한다. 한 재질에서 일부 파일만 읽혔을 때는 묶음 전체를 기존 소재로 교체한다. 태블릿에서는 기존 경량 지도를 유지한다.
+
+## 구름과 지면의 빛
+
+[Guerrilla의 Nubis 발표](https://www.guerrilla-games.com/read/nubis-authoring-real-time-volumetric-cloudscapes-with-the-decima-engine)를 참고했다. 코스를 불러올 때 구름 밀도와 태양 방향의 빛 투과율을 20개 높이에서 계산해 2채널 3D 텍스처에 저장한다. 바람에 따라 좌표를 이동하고 지면과 먼 산의 햇빛에도 같은 구름을 반영한다.
+
 ## 터널에서 햇빛으로 나올 때의 노출과 그림자
 
 - PC의 HDR 렌더링 경로는 도로 앞 15개 구역과 전체 화면의 밝기를 함께 측정합니다. `src/adaptation.js`에서 빠른 반응과 느린 기준값을 GPU에 보관합니다. 밝은 곳에 들어갈 때 더 빨리 적응하고 코스가 바뀌면 초기화합니다. [Polyphony Digital의 SIGGRAPH 2025 발표](https://cdn.polyphony.co.jp/s2025_PBS_Physically_Based_Tone_Mapping_GT7.pdf)에서 두 시간 척도의 시각 적응과 색역 처리 원리를 참고했습니다. 여기서는 게임의 상대 밝기와 일반 디스플레이에 맞춰 직접 계산합니다.

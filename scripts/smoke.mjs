@@ -149,6 +149,36 @@ try {
         );
       }
     }
+    const scans = [...loaded].filter((url) => url.endsWith(".avif"));
+    const largeSurfaces = await page.evaluate(() => {
+      const gl = document.querySelector("#ground").getContext("webgl2");
+      return (
+        gl.getParameter(gl.MAX_TEXTURE_SIZE) >= 8192 &&
+        !matchMedia("(pointer:coarse)").matches
+      );
+    });
+    const expectedScans =
+      mobile || !largeSurfaces
+        ? []
+        : [
+            "tarmac-color",
+            "tarmac-normal",
+            "tarmac-surface",
+            "patchwork-color",
+            "sandstone-color",
+            "sandstone-normal",
+            "sandstone-surface",
+          ];
+    assert.equal(
+      scans.length,
+      expectedScans.length,
+      "Load only the selected circuit's scans",
+    );
+    for (const name of expectedScans)
+      assert.ok(
+        scans.some((url) => url.includes("/" + name + "-")),
+        "Missing scan " + name,
+      );
     const ranges = [...loaded].filter((url) =>
       /\/(zion|wasatch|yosemite|rainier|glacier|kauai)-.*\.bin$/.test(url),
     );

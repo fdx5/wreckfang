@@ -440,13 +440,15 @@ export function roadSurface(
     ...mat.defines,
     TRACK_ID: track.id,
     HAS_PAVING: textures.paving ? 1 : 0,
+    SHELL_SAND: textures.local?.map.userData.surface === "beach" ? 1 : 0,
+    MATCHED_PAVING: textures.paving?.aoMap ? 1 : 0,
   };
   mat.onBeforeCompile = (shader) => {
     if (mask) shader.uniforms.sunMask = { value: mask };
     const maps = {
       traceMap: traces.map,
       macro,
-      binder: textures.race.aoMap,
+      binder: textures.paving?.aoMap ?? textures.race.aoMap,
       worn: textures.wear || textures.race.map,
       mud: textures.muddy_tracks.map,
       mudN: textures.muddy_tracks.normalMap,
@@ -540,11 +542,26 @@ export function roadSurface(
  // also keeps a sampler free for the circuit's indirect lighting.
  vec3 pebble=texture2D(earth,pebbleUV).rgb;
  vec2 patchUV=road*vec2(.154,.107)+freshPaving*vec2(.034*sin(s*.049)+.007*cloud,.022*sin(x*.61));
+ #if MATCHED_PAVING
+ // Ground distance is in metres. Keep the measured 2.5 m grain size,
+ // using a second, wider footprint to break up the repeated paving.
+ vec2 aggregateUV=road*.4;
+ patchUV=road*.19+vec2(.143*sin(s*.074),.023*sin(x*.55));
+ vec3 scan=texture2D(binder,aggregateUV).rgb;
+ vec2 pavement=vec2(clamp(.82+(scan.r-.79)*1.42,.1,1.),clamp(.56+2.08*(scan.g-.744),.14,.95));
+ float recess=clamp((.56-scan.b)*5.,-.46,.62);
+ vec3 grain=texture2D(map,aggregateUV).rgb;
+ vec3 paving=texture2D(map,patchUV).rgb;
+ vec3 neutralize=vec3(.94,1.045,1.22);
+ grain*=neutralize*(.332-.138*recess);
+ paving*=neutralize*.323;
+ #else
  vec3 paving=texture2D(map,patchUV).rgb;
  vec2 pavement=texture2D(binder,patchUV).rg;
  vec3 grain=texture2D(map,road*.614).rgb;
  paving*=mix(1.,.245,freshPaving);
  grain*=mix(1.,.219,freshPaving);
+ #endif
  float polish=trackWeight*(.36+.53*vSurface.z);
  vec3 tar=paving*1.38+grain*1.02;
  tar*=.63+clamp(stones*3.+grit*1.68,.06,.83);
@@ -584,6 +601,14 @@ export function roadSurface(
  float scuff=clamp(.24+.46*looseEdge+.37*drainage-.27*polish-.29*repair,0.,.84);
  if(zone!=3.){
    vec3 aggregate=wearSample*vec3(.67,.94,1.23);
+   #if MATCHED_PAVING
+     // Expose the older base layer on eroded patches, not on every tile.
+     float exposedBase=smoothstep(.048,.112,wearSample.g)*smoothstep(.025,.146,sweep+.055*shoulder);
+     scuff=clamp(scuff+.48*exposedBase,0.,.89);
+     aggregate=wearSample*vec3(.97,1.02,1.055);
+     tar*=1.-.31*recess*closeUp;
+     wet=clamp(wet+.41*recess*wet*closeUp,0.,1.);
+   #endif
    tar=mix(tar,aggregate*(.71+.86*pavement.r),scuff);
    tar*=1.-.18*trackWeight*(1.-repair);
  }
@@ -623,7 +648,7 @@ export function roadSurface(
     soil*=1.-.18*tread*closeUp*rut;
     puddle*=.53;
  }else if(zone==5.){
-    vec3 sand=localSoil*vec3(1.62,1.52,1.21);
+    vec3 sand=localSoil*mix(vec3(1.62,1.52,1.21),vec3(1.28,1.04,.71),float(SHELL_SAND));
     float wetLine=smoothstep(.39,.69,field+.22*drainage+.18*rut);
     soil=sand*(.81+grit*.5-.35*rut+.14*ridge-.17*rut*tread*closeUp);
     soil*=vec3(1.)-vec3(.23,.24,.19)*wetLine;
@@ -714,8 +739,15 @@ export function roadSurface(
         .replace(
           "#include <normal_fragment_maps>",
           `
+ #if MATCHED_PAVING
+ vec3 asphaltN=texture2D(normalMap,aggregateUV).xyz*2.-1.;
+ asphaltN.xy*=.67+.34*closeUp;
+ asphaltN.xy+=closeUp*(texture2D(normalMap,patchUV).xy-.5)*.49;
+ asphaltN.z=max(.61,asphaltN.z);
+ #else
  vec3 asphaltN=texture2D(normalMap,patchUV).xyz*2.-1.;
  asphaltN.xy+=closeUp*(texture2D(normalMap,road*.614).xy-.5)*1.17;
+ #endif
  // Reuse the regional rock normal at gravel scale. This keeps the
  // weathered road inside the 16-sampler budget with shadows enabled.
  vec3 rockN=texture2D(earthN,pebbleUV).xyz*2.-1.;

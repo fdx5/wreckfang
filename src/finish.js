@@ -96,6 +96,8 @@ export function finishPass(gl) {
       hazeStrength: { value: 0 },
       valleyLayer: { value: new T.Vector3() },
       clouds: { value: cloudMap() },
+      skyVolume: { value: null },
+      hasDeck: { value: false },
       coverStrength: { value: 0 },
       terrainHeight: { value: null },
       terrainShadow: { value: null },
@@ -510,6 +512,7 @@ export function finishPass(gl) {
     ];
     mat.uniforms.valleyLayer.value.fromArray(valleyLayers[course]);
     mat.uniforms.valleyLayer.value.z *= sunWeight;
+    mat.uniforms.hasDeck.value = !!mat.uniforms.skyVolume.value;
     mat.uniforms.time.value = seconds;
     mat.uniforms.coverStrength.value =
       [0.79, 0.68, 0.53, 0.69, 0.81, 0.92][course] *
@@ -575,6 +578,7 @@ export function finishPass(gl) {
       gl.setRenderTarget(previousTarget);
     }
   };
+  render.weather = mat.uniforms.skyVolume;
   render.vapour = mat.uniforms.clouds.value;
   return render;
 }

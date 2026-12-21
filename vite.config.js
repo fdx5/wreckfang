@@ -28,12 +28,14 @@ export default defineConfig(({ mode }) => ({
   ],
   experimental: {
     renderBuiltUrl(file, { type }) {
-      const textures = process.env.WF_TEXTURE_REVISION;
+      const textures = file.endsWith(".avif")
+        ? process.env.WF_SCAN_REVISION
+        : process.env.WF_TEXTURE_REVISION;
       if (
         type === "asset" &&
         textures &&
         mode !== "local-assets" &&
-        file.endsWith(".webp")
+        (file.endsWith(".webp") || file.endsWith(".avif"))
       )
         return (
           "https://cdn.jsdelivr.net/gh/fdx5/wreckfang@" + textures + "/" + file

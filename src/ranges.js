@@ -1,3 +1,4 @@
+import { skyField } from "./cloud-deck.js";
 import { tablet } from "./device.js";
 import * as T from "three";
 import {
@@ -42,7 +43,14 @@ export async function readRange(id) {
 
 // True world-space parallax. The extended terrain uses the back of the
 // existing depth range to retain the near precision needed on body panels.
-export function mountainRange(scene, id, sun, clock = { value: 0 }, clouds) {
+export function mountainRange(
+  scene,
+  id,
+  sun,
+  clock = { value: 0 },
+  clouds,
+  deck = null,
+) {
   const { heights, field } = textures.range;
   const mat = new T.ShaderMaterial({
     side: T.DoubleSide,
@@ -50,6 +58,7 @@ export function mountainRange(scene, id, sun, clock = { value: 0 }, clouds) {
       lighting: { value: field },
       weather: { value: clouds },
       seconds: clock,
+      ...(deck ? { skyVolume: deck } : {}),
       rock: { value: (textures.vault || textures.rocks_ground_05).map },
       air: { value: scene.fog.color },
       sun: { value: sun },
@@ -75,6 +84,7 @@ export function mountainRange(scene, id, sun, clock = { value: 0 }, clouds) {
    varying vec2 chart;varying vec3 terrain;
    uniform sampler2D lighting,rock,weather;
    uniform float seconds;
+   ${deck ? skyField : ""}
    uniform vec3 sun,air;
    void main(){
     vec2 bake=texture2D(lighting,chart).rg;
@@ -169,6 +179,7 @@ export function mountainRange(scene, id, sun, clock = { value: 0 }, clouds) {
       vec2 q=(ground+seconds*vec2(1.36,.56))*.0037;
       float density=.75*textureLod(weather,q,0.).r+.25*textureLod(weather,q*3.65,0.).r;
       float gap=1.-smoothstep(.39,.64,density);
+      ${deck ? "gap=.19+.81*sunOpening(terrain,sun,seconds);" : ""}
       light*=.39+.82*gap;
       skylight*=.86+.18*gap;
     #endif

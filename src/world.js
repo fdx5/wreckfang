@@ -1,3 +1,4 @@
+import { cloudDeck } from "./cloud-deck.js";
 import { chassisShadow } from "./chassis-shadow.js";
 import { bakeIrradiance, lightCircuit } from "./irradiance.js";
 import { stuntCamera } from "./stunt-camera.js";
@@ -196,6 +197,8 @@ export class World {
     this.releaseLight = null;
     this.skylight?.dispose();
     this.skylight = null;
+    this.post?.weather.value?.dispose();
+    if (this.post) this.post.weather.value = null;
     this.volume?.dispose();
     this.volume = null;
     this.traffic = null;
@@ -449,12 +452,17 @@ export class World {
     this.dents = dentQueue();
     const track = race.track;
     this.sunVector = new V(...sunlight[track.id]).normalize();
+    const weather =
+      !tablet && largeSurfaces(this.gl) ? this.post.weather : null;
+    if (weather)
+      weather.value = cloudDeck(this.post.vapour, this.sunVector, track.id);
     this.land = await buildCircuit(
       this.scene,
       track,
       this.sunVector,
       this.gl.capabilities.maxTextureSize,
       this.post.vapour,
+      weather,
     );
     this.land.cull = landscapeVisibility(this.scene, this.sun);
     this.courseLight = bakeCourseLight(

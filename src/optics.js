@@ -1,3 +1,4 @@
+import { skyField } from "./cloud-deck.js";
 import { displayCurve } from "./adaptation.js";
 import * as T from "three";
 
@@ -253,6 +254,10 @@ export const optics = `
 // Integrate distance haze close to the track elevation. Use world coordinates
 // so the light bands stay on the terrain through camera yaw and elevation changes.
 export const air = `
+ #ifndef TABLET
+ ${skyField}
+ uniform bool hasDeck;
+ #endif
  uniform mat4 cameraWorld;
  uniform vec3 towardSun,airTint;
  uniform float hazeStrength,time;
@@ -307,12 +312,20 @@ export const air = `
     }
     // Intersect the sunlight ray with a moving cloud deck. Adjacent hills,
     // bodywork and road share one shadow even as the camera turns.
+    float opening;
+    #ifndef TABLET
+    if(hasDeck)opening=.19+.81*sunOpening(surface,towardSun,time);
+    else
+    #endif
+    {
     vec2 q=surface.xz+(94.-surface.y)*towardSun.xz/max(.14,towardSun.y);
     q=(q+time*vec2(1.36,.56))*.0037;
     float density=.75*textureLod(clouds,q,0.).r+.25*textureLod(clouds,q*3.65,0.).r;
+
+    opening=1.-smoothstep(.408,.61,density);
+    }
     float strength=(1.-smoothstep(125.,430.,distanceToCamera))*coverStrength;
     strength*=1.-smoothstep(.65,1.4,max(col.r,max(col.g,col.b)));
-    float opening=1.-smoothstep(.408,.61,density);
     vec3 direct=mix(vec3(.46,.578,.733),vec3(1.33,1.235,1.126),opening);
     col*=mix(vec3(1.),direct,strength);
     if(distanceToCamera<18.)return col;

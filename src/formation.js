@@ -168,6 +168,13 @@ export function formationMaterial(id, weathering) {
      diffuseColor.rgb*=1.-.73*splitLine-.32*peel;
      diffuseColor.rgb*=mix(vec3(1.),vec3(.74,.68,.56),patina*(1.-up)*.51);
      #endif
+     #if REGION == 0 && defined(USE_AOMAP)
+       // Registered height / roughness channels follow both eroded charts.
+       vec3 deposits=mix(texture2D(aoMap,vMapUv).rgb,texture2D(aoMap,altUV).rgb,blend);
+       float fissure=1.-smoothstep(.23,.63,deposits.b);
+       diffuseColor.rgb*=vec3(1.08,.78,.63)*(1.-.51*fissure);
+       strata+=.077*(deposits.b-.61);
+     #endif
      float relief=(flaws.b*.011-.009*peel-.026*splitLine+.029*chip+strata)*reach;
    `,
         )
@@ -189,7 +196,7 @@ export function formationMaterial(id, weathering) {
         )
         .replace(
           "#include <roughnessmap_fragment>",
-          "#include <roughnessmap_fragment>\nroughnessFactor=mix(.91,.33,film);",
+          "#include <roughnessmap_fragment>\nroughnessFactor=mix(.91,.33,film);\n #if REGION == 0 && defined(USE_AOMAP)\n roughnessFactor=clamp(deposits.g+.19+.14*fissure,.44,.92);\n #endif\n",
         );
     if (id === 3)
       s.fragmentShader = s.fragmentShader.replace(

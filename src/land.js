@@ -1,3 +1,4 @@
+import { cloudSky } from "./cloud-deck.js";
 import { landmarks, levelFrame, crossings } from "./landmarks.js";
 import { bankChart, makeShoulder } from "./shoulder.js";
 import { cutProfile, engineering } from "./trackside.js";
@@ -111,12 +112,19 @@ export function signMap(text, theme = 0) {
       }
   });
 }
-function skyBox(map, haze, id, sun) {
+function skyBox(map, haze, id, sun, clock, clouds, weather) {
   const m = new T.ShaderMaterial({
     side: T.BackSide,
     depthWrite: false,
     uniforms: {
       sky: { value: map },
+      ...(weather
+        ? {
+            skyVolume: weather,
+            cloudTime: clock,
+            turbulence: { value: clouds },
+          }
+        : {}),
       haze: { value: haze },
       band: { value: id },
       axis: { value: sun },
@@ -126,6 +134,8 @@ function skyBox(map, haze, id, sun) {
     // reflection camera frustum as well as the main camera frustum.
     vertexShader: `varying vec3 v;void main(){v=position;gl_Position=projectionMatrix*vec4(mat3(viewMatrix)*position,1.0);gl_Position.z=gl_Position.w;}`,
     fragmentShader: `varying vec3 v;uniform sampler2D sky;uniform vec3 haze,axis;uniform float band,photo;
+ ${weather ? "" : "#define STILL"}
+ ${weather ? cloudSky : ""}
  vec3 solar(vec3 d){
     float f=max(0.,dot(d,axis));
     float disc=smoothstep(.999934,.999972,f);
@@ -192,6 +202,9 @@ function skyBox(map, haze, id, sun) {
  }else c=mix(haze,c,.58+.42*smoothstep(-.05,.2,d.y));
  skyLight=c+solar(d);
  }
+ #ifndef STILL
+ skyLight=atmosphere(skyLight,d);
+ #endif
  #ifdef COURSE_LIGHT
    vec3 bounce=earthTint*(.22+.30*smoothstep(-1.,-.1,d.y));
    skyLight=mix(bounce,min(vec3(9.),skyLight*skyGain),smoothstep(-.065,.15,d.y));
@@ -205,7 +218,14 @@ function skyBox(map, haze, id, sun) {
   sphere.renderOrder = 10;
   return sphere;
 }
-export async function buildCircuit(scene, track, sun, maxTextureSize, clouds) {
+export async function buildCircuit(
+  scene,
+  track,
+  sun,
+  maxTextureSize,
+  clouds,
+  weather = null,
+) {
   const id = track.id;
   // Do not fetch two panoramas for a single race. The atlas is needed
   // only if the course-specific photo failed or is unavailable.
@@ -227,11 +247,11 @@ export async function buildCircuit(scene, track, sun, maxTextureSize, clouds) {
       ? [0.0045, 0.0049, 0.0056, 0.0047, 0.0055, 0.004][id]
       : [0.00276, 0.00315, 0.00392, 0.0031, 0.0041, 0.00252][id],
   );
-  const sky = skyBox(map, scene.fog.color, id, sun);
+  const clock = region(scene, track, sun, horizon);
+  const sky = skyBox(map, scene.fog.color, id, sun, clock, clouds, weather);
   scene.add(sky);
   const stacks = [];
-  const clock = region(scene, track, sun, horizon);
-  if (textures.range) mountainRange(scene, id, sun, clock, clouds);
+  if (textures.range) mountainRange(scene, id, sun, clock, clouds, weather);
   else ridges(scene, id, sun);
   const hills = foothills(track, assets.flora);
   scene.add(hills);

@@ -227,7 +227,7 @@ export function vehicle(
         metalness: 0.14,
         roughness: 0.4,
         emissiveMap: map,
-        emissive: 0x989898,
+        emissive: text.length > 2 ? 0x606060 : 0x989898,
       }),
     );
     m.position.set(x, y, z);

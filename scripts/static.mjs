@@ -98,22 +98,32 @@ function publish(branch, folders) {
   return sha;
 }
 
-async function compile(textures) {
+async function compile(textures, scans) {
   const { build } = await import("vite");
   process.env.WF_TEXTURE_REVISION = textures || "";
+  process.env.WF_SCAN_REVISION = scans || "";
   await build();
 }
 const previous = publishing || pinned ? release?.textures : null;
-if (publishing || !pinned || !process.env.RENDER) await compile(previous);
+const previousScans = publishing || pinned ? release?.scans : null;
+if (publishing || !pinned || !process.env.RENDER)
+  await compile(previous, previousScans);
 if (publishing) {
   // Keep stable texture URLs cached across changes to code or the guide.
   const isTexture = (path) => path.endsWith(".webp");
   const textures = publish("static-textures", {
     assets: files("dist/assets").filter(isTexture),
   });
-  if (textures !== previous) await compile(textures);
+  // Keep high-detail optical scans under a separate immutable revision.
+  // The compact/mobile texture package should not change with these assets.
+  const isScan = (path) => path.endsWith(".avif");
+  const scans = publish("static-scans", {
+    assets: files("dist/assets").filter(isScan),
+  });
+  if (textures !== previous || scans !== previousScans)
+    await compile(textures, scans);
   const sha = publish("static", {
-    assets: files("dist/assets").filter((x) => !isTexture(x)),
+    assets: files("dist/assets").filter((x) => !isTexture(x) && !isScan(x)),
     "making-of": files("dist/making-of").filter((x) => !x.endsWith(".html")),
   });
   const entry = read("dist/index.html", "utf8");
@@ -125,7 +135,7 @@ if (publishing) {
     !tags.some((t) => t.includes("stylesheet"))
   )
     throw Error("Missing Vite entry");
-  release = { source, revision: sha, textures, tags };
+  release = { source, revision: sha, textures, scans, tags };
   write(manifest, JSON.stringify(release, null, 2) + "\n");
 }
 

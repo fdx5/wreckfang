@@ -974,6 +974,25 @@ export function coachwork(kit, id, tools) {
       patch(3, 1, (u, v) => plate(edge, u, v * 2 - 1), 0x53575b, "trim");
     }
   }
+  if (!id && !truck) {
+    // A turned-up carbon trailing lip with real thickness at the ends.
+    for (const s of sides) {
+      const lip = (u, v) => {
+        const x = 0.253 + 0.734 * u;
+        return [
+          s * x,
+          h + 0.038 + 0.034 * x * x + 0.029 * v,
+          z + 0.15 + 0.009 * v,
+        ];
+      };
+      patch(18, 2, lip, carbon, "trim");
+      line((t) => lip(t, 1), 0.0047, 0x888e93, "trim", 16);
+      for (let i = 0; i < 4; i++) {
+        const [x, y, back] = lip(0.11 + 0.26 * i, 0.48);
+        cyl(0xc5bab0, x, y, back + 0.006, 0.007, 0.01, "z", "trim", 6);
+      }
+    }
+  }
   // Closed wing profile with a round leading edge and a thin trailing edge.
   const foil = (t, v, side) => {
     const x = t * 2 - 1;
@@ -1225,20 +1244,21 @@ function fastbackTail({ patch, line, box, cyl, body, stripe, deck, id }) {
     patch(18, 5, (u, v) => lens(s, u, v), 0x40070a, "trim");
     line((t) => lens(s, t, 0.88, 0.019), 0.015, 0xff1d09, "light", 20);
     line((t) => lens(s, t, 0.05, 0.019), 0.007, 0xff1909, "light", 18);
-    for (let i = 0; i < 6; i++)
-      patch(
-        3,
-        3,
-        (u, v) =>
-          lens(
-            s,
-            (i + 0.09 + 0.56 * (s < 0 ? u : 1 - u) + 0.25 * v) / 6,
-            0.19 + 0.53 * v,
-            0.014,
-          ),
-        i % 2 ? 0x940307 : 0xff1309,
-        "light",
-      );
+    if (id)
+      for (let i = 0; i < 6; i++)
+        patch(
+          3,
+          3,
+          (u, v) =>
+            lens(
+              s,
+              (i + 0.09 + 0.56 * (s < 0 ? u : 1 - u) + 0.25 * v) / 6,
+              0.19 + 0.53 * v,
+              0.014,
+            ),
+          i % 2 ? 0x940307 : 0xff1309,
+          "light",
+        );
     patch(16, 2, (u, v) => lens(s, u, -0.14 - 0.38 * v), black, "trim");
     for (let j = 0; j < 2; j++)
       line(
@@ -1283,6 +1303,77 @@ function fastbackTail({ patch, line, box, cyl, body, stripe, deck, id }) {
             ),
           0x622023,
           "trim",
+        );
+      }
+      // A stepped reflector and individual light guides sit in front of
+      // the dark lens carrier. Batch them with the detachable lamp panel.
+      for (let i = 0; i < 6; i++) {
+        const aperture = (v) => (i + 0.09 + 0.25 * v) / 6;
+        patch(
+          3,
+          4,
+          (u, v) =>
+            lens(
+              s,
+              aperture(v) + u * 0.093,
+              0.19 + 0.53 * v,
+              0.016 + 0.011 * sin(PI * u),
+            ),
+          i % 2 ? 0x940307 : 0xff170b,
+          "light",
+        );
+        patch(
+          2,
+          2,
+          (u, v) =>
+            lens(
+              s,
+              aperture(v) - 0.014 * u,
+              0.19 + 0.53 * v,
+              0.016 - 0.017 * u,
+            ),
+          0x843a31,
+          "trim",
+        );
+        patch(
+          2,
+          2,
+          (u, v) =>
+            lens(
+              s,
+              aperture(v) + 0.094 + 0.013 * u,
+              0.19 + 0.53 * v,
+              0.016 - 0.017 * u,
+            ),
+          0x211418,
+          "trim",
+        );
+      }
+      // Roll a narrow lip under the boot and split the painted return
+      // from the rubber seal around the rear quarter.
+      line((u) => lens(s, u, 1.048, 0.024), 0.006, 0x934441, "trim", 22);
+      line(
+        (u) => band(1, 0.5 + s * (0.247 + 0.24 * u), 0.2 + 0.076 * u),
+        0.006,
+        0x28161a,
+        "trim",
+        14,
+      );
+      for (let k = 0; k < 5; k++) {
+        const x = s * (0.08 + 0.088 * k);
+        box(
+          0x11151a,
+          x,
+          0.366,
+          2.432,
+          0.014,
+          0.099,
+          0.042,
+          0,
+          "trim",
+          -0.12,
+          0,
+          0.12 * s,
         );
       }
       // Slotted extraction vents below each lamp, including the dark

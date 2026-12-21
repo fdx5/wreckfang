@@ -134,6 +134,40 @@ export async function loadDetail(id, renderer) {
     ]);
     return { map, normalMap };
   };
+  // Keep the PBR components atomic. Never combine a high-resolution
+  // colour image with a normal or roughness chart from another scan.
+  async function scanned(key, layer) {
+    const url = new URL(`./scans/${key}-${layer}.avif`, import.meta.url).href;
+    const t = await loader.loadAsync(url).catch((error) => {
+      if (!url.includes("cdn.jsdelivr.net")) throw error;
+      return loader.loadAsync(
+        url.replace("cdn.jsdelivr.net", "fastly.jsdelivr.net"),
+      );
+    });
+    t.wrapS = t.wrapT = T.RepeatWrapping;
+    if (layer === "color") t.colorSpace = T.SRGBColorSpace;
+    t.anisotropy = anisotropy;
+    return t;
+  }
+  async function material(key, fallback) {
+    if (!large || !key) return pair(fallback);
+    try {
+      const [map, normalMap, properties] = await bundle([
+        scanned(key, "color"),
+        scanned(key, "normal"),
+        key === "tarmac" || key === "sandstone"
+          ? scanned(key, "surface")
+          : null,
+      ]);
+      map.userData.surface = key;
+      return properties
+        ? { map, normalMap, aoMap: properties }
+        : { map, normalMap };
+    } catch (error) {
+      console.warn("Using fallback scan", key, error);
+      return pair(fallback);
+    }
+  }
   async function loadFern(uri) {
     const response = await fetch(uri);
     if (!response.ok) throw Error("Fern download failed");
@@ -169,7 +203,7 @@ export async function loadDetail(id, renderer) {
   const shared = async (slot, key) => {
     if (textures[slot]) return;
     try {
-      textures[slot] = await pair(key);
+      textures[slot] = await material(slot === "paving" ? "tarmac" : null, key);
     } catch (e) {
       console.warn("Using standard material", key, e);
     }
@@ -183,13 +217,20 @@ export async function loadDetail(id, renderer) {
   const wear = id === 3 ? "asphalt_snow" : "worn_asphalt";
   const next = await Promise.allSettled([
     panorama ? read(panorama, true) : null,
-    region ? pair(region[1]) : null,
+    region ? material(["powder", "leafbed", "beach"][id - 3], region[1]) : null,
     id === 2 || id === 4 ? forest() : null,
-    pair(surfaces[id]).catch((e) => {
+    material(
+      id === 0 ? "sandstone" : id === 5 || id === 2 ? "schist" : null,
+      surfaces[id],
+    ).catch((e) => {
       if (tablet || id === 1) throw e;
       return pair("rock_face_03");
     }),
-    read(wear + "-Diffuse"),
+    large
+      ? scanned(id === 3 ? "crust" : "patchwork", "color").catch(() =>
+          read(wear + "-Diffuse"),
+        )
+      : read(wear + "-Diffuse"),
     readRange(id),
     !tablet && id !== 1 && id !== 4 ? pair("rusty_metal_sheet") : null,
   ]);
