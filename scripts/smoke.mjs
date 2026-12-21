@@ -149,6 +149,13 @@ try {
         );
       }
     }
+    assert.equal(
+      [...loaded].filter(
+        (url) => url.includes("/race-fans-") && url.endsWith(".webp"),
+      ).length,
+      1,
+      "The start grid needs one shared spectator atlas",
+    );
     const scans = [...loaded].filter((url) => url.endsWith(".avif"));
     const largeSurfaces = await page.evaluate(() => {
       const gl = document.querySelector("#ground").getContext("webgl2");

@@ -203,12 +203,13 @@ function enamel(map, probe, state, spec) {
 
 export function motorPool(scene, race, assets, probe) {
   const atlas = decals();
-  const fleet = race.traffic.map((c) => {
+  const fleet = race.traffic.map((c, index) => {
     const geo = civilianBody(c.spec);
     const state = new T.Vector4();
     const material = enamel(atlas, probe, state, c.spec);
     const finish = bodyFinish({ paint: material }, assets.wearplate);
     const car = new T.Mesh(geo, material);
+    if (!index) car.userData.launchDraw = true;
     car.name = c.name;
     car.receiveShadow = true;
     const shadow = new T.Mesh(

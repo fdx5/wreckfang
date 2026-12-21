@@ -109,6 +109,7 @@ export function suppliesFX(scene, g, models) {
   const icons = Object.fromEntries(
     Object.keys(supplies).map((k) => [k, label(k)]),
   );
+  const prepared = new Set();
   const pads = g.pads.map((p) => {
     const color = supplies[p.type][1];
     const group = new T.Group();
@@ -188,6 +189,13 @@ export function suppliesFX(scene, g, models) {
       plate.position.y = 1.51;
       dock.add(plate);
     }
+    // One representative for each icon, projector and case layout.
+    if (!prepared.has(p.type)) {
+      prepared.add(p.type);
+      group.traverse((o) => {
+        if (o.isMesh) o.userData.launchDraw = true;
+      });
+    }
     scene.add(group);
     return { group, dock, p };
   });
@@ -245,7 +253,9 @@ export function suppliesFX(scene, g, models) {
           !g.player.finish &&
           (p.type === "weapon"
             ? p.taken[0] !== g.player.lap
-            : g.t >= p.ready) &&
+            : // Unclaimed pickups are already in place on the grid.
+              // Keep the actual acquisition and respawn clocks in Race.
+              p.ready === 0 || g.t >= p.ready) &&
           Math.abs(
             wrap(p.s - g.player.s + g.track.length / 2, g.track.length) -
               g.track.length / 2,

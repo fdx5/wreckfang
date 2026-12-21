@@ -1,3 +1,12 @@
+import { timingFace, timingLights, startPhase } from "./timing.js";
+import {
+  gridBay,
+  grandstand,
+  spectators,
+  crowdBatch,
+  circuits,
+} from "./grandstand.js";
+import raceFans from "./race-fans.webp";
 import { shadeIce } from "./icefall.js";
 import { cloudSky } from "./cloud-deck.js";
 import { landmarks, levelFrame, crossings } from "./landmarks.js";
@@ -48,13 +57,14 @@ const noise = (n) => abs(sin(n * 123.49 + 54) * 4724.11) % 1;
 export const assets = {};
 async function loadMaps(keys) {
   const loader = new T.TextureLoader();
-  const packed = { horizons, flora, storm: tempest, weathering };
+  const packed = { raceFans, horizons, flora, storm: tempest, weathering };
   await Promise.all(
     keys.map(async (key) => {
       if (assets[key]) return;
       const map = await (packed[key]
         ? loader.loadAsync(packed[key])
         : textureAsset(loader, key + ".webp"));
+      if (key === "raceFans") map.anisotropy = 2;
       if (key !== "weathering") map.colorSpace = T.SRGBColorSpace;
       if (key === "tar" || key === "weathering") {
         map.wrapS = map.wrapT = T.RepeatWrapping;
@@ -65,13 +75,14 @@ async function loadMaps(keys) {
   );
 }
 export function courseMaps() {
-  return loadMaps(["flora", "weathering"]);
+  return loadMaps(["flora", "weathering", "raceFans"]);
 }
 export async function preload() {
   await loadMaps(
     tablet
       ? ["tar", "wearplate"]
       : [
+          "raceFans",
           "panorama",
           "tar",
           "refinery",
@@ -609,6 +620,9 @@ export async function buildCircuit(
     side: T.DoubleSide,
   });
   tunnelLight.color.setScalar(2.74);
+  const [trimColor, girderColor] = circuits[id];
+  const trimHex = "#" + trimColor.toString(16).padStart(6, "0");
+  const darkHex = "#" + girderColor.toString(16).padStart(6, "0");
   const panels = [
     "WRECKFANG",
     "OVERDRIVE",
@@ -618,10 +632,11 @@ export async function buildCircuit(
   ].map(
     (v, i) =>
       new T.MeshStandardMaterial({
-        map: signMap(v, i % 2),
+        map: i >= 3 ? timingFace(v, texture, trimHex) : signMap(v, i % 2),
         side: T.DoubleSide,
       }),
   );
+  const signals = timingLights(panels[4]);
   const arrow = texture(768, 384, (c) => {
     c.scale(3, 3);
     c.fillStyle = "#c4b7a0";
@@ -768,6 +783,7 @@ export async function buildCircuit(
     }),
   });
   screen.map.wrapS = screen.map.wrapT = T.RepeatWrapping;
+  const people = spectators(assets.raceFans, clock, id);
   const pitWall = new T.MeshStandardMaterial({
     side: T.DoubleSide,
     map: texture(2048, 2048, (c) => {
@@ -776,20 +792,52 @@ export async function buildCircuit(
         c.save();
         c.translate((bay % 4) * 512, Math.floor(bay / 4) * 256);
         c.scale(0.5, 0.5);
+        if (bay < 16) {
+          // A continuous enamel panel along each spectator block.
+          c.fillStyle = bay % 3 === 1 ? darkHex : "#19212a";
+          c.fillRect(0, 0, 1024, 512);
+          c.save();
+          c.scale(1, 5);
+          c.fillStyle = trimHex;
+          for (let j = 0; j < 3; j++) {
+            c.beginPath();
+            const x = 32 + j * 31;
+            c.moveTo(x, 89);
+            c.lineTo(x + 41, 13);
+            c.lineTo(x + 61, 13);
+            c.lineTo(x + 20, 89);
+            c.fill();
+          }
+          c.fillStyle = "#f7f5e9";
+          c.font = "italic 72px Anton,Impact,sans-serif";
+          c.fillText(
+            [tracks[id][1], "WRECKFANG", "MOTORSPORT"][bay % 3],
+            174,
+            84,
+            629,
+          );
+          c.fillStyle = trimHex;
+          c.fillRect(832, 15, 3, 71);
+          c.font = "bold 51px Arial,sans-serif";
+          c.fillText("A" + String(bay + 1).padStart(2, "0"), 866, 70, 130);
+          c.restore();
+          c.restore();
+          continue;
+        }
         c.fillStyle = "#111619";
         c.fillRect(0, 0, 1024, 512);
         for (let j = 0; j < 56; j++) {
           c.fillStyle = j % 2 ? "#262f38" : "#171e23";
           c.fillRect(0, j * 9, 1024, 8);
         }
-        c.fillStyle = bay % 4 < 2 ? "#cd4119" : "#416585";
+        c.fillStyle = bay % 4 < 2 ? trimHex : darkHex;
         c.fillRect(0, 66, 1024, 72);
         c.font = "italic 185px Anton";
         c.fillStyle = "#c7b697";
         c.fillText(String(bay + 1).padStart(2, "0"), 51, 352);
         c.font = "italic 72px Anton";
         c.fillText("WRECKFANG", 368, 275);
-        c.fillStyle = "#e07227";
+        c.fillStyle = trimHex;
         c.fillRect(384, 312, 571, 12);
         c.fillStyle = "#151921";
         c.fillRect(0, 0, 1024, 31);
@@ -809,8 +857,10 @@ export async function buildCircuit(
         "#include <normal_fragment_maps>",
         `
       vec2 bay=fract(vMapUv*vec2(4.,8.));
+      float door=1.-step(.5,vMapUv.y);
       float shutter=fract(bay.y*56.);
       float resolved=1.-smoothstep(.17,.74,fwidth(vMapUv.y)*448.);
+      resolved*=door;
       float rain=texture2D(seams,vMapUv*vec2(93.,1.3)).g;
       float grooves=(1.-smoothstep(.035,.136,abs(shutter-.08)))*resolved;
       diffuseColor.rgb*=1.-.49*grooves-.37*smoothstep(.16,.44,rain)*(1.-bay.y);
@@ -943,6 +993,7 @@ export async function buildCircuit(
   }
   function line(race) {
     clock.value = race.t;
+    signals.value = startPhase(race.t);
     animateSites(race.t);
     clock.updateWeather?.(race.player);
     road.userData.lightRoad(race);
@@ -980,6 +1031,7 @@ export async function buildCircuit(
     scene.add(group);
     group.add(roadMesh(track, road, first, end));
     const rocks = batch(group, first);
+    const crowd = crowdBatch(group, people);
     const span = spans[id][0] || [-200, -100];
     for (const [index, [a, b]] of spans[id].entries())
       if (first <= a && end > a) {
@@ -2102,12 +2154,23 @@ export async function buildCircuit(
           continue;
         }
         if (i < 88 || track.length - i < 86) {
-          if (i % 12 === 0) {
+          const station = gridBay(i, track.length);
+          if (station >= 0) {
+            if (side < 0) {
+              grandstand(i, station, id, {
+                p,
+                quad,
+                slab,
+                plain,
+                pitWall,
+                light: tunnelLight,
+                crowd,
+                compact: tablet,
+              });
+              continue;
+            }
             const face = (v, y) => p(i + v, side * 13.76, y);
-            const bay =
-              (side < 0 ? 0 : 16) +
-              7 +
-              Math.floor((i < 88 ? i : i - track.length) / 12);
+            const bay = station + 16;
             const u = (bay % 4) / 4,
               v = 1 - Math.floor(bay / 4) / 8;
             // Recess the service bays behind the shutters. The canopy,
@@ -2125,7 +2188,7 @@ export async function buildCircuit(
                 box(edge * 5.86, 16.1, -0.11, 4.81, 5.23, 0.24, 0x35393b);
                 const at = (z, x, y) => p(i + z, side * x, y);
                 for (const h of [1.82, 2.08]) {
-                  box(edge * 2.84, 18.41, h, 0.17, 0.11, 5.49, 0xb53519);
+                  box(edge * 2.84, 18.41, h, 0.17, 0.11, 5.49, trimColor);
                 }
                 quad(
                   tunnelLight,
@@ -2229,7 +2292,7 @@ export async function buildCircuit(
                 [0, 0, 3, 1],
               );
             }
-            slab(i, side * 13.6, 5.14, 0.64, 0.41, 12, 0xe7430e);
+            slab(i, side * 13.6, 5.14, 0.64, 0.41, 12, trimColor);
             for (let k = 0; k < 5; k++) {
               const z = i - 4.8 + 2.4 * k;
               const windowPoint = (offset, y) => p(z + offset, side * 13.63, y);
@@ -2281,7 +2344,7 @@ export async function buildCircuit(
             }
             slab(i, side * 18.8, 1, 0.32, 9, 0.33, 0x3c393a);
             slab(i, side * 15, 9.3, 9, 0.29, 11.98, 0x2c323a);
-            slab(i, side * 10.5, 8.95, 0.19, 0.38, 11.98, 0xc7330c);
+            slab(i, side * 10.5, 8.95, 0.19, 0.38, 11.98, trimColor);
             // Exposed cantilevers and a deep aluminium drip edge.
             for (const z of [-5.66, -2.82, 0, 2.82, 5.66]) {
               const brace = (x, y) => p(i + z, side * x, y);
@@ -2657,6 +2720,18 @@ export async function buildCircuit(
             );
           slab(i, s * 9.47, 2.1, 0.63, 2.35, 0.98, 0xe7470e);
         }
+        if (i === 0) {
+          // Bolted top walkway and cable railing, on the far face of
+          // the beam. All hard parts join the existing fixture batch.
+          for (const h of [7.74, 8.38])
+            slab(i + 0.52, 0, h, 19.58, 0.053, 0.071, 0x515864);
+          for (let j = -6; j <= 6; j++)
+            slab(i + 0.52, 1.58 * j, 7.62, 0.069, 0.79, 0.064, 0x494e57);
+          for (const side of [-1, 1]) {
+            slab(i - 0.42, side * 9.45, 7.61, 0.23, 0.37, 0.26, 0x2a3036);
+            slab(i - 0.42, side * 9.45, 7.98, 0.19, 0.21, 0.22, trimColor);
+          }
+        }
         slab(i, 0, 5.62, 19.8, 2, 1, 0x15191e);
         for (const h of [5.55, 7.6]) slab(i, 0, h, 20.1, 0.11, 1.37, 0x717473);
         for (const sign of [-1, 1])
@@ -2701,6 +2776,7 @@ export async function buildCircuit(
         group.children[i].userData.center = (s + to) * 0.5 - first;
     }
     sites?.chunk(group, first, end, quad, glazing, shoulders);
+    crowd.finish();
     rocks.finish((a, b, c, d) => quad(rimrock, a, b, c, d, [0, 0, 0, 0]));
     for (const [material, data] of meshes) {
       const original = data.index;

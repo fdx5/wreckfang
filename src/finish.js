@@ -25,7 +25,7 @@ const valleyLayers = [
 // Compiling doesn't issue a draw. Let the driver see each vertex layout
 // and upload its textures before the first volley or bridge enters view.
 // Render one example per material/instance layout into a tiny viewport.
-export function primeDraws(gl, world, camera, target) {
+export function primeDraws(gl, world, camera, target, selective = false) {
   const saved = gl.getRenderTarget(),
     viewport = target.viewport.clone();
   const shadows = gl.shadowMap.autoUpdate;
@@ -39,7 +39,13 @@ export function primeDraws(gl, world, camera, target) {
         (mesh.isInstancedMesh ? 1 : 0) +
         (mesh.instanceColor ? 2 : 0);
       restore.push([mesh, mesh.frustumCulled, mesh.count, mesh.boundingSphere]);
-      if (seen.has(key)) {
+      // Only prime objects that enter after launch on desktop. The
+      // countdown already covers the road, grid and main scenery.
+      const late =
+        mesh.name === "grass" ||
+        mesh.name === "loose-gravel" ||
+        mesh.userData.launchDraw;
+      if ((selective && !late) || seen.has(key)) {
         mesh.visible = false;
         return;
       }
@@ -571,8 +577,11 @@ export function finishPass(gl) {
         gl.setRenderTarget(target);
       }
       const ready = gl.compileAsync(world, camera);
-      return tablet && !gl.shadowMap.enabled
-        ? ready.then(() => primeDraws(gl, world, camera, target))
+      // A compiled program still needs its first texture uploads and vertex
+      // bindings. Prime the racing layouts before the countdown on desktop.
+      const prime = tablet ? !gl.shadowMap.enabled : gl.shadowMap.enabled;
+      return prime
+        ? ready.then(() => primeDraws(gl, world, camera, target, !tablet))
         : ready;
     } finally {
       gl.setRenderTarget(previousTarget);

@@ -1,3 +1,4 @@
+import { startPhase } from "./timing.js";
 import {
   tr,
   language,
@@ -1590,7 +1591,7 @@ function updateHud() {
   set(
     "#start",
     g.t < 0
-      ? `<div class="lights">${[0, 1, 2].map((i) => '<i class="' + (g.t >= -3 + i ? "red" : "") + '"></i>').join("")}</div><span>${gasHint}</span>`
+      ? `<div class="lights">${[0, 1, 2].map((i) => '<i class="' + (startPhase(g.t) > i ? "red" : "") + '"></i>').join("")}</div><span>${gasHint}</span>`
       : g.t < 0.85
         ? "GO!"
         : c.dead
