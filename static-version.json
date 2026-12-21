@@ -1,14 +1,18 @@
 {
-  "source": "bbc18779a2f8773a394a54be5b65649536268194a67f395633c1e7a82895ee9e",
-  "revision": "2506f0d3c42801719ab3f45dd6d58d48c1f71a13",
+  "source": "3d3e5eb0489f1d6244a33f75f7d3b695895854bdb928cf9cd6aa613bf9635de2",
+  "revision": "c5aed45c2cc5e5e0f2907557c40c9c7345b4639d",
   "textures": "1fc1df0429c0b6ebcb01a77776be5947ea542143",
   "scans": "2b4972a98b557760d220f0215586bde5df9f17db",
   "tags": [
-    "<script type=\"module\" crossorigin src=\"./assets/index-BhcH9pnv.js\"></script>",
+    "<script type=\"module\" crossorigin src=\"./assets/index-Di0vLKmT.js\"></script>",
     "<link rel=\"modulepreload\" crossorigin href=\"./assets/three-core-kxGDlzlr.js\">",
     "<link rel=\"modulepreload\" crossorigin href=\"./assets/visual-models-Ik9wOox1.js\">",
     "<link rel=\"modulepreload\" crossorigin href=\"./assets/body-contacts-ChkY1Qqu.js\">",
     "<link rel=\"modulepreload\" crossorigin href=\"./assets/three-webgl-CAjT7vsD.js\">",
     "<link rel=\"stylesheet\" crossorigin href=\"./assets/index-CDwnWvcp.css\">"
-  ]
+  ],
+  "music": {
+    "track": "assets/redline-riot-BOm5xv3N.mp3",
+    "font": "assets/anton-latin-400-normal-Byf51wtH.woff2"
+  }
 }

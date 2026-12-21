@@ -1,7 +1,7 @@
 import { stuntBuffers, stuntCue, mixStunt } from "./stunt-sound.js";
 import { pulseBuffers } from "./pulse.js";
 import { reflections, mixTraffic } from "./acoustics.js";
-import { asset, binaryAsset, backup } from "./assets.js";
+import { binaryAsset } from "./assets.js";
 import { builds } from "./race.js";
 const tau = Math.PI * 2;
 // Reuse decoded samples across every race.
@@ -303,20 +303,24 @@ export class Audio {
     this.skid = this.play("skid", 0, 1, true, 0, this.tyreFilter);
     this.room = reflections(ac, this.fx, this.master);
     this.traffic = [];
-    // Stream the full track instead of decoding two minutes of stereo into RAM.
+    // Stream the full track instead of decoding five minutes of stereo into RAM.
     const song = (this.song = new window.Audio());
     song.crossOrigin = "anonymous";
-    const musicFile = "audio/roadway.mp3";
-    if (backup)
+    const musicFile = new URL("./redline-riot.mp3", import.meta.url).href;
+    const backup = musicFile.replace(
+      /^https:\/\/cdn\.jsdelivr\.net\/gh\/fdx5\/wreckfang@/,
+      "https://raw.githubusercontent.com/fdx5/wreckfang/",
+    );
+    if (backup !== musicFile)
       song.addEventListener(
         "error",
         () => {
-          song.src = backup + musicFile;
+          song.src = backup;
           song.play().catch(() => {});
         },
         { once: true },
       );
-    song.src = asset(musicFile);
+    song.src = musicFile;
     song.loop = true;
     song.preload = "auto";
     const musicSource = ac.createMediaElementSource(song);
@@ -905,7 +909,8 @@ export class Audio {
     }
     this.drive = drive;
     if (this.song && !this.song.error) {
-      this.song.volume = active ? 0.84 : 0.54;
+      // Redline Riot measures 1.6 LU louder than the prior track.
+      this.song.volume = active ? 0.7 : 0.45;
       return;
     }
     if (document.hidden || this.s.mute || !this.s.music) return;

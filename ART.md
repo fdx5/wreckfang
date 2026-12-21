@@ -1,5 +1,11 @@
 # WRECKFANG 그래픽 제작 기록
 
+## REDLINE RIOT
+
+WRECKFANG 전투 레이싱을 위해 새로 작곡하고 편곡한 보컬 없는 록 트랙이다. D단조, 176 BPM, 4/4박자 220마디로 5분 동안 이어진다. 리듬 기타는 서로 다른 픽업의 녹음을 겹쳤고, 하프타임 전투 구간을 지나 기타 솔로와 마지막 후렴으로 이어진다. 게임과 [감상 페이지](https://wreckfang.onrender.com/music/)가 같은 192 kbps 스테레오 MP3를 스트리밍한다.
+
+개별 악기 음과 드럼 타격에는 Karoryfer Samples의 CC0 자료인 [Black and Green Guitars](https://github.com/sfzinstruments/karoryfer.black-and-green-guitars), [Growlybass](https://github.com/sfzinstruments/karoryfer.growlybass), [Big Rusty Drums](https://github.com/sfzinstruments/karoryfer.big-rusty-drums)를 사용했다. 앰프와 캐비닛의 음색, 딜레이, 공간계 효과와 신시사이저는 별도로 합성했다.
+
 ## 장착 파츠와 코너 표지
 
 차체에 고정하는 스프링 상단 지지대는 차체 좌표로, 늘어나는 코일과 하단 받침은 바퀴를 따라가는 좌표로 따로 묶었다. 휠 도색은 별도 링을 그리지 않고 기존 스포크와 림, 허브의 정점 색을 바꾼다. 플레이어의 장착 파츠는 한 차량 안에서 불투명 재질 하나와 발광 재질 하나를 공유한다. 윙, 차체, 스프링, 회전부처럼 서로 다르게 움직이는 부품은 독립적으로 유지한다.

@@ -1,0 +1,541 @@
+<!doctype html>
+<html lang="ko">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="theme-color" content="#101012" />
+    <title>REDLINE RIOT · WRECKFANG OST</title>
+    <link rel="icon" href="data:," />
+    <style>
+      @font-face {
+        font-family: Anton;
+        src: url("../node_modules/@fontsource/anton/files/anton-latin-400-normal.woff2")
+          format("woff2");
+        font-display: swap;
+      }
+      * {
+        box-sizing: border-box;
+      }
+      :root {
+        color-scheme: dark;
+        --fire: #ff602f;
+        --soft: #b9b8b8;
+      }
+      body {
+        margin: 0;
+        min-height: 100svh;
+        display: grid;
+        align-items: center;
+        background:
+          radial-gradient(ellipse at 11% 40%, #2e1916, transparent 55%), #0e0e10;
+        color: #fff9f2;
+        font:
+          15px Arial,
+          "Malgun Gothic",
+          sans-serif;
+      }
+      main {
+        width: min(92%, 1060px);
+        margin: 32px auto;
+      }
+      header,
+      footer,
+      .time,
+      .transport,
+      .links {
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+      }
+      header {
+        padding-bottom: 20px;
+        border-bottom: 1px solid #ffffff30;
+      }
+      .brand {
+        display: flex;
+        align-items: center;
+        font:
+          italic 22px Anton,
+          Impact,
+          sans-serif;
+        letter-spacing: 1px;
+      }
+      .brand:before {
+        content: "";
+        transform: skew(-18deg);
+        width: 24px;
+        height: 21px;
+        background: repeating-linear-gradient(
+          90deg,
+          var(--fire) 0 5px,
+          transparent 5px 8px
+        );
+        margin-right: 9px;
+      }
+      a {
+        color: inherit;
+        text-underline-offset: 4px;
+      }
+      header a,
+      footer a {
+        text-decoration: none;
+      }
+      a:hover {
+        color: var(--fire);
+      }
+      section {
+        display: grid;
+        grid-template-columns: 43% 1fr;
+        align-items: center;
+        gap: 6%;
+        margin: 42px 0;
+      }
+      figure {
+        position: relative;
+        margin: 0;
+        aspect-ratio: 1;
+        overflow: hidden;
+        box-shadow: 0 16px 45px #0008;
+        background: #291e1d;
+      }
+      img {
+        width: 100%;
+        height: 100%;
+        display: block;
+        object-fit: cover;
+      }
+      figcaption {
+        position: absolute;
+        inset: 0;
+        padding: 6%;
+        background: linear-gradient(180deg, #0c0807b8, transparent 45%);
+        font:
+          italic clamp(42px, 6.8vw, 82px)/1 Anton,
+          Impact,
+          sans-serif;
+        letter-spacing: -0.03em;
+      }
+      figcaption span {
+        color: var(--fire);
+        display: block;
+      }
+      small,
+      .time,
+      footer {
+        font:
+          600 12px/1.5 "Consolas",
+          monospace;
+        letter-spacing: 0.06em;
+        color: var(--soft);
+      }
+      small {
+        color: var(--fire);
+        letter-spacing: 0.16em;
+      }
+      h1 {
+        font:
+          normal clamp(50px, 6.7vw, 80px)/1.16 Anton,
+          Impact,
+          sans-serif;
+        letter-spacing: -0.017em;
+        margin: 9px 0;
+      }
+      p {
+        color: var(--soft);
+        margin: 0;
+        font-size: 14px;
+      }
+      .wave {
+        position: relative;
+        height: 64px;
+        margin-top: 30px;
+        display: flex;
+        align-items: center;
+      }
+      canvas,
+      input {
+        position: absolute;
+        inset: 0;
+        width: 100%;
+        height: 100%;
+        margin: 0;
+      }
+      input {
+        cursor: pointer;
+        opacity: 0;
+      }
+      .wave:focus-within {
+        outline: 2px solid var(--fire);
+        outline-offset: 4px;
+      }
+      .time {
+        font-size: 13px;
+        padding-top: 4px;
+      }
+      #current {
+        color: var(--fire);
+      }
+      .transport {
+        gap: 12px;
+        margin-top: 20px;
+      }
+      button,
+      .links a {
+        font: inherit;
+        color: inherit;
+        cursor: pointer;
+        border: 1px solid #ffffff35;
+        background: #ffffff05;
+        padding: 0 16px;
+        height: 48px;
+        border-radius: 5px;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        gap: 9px;
+        text-decoration: none;
+      }
+      button:hover,
+      .links a:hover {
+        background: #ffffff16;
+      }
+      #play {
+        background: var(--fire);
+        color: #160e08;
+        border: 0;
+        font-weight: 800;
+        font-size: 16px;
+        min-width: 142px;
+      }
+      #play:hover {
+        background: #ff895f;
+      }
+      svg {
+        width: 19px;
+        height: 19px;
+        fill: currentColor;
+        flex: none;
+      }
+      #repeat[aria-pressed="true"],
+      .chapters button.active {
+        color: var(--fire);
+        border-color: #ff602f99;
+        background: #ff602f0d;
+      }
+      .links {
+        margin-left: auto;
+      }
+      #msg {
+        margin-top: 10px;
+        color: #ffac8f;
+        font-size: 13px;
+      }
+      .chapters {
+        display: grid;
+        grid-template-columns: repeat(5, 1fr);
+        gap: 10px;
+      }
+      .chapters button {
+        height: 74px;
+        align-items: start;
+        flex-direction: column;
+        gap: 5px;
+        font-weight: bold;
+      }
+      .chapters span {
+        font:
+          13px Consolas,
+          monospace;
+        opacity: 0.76;
+      }
+      footer {
+        margin-top: 26px;
+        font-size: 11px;
+        flex-wrap: wrap;
+        gap: 12px;
+      }
+      footer a {
+        text-decoration: underline;
+      }
+      [hidden] {
+        display: none !important;
+      }
+      @media (max-width: 820px) {
+        main {
+          max-width: 510px;
+          margin: 20px auto;
+        }
+        section {
+          display: block;
+          margin: 22px 0;
+        }
+        figure {
+          aspect-ratio: 1.75;
+          margin-bottom: 20px;
+        }
+        figcaption {
+          font-size: clamp(35px, 10vw, 56px);
+          padding: 5%;
+        }
+        h1 {
+          font-size: 50px;
+          margin: 6px 0;
+        }
+        .wave {
+          height: 52px;
+          margin-top: 16px;
+        }
+        .transport {
+          margin-top: 13px;
+          gap: 8px;
+        }
+        button,
+        .links a {
+          padding: 0 10px;
+          font-size: 14px;
+          gap: 6px;
+        }
+        #play {
+          min-width: 110px;
+        }
+        .chapters {
+          gap: 5px;
+        }
+        .chapters button {
+          padding: 0 2px;
+          align-items: center;
+          font-size: 13px;
+          height: 62px;
+        }
+        .chapters span {
+          font-size: 11px;
+        }
+        header {
+          padding-bottom: 12px;
+          font-size: 13px;
+        }
+        footer {
+          letter-spacing: 0;
+          margin-top: 20px;
+        }
+      }
+      @media (max-width: 360px) {
+        .links svg {
+          display: none;
+        }
+        #repeat {
+          font-size: 0;
+          gap: 0;
+        }
+        .chapters button {
+          font-size: 12px;
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <main>
+      <header>
+        <div class="brand">WRECKFANG</div>
+        <a href="https://wreckfang.onrender.com/">게임 시작 ↗</a>
+      </header>
+      <section>
+        <figure>
+          <img alt="붉은 협곡을 달리는 WRECKFANG 레이싱카" src="./cover.jpg" />
+          <figcaption aria-hidden="true">REDLINE<span>RIOT</span></figcaption>
+        </figure>
+        <div>
+          <small>ORIGINAL SOUNDTRACK &nbsp; / &nbsp; 01</small>
+          <h1>REDLINE RIOT</h1>
+          <p>인스트루멘털 록 &nbsp; · &nbsp; 176 BPM &nbsp; · &nbsp; D단조</p>
+          <audio
+            id="song"
+            controls
+            preload="metadata"
+            src="../src/redline-riot.mp3"
+          ></audio>
+          <div id="controls" hidden>
+            <div class="wave">
+              <canvas aria-hidden="true"></canvas
+              ><input
+                aria-label="재생 위치"
+                type="range"
+                min="0"
+                max="300"
+                value="0"
+                step="0.1"
+              />
+            </div>
+            <div class="time">
+              <span id="current">0:00</span><span>5:00</span>
+            </div>
+            <div class="transport">
+              <button id="play">
+                <svg viewBox="0 0 20 20"><path d="M4 1L19 10L4 19Z" /></svg
+                ><span>재생</span>
+              </button>
+              <button id="repeat" aria-pressed="false">
+                <svg
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  style="fill: none; stroke: currentColor; stroke-width: 2"
+                >
+                  <path
+                    d="M3 12V9a4 4 0 014-4h13m-4-4 4 4-4 4m5 3v3a4 4 0 01-4 4H4m4-4-4 4 4 4"
+                  /></svg
+                >반복
+              </button>
+              <div class="links">
+                <a
+                  id="save"
+                  download="REDLINE-RIOT.mp3"
+                  href="../src/redline-riot.mp3"
+                  ><svg
+                    viewBox="0 0 24 24"
+                    style="fill: none; stroke: currentColor; stroke-width: 2"
+                  >
+                    <path d="M12 2v14m-6-6 6 6 6-6M3 15v6h18v-6" /></svg
+                  >MP3 저장</a
+                >
+              </div>
+            </div>
+          </div>
+          <div id="msg" role="status"></div>
+        </div>
+      </section>
+      <nav aria-label="구간별 재생" class="chapters" hidden>
+        <button data-bar="0"><span>0:00</span>시동</button>
+        <button data-bar="48"><span>1:05</span>후렴</button>
+        <button data-bar="120"><span>2:44</span>전투</button>
+        <button data-bar="152"><span>3:27</span>기타 솔로</button>
+        <button data-bar="176"><span>4:00</span>피날레</button>
+      </nav>
+      <footer>
+        <div>WRECKFANG &nbsp; / &nbsp; ORIGINAL GAME MUSIC</div>
+        <a href="https://github.com/fdx5/wreckfang/blob/main/ART.md"
+          >악기 샘플 출처 ↗</a
+        >
+      </footer>
+    </main>
+    <script>
+      const get = (s) => document.querySelector(s);
+      const song = get("audio"),
+        play = get("#play"),
+        repeat = get("#repeat"),
+        seek = get("input"),
+        msg = get("#msg"),
+        save = get("#save"),
+        wave = get("canvas"),
+        ctx = wave.getContext("2d");
+      const chapters = Array.from(document.querySelectorAll("[data-bar]"));
+      const starts = chapters.map((el) => (Number(el.dataset.bar) * 240) / 176);
+      // RMS and transient levels in consecutive 1.5 second windows.
+      // prettier-ignore
+      const levels=[30,42,39,55,57,64,63,77,65,55,83,67,73,68,59,79,67,66,71,58,73,66,51,57,57,53,61,70,59,66,72,53,62,63,64,71,97,56,54,69,60,55,83,78,72,55,81,66,56,73,88,66,73,68,69,72,68,71,76,64,75,69,70,63,73,75,79,73,79,65,80,64,84,52,51,50,58,54,67,68,65,65,67,63,50,73,57,79,66,67,78,66,64,72,53,73,66,67,80,69,65,61,73,66,71,77,79,75,71,75,63,53,65,41,44,36,72,34,41,45,48,47,44,64,63,55,76,77,64,73,80,79,62,67,66,73,69,81,70,75,81,70,75,73,63,79,74,70,77,80,85,66,85,29,20,36,61,74,85,76,72,54,82,75,66,67,81,78,69,70,83,73,70,70,69,76,68,65,75,70,76,88,67,66,55,72,74,74,65,63,82,64,67,70,60,83,61,50,55,22];
+      function draw() {
+        const t = song.currentTime,
+          w = wave.width,
+          h = wave.height;
+        get("#current").textContent =
+          Math.floor(t / 60) +
+          ":" +
+          String(Math.floor(t % 60)).padStart(2, "0");
+        seek.value = t;
+        seek.setAttribute("aria-valuetext", get("#current").textContent);
+        chapters.forEach((el, i) =>
+          el.classList.toggle(
+            "active",
+            t >= starts[i] && t < (starts[i + 1] ?? Infinity),
+          ),
+        );
+        ctx.clearRect(0, 0, w, h);
+        const n = Math.min(levels.length, Math.floor(w / 8));
+        for (let i = 0; i < n; i++) {
+          const height =
+            (h * levels[Math.floor((i * levels.length) / n)]) / 100;
+          ctx.fillStyle = i / n <= t / 300 ? "#ff602f" : "#99999f";
+          ctx.fillRect((i * w) / n, (h - height) / 2, (w / n) * 0.65, height);
+        }
+      }
+      function resize() {
+        wave.width = wave.clientWidth * 2;
+        wave.height = wave.clientHeight * 2;
+        draw();
+      }
+      function state() {
+        get("#play span").textContent = song.paused ? "재생" : "일시 정지";
+        get("#play path").setAttribute(
+          "d",
+          song.paused ? "M4 1L19 10L4 19Z" : "M3 2H8V18H3ZM12 2H17V18H12Z",
+        );
+      }
+      function start() {
+        msg.textContent = "";
+        song.play().catch((e) => {
+          if (e.name !== "AbortError")
+            msg.textContent = "재생할 수 없습니다. MP3 파일로 들어보세요.";
+        });
+      }
+      play.onclick = () => (song.paused ? start() : song.pause());
+      repeat.onclick = () => {
+        song.loop = !song.loop;
+        repeat.setAttribute("aria-pressed", String(song.loop));
+      };
+      chapters.forEach(
+        (el, i) =>
+          (el.onclick = () => {
+            song.currentTime = starts[i];
+            start();
+          }),
+      );
+      seek.oninput = () => {
+        song.currentTime = Number(seek.value);
+        draw();
+      };
+      song.ontimeupdate = draw;
+      song.onseeked = draw;
+      song.onplay = song.onpause = song.onended = state;
+      song.onplaying = () => {
+        msg.textContent = "";
+      };
+      song.onwaiting = () => {
+        msg.textContent = "음악을 불러오고 있습니다…";
+      };
+      function recover() {
+        if (
+          song.src.startsWith("https://cdn.jsdelivr.net/gh/fdx5/wreckfang@")
+        ) {
+          const t = song.currentTime;
+          song.src = save.href = song.src.replace(
+            "https://cdn.jsdelivr.net/gh/fdx5/wreckfang@",
+            "https://raw.githubusercontent.com/fdx5/wreckfang/",
+          );
+          song.currentTime = t;
+          if (get("#play span").textContent === "일시 정지") start();
+        } else
+          msg.textContent = "음악을 불러오지 못했습니다. 연결을 확인해 주세요.";
+      }
+      song.onerror = recover;
+      if (song.error) recover();
+      save.onclick = async (e) => {
+        if (!save.href.startsWith("https:")) return;
+        e.preventDefault();
+        try {
+          const response = await fetch(save.href);
+          if (!response.ok) throw Error();
+          const a = document.createElement("a");
+          a.href = URL.createObjectURL(await response.blob());
+          a.download = save.download;
+          a.click();
+          setTimeout(() => URL.revokeObjectURL(a.href), 30000);
+        } catch {
+          location.href = save.href;
+        }
+      };
+      get("#controls").hidden = get("nav").hidden = false;
+      song.controls = false;
+      window.addEventListener("resize", resize);
+      resize();
+    </script>
+  </body>
+</html>

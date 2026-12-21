@@ -19,6 +19,7 @@ const digest = createHash("sha256");
 for (const path of [
   ...files("src"),
   ...files("making-of"),
+  ...files("music"),
   "index.html",
   "vite.config.js",
   "scripts/static.mjs",
@@ -39,7 +40,7 @@ const source = digest.digest("hex");
 const base = (sha) => "https://cdn.jsdelivr.net/gh/fdx5/wreckfang@" + sha + "/";
 let release = existsSync(manifest) ? JSON.parse(read(manifest, "utf8")) : null;
 // The renderer is compiled once on the publishing host. Production only
-// assembles the two HTML entry points using those exact filenames.
+// assembles the HTML entry points using those exact filenames.
 const pinned = release && release.source === source;
 if (!publishing && !pinned && process.env.RENDER)
   throw Error(
@@ -108,6 +109,21 @@ const previous = publishing || pinned ? release?.textures : null;
 const previousScans = publishing || pinned ? release?.scans : null;
 if (publishing || !pinned || !process.env.RENDER)
   await compile(previous, previousScans);
+function musicAssets() {
+  const filesBuilt = files("dist/assets");
+  const find = (prefix, ext) => {
+    const file = filesBuilt.find(
+      (path) =>
+        path.startsWith("dist/assets/" + prefix + "-") && path.endsWith(ext),
+    );
+    if (!file) throw Error("Missing soundtrack asset " + prefix);
+    return file.slice("dist/".length);
+  };
+  return {
+    track: find("redline-riot", ".mp3"),
+    font: find("anton-latin-400-normal", ".woff2"),
+  };
+}
 if (publishing) {
   // Keep stable texture URLs cached across changes to code or the guide.
   const isTexture = (path) => path.endsWith(".webp");
@@ -124,6 +140,7 @@ if (publishing) {
     await compile(textures, scans);
   const sha = publish("static", {
     assets: files("dist/assets").filter((x) => !isTexture(x) && !isScan(x)),
+    music: ["music/cover.jpg"],
     "making-of": files("dist/making-of").filter((x) => !x.endsWith(".html")),
   });
   const entry = read("dist/index.html", "utf8");
@@ -135,7 +152,14 @@ if (publishing) {
     !tags.some((t) => t.includes("stylesheet"))
   )
     throw Error("Missing Vite entry");
-  release = { source, revision: sha, textures, scans, tags };
+  release = {
+    source,
+    revision: sha,
+    textures,
+    scans,
+    tags,
+    music: musicAssets(),
+  };
   write(manifest, JSON.stringify(release, null, 2) + "\n");
 }
 
@@ -171,3 +195,19 @@ if (publishing || pinned) {
   }
   console.log("Pinned static files", cdn);
 } else console.warn("Unpublished edits. Preview uses local bundles.");
+
+const useCdn = publishing || pinned;
+const root = useCdn ? base(release.revision) : "../";
+const music = useCdn ? release.music : musicAssets();
+mkdirSync("dist/music", { recursive: true });
+if (!useCdn) write("dist/music/cover.jpg", read("music/cover.jpg"));
+write(
+  "dist/music/index.html",
+  read("music/index.html", "utf8")
+    .replaceAll("./cover.jpg", root + "music/cover.jpg")
+    .replaceAll("../src/redline-riot.mp3", root + music.track)
+    .replaceAll(
+      "../node_modules/@fontsource/anton/files/anton-latin-400-normal.woff2",
+      root + music.font,
+    ),
+);
