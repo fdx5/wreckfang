@@ -36,8 +36,8 @@ export function bakeCourseLight(gl, sky, id, size = 256) {
 // Local specular reflection, separate from the prefiltered HDR light used for
 // diffuse illumination. Only track geometry is in layer 2. No car reflects
 // itself or samples the render target currently being written.
-export function trackProbe(gl, scene, land, models) {
-  const target = new T.WebGLCubeRenderTarget(tablet ? 128 : 256, {
+export function trackProbe(gl, scene, land, models, high = false) {
+  const target = new T.WebGLCubeRenderTarget(tablet ? 128 : high ? 384 : 256, {
     type: gl.extensions.has("EXT_color_buffer_float")
       ? T.HalfFloatType
       : T.UnsignedByteType,
@@ -73,7 +73,10 @@ export function trackProbe(gl, scene, land, models) {
       const original = material.onBeforeCompile,
         key = material.customProgramCacheKey();
       material.customProgramCacheKey = () =>
-        key + (material === glass ? "-glass" : "-body") + "-local";
+        key +
+        (high ? "-fine" : "") +
+        (material === glass ? "-glass" : "-body") +
+        "-local";
       material.onBeforeCompile = (shader, renderer) => {
         original(shader, renderer);
         shader.uniforms.localMap = { value: target.texture };
@@ -143,12 +146,29 @@ export function trackProbe(gl, scene, land, models) {
          }
          float fr=pow(1.-clamp(dot(coatN,eyeVector),0.,1.),5.);
          // Filter the cubemap footprint on curved panels and narrow trim.
-         vec3 spread=max(abs(dFdx(directionWorld)),abs(dFdy(directionWorld)));
-         float footprint=max(max(spread.x,spread.y),spread.z)*float(textureSize(localMap,0).x)*.5;
          float freshness=1.-.62*horizonWeight*smoothstep(12.,176.,slip);
          float blend=localMix*freshness*(.66+.34*nearCar)*(1.-.9*max(scorch,max(rupture,splinters)));
          float level=${material === glass ? ".07+1.7*wearGlass" : ".16+2.1*damage+1.6*mud"};
-         vec3 probeColor=textureLod(localMap,directionWorld,max(level+1.08*(1.-nearCar),log2(max(footprint,1.)))).rgb;
+${
+  high
+    ? `         // Curved highlights often cover several texels along one axis,
+         // but only a fraction of a texel across the panel crease.
+         vec3 du=dFdx(directionWorld),dv=dFdy(directionWorld);
+         float pixels=.5*float(textureSize(localMap,0).x);
+         float major=max(length(du),length(dv))*pixels;
+         float minor=length(cross(du,dv))*pixels*pixels/max(.001,major);
+         float floorLod=level+1.08*(1.-nearCar);
+         vec3 probeColor;
+         if(nearCar>.8 && major>1.7*max(exp2(floorLod),minor)){
+           vec3 wide=dot(du,du)>dot(dv,dv)?du:dv;
+           float lod=max(floorLod,log2(max(major*.48,minor)));
+           probeColor=.5*(textureLod(localMap,directionWorld-wide*.26,lod).rgb
+                          +textureLod(localMap,directionWorld+wide*.26,lod).rgb);
+         }else probeColor=textureLod(localMap,directionWorld,max(floorLod,log2(max(1.,major)))).rgb;`
+    : `vec3 spread=max(abs(dFdx(directionWorld)),abs(dFdy(directionWorld)));
+float footprint=max(max(spread.x,spread.y),spread.z)*float(textureSize(localMap,0).x)*.5;
+         vec3 probeColor=textureLod(localMap,directionWorld,max(level+1.08*(1.-nearCar),log2(max(footprint,1.)))).rgb;`
+}
          probeColor=min(vec3(4.),probeColor*(.86+.34*smoothstep(.035,.43,probeColor.g)));
          ${
            material === glass
@@ -176,6 +196,8 @@ export function trackProbe(gl, scene, land, models) {
       };
     }
   }
+  const initial = [0, 1, 2, 3, 4, 5],
+    moving = [0, 4, 1, 5, 2, 0, 4, 1, 5, 3];
   let frame = 0;
   const last = new T.Vector3();
   const restore = [];
@@ -206,7 +228,12 @@ export function trackProbe(gl, scene, land, models) {
     last.copy(pos);
     probe.position.copy(pos);
     probe.updateMatrixWorld(true);
-    const view = probe.children[frame % 6];
+    // At speed, spend four out of five captures on the horizon. The roof
+    // and ground still refresh once per ten faces. Keep startup complete.
+    const cycle = high && frame >= 12 ? moving : initial;
+    const step = (frame < 12 ? frame : frame - 12) % cycle.length;
+    const side = cycle[step];
+    const view = probe.children[side];
     const restoreRanges = mainCamera
       ? land.cull(mainCamera, gl.shadowMap.enabled, view)
       : undefined;
@@ -223,11 +250,12 @@ export function trackProbe(gl, scene, land, models) {
         restore.push(mesh);
         mesh.geometry = mesh.userData.lod.far;
       }
-      // One face per frame. Refresh the mip chain once after all six.
-      const side = frame++ % 6;
-      target.texture.mipmapsAutoUpdate = side === 5;
+      // One face per frame. Refresh the mip chain after each sweep.
+      target.texture.mipmapsAutoUpdate =
+        cycle === moving ? step % 5 === 4 : step === 5;
       gl.setRenderTarget(target, side);
       gl.render(scene, view);
+      frame++;
       faces[side].copy(pos);
       weight.value = Math.min(1, Math.max(0, frame - 5) * 0.17);
     } finally {

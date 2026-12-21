@@ -82,7 +82,7 @@ function compactPanels(geometry, cell) {
 // At roughly 45 pixels across individual fasteners and panel pivots are no
 // longer legible. Reuse the lit car materials, lamp state and damage uniforms
 // and keep the original hierarchy for collisions and part detachment.
-export function trafficBody(car) {
+export function trafficBody(car, reflect = false) {
   const { shell, mats, wheels } = car.userData;
   const rims = new T.InstancedMesh(rollingWheel(), mats.tire, wheels.length);
   rims.receiveShadow = rims.castShadow = true;
@@ -166,10 +166,56 @@ export function trafficBody(car) {
     mesh.receiveShadow = true;
     group.add(mesh);
   }
+  // Render a nearby rival into the player's cube camera using its existing
+  // low-detail panels. A dedicated unlit material cannot sample the same
+  // cube map that is currently attached to the framebuffer.
+  const reflection = new T.Group();
+  if (reflect) {
+    const paint = new T.MeshBasicMaterial({
+      vertexColors: true,
+      side: T.DoubleSide,
+    });
+    paint.onBeforeCompile = (s) => {
+      s.vertexShader =
+        "varying float skyFacing;\n" +
+        s.vertexShader.replace(
+          "#include <begin_vertex>",
+          `
+        #include <begin_vertex>
+        skyFacing=.53+.47*abs(normalize(mat3(modelMatrix)*normal).y);
+      `,
+        );
+      s.fragmentShader =
+        "varying float skyFacing;\n" +
+        s.fragmentShader.replace(
+          "#include <color_fragment>",
+          `
+        #include <color_fragment>
+        diffuseColor.rgb*=skyFacing;
+      `,
+        );
+    };
+    for (const part of group.children) {
+      const g = part.userData.lod?.far ?? part.geometry;
+      const panel = new T.Mesh(g, paint);
+      panel.layers.set(2);
+      reflection.add(panel);
+    }
+    reflection.name = "reflected-rival";
+    reflection.visible = false;
+    car.add(reflection);
+  }
   group.name = "distant-body";
   group.visible = false;
   car.add(group);
   return (distance, intact, wrecked = false) => {
+    if (reflect) {
+      reflection.visible = intact && !wrecked && distance < 38;
+      if (reflection.visible) {
+        reflection.position.copy(shell.position);
+        reflection.quaternion.copy(shell.quaternion);
+      }
+    }
     const simplify = !wrecked && distance > (small ? 26 : 31);
     if (small !== simplify) {
       small = simplify;

@@ -15,7 +15,7 @@ import { tablet } from "./device.js";
 import { roadworks, millStation } from "./sites.js";
 import { groundCover } from "./grass.js";
 import { canopy } from "./canopy.js";
-import { woodland } from "./woodland.js";
+import { coastalStand, woodland } from "./woodland.js";
 import { horizon, caveStone, grove } from "./detail.js";
 import { textureAsset } from "./assets.js";
 import {
@@ -258,9 +258,12 @@ export async function buildCircuit(
   districts(scene, track, clock, stacks, assets.tar, tablet);
   const trees = canopy(track, clock);
   const grass = groundCover(track, clock, tablet);
-  const stand = woodland(track, grove, clock);
+
   const batch = terrainBatch(track);
   const sites = roadworks(track);
+  const stand =
+    woodland(track, grove, clock, sites?.addition) ??
+    coastalStand(track, clock, sites?.addition);
   const strata = formationMaterial(id, assets.weathering);
   // Only the current circuit needs a mask. Keep it linear and one byte per texel.
   const mask = await new T.TextureLoader()
@@ -2685,7 +2688,7 @@ export async function buildCircuit(
     }
     trees.finish(group);
     if (id !== 3 && !tablet)
-      verge(track, group, first, end, leaves, quad, slab, !!stand, plain);
+      verge(track, group, first, end, leaves, quad, slab, !!grove, plain);
     // Shorter vegetation batches avoid submitting a whole bend of needles
     // and ground cover when only its nearest few metres enter the frustum.
     for (let s = first; s < end; s += 42) {
@@ -2696,7 +2699,7 @@ export async function buildCircuit(
       for (let i = before; i < group.children.length; i++)
         group.children[i].userData.center = (s + to) * 0.5 - first;
     }
-    sites?.chunk(group, first, end, quad, glazing);
+    sites?.chunk(group, first, end, quad, glazing, shoulders);
     rocks.finish((a, b, c, d) => quad(rimrock, a, b, c, d, [0, 0, 0, 0]));
     for (const [material, data] of meshes) {
       const original = data.index;

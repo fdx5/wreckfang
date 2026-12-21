@@ -182,10 +182,12 @@ export async function streamSite(id, large, compact = false) {
   const loader = new T.TextureLoader();
   const maps = new Map();
   const pack = regional[id];
-  async function texture(key) {
-    const path = compact
-      ? new URL(`./scenic/${key}.jpg`, import.meta.url).href
-      : new URL(`./sites/${key}.webp`, import.meta.url).href;
+  async function texture(key, scan = false) {
+    const path = scan
+      ? new URL(`./sites/${key}.avif`, import.meta.url).href
+      : compact
+        ? new URL(`./scenic/${key}.jpg`, import.meta.url).href
+        : new URL(`./sites/${key}.webp`, import.meta.url).href;
     const t = await loader
       .loadAsync(path)
       .catch(() => loader.loadAsync(fallback(path)));
@@ -208,7 +210,8 @@ export async function streamSite(id, large, compact = false) {
     }
     t.anisotropy = compact ? 3 : 6;
     t.wrapS = t.wrapT = T.RepeatWrapping;
-    if (key.endsWith("-diff")) t.colorSpace = T.SRGBColorSpace;
+    if (key.endsWith("-diff") || key.endsWith("-leaves"))
+      t.colorSpace = T.SRGBColorSpace;
     return t;
   }
   async function material(name) {
@@ -230,9 +233,31 @@ export async function streamSite(id, large, compact = false) {
     }
     return read(uri).catch(() => read(fallback(uri)));
   }
-  const [block, forms, ...results] = await Promise.allSettled([
+  // Load whole geometry/material sets together so the old scenery remains
+  // usable even if an AVIF or the binary fails to decode.
+  const extra =
+    large && !compact
+      ? ["ledge", null, "bole", null, "bole", "strand"][id]
+      : null;
+  async function natural(name) {
+    const parts = await Promise.allSettled([
+      mesh(name),
+      texture(name + "-diff", true),
+      texture(name + "-nor_gl", true),
+      name === "strand" ? texture("strand-leaves", true) : null,
+    ]);
+    if (parts.some((p) => p.status === "rejected")) {
+      for (const p of parts) p.value?.dispose?.();
+      throw Error("Incomplete " + name);
+    }
+    const [[piece], map, normalMap, leaves] = parts.map((p) => p.value);
+    maps.set(name, { map, normalMap });
+    return { ...piece, map, normalMap, leaves };
+  }
+  const [block, forms, addition, ...results] = await Promise.allSettled([
     compact ? [] : mesh("block"),
     mesh(pack),
+    extra ? natural(extra) : null,
     ...Array.from(
       new Set([
         ...(compact ? [] : ["block"]),
@@ -241,19 +266,25 @@ export async function streamSite(id, large, compact = false) {
       ]),
     ).map(material),
   ]);
+  active?.addition?.leaves?.dispose();
   for (const m of active?.maps.values() || []) {
     m.map.dispose();
     m.normalMap.dispose();
     m.map.image.close?.();
     m.normalMap.image.close?.();
   }
-  if ([block, forms, ...results].some((r) => r.status === "rejected"))
+  if ([block, forms, addition, ...results].some((r) => r.status === "rejected"))
     console.warn("Some roadside assets unavailable");
   active = {
     id,
     compact,
     maps,
-    components: [...(block.value || []), ...(forms.value || [])],
+    addition: addition.value,
+    components: [
+      ...(block.value || []),
+      ...(forms.value || []),
+      ...(addition.value?.key === "ledge0" ? [addition.value] : []),
+    ],
   };
 }
 // Factory centres repeat every 67 metres. Tanks and stacks use the same
@@ -269,7 +300,14 @@ export function roadworks(track) {
   for (const { geometry, far, key, material: slot } of components) {
     const isBlock = key === "block0";
     const factory = track.id === 1 && !isBlock;
-    const name = isBlock ? "block" : factory ? tiles[slot] : regional[track.id];
+    const name =
+      key === "ledge0"
+        ? "ledge"
+        : isBlock
+          ? "block"
+          : factory
+            ? tiles[slot]
+            : regional[track.id];
     if (!maps.has(name)) continue;
     const glass = factory && slot === 2;
     if (compact && key === "casement" && slot === 1) {
@@ -292,7 +330,7 @@ export function roadworks(track) {
       side: T.DoubleSide,
       color: glass
         ? 0x657584
-        : name === "mesa"
+        : name === "mesa" || name === "ledge"
           ? 0xe49a72
           : track.id === 3 && !isBlock
             ? 0xb4e0ff
@@ -401,7 +439,7 @@ export function roadworks(track) {
       if (batch.key === key) batch.placements.push(dummy.matrix.clone());
   }
   const noise = (x) => Math.abs(Math.sin(x * 357.41) * 56114) % 1;
-  function chunk(group, start, end, quad, glass) {
+  function chunk(group, start, end, quad, glass, shoulders) {
     let mill;
     for (let i = start; i < end; i++) {
       if (track.at(i).deck || track.at(i).gap) continue;
@@ -489,7 +527,28 @@ export function roadworks(track) {
             );
           }
         }
-        if (track.id === 0 && j % (compact ? 15 : 11) === 0)
+        if (
+          track.id === 0 &&
+          maps.has("ledge") &&
+          j % 11 === 0 &&
+          noise(j + 40) < 0.62 &&
+          Math.abs(f.k) < 0.031
+        ) {
+          // Keep the broken face towards the road. Bury the open back in
+          // the bank and keep the lower lip clear of the crash barrier.
+          const x = 14.85 + noise(j) * 1.8;
+          const base = shoulders[side > 0 ? 1 : 0].ground(i, x);
+          place(
+            "ledge0",
+            i,
+            side * x,
+            Math.min(0.55, base) - 0.84,
+            a + (noise(j + 37) - 0.5) * 0.44,
+            3.4 + 1.8 * noise(j + 7),
+            2.7 + 2.7 * noise(j + 4),
+            2.8,
+          );
+        } else if (track.id === 0 && j % (compact ? 15 : 11) === 0)
           place(
             "mesa0",
             i + noise(j + 781) * 5 - 2.5,
@@ -560,6 +619,7 @@ export function roadworks(track) {
   return {
     chunk,
     concrete,
+    addition: active.addition,
     cast: maps.get("cast"),
   };
 }

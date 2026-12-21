@@ -168,6 +168,8 @@ try {
             "sandstone-color",
             "sandstone-normal",
             "sandstone-surface",
+            "ledge-diff",
+            "ledge-nor_gl",
           ];
     assert.equal(
       scans.length,
@@ -179,6 +181,11 @@ try {
         scans.some((url) => url.includes("/" + name + "-")),
         "Missing scan " + name,
       );
+    assert.equal(
+      [...loaded].some((url) => /\/ledge-.*\.bin$/.test(url)),
+      !mobile && largeSurfaces,
+    );
+    assert.ok(![...loaded].some((url) => /\/(strand|bole)-.*\.bin$/.test(url)));
     const ranges = [...loaded].filter((url) =>
       /\/(zion|wasatch|yosemite|rainier|glacier|kauai)-.*\.bin$/.test(url),
     );

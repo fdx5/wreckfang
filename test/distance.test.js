@@ -86,12 +86,24 @@ test("Each intact rival switches to a compact body without replacing its damage 
   try {
     for (let kit = 0; kit < 8; kit++) {
       const car = vehicle(kit, 1);
-      const update = trafficBody(car);
+      const update = trafficBody(car, true);
       const { shell, parts, mats } = car.userData;
       const wheels = car.userData.wheels;
       const compact = car.children.find((o) => o.isInstancedMesh);
       assert.equal(compact.count, wheels.length);
       assert.ok(compact.geometry.index.count < 1000 && !compact.visible);
+      const replica = car.getObjectByName("reflected-rival");
+      update(8, true);
+      assert.ok(replica.visible && replica.children.length);
+      for (const p of replica.children) {
+        assert.ok(p.layers.isEnabled(2) && !p.layers.isEnabled(0));
+        assert.ok(p.material.isMeshBasicMaterial && !p.material.envMap);
+      }
+      update(8, false, true);
+      assert.ok(!replica.visible);
+      update(56, true);
+      assert.ok(!replica.visible);
+      update(8, true);
       update(32, true);
       car.userData.updateRims();
       assert.ok(compact.visible && wheels.every((w) => !w.visible));
@@ -225,5 +237,37 @@ test("Moving reflections follow the selected rate and stop on the tablet fallbac
   assert.equal(probe.weight.value, 0);
   drive(6, 18);
   assert.deepEqual(faces, [0, 1, 2, 3, 4, 5]);
+  probe.dispose();
+});
+
+test("Fine reflection sweeps favour moving vehicles and keep the whole cube current", () => {
+  const faces = [],
+    pos = new T.Vector3();
+  const gl = {
+    extensions: { has: () => false },
+    shadowMap: { autoUpdate: true },
+    setRenderTarget(t, i) {
+      if (t) faces.push(i);
+    },
+    render() {},
+  };
+  const probe = trackProbe(
+    gl,
+    new T.Scene(),
+    { sky: new T.Group(), chunks: [] },
+    [],
+    true,
+  );
+  for (let i = 0; i < 22; i++) {
+    pos.z += 1;
+    probe.capture(pos, 36, 1 / 36);
+  }
+  assert.deepEqual(faces.slice(0, 6), [0, 1, 2, 3, 4, 5]);
+  const rolling = faces.slice(12);
+  assert.deepEqual(
+    [0, 1, 2, 3, 4, 5].map((id) => rolling.filter((i) => i === id).length),
+    [2, 2, 1, 1, 2, 2],
+  );
+  assert.equal(probe.texture.image[0].width, 384);
   probe.dispose();
 });

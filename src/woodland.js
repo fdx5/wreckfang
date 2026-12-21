@@ -179,9 +179,10 @@ export function fernGeometry(buffer) {
   g.setIndex(new T.BufferAttribute(new Uint16Array(buffer, 18080, 2448), 1));
   return g;
 }
-export function woodland(track, pack, clock) {
+export function woodland(track, pack, clock, source) {
   if (!pack) return null;
 
+  const scanned = source?.key === "bole";
   // Beyond the near chunks, retain the full silhouette but drop the small side sprays.
   function reduced(geo, index) {
     const g = new T.BufferGeometry();
@@ -204,14 +205,28 @@ export function woodland(track, pack, clock) {
     const flat = new Uint16Array(needles.attributes.position.count);
     for (let i = 0; i < flat.length; i += 6)
       flat.set([i, i + 1, i + 4, i + 4, i + 1, i + 5], i);
-    return { wood, needles, distant, trunk, shadow: reduced(needles, flat) };
+    return {
+      wood,
+      needles,
+      distant,
+      trunk,
+      shadow: reduced(needles, flat),
+      ...(scanned ? scannedBole(source, variant) : {}),
+    };
   });
   const compact = !pack.data;
   const fern = compact ? null : fernGeometry(pack.data);
-  const bark = new T.MeshLambertMaterial({
-    map: pack.bark,
-    vertexColors: true,
-  });
+  const bark = scanned
+    ? new T.MeshStandardMaterial({
+        map: source.map,
+        normalMap: source.normalMap,
+        roughness: 0.84,
+        color: 0xeed9c2,
+      })
+    : new T.MeshLambertMaterial({
+        map: pack.bark,
+        vertexColors: true,
+      });
   function foliage(map, small) {
     const m = new T.MeshLambertMaterial({
       map,
@@ -381,5 +396,155 @@ export function woodland(track, pack, clock) {
     batch(trees, wood, bark, "timber", true);
     batch(trees, needles, branches, "evergreen", true);
     batch(plants, fern, bracken, "fern", false);
+  };
+}
+
+// Both index buffers use one set of vertices. Fit the scanned fir to
+// each stand's original curved axis so that the boughs stay attached.
+export function scannedBole(source, variant) {
+  const { geometry, far } = source;
+  const g = geometry.clone();
+  const p = g.attributes.position;
+  const lean = [0, 0.95, -0.63][variant];
+  const xs = [0, 0.02, 0.04, 0.06, 0.105, 0.15, 0.15, 0.24, 0.29, 0.33],
+    zs = [0, -0.02, -0.01, -0.01, -0.03, -0.05, -0.15, -0.235, -0.35, -0.42];
+  for (let i = 0; i < p.count; i++) {
+    const u = Math.max(0, p.getY(i) * 0.5),
+      j = Math.floor(u);
+    const y = p.getY(i) * 1.155;
+    const centre = (v) => T.MathUtils.lerp(v[j], v[j + 1], u - j);
+    p.setXYZ(
+      i,
+      2.12 * (p.getX(i) - centre(xs)) +
+        0.19 * sin(y * 0.29) +
+        lean * (y / 20) ** 2,
+      y,
+      2.12 * (p.getZ(i) - centre(zs)) + 0.27 * sin(y * 0.18 + variant),
+    );
+  }
+  g.computeBoundingBox();
+  g.computeBoundingSphere();
+  const low = new T.BufferGeometry();
+  for (const [key, attr] of Object.entries(g.attributes))
+    low.setAttribute(key, attr);
+  low.setIndex(far.index);
+  return { wood: g, trunk: low };
+}
+
+// The leaf and twig geometry was rasterised in eight depth slices per
+// axis. Adjacent slices occupy separate cells of the 4x4 atlas.
+export function crownGeometry() {
+  const xyz = [],
+    uv = [],
+    index = [];
+  for (let i = 0; i < 16; i++) {
+    const k = xyz.length / 3,
+      depth = 5.4 * (((i % 8) + 0.5) / 8 - 0.5);
+    const a = i % 4,
+      b = Math.floor(i / 4);
+    for (const y of [0, 1])
+      for (const x of [0, 1]) {
+        const w = (x - 0.5) * 5.4;
+        xyz.push(...(i < 8 ? [w, y * 5.4, depth] : [depth, y * 5.4, w]));
+        uv.push((a + x) * 0.25, (b + 1 - y) * 0.25);
+      }
+    index.push(k, k + 1, k + 2, k + 2, k + 1, k + 3);
+  }
+  const g = new T.BufferGeometry();
+  g.setAttribute("position", new T.Float32BufferAttribute(xyz, 3));
+  g.setAttribute("uv", new T.Float32BufferAttribute(uv, 2));
+  g.setIndex(index);
+  g.computeVertexNormals();
+  return g;
+}
+export function coastalStand(track, clock, source) {
+  if (track.id !== 5 || source?.key !== "strand") return null;
+  const { geometry, far, map, normalMap, leaves } = source;
+  const bark = new T.MeshStandardMaterial({ map, normalMap, roughness: 0.87 });
+  const canopy = crownGeometry();
+  const foliage = new T.MeshLambertMaterial({
+    map: leaves,
+    side: T.DoubleSide,
+    alphaTest: 0.24,
+    alphaToCoverage: true,
+  });
+  foliage.onBeforeCompile = (shader) => {
+    shader.uniforms.breeze = clock;
+    shader.vertexShader =
+      "uniform float breeze; varying vec3 crown;\n" +
+      shader.vertexShader.replace(
+        "#include <begin_vertex>",
+        `
+     #include <begin_vertex>
+     crown=mat3(instanceMatrix)*position/length(instanceMatrix[1].xyz);
+     float phase=instanceMatrix[3].x*.43+instanceMatrix[3].z*.11+1.7*breeze;
+     transformed.x+=.004*position.y*position.y*sin(phase+position.z*.51);
+     transformed.y+=.013*position.y*sin(phase*1.71+position.x*1.4);
+   `,
+      );
+    shader.fragmentShader =
+      "varying vec3 crown;\n" +
+      shader.fragmentShader
+        .replace(
+          "#include <normal_fragment_begin>",
+          `
+     #include <normal_fragment_begin>
+     vec3 radial=normalize(vec3(crown.x,.75+crown.y*.29,crown.z));
+     normal=normalize(mat3(viewMatrix)*radial);
+   `,
+        )
+        .replace(
+          "#include <opaque_fragment>",
+          `
+     float lightThrough=pow(max(0.,dot(normalize(-vViewPosition),directionalLights[0].direction)),3.);
+     outgoingLight*=mix(vec3(.51,.63,.61),vec3(1.18,1.14,.9),smoothstep(.8,4.5,crown.y));
+     outgoingLight+=diffuseColor.rgb*vec3(1.7,1.32,.52)*lightThrough;
+     #include <opaque_fragment>
+   `,
+        );
+  };
+  const obj = new T.Object3D();
+  return (group, first, end, shoulders) => {
+    const list = [];
+    for (let i = first; i < end; i++) {
+      if (
+        i < 88 ||
+        i > track.length - 90 ||
+        track.at(i).cave ||
+        track.at(i).deck ||
+        track.at(i).gap ||
+        spans[5].some(([l, r]) => i >= l && i < r)
+      )
+        continue;
+      for (const side of [-1, 1]) {
+        const n = i + side * 483;
+        if (n % 13 !== 0 || rand(n + 5) < (side > 0 ? 0.16 : 0.63)) continue;
+        const x = 13.6 + 2.53 * rand(n + 4),
+          y = shoulders[side > 0 ? 1 : 0].ground(i, x);
+        obj.position.copy(track.roadside(i, side * x, y - 0.32));
+        if (obj.position.y < -3.05) continue;
+        obj.rotation.set(0, 6.28 * rand(n + 11), 0);
+        const scale = 1.1 + rand(n) * 0.83;
+        obj.scale.set(scale, scale * (0.85 + rand(n + 1) * 0.43), scale);
+        obj.updateMatrix();
+        list.push(obj.matrix.clone());
+      }
+    }
+    if (!list.length) return;
+    for (const [geo, mat, name] of [
+      [geometry, bark, "timber"],
+      [canopy, foliage, "evergreen"],
+    ]) {
+      const m = new T.InstancedMesh(geo, mat, list.length);
+      list.forEach((x, i) => m.setMatrixAt(i, x));
+      m.name = name;
+      m.userData.lod = {
+        near: geo,
+        far: geo === geometry ? far : geo,
+        shadow: geo === geometry ? far : geo,
+      };
+      m.receiveShadow = true;
+      group.add(m);
+    }
   };
 }

@@ -561,7 +561,7 @@ export class World {
           };
         }
         car.userData.occluders = materials;
-        car.userData.detail = trafficBody(car);
+        car.userData.detail = trafficBody(car, largeSurfaces(this.gl));
       }
       prepareImpacts(car.userData.shell);
       this.shadow(car, c);
@@ -583,7 +583,13 @@ export class World {
     if (tablet)
       this.carShadow = chassisShadow(this.models[0], this.land.road, this.gl);
     this.faceBudget = reflectionBudget();
-    this.reflection = trackProbe(this.gl, this.scene, this.land, this.models);
+    this.reflection = trackProbe(
+      this.gl,
+      this.scene,
+      this.land,
+      this.models,
+      largeSurfaces(this.gl),
+    );
     this.traffic = motorPool(this.scene, race, assets, this.reflection);
     this.items = suppliesFX(this.scene, race, this.models);
     if (!tablet && this.skylight) {

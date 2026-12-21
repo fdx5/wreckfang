@@ -379,6 +379,42 @@ export function coachwork(kit, id, tools) {
   if (truck)
     beam([-0.576, 1.186, -2.389], [0.576, 1.186, -2.389], 0.048, carbon);
   if (kit === 0) {
+    // Roof fairing, bonded gasket and swept aerial share the roof crown.
+    if (!id) {
+      const fin = (side, t, v) => {
+        const x =
+          side * (0.028 + 0.016 * sin(PI * t)) * (1 - 0.93 * v) * sin(PI * t);
+        const z = 0.121 + 0.274 * t + 0.065 * v;
+        const p = roof(x / rw, (z - b) / (c - b));
+        p[1] += 0.006 + (0.138 * t + 0.025) * sin(PI * t) * v;
+        return p;
+      };
+      for (const s of sides) {
+        patch(14, 5, (u, v) => fin(s, u, v), carbon, "trim");
+        line((t) => fin(s, t, 0), 0.0065, black, "trim", 11);
+      }
+    }
+    // Mount the stop lamp in the rear header. The dark red lens colour
+    // selects the brake-only circuit in the shared lamp material.
+    const header = (u, v, out) => {
+      const p = wind(
+        true,
+        (2 * u - 1) * (0.47 - 0.044 * (1 - v)),
+        0.832 + 0.115 * v,
+      );
+      p[1] += 0.013 + out;
+      p[2] += 0.006 + out * 0.41;
+      return p;
+    };
+    patch(18, 3, (u, v) => header(u, v, 0), black, "trim");
+    patch(
+      20,
+      2,
+      (u, v) => header(0.054 + 0.892 * u, 0.23 + 0.46 * v, 0.005),
+      0x930b07,
+      "light",
+    );
+    line((t) => header(t, 0.78, 0.004), 0.008, carbon, "trim", 14);
     // A pair of flying buttresses frame the recessed rear window.
     for (const side of sides) {
       const rib = (t, u) => {
@@ -418,6 +454,41 @@ export function coachwork(kit, id, tools) {
         v === 0.13 ? 0.019 : 0.006,
         v === 0.182 ? stripe : carbon,
       );
+    if (kit === 0) {
+      // The intake folds into the door ahead of the rear wheel. Sample
+      // the skin at each station so that the opening moves with the door.
+      const duct = (u, v, h = 0) => {
+        const lip = 0.155 + 0.27 * v + 0.058 * sin(v * PI);
+        const z = seam - 0.062 - lip * (1 - u) - 0.071 * v;
+        return flank(
+          s,
+          z,
+          0.19 + 0.53 * v,
+          h + 0.012 + 0.054 * u * sin(PI * v),
+          floor,
+        );
+      };
+      patch(9, 12, duct, black, "trim");
+      patch(
+        4,
+        14,
+        (u, v) =>
+          duct(1 - 0.14 * u, v, 0.009 + 0.033 * sin(PI * v) * sin(PI * u)),
+        body,
+      );
+      line((t) => duct(0.02, t, 0.009), 0.009, carbon, "trim", 12);
+      for (let k = 1; k < 5; k++) {
+        const v = k / 5;
+        patch(
+          6,
+          2,
+          (u, w) =>
+            duct(0.09 + u * 0.74, v + 0.04 * (w - 0.5), 0.006 + 0.017 * w),
+          carbon,
+          "trim",
+        );
+      }
+    }
     const handle = flank(s, seam - 0.316, 0.842, 0.014, floor);
     box(black, ...handle, 0.045, 0.058, 0.218, 0.022);
     box(
@@ -505,6 +576,51 @@ export function coachwork(kit, id, tools) {
       black,
       "trim",
     );
+    if (kit === 0 && !id) {
+      // Curved return around the outlet with six pitched, rolled blades.
+      const outlet = (u, v, h) =>
+        deck(s * (0.31 + u * 0.219), -1.861 + 0.53 * v, h);
+      for (const edge of [0, 1]) {
+        patch(
+          3,
+          15,
+          (u, v) =>
+            outlet(
+              edge + (edge - 0.5) * 0.13 * u,
+              v,
+              0.011 + 0.016 * sin(u * PI),
+            ),
+          body,
+        );
+      }
+      for (let j = 0; j < 6; j++) {
+        patch(
+          9,
+          4,
+          (u, v) =>
+            outlet(
+              0.028 + u * 0.944,
+              (j + 0.14 + 0.735 * v) / 6,
+              0.012 + (0.013 + 0.023 * v) * sin(PI * u),
+            ),
+          carbon,
+          "trim",
+        );
+        line(
+          (t) =>
+            outlet(
+              0.028 + t * 0.944,
+              (j + 0.875) / 6,
+              0.014 + 0.036 * sin(PI * t),
+            ),
+          0.004,
+          0x69737a,
+          "trim",
+          8,
+        );
+      }
+      continue;
+    }
     for (let j = 0; j < 6; j++)
       line(
         (t) => deck(s * (0.32 + t * 0.201), -1.805 + 0.079 * j, 0.029),

@@ -1,3 +1,4 @@
+import { scannedBole, crownGeometry } from "../src/woodland.js";
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
@@ -9,6 +10,9 @@ import contacts from "../src/contact-data.js";
 test("Every scenery part has a valid indexed surface with UVs and reusable source bytes", () => {
   for (const [name, parts] of [
     ["block", 1],
+    ["bole", 1],
+    ["ledge", 1],
+    ["strand", 1],
     ["headland", 1],
     ["moss", 3],
     ["mesa", 1],
@@ -36,7 +40,7 @@ test("Every scenery part has a valid indexed surface with UVs and reusable sourc
       assert.equal(far.attributes.position, position);
       assert.ok(far.index.array.every((i) => i < position.count));
       assert.equal(far.index.count % 3, 0);
-      const limit = name === "works" ? 0.85 : 1 / 3;
+      const limit = name === "works" ? 0.85 : name === "strand" ? 0.38 : 1 / 3;
       assert.ok(
         far.index.count > 0 && far.index.count < geometry.index.count * limit,
       );
@@ -71,5 +75,31 @@ test("Baked visibility matches the body panels on both levels of detail", () => 
       }
   } finally {
     delete globalThis.document;
+  }
+});
+
+test("Tree detail levels share a curved trunk and every leaf slice uses one atlas cell", () => {
+  const [source] = unpackSite(
+    Uint8Array.from(
+      readFileSync(new URL("../src/sites/bole.bin", import.meta.url)),
+    ).buffer,
+  );
+  for (let i = 0; i < 3; i++) {
+    const { wood, trunk } = scannedBole(source, i);
+    assert.equal(wood.attributes.position, trunk.attributes.position);
+    assert.ok(wood.attributes.position.data.array.every(Number.isFinite));
+    assert.ok(wood.boundingBox.max.y > 19.9 && wood.boundingBox.min.y <= 0);
+    assert.ok(trunk.index.count < 900);
+  }
+  const g = crownGeometry();
+  assert.equal(g.index.count, 16 * 6);
+  const uv = g.attributes.uv;
+  for (let k = 0; k < uv.count; k++) {
+    const slot = Math.floor(k / 4);
+    assert.equal(uv.getX(k) * 4, (slot % 4) + (k % 2));
+    assert.equal(
+      uv.getY(k) * 4,
+      Math.floor(slot / 4) + 1 - Math.floor((k % 4) / 2),
+    );
   }
 });
