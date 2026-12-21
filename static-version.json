@@ -1,16 +1,16 @@
 {
-  "source": "2bfdd9a12da259ec715b35fb91a2a611428cb27bd0dfb3845eddf2a37c57caf8",
-  "revision": "62da5f2ae501fcf55284efbf3c36acd1a2eecf47",
+  "source": "ae8246e622efc7b92ec5fafe27327e7eb4bbab3634817f1c7217cc68acfd1a17",
+  "revision": "52828975450da48e39223cc1ce14b5b4dfc7f61b",
   "textures": "1fc1df0429c0b6ebcb01a77776be5947ea542143",
   "scans": "2b4972a98b557760d220f0215586bde5df9f17db",
   "soundtrack": "22415af9af5ece6d94f2541b771071625e3bec75",
   "tags": [
-    "<script type=\"module\" crossorigin src=\"./assets/index-D2sI9sWk.js\"></script>",
+    "<script type=\"module\" crossorigin src=\"./assets/index-Bz4PNUtv.js\"></script>",
     "<link rel=\"modulepreload\" crossorigin href=\"./assets/three-core-kxGDlzlr.js\">",
     "<link rel=\"modulepreload\" crossorigin href=\"./assets/visual-models-Ik9wOox1.js\">",
     "<link rel=\"modulepreload\" crossorigin href=\"./assets/body-contacts-ChkY1Qqu.js\">",
     "<link rel=\"modulepreload\" crossorigin href=\"./assets/three-webgl-CAjT7vsD.js\">",
-    "<link rel=\"stylesheet\" crossorigin href=\"./assets/index-CDwnWvcp.css\">"
+    "<link rel=\"stylesheet\" crossorigin href=\"./assets/index-DLnd8UwO.css\">"
   ],
   "music": {
     "track": "music/redline-riot.mp3",

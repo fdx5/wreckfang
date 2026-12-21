@@ -21,6 +21,7 @@ import {
 import { sunlight } from "./range-layout.js";
 import { bakeCourseLight, trackProbe } from "./reflections.js";
 import { trafficBody } from "./traffic.js";
+import { batchPanels } from "./panel-batches.js";
 import { motorPool } from "./motorpool.js";
 import { builds } from "./race.js";
 import { wake } from "./wake.js";
@@ -157,8 +158,8 @@ export class World {
     if (!ready) throw Error("Course textures unavailable");
   }
   resize(budget, level = initialLevel, quality = 0) {
+    this.auto = quality === 0;
     if (tablet) {
-      this.auto = quality === 0;
       this.profile = tabletProfile(level, quality, innerWidth * innerHeight);
       budget = this.profile.pixels;
       this.leanGraphics = !this.profile.probe;
@@ -571,6 +572,7 @@ export class World {
         car.userData.detail = trafficBody(car, largeSurfaces(this.gl));
       }
       prepareImpacts(car.userData.shell);
+      if (!tablet) car.userData.syncPanels = batchPanels(car);
       this.shadow(car, c);
       // Fill depth under the chase camera before shading the road and
       // terrain hidden by the player's car. Keep glass in the transparent pass.
@@ -759,6 +761,7 @@ export class World {
           null;
       this.dents.reset(obj);
       straighten(obj);
+      obj.userData.syncPanels?.(true);
       return;
     }
     if (name === "shot") {
@@ -1001,7 +1004,9 @@ export class World {
     }
   }
   draw(dt, shake, look = false) {
-    const adaptive = tablet && this.auto && this.profile.probe > 0;
+    const adaptive =
+      this.auto &&
+      (tablet ? this.profile.probe > 0 : this.gl.shadowMap.enabled);
     const frameStart = adaptive ? performance.now() : 0;
     this.dents.draw(1.45);
     const g = this.race,
@@ -1116,6 +1121,7 @@ export class World {
       shell.rotation.x = body.pitch;
       shell.position.y = body.lift;
       obj.userData.accessories?.(c, dt);
+      if (obj.visible) obj.userData.syncPanels?.();
       if (c.id) {
         // Use the eye distance, not the gap to the player's bumper. The
         // chase camera adds several metres at the crowded start and flips
@@ -1542,24 +1548,33 @@ export class World {
         allowance < 0,
       );
     if (!captured) this.land.cull(camera, this.gl.shadowMap.enabled, false);
-    this.post(
-      this.scene,
-      camera,
-      (this.rush * 1.48 + p.thrust * 0.52 + burst * 0.91) * (1 - slide * 0.84),
-      p.damage * 3.1 * p.hitForce,
-      this.gl.shadowMap.enabled,
-      this.sunVector,
-      track.id,
-      shake ? this.shock : null,
-      dt,
-      this.sun,
-      g.t,
-      this.skylight,
-      this.reflection,
-      this.leanGraphics,
-      shot,
-      this.models[0],
-    );
+    // The cube pass has already updated every world matrix in this pose.
+    // Culling restores only geometry and draw ranges, never transforms.
+    const updateWorld = this.scene.matrixWorldAutoUpdate;
+    if (captured) this.scene.matrixWorldAutoUpdate = false;
+    try {
+      this.post(
+        this.scene,
+        camera,
+        (this.rush * 1.48 + p.thrust * 0.52 + burst * 0.91) *
+          (1 - slide * 0.84),
+        p.damage * 3.1 * p.hitForce,
+        this.gl.shadowMap.enabled,
+        this.sunVector,
+        track.id,
+        shake ? this.shock : null,
+        dt,
+        this.sun,
+        g.t,
+        this.skylight,
+        this.reflection,
+        this.leanGraphics,
+        shot,
+        this.models[0],
+      );
+    } finally {
+      this.scene.matrixWorldAutoUpdate = updateWorld;
+    }
     if (this.shock) this.shock.age += dt;
     this.effects(dt, look);
   }

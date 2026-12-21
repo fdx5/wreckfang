@@ -580,7 +580,6 @@ body.play {
   height: 20rem;
   bottom: 22%;
   left: 3%;
-  filter: drop-shadow(0px 2px 6px black);
 }
 .mini {
   width: 100%;
@@ -658,17 +657,13 @@ body.play {
   width: calc(3rem + var(--spread));
   height: calc(3rem + var(--spread));
   border: 2px solid;
-  outline: 1px solid #1118;
+  /* The sight changes size with heat and first appears on launch.
+     Use hard rims so each size can be painted without a blur surface. */
+  outline: 1px solid #0a1018b8;
+  box-shadow: inset 0 0 0 1px #070a0faa;
   border-radius: 50%;
-  filter: drop-shadow(0 1px 2px #000);
   display: grid;
   place-items: center;
-}
-.touch #sight {
-  filter: none;
-  box-shadow:
-    0 1px 2px #000a,
-    inset 0 1px 2px #0008;
 }
 #sight:before {
   content: "";
@@ -1106,7 +1101,7 @@ body.play {
   }
 }
 #sight:before {
-  box-shadow: 0 0 0.5rem #111;
+  box-shadow: 0 0 0 1px #0a111bc0;
 }
 #sight:not(.confirmed):after {
   content: "";
@@ -1331,8 +1326,8 @@ body.play {
 #sight.onTarget {
   border: 3px solid currentColor;
   box-shadow:
-    0 0 0.73rem currentColor,
-    inset 0 0 0.78rem currentColor;
+    0 0 0 1px #180b0be0,
+    inset 0 0 0 1px #180b0baa;
   background: #f3272026;
 }
 #sight.onTarget:before {

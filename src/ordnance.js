@@ -27,6 +27,7 @@ export class Ordnance {
       m.setColorAt(0, tint);
       m.instanceColor.setUsage(T.DynamicDrawUsage);
       m.frustumCulled = false;
+      m.userData.launchDraw = true;
       m.count = 0;
       scene.add(m);
       return m;

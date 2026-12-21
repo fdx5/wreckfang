@@ -1,0 +1,129 @@
+import * as T from "three";
+
+// Adjacent triangles from the coachbuilder often share two corners. Weld
+// only exact matches, including normal, baked colour and livery coordinates.
+// A short look-back avoids a per-vertex string key or per-car hash table.
+function indexCorners(geometry, count) {
+  const attrs = Object.values(geometry.attributes);
+  const order = new Uint32Array(count);
+  const x = geometry.attributes.skin.array;
+  let used = 0;
+  for (let i = 0; i < count; i++) {
+    let index = used;
+    match: for (let j = used - 1; j >= Math.max(0, used - 8); j--) {
+      if (x[3 * i] !== x[3 * j]) continue;
+      for (const { array, itemSize } of attrs) {
+        for (let k = 0; k < itemSize; k++)
+          if (array[i * itemSize + k] !== array[j * itemSize + k])
+            continue match;
+      }
+      index = j;
+      break;
+    }
+    if (index === used) {
+      for (const { array, itemSize } of attrs) {
+        for (let k = 0; k < itemSize; k++)
+          array[used * itemSize + k] = array[i * itemSize + k];
+      }
+      used++;
+    }
+    order[i] = index;
+  }
+  for (const [name, attr] of Object.entries(geometry.attributes))
+    geometry.setAttribute(
+      name,
+      new T.BufferAttribute(
+        attr.array.slice(0, used * attr.itemSize),
+        attr.itemSize,
+      ),
+    );
+  return used < 65535 ? new Uint16Array(order) : order;
+}
+
+// Factory skin is the original position in sprung-body space. Use it for
+// both attributes while a panel is straight. Keep the physical meshes for
+// ray tests, dents and thrown debris, including their original local pivots.
+export function batchPanels(car) {
+  const { shell, parts } = car.userData;
+  const groups = new Map();
+  for (const part of Object.values(parts)) {
+    for (const mesh of part.children) {
+      if (!mesh.isMesh || !mesh.geometry.attributes.skin || mesh.geometry.index)
+        continue;
+      const key = mesh.material;
+      if (!groups.has(key)) groups.set(key, []);
+      groups.get(key).push(mesh);
+    }
+  }
+  const batches = new T.Group();
+  batches.name = "factory-panels";
+  shell.add(batches);
+  const updates = [];
+  for (const [material, meshes] of groups) {
+    if (meshes.length < 2) continue;
+    let count = 0;
+    const spans = meshes.map((mesh) => {
+      const start = count;
+      const position = mesh.geometry.attributes.position;
+      count += position.count;
+      return {
+        mesh,
+        start,
+        end: count,
+        mask: mesh.layers.mask,
+        position,
+        version: position.version,
+        joined: null,
+      };
+    });
+    const geometry = new T.BufferGeometry();
+    for (const [name, attr] of Object.entries(meshes[0].geometry.attributes)) {
+      if (name === "position") continue;
+      const data = new Float32Array(count * attr.itemSize);
+      for (const { mesh, start } of spans)
+        data.set(mesh.geometry.attributes[name].array, start * attr.itemSize);
+      geometry.setAttribute(name, new T.BufferAttribute(data, attr.itemSize));
+    }
+    const order = indexCorners(geometry, count);
+    geometry.setAttribute("position", geometry.attributes.skin);
+    const indices = order.slice();
+    geometry.setIndex(
+      new T.BufferAttribute(indices, 1).setUsage(T.DynamicDrawUsage),
+    );
+    const merged = new T.Mesh(geometry, material);
+    merged.castShadow = meshes[0].castShadow;
+    merged.receiveShadow = meshes[0].receiveShadow;
+    batches.add(merged);
+    updates.push((reset) => {
+      let changed = false;
+      for (const span of spans) {
+        const { mesh, position } = span;
+        const panel = mesh.parent;
+        if (reset) span.version = position.version;
+        const joined =
+          panel.visible &&
+          mesh.visible &&
+          panel.quaternion.w === 1 &&
+          position.version === span.version;
+        if (joined === span.joined) continue;
+        span.joined = joined;
+        // Ghosting the source by layer leaves it visible to impactPoint.
+        mesh.layers.mask = joined ? 0 : span.mask;
+        changed = true;
+      }
+      if (!changed) return;
+      let n = 0;
+      for (const { joined, start, end } of spans) {
+        if (!joined) continue;
+        indices.set(order.subarray(start, end), n);
+        n += end - start;
+      }
+      geometry.setDrawRange(0, n);
+      geometry.index.needsUpdate = true;
+      merged.visible = n > 0;
+    });
+  }
+  return (reset = false) => {
+    for (const update of updates) update(reset);
+  };
+}

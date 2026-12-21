@@ -202,7 +202,11 @@ export function suppliesFX(scene, g, models) {
     scene.add(group);
     return { group, dock, p };
   });
-  const shields = models.map((obj) => {
+  // First contact can happen immediately after the lights go out. Bind the
+  // shared shield and pulse layouts during staging, before update hides them.
+  const dome = new T.SphereGeometry(1, 40, 24);
+  const ring = new T.RingGeometry(0.934, 1, 80);
+  const shields = models.map((obj, index) => {
     const mat = new T.ShaderMaterial({
       transparent: true,
       depthWrite: false,
@@ -220,11 +224,11 @@ export function suppliesFX(scene, g, models) {
  #include <colorspace_fragment>
  }`,
     });
-    const bubble = new T.Mesh(new T.SphereGeometry(1, 40, 24), mat);
+    const bubble = new T.Mesh(dome, mat);
     bubble.position.y = 0.87;
     bubble.scale.set(1.58, 1.53, 3.05);
     const wave = new T.Mesh(
-      new T.RingGeometry(0.934, 1, 80),
+      ring,
       new T.MeshBasicMaterial({
         transparent: true,
         color: 0xc78bff,
@@ -233,6 +237,7 @@ export function suppliesFX(scene, g, models) {
         side: T.DoubleSide,
       }),
     );
+    if (!index) bubble.userData.launchDraw = wave.userData.launchDraw = true;
     wave.rotation.x = -Math.PI / 2;
     obj.add(bubble);
     scene.add(wave);
@@ -339,7 +344,12 @@ export function impactPoint(shell, target, center) {
     best = new T.Vector3();
   let distance = Infinity;
   shell.traverseVisible((mesh) => {
-    if (!mesh.isMesh || !mesh.geometry.attributes.skin) return;
+    if (
+      !mesh.isMesh ||
+      !mesh.geometry.attributes.skin ||
+      mesh.parent.name === "factory-panels"
+    )
+      return;
     const g = mesh.geometry;
     if (g.index) {
       const hit = new T.Raycaster(ray.origin, inward, 0, 3.6).intersectObject(
