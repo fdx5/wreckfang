@@ -444,12 +444,21 @@ export function terrainBatch(track) {
          if(forestRock>.5){
             float slope=rockAxis.y;
             float moss=smoothstep(.39,.93,.67*slope+noise.g+fractured.r*1.55+.34*grain);
-            diffuseColor.rgb=mix(diffuseColor.rgb,noise*vec3(.37,.56,.26),.23+.58*moss);
+            // Moist crevices stay dark and cool. Keep dry faces exposed
+            // between the moss on the upward-facing shelves.
+            float moisture=(1.-smoothstep(.12,.76,slope))*(1.-.58*cavities);
+            diffuseColor.rgb=mix(diffuseColor.rgb,noise*vec3(.39,.51,.28),.13+.65*moss);
+            diffuseColor.rgb*=mix(vec3(1.),vec3(.64,.72,.79),moisture);
          }
          diffuseColor.rgb*=mix(vec3(1.),vec3(layer,layer*.89,layer*.84),strata);
          if(strata>.9){
             float iron=smoothstep(.07,.32,sediment+.44*fractured.r);
-            diffuseColor.rgb=mix(diffuseColor.rgb,noise*vec3(1.35,.86,.56),.62)*(.74+.6*iron)*(1.-.31*fissure);
+            // Pale sandstone on the exposed shelves and darker iron
+            // deposits in recessed beds share the same continuous field.
+            float sand=smoothstep(.18,.74,rockAxis.y+sediment*.64+.2*grain);
+            vec3 mineral=mix(vec3(1.12,.99,.87),vec3(1.31,.82,.58),iron);
+            diffuseColor.rgb=mix(diffuseColor.rgb,noise*mineral,.58)*(.86+.38*iron)*(1.-.24*fissure);
+            diffuseColor.rgb=mix(diffuseColor.rgb,vec3(1.08,.83,.62)*(.082+.52*sediment+.42*grain),.49*sand);
          }
          diffuseColor.rgb*=.62+.33*smoothstep(.06,1.58,bankHeight);
          diffuseColor.rgb*=clamp(.57+1.55*noise.g+.48*grain-.08*ridge,.45,1.46);
@@ -498,11 +507,16 @@ export function terrainBatch(track) {
         #if COMPACT_ROCK
         normal=normalize(normal-sign(det)*gradient/max(1e-5,abs(det)));
         #else
-        vec2 rx=texture2D(cliffNormal,chart.zy).rg*2.-1.;
-        vec2 ry=texture2D(cliffNormal,chart.xz).rg*2.-1.;
-        vec2 rz=texture2D(cliffNormal,chart.xy).rg*2.-1.;
-        vec3 relief=weights.x*vec3(0.,rx.yx)+weights.y*vec3(ry.x,0.,ry.y)+weights.z*vec3(rz,0.);
-        normal=normalize(normal-sign(det)*gradient/max(1e-5,abs(det))+mat3(viewMatrix)*relief*(.36+.86*closeRock));
+        // Fade unresolved microrelief before the three normal reads
+        // disappear altogether. Preserve the original scan at distance.
+        vec3 dx=dFdx(chart),dy=dFdy(chart);
+        if(closeRock>0.){
+          vec2 rx=textureGrad(cliffNormal,chart.zy,dx.zy,dy.zy).rg*2.-1.;
+          vec2 ry=textureGrad(cliffNormal,chart.xz,dx.xz,dy.xz).rg*2.-1.;
+          vec2 rz=textureGrad(cliffNormal,chart.xy,dx.xy,dy.xy).rg*2.-1.;
+          vec3 relief=weights.x*vec3(0.,rx.yx)+weights.y*vec3(ry.x,0.,ry.y)+weights.z*vec3(rz,0.);
+          normal=normalize(normal-sign(det)*gradient/max(1e-5,abs(det))+mat3(viewMatrix)*relief*(1.08*closeRock));
+        }
         #endif
         if(polarRock>.5){
           float drift=smoothstep(.17,.72,inverseTransformDirection(normal,viewMatrix).y+grain*.3);

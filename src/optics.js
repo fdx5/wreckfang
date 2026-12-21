@@ -209,18 +209,23 @@ export const optics = `
     vec2 delta=(.5+.5*old.xy/max(.01,old.w)-v)*shutter;
     // Keep details at the vanishing point crisp. Limit exposure in pixels
     // so high-resolution views do not turn kerbs into long streaks.
-    vec2 motionPx=delta/stepUV;
-    delta*=min(1.,(15.+14.*rush)/max(.0001,length(motionPx)));
-    float amount=smoothstep(.032,.43,power)*clamp(.19+rush*1.41,0.,.98);
-    float span=length(motionPx);
-    if(span<1.||amount<.02||old.w<0.)return col;
+    float span=length(delta/stepUV);
+    float amount=smoothstep(.036,.41,power)*clamp(.27+rush*1.44,0.,.95);
+    if(span<1.1||amount<.02||old.w<0.)return col;
+    delta*=min(1.,(13.+10.*rush)/span);
     vec3 sum=col;
     float weights=1.;
-    // Short exposures have no room for six distinct bilinear taps.
-    int taps=span<5.?3:6;
+    // Centre the shutter on the current pose. A tapered interval keeps
+    // repeated rail posts from splitting into equally bright copies.
+    int taps=span<5.?2:span<10.?4:6;
     for(int i=1;i<=taps;i++){
-       vec2 uv=v+delta*(float(i)/float(taps));
-       float weight=smoothstep(.69,.96,distanceAt(uv)/(-pos.z));
+       float t=(float(i)-.5)/float(taps)-.5;
+       vec2 uv=v+delta*t;
+       float ratio=distanceAt(uv)/(-pos.z);
+       float weight=(1.-2.8*t*t)*smoothstep(.74,.98,ratio);
+       // Prevent distant sky or road colours from bleeding into a
+       // near silhouette. Occluders still replace their own background.
+       weight*=1.-smoothstep(1.09,1.53,ratio);
        sum+=textureLod(screen,uv,0.).rgb*weight;
        weights+=weight;
     }

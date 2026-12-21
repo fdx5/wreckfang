@@ -142,3 +142,48 @@ test("temporal history follows continuous frames and rejects cuts, pauses and re
   assert.ok(projection.equals(camera.projectionMatrix));
   assert.ok(inverse.equals(camera.projectionMatrixInverse));
 });
+
+test("Temporal body history follows the previous suspension pose and the new camera", () => {
+  const input = new T.WebGLRenderTarget(128, 64, {
+    depthTexture: new T.DepthTexture(128, 64),
+  });
+  const camera = new T.PerspectiveCamera(60, 2, 0.15, 900);
+  const world = new T.Scene(),
+    car = new T.Group(),
+    shell = new T.Group();
+  world.add(car);
+  car.add(shell);
+  car.userData.shell = shell;
+  const resolve = temporalResolve(input);
+  let uniforms;
+  const gl = {
+    setRenderTarget() {},
+    render(scene) {
+      if (scene === world) scene.updateMatrixWorld();
+      else uniforms = scene.children[0].material.uniforms;
+    },
+  };
+  function frame() {
+    camera.updateMatrixWorld();
+    resolve(gl, world, camera, new T.OrthographicCamera(), car, 1 / 60);
+  }
+  const lamp = new T.Vector3(0.94, 0.81, 2.1);
+  car.position.z = -10;
+  shell.rotation.z = 0.14;
+  shell.position.y = 0.08;
+  frame();
+  const prior = lamp.clone().applyMatrix4(shell.matrixWorld).project(camera);
+  shell.rotation.z = -0.06;
+  shell.position.y = -0.02;
+  car.position.z -= 0.7;
+  camera.position.set(0.05, 0.2, -0.43);
+  frame();
+  const reprojected = lamp
+    .clone()
+    .applyMatrix4(shell.matrixWorld)
+    .applyMatrix4(camera.matrixWorldInverse)
+    .applyMatrix4(uniforms.carSpace.value)
+    .applyMatrix4(uniforms.previousCar.value);
+  assert.ok(uniforms.validHistory.value);
+  assert.ok(reprojected.distanceTo(prior) < 1e-8);
+});

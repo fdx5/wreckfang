@@ -65,7 +65,7 @@ export function temporalResolve(input) {
        gl_FragColor=vec4(raw,-p.z);
        if(!validHistory)return;
        vec4 prior=previousClip*vec4(p,1.);
-       // Driver bodywork follows the chassis rather than the scenery.
+       // Reproject the player's sprung shell, including roll and pitch.
        // Reject the exposed road below the car and the surrounding air.
        vec3 body=(carSpace*vec4(p,1.)).xyz;
        bool car=all(lessThan(abs(body-vec3(0.,1.19,0.)),vec3(1.33,1.14,3.19)));
@@ -89,12 +89,15 @@ export function temporalResolve(input) {
        vec3 lo=min(now,min(min(a,b),min(c,e))),hi=max(now,max(max(a,b),max(c,e)));
        // Clip in compressed linear light. Newly exposed surfaces and
        // moving lamps must replace history rather than dragging trails.
-       vec3 extent=.5*(hi-lo)+.0015;
+       // Allow a sliver of fractional coverage on thin rails, lamp
+       // strips and leaf tips. Keep the original tight clip in motion.
+       float stable=trust*(1.-smoothstep(.5,3.5,motion));
+       vec3 extent=(.5+.046*stable)*(hi-lo)+.0015;
        vec3 mid=.5*(lo+hi);
        vec3 ratio=abs((past-mid)/extent);
        float clip=max(1.,max(max(ratio.r,ratio.g),ratio.b));
        past=mid+(past-mid)/clip;
-       float keep=mix(.79,.36,smoothstep(1.,21.,motion));
+       float keep=mix(.79+.051*stable,.36,smoothstep(1.,21.,motion));
        keep*=trust*mix(1.,.28,smoothstep(1.5,4.,clip));
        vec3 mixed=mix(now,past,keep);
        gl_FragColor.rgb=max(vec3(0.),mixed/max(.001,1.-dot(mixed,vec3(.25,.5,.25))));
@@ -144,8 +147,9 @@ export function temporalResolve(input) {
         camera.matrixWorld,
       );
       uniforms.previousCar.value.multiplyMatrices(previous, lastModel);
+      const body = car.userData.shell || car;
       uniforms.carSpace.value
-        .copy(car.matrixWorld)
+        .copy(body.matrixWorld)
         .invert()
         .multiply(camera.matrixWorld);
       const output = buffers[frame & 1];
@@ -154,7 +158,7 @@ export function temporalResolve(input) {
       previous.multiplyMatrices(projection, camera.matrixWorldInverse);
       lastCamera.copy(camera.matrixWorld);
       lastPosition.copy(position);
-      lastModel.copy(car.matrixWorld);
+      lastModel.copy(body.matrixWorld);
       lastWorld = world.id;
       frame++;
       return output.texture;
