@@ -765,20 +765,31 @@ export function roadSurface(
  mixedN.y+=dirt*.16*imprint*(tooth*8.-.8);
  mixedN.xy*=mix(.82,1.55,closeUp)*(1.-.965*puddle);
  float waveHeight=0.;
- // Expanding, staggered ringlets break up highlights in shallow pools.
- if(zone==2. && puddle>.32 && closeUp>.02 && shade<.1){
+ #if TRACK_ID == 2
+ // A shallow impact has a steep lip and a softer, trailing trough.
+ // Filter both lobes before they become subpixel in the distance.
+ float rainPixel=length(fwidth(road)) * 2.35;
+ if(puddle>.22 && closeUp>.02 && shade<.1 && rainPixel<.31){
    vec2 drops=road*2.35;
    vec3 seeds=fract(vec3(floor(drops),floor(drops.x))*.1031);
    seeds+=dot(seeds,seeds.yzx+33.33);
    vec3 jitter=fract((seeds.xxy+seeds.yzz)*seeds.zyx);
-   float age=fract(sunTime*2.4+jitter.z);
-   vec2 delta=fract(drops)-.31-.38*jitter.xy;
+   float cycle=sunTime*(1.86+.93*jitter.x)+jitter.z;
+   float age=fract(cycle);
+   vec2 centre=.33+.34*fract(jitter.xy+floor(cycle)*vec2(.371,.618));
+   vec2 delta=fract(drops)-centre;
    float r=length(delta);
-   float ring=abs(r-age*.29);
-   float amplitude=(1.-age)*smoothstep(.33,.72,puddle)*closeUp;
-   mixedN.xy+=delta*(.83*amplitude)*(1.-smoothstep(.009,.055,ring));
-   waveHeight=amplitude*(1.-smoothstep(.006,.061,ring));
+   float reach=age*(.44-.14*age);
+   float ring=r-reach;
+   float width=.029+.031*age+.47*rainPixel;
+   float crest=1.-smoothstep(.003,width,abs(ring));
+   float trough=1.-smoothstep(.006,width*1.23,abs(ring+.049));
+   float attenuation=(1.-age)*smoothstep(.23,.71,puddle)*closeUp*(1.-smoothstep(.043,.31,rainPixel));
+   float amplitude=attenuation*(.041/(.041+.55*rainPixel))*(.64+.53*jitter.y);
+   mixedN.xy+=delta*(.18*amplitude*(crest-.78*trough)/max(.041,r));
+   waveHeight=amplitude*crest;
  }
+ #endif
  mixedN.y+=sign(cut)*(.67*opening-.31*brokenEdge);
  mixedN.x+=.053*x/8.-.037*shoulder*sign(x);
  mixedN.x-=crossGroove*printDepth*.69;

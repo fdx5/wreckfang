@@ -506,7 +506,12 @@ export class World {
       skyLight.groundColor.set(0x49596c);
       skyLight.intensity = 0.93;
     }
-    this.wake = wake(this.scene, track, this.post.vapour);
+    this.wake = wake(
+      this.scene,
+      track,
+      this.post.vapour,
+      largeSurfaces(this.gl),
+    );
     this.ordnance = new Ordnance(this.scene, race, this.wake);
     this.shock = null;
     this.kickback = 0;

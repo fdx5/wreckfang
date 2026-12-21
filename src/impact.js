@@ -43,6 +43,30 @@ function impactGrain() {
   return (debrisGrain = grain);
 }
 
+// Rare moving drops leave thin curved trails between the small pinned
+// beads. Integrate their travel on the CPU to avoid jumps when braking.
+const runoff = `
+uniform float travel;
+vec3 rivulet(vec3 p){
+  vec2 uv=vec2((p.x+.31*p.z)*22.,(-p.y+.85*p.z)*3.1);
+  float pixel=length(fwidth(uv));
+  float strip=floor(uv.x);
+  vec3 jitter=fract(strip*vec3(.3197,.1721,.2187)+.131);
+  jitter+=dot(jitter,jitter.yzx+23.15);
+  jitter=fract(jitter.xxy*jitter.yzz);
+  float phase=travel*(.71+.61*jitter.x)+jitter.z;
+  float dx=fract(uv.x)-.5-.52*(jitter.y-.5)-.043*sin(uv.y*6.1+strip);
+  float dy=fract(uv.y-phase+.78)-.78;
+  float tip=length(vec2(dx,dy*4.7));
+  float blur=min(.15,pixel*.51);
+  float body=1.-smoothstep(.044,.109+blur,tip);
+  float tail=(1.-smoothstep(.009,.033+blur,abs(dx)))*smoothstep(-.72,-.09,dy)*(1.-smoothstep(-.024,.001,dy));
+  float wet=(1.-smoothstep(.11,.46,pixel))*smoothstep(.37,.75,jitter.y);
+  float bend=(body+.48*tail)*wet;
+  return vec3(clamp(dx*9.,-1.,1.)*bend,-dy*38.*body*wet,wet*(body*(.29+smoothstep(.002,.016,dy))+.13*tail));
+}
+`;
+
 // Per-vehicle damage in shell coordinates. Eight local marks are evaluated on
 // the existing surface, including trim and panels which later break free.
 const slots = 8;
@@ -58,6 +82,7 @@ export function bodyFinish(mats, noiseMap, player = false) {
   const count = { value: 0 },
     grime = { value: 0 },
     rain = { value: 0 },
+    travel = { value: 0 },
     airflow = { value: 0 };
   const profiles = {
     flame: [0.58, 1],
@@ -127,9 +152,10 @@ export function bodyFinish(mats, noiseMap, player = false) {
     if (part === "tire") continue;
     const before = m.onBeforeCompile,
       key = m.customProgramCacheKey();
+    const streams = player && (part === "paint" || part === "glass");
     const coat = player && part === "paint";
     m.customProgramCacheKey = () =>
-      key + "-impacts-" + part + (coat ? "-drops" : "");
+      key + "-impacts-" + part + (streams ? "-drops" : "");
     m.onBeforeCompile = (s, renderer) => {
       before(s, renderer);
       Object.assign(s.uniforms, {
@@ -141,6 +167,7 @@ export function bodyFinish(mats, noiseMap, player = false) {
         grime,
         rain,
         airflow,
+        travel,
         bodyMap: { value: noiseMap },
         scarMap: { value: impactGrain() },
         lampHits: { value: glow },
@@ -178,6 +205,9 @@ export function bodyFinish(mats, noiseMap, player = false) {
           vec2 focus=d-vec2(-.25,.32);
           dropGlint=cover*(1.85*max(0.,1.-dot(focus,focus)*3.2)+.28*edge);
           dropShade=cover*.56;
+          vec3 flow=rivulet(panel)*rain;
+          clearcoatNormal=normalize(clearcoatNormal+vec3(flow.xy*.54,0.));
+          dropGlint+=flow.z*.54;
         }`,
         );
       }
@@ -213,6 +243,7 @@ export function bodyFinish(mats, noiseMap, player = false) {
        uniform vec4 energy[8];
        uniform vec4 wreckSource; uniform float wreckAge;
        uniform sampler2D bodyMap,scarMap;
+       ${streams ? "#define MOVING_DROPS\n" + runoff : ""}
        uniform float grime,rain,airflow;uniform float lampHits[4];
      ` +
         s.fragmentShader.replace(
@@ -264,7 +295,7 @@ export function bodyFinish(mats, noiseMap, player = false) {
       return point.clone();
     },
     reset() {
-      count.value = next = grime.value = 0;
+      count.value = next = travel.value = grime.value = 0;
       glow.fill(0);
       wreckSource.set(0, 0, 0, 0);
       wreckAge.value = 0;
@@ -274,6 +305,7 @@ export function bodyFinish(mats, noiseMap, player = false) {
       if (wreckSource.w > 0) wreckAge.value += dt;
       rain.value = wet ? 1 : 0;
       airflow.value = T.MathUtils.smoothstep(c.v, 5, 58);
+      if (wet && player) travel.value += dt * (0.197 + 0.538 * airflow.value);
       if (dirt && !c.dead)
         grime.value = Math.min(1, grime.value + (dt * c.v) / 425);
       for (let i = 0; i < count.value; i++)

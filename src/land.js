@@ -247,7 +247,7 @@ export async function buildCircuit(
       ? [0.0045, 0.0049, 0.0056, 0.0047, 0.0055, 0.004][id]
       : [0.00276, 0.00315, 0.00392, 0.0031, 0.0041, 0.00252][id],
   );
-  const clock = region(scene, track, sun, horizon);
+  const clock = region(scene, track, sun, horizon, !!weather);
   const sky = skyBox(map, scene.fog.color, id, sun, clock, clouds, weather);
   scene.add(sky);
   const stacks = [];

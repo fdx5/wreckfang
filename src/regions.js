@@ -1,3 +1,4 @@
+import { precipitation } from "./precipitation.js";
 import * as T from "three";
 import { textures } from "./scenery.js";
 import { tablet } from "./device.js";
@@ -17,7 +18,7 @@ export const spans = [
   ],
 ];
 import { caves } from "./race.js";
-export function region(scene, track, sun, horizon) {
+export function region(scene, track, sun, horizon, detailed = false) {
   const ice = track.id === 3,
     sea = track.id === 5;
   const clock = { value: 0 };
@@ -150,6 +151,8 @@ export function region(scene, track, sun, horizon) {
     water.layers.enable(2);
     scene.add(water);
   }
+  if (detailed && (ice || track.id === 2))
+    return precipitation(scene, track, clock);
   if (track.id === 2) {
     // The ends of each drop share a world-space origin. A short physical
     // exposure makes nearby rain sweep past faster than distant streaks.

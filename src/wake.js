@@ -1,9 +1,11 @@
+import { wheelSpray } from "./wheel-spray.js";
 import * as T from "three";
 import { footprint } from "./traces.js";
 
 // Dust, burnt rubber and exhaust share one depth-tested draw. Project each puff
 // in view space, keeping the point of emission and the advected trail in 3D.
-export function wake(scene, track, vapour) {
+export function wake(scene, track, vapour, detailed = false) {
+  const spray = detailed ? wheelSpray(scene, track) : null;
   const capacity = 340;
   const pool = [],
     free = [],
@@ -87,6 +89,9 @@ export function wake(scene, track, vapour) {
         ? Math.min(1, c.v / 57)
         : c.scrub;
     if (c.dead || load < 0.089 || c.v < 7) return;
+    // The far wake stays a low-frequency mist. Near wheels also eject
+    // individual particles without adding any sprites to the CPU pool.
+    if (spray) spray.emit(c, dt, Math.min(1, load + 0.22 * (c.scrub || 0)));
     accum[c.id] += dt * (c.id ? 16 : 52) * Math.sqrt(load);
     while (accum[c.id] >= 1) {
       accum[c.id]--;
@@ -108,11 +113,15 @@ export function wake(scene, track, vapour) {
           load *
             (rain
               ? c.id
-                ? 0.175
+                ? spray
+                  ? 0.147
+                  : 0.175
                 : 0.085
               : dirt
                 ? track.id === 3
-                  ? 0.29
+                  ? spray
+                    ? 0.225
+                    : 0.29
                   : c.id
                     ? 0.33
                     : 0.24
@@ -130,6 +139,7 @@ export function wake(scene, track, vapour) {
     }
   }
   function draw(dt) {
+    spray?.draw(dt);
     let count = 0;
     for (const a of pool) {
       a.t += dt;

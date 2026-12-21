@@ -133,6 +133,9 @@ export function coatGlass(material, kit, wear) {
  // to the vehicle even while the chase camera swings around a bend.
  float aft=smoothstep(.4,.95,pane.z)*(1.-smoothstep(.58,.89,abs(pane.x)));
  normal=normalize(normal+mat3(viewMatrix)*glassCurve*aft);
+ #ifdef MOVING_DROPS
+ float filmLight=0.;
+ #endif
  // Rivulets bend reflections through the glass. The local chart moves with
  // the cabin and the longer axis of the droplets follows airflow at speed.
  if(rain>.01){
@@ -148,6 +151,11 @@ export function coatGlass(material, kit, wear) {
    float detail=1.-smoothstep(.26,.99,length(fwidth(beads)));
    float bead=(1.-smoothstep(size*.71,size,length(offset)))*detail;
    normal=normalize(normal+vec3(offset*bead*2.41,0.));
+   #ifdef MOVING_DROPS
+    vec3 run=rivulet(pane);
+    normal=normalize(normal+vec3(run.xy*.75,0.));
+    filmLight=run.z;
+   #endif
  }`,
         )
         .replace(
@@ -170,6 +178,9 @@ export function coatGlass(material, kit, wear) {
  float thread=abs(fract(pane.y*21.+.18*pane.x*pane.x)-.5);
  float filterWidth=max(.01,fwidth(pane.y)*10.5);
  float lines=(1.-smoothstep(.0,.033+filterWidth,thread))*rear*(1.-side)*(.038/(.038+filterWidth));
+ #ifdef MOVING_DROPS
+ outgoingLight+=vec3(.51,.66,.77)*filmLight*(1.-seal);
+ #endif
  outgoingLight+=vec3(.115,.057,.024)*lines;
  diffuseColor.a*=clamp(.57+.14*side+.11*rear+.33*band+.39*seal+.65*fresnel,.57,1.);
  #include <opaque_fragment>
