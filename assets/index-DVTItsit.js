@@ -344,12 +344,21 @@ bank=position;bankUV=uv;`),o.fragmentShader=`
          if(forestRock>.5){
             float slope=rockAxis.y;
             float moss=smoothstep(.39,.93,.67*slope+noise.g+fractured.r*1.55+.34*grain);
-            diffuseColor.rgb=mix(diffuseColor.rgb,noise*vec3(.37,.56,.26),.23+.58*moss);
+            // Moist crevices stay dark and cool. Keep dry faces exposed
+            // between the moss on the upward-facing shelves.
+            float moisture=(1.-smoothstep(.12,.76,slope))*(1.-.58*cavities);
+            diffuseColor.rgb=mix(diffuseColor.rgb,noise*vec3(.39,.51,.28),.13+.65*moss);
+            diffuseColor.rgb*=mix(vec3(1.),vec3(.64,.72,.79),moisture);
          }
          diffuseColor.rgb*=mix(vec3(1.),vec3(layer,layer*.89,layer*.84),strata);
          if(strata>.9){
             float iron=smoothstep(.07,.32,sediment+.44*fractured.r);
-            diffuseColor.rgb=mix(diffuseColor.rgb,noise*vec3(1.35,.86,.56),.62)*(.74+.6*iron)*(1.-.31*fissure);
+            // Pale sandstone on the exposed shelves and darker iron
+            // deposits in recessed beds share the same continuous field.
+            float sand=smoothstep(.18,.74,rockAxis.y+sediment*.64+.2*grain);
+            vec3 mineral=mix(vec3(1.12,.99,.87),vec3(1.31,.82,.58),iron);
+            diffuseColor.rgb=mix(diffuseColor.rgb,noise*mineral,.58)*(.86+.38*iron)*(1.-.24*fissure);
+            diffuseColor.rgb=mix(diffuseColor.rgb,vec3(1.08,.83,.62)*(.082+.52*sediment+.42*grain),.49*sand);
          }
          diffuseColor.rgb*=.62+.33*smoothstep(.06,1.58,bankHeight);
          diffuseColor.rgb*=clamp(.57+1.55*noise.g+.48*grain-.08*ridge,.45,1.46);
@@ -394,11 +403,16 @@ bank=position;bankUV=uv;`),o.fragmentShader=`
         #if COMPACT_ROCK
         normal=normalize(normal-sign(det)*gradient/max(1e-5,abs(det)));
         #else
-        vec2 rx=texture2D(cliffNormal,chart.zy).rg*2.-1.;
-        vec2 ry=texture2D(cliffNormal,chart.xz).rg*2.-1.;
-        vec2 rz=texture2D(cliffNormal,chart.xy).rg*2.-1.;
-        vec3 relief=weights.x*vec3(0.,rx.yx)+weights.y*vec3(ry.x,0.,ry.y)+weights.z*vec3(rz,0.);
-        normal=normalize(normal-sign(det)*gradient/max(1e-5,abs(det))+mat3(viewMatrix)*relief*(.36+.86*closeRock));
+        // Fade unresolved microrelief before the three normal reads
+        // disappear altogether. Preserve the original scan at distance.
+        vec3 dx=dFdx(chart),dy=dFdy(chart);
+        if(closeRock>0.){
+          vec2 rx=textureGrad(cliffNormal,chart.zy,dx.zy,dy.zy).rg*2.-1.;
+          vec2 ry=textureGrad(cliffNormal,chart.xz,dx.xz,dy.xz).rg*2.-1.;
+          vec2 rz=textureGrad(cliffNormal,chart.xy,dx.xy,dy.xy).rg*2.-1.;
+          vec3 relief=weights.x*vec3(0.,rx.yx)+weights.y*vec3(ry.x,0.,ry.y)+weights.z*vec3(rz,0.);
+          normal=normalize(normal-sign(det)*gradient/max(1e-5,abs(det))+mat3(viewMatrix)*relief*(1.08*closeRock));
+        }
         #endif
         if(polarRock>.5){
           float drift=smoothstep(.17,.72,inverseTransformDirection(normal,viewMatrix).y+grain*.3);
@@ -3862,7 +3876,7 @@ metres=toApex;`),e.fragmentShader=`uniform vec3 approach; varying float metres;
        gl_FragColor=vec4(raw,-p.z);
        if(!validHistory)return;
        vec4 prior=previousClip*vec4(p,1.);
-       // Driver bodywork follows the chassis rather than the scenery.
+       // Reproject the player's sprung shell, including roll and pitch.
        // Reject the exposed road below the car and the surrounding air.
        vec3 body=(carSpace*vec4(p,1.)).xyz;
        bool car=all(lessThan(abs(body-vec3(0.,1.19,0.)),vec3(1.33,1.14,3.19)));
@@ -3886,16 +3900,19 @@ metres=toApex;`),e.fragmentShader=`uniform vec3 approach; varying float metres;
        vec3 lo=min(now,min(min(a,b),min(c,e))),hi=max(now,max(max(a,b),max(c,e)));
        // Clip in compressed linear light. Newly exposed surfaces and
        // moving lamps must replace history rather than dragging trails.
-       vec3 extent=.5*(hi-lo)+.0015;
+       // Allow a sliver of fractional coverage on thin rails, lamp
+       // strips and leaf tips. Keep the original tight clip in motion.
+       float stable=trust*(1.-smoothstep(.5,3.5,motion));
+       vec3 extent=(.5+.046*stable)*(hi-lo)+.0015;
        vec3 mid=.5*(lo+hi);
        vec3 ratio=abs((past-mid)/extent);
        float clip=max(1.,max(max(ratio.r,ratio.g),ratio.b));
        past=mid+(past-mid)/clip;
-       float keep=mix(.79,.36,smoothstep(1.,21.,motion));
+       float keep=mix(.79+.051*stable,.36,smoothstep(1.,21.,motion));
        keep*=trust*mix(1.,.28,smoothstep(1.5,4.,clip));
        vec3 mixed=mix(now,past,keep);
        gl_FragColor.rgb=max(vec3(0.),mixed/max(.001,1.-dot(mixed,vec3(.25,.5,.25))));
-     }`});f.add(new B(new dt(2,2),m));let h=0,g=null;function _(t,s,u,m,_,v){let{width:y,height:b}=e;if(y!==n[0].width||b!==n[0].height){for(let e of n)e.setSize(y,b);p.texel.value.set(1/y,1/b),g=null}l.setFromMatrixPosition(u.matrixWorld);let x=g===s.id&&v>0&&v<.1&&u.matrixWorld.elements[8]*a.elements[8]+u.matrixWorld.elements[9]*a.elements[9]+u.matrixWorld.elements[10]*a.elements[10]>.91&&l.distanceToSquared(d)<81,S=v>0?h%8:0,[C,w]=sx[S],T=Math.PI/16*(S*3%8+.5);p.sliceAxis.value.set(Math.cos(T),Math.sin(T)),o.copy(u.projectionMatrix),c.copy(u.projectionMatrixInverse);try{v>0&&(u.projectionMatrix.elements[8]+=C/(y*8),u.projectionMatrix.elements[9]+=w/(b*8),u.projectionMatrixInverse.copy(u.projectionMatrix).invert()),t.setRenderTarget(e),t.render(s,u),p.validHistory.value=x,p.previousFrame.value=n[1-(h&1)].texture,p.invProjection.value.copy(c),p.previousClip.value.multiplyMatrices(r,u.matrixWorld),p.previousCar.value.multiplyMatrices(r,i),p.carSpace.value.copy(_.matrixWorld).invert().multiply(u.matrixWorld);let S=n[h&1];return t.setRenderTarget(S),t.render(f,m),r.multiplyMatrices(o,u.matrixWorldInverse),a.copy(u.matrixWorld),d.copy(l),i.copy(_.matrixWorld),g=s.id,h++,S.texture}finally{u.projectionMatrix.copy(o),u.projectionMatrixInverse.copy(c)}}return _.reset=()=>{g=null},_}function lx(){let e=new Float32Array(65536),t=e=>e*e*(3-2*e);for(let n=4;n<=64;n*=2){let r=Float32Array.from({length:n*n},(e,t)=>Math.abs(Math.sin(t*37.137+n*7.1)*47622.39)%1);for(let i=0;i<256;i++)for(let a=0;a<256;a++){let o=a*n/256,s=i*n/256,c=o|0,l=s|0,u=t(o-c),d=t(s-l),f=e=>r[e*n+c]*(1-u)+r[e*n+(c+1)%n]*u;e[i*256+a]+=(f(l)*(1-d)+f((l+1)%n)*d)*(2/n)}}let n=new ce(Uint8Array.from(e,e=>e*255),256,256,_e);return n.wrapS=n.wrapT=oe,n.magFilter=n.minFilter=O,n.needsUpdate=!0,n}function ux(e,n){let r=new t(1,1,{depthBuffer:!1,type:n?gt:ee,minFilter:pe,generateMipmaps:!0}),i=new s({uniforms:{frame:{value:e},texel:{value:new re}},vertexShader:`varying vec2 coord; void main(){coord=uv;gl_Position=vec4(position.xy,0.,1.);}`,fragmentShader:`uniform sampler2D frame;uniform vec2 texel;varying vec2 coord;
+     }`});f.add(new B(new dt(2,2),m));let h=0,g=null;function _(t,s,u,m,_,v){let{width:y,height:b}=e;if(y!==n[0].width||b!==n[0].height){for(let e of n)e.setSize(y,b);p.texel.value.set(1/y,1/b),g=null}l.setFromMatrixPosition(u.matrixWorld);let x=g===s.id&&v>0&&v<.1&&u.matrixWorld.elements[8]*a.elements[8]+u.matrixWorld.elements[9]*a.elements[9]+u.matrixWorld.elements[10]*a.elements[10]>.91&&l.distanceToSquared(d)<81,S=v>0?h%8:0,[C,w]=sx[S],T=Math.PI/16*(S*3%8+.5);p.sliceAxis.value.set(Math.cos(T),Math.sin(T)),o.copy(u.projectionMatrix),c.copy(u.projectionMatrixInverse);try{v>0&&(u.projectionMatrix.elements[8]+=C/(y*8),u.projectionMatrix.elements[9]+=w/(b*8),u.projectionMatrixInverse.copy(u.projectionMatrix).invert()),t.setRenderTarget(e),t.render(s,u),p.validHistory.value=x,p.previousFrame.value=n[1-(h&1)].texture,p.invProjection.value.copy(c),p.previousClip.value.multiplyMatrices(r,u.matrixWorld),p.previousCar.value.multiplyMatrices(r,i);let S=_.userData.shell||_;p.carSpace.value.copy(S.matrixWorld).invert().multiply(u.matrixWorld);let T=n[h&1];return t.setRenderTarget(T),t.render(f,m),r.multiplyMatrices(o,u.matrixWorldInverse),a.copy(u.matrixWorld),d.copy(l),i.copy(S.matrixWorld),g=s.id,h++,T.texture}finally{u.projectionMatrix.copy(o),u.projectionMatrixInverse.copy(c)}}return _.reset=()=>{g=null},_}function lx(){let e=new Float32Array(65536),t=e=>e*e*(3-2*e);for(let n=4;n<=64;n*=2){let r=Float32Array.from({length:n*n},(e,t)=>Math.abs(Math.sin(t*37.137+n*7.1)*47622.39)%1);for(let i=0;i<256;i++)for(let a=0;a<256;a++){let o=a*n/256,s=i*n/256,c=o|0,l=s|0,u=t(o-c),d=t(s-l),f=e=>r[e*n+c]*(1-u)+r[e*n+(c+1)%n]*u;e[i*256+a]+=(f(l)*(1-d)+f((l+1)%n)*d)*(2/n)}}let n=new ce(Uint8Array.from(e,e=>e*255),256,256,_e);return n.wrapS=n.wrapT=oe,n.magFilter=n.minFilter=O,n.needsUpdate=!0,n}function ux(e,n){let r=new t(1,1,{depthBuffer:!1,type:n?gt:ee,minFilter:pe,generateMipmaps:!0}),i=new s({uniforms:{frame:{value:e},texel:{value:new re}},vertexShader:`varying vec2 coord; void main(){coord=uv;gl_Position=vec4(position.xy,0.,1.);}`,fragmentShader:`uniform sampler2D frame;uniform vec2 texel;varying vec2 coord;
     vec4 bright(vec2 offset){
       vec3 c=max(texture2D(frame,coord+offset*texel).rgb,vec3(0.));
       float peak=max(c.r,max(c.g,c.b));
@@ -4030,18 +4047,23 @@ metres=toApex;`),e.fragmentShader=`uniform vec3 approach; varying float metres;
     vec2 delta=(.5+.5*old.xy/max(.01,old.w)-v)*shutter;
     // Keep details at the vanishing point crisp. Limit exposure in pixels
     // so high-resolution views do not turn kerbs into long streaks.
-    vec2 motionPx=delta/stepUV;
-    delta*=min(1.,(15.+14.*rush)/max(.0001,length(motionPx)));
-    float amount=smoothstep(.032,.43,power)*clamp(.19+rush*1.41,0.,.98);
-    float span=length(motionPx);
-    if(span<1.||amount<.02||old.w<0.)return col;
+    float span=length(delta/stepUV);
+    float amount=smoothstep(.036,.41,power)*clamp(.27+rush*1.44,0.,.95);
+    if(span<1.1||amount<.02||old.w<0.)return col;
+    delta*=min(1.,(13.+10.*rush)/span);
     vec3 sum=col;
     float weights=1.;
-    // Short exposures have no room for six distinct bilinear taps.
-    int taps=span<5.?3:6;
+    // Centre the shutter on the current pose. A tapered interval keeps
+    // repeated rail posts from splitting into equally bright copies.
+    int taps=span<5.?2:span<10.?4:6;
     for(int i=1;i<=taps;i++){
-       vec2 uv=v+delta*(float(i)/float(taps));
-       float weight=smoothstep(.69,.96,distanceAt(uv)/(-pos.z));
+       float t=(float(i)-.5)/float(taps)-.5;
+       vec2 uv=v+delta*t;
+       float ratio=distanceAt(uv)/(-pos.z);
+       float weight=(1.-2.8*t*t)*smoothstep(.74,.98,ratio);
+       // Prevent distant sky or road colours from bleeding into a
+       // near silhouette. Occluders still replace their own background.
+       weight*=1.-smoothstep(1.09,1.53,ratio);
        sum+=textureLod(screen,uv,0.).rgb*weight;
        weights+=weight;
     }
