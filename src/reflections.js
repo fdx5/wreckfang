@@ -60,6 +60,7 @@ export function trackProbe(gl, scene, land, models, high = false) {
     });
   scene.traverse((o) => {
     if (o.isLight) o.layers.enable(2);
+    if (o.userData.mirrorBands) simplified.push(o);
   });
   // A face can be several metres behind the car at race speed.
   // Retain its actual capture position for parallax through the windscreen

@@ -247,6 +247,8 @@ export async function loadDetail(id, renderer) {
       : read(wear + "-Diffuse"),
     readRange(id, large),
     !tablet && id !== 1 && id !== 4 ? pair("rusty_metal_sheet") : null,
+    large && id === 3 ? scanned("firn", "fracture").catch(() => null) : null,
+    large && id === 5 ? scanned("palm", "bark").catch(() => null) : null,
   ]);
   for (const result of next)
     if (result.status === "rejected")
@@ -263,11 +265,14 @@ export async function loadDetail(id, renderer) {
     ...Object.values(textures.bridgeSteel || {}),
     textures.wear,
     textures.range?.field,
+    textures.firn,
+    textures.palm,
   ])
     if (t) release(t);
-  const [sky, local, trees, surface, wearMap, range, bridgeSteel] = next.map(
-    (r) => r.value,
-  );
+  const [sky, local, trees, surface, wearMap, range, bridgeSteel, firn, palm] =
+    next.map((r) => r.value);
+  textures.firn = firn;
+  textures.palm = palm;
   textures.bridgeSteel = bridgeSteel;
   textures.range = range;
   horizon = sky;

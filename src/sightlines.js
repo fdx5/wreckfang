@@ -302,10 +302,12 @@ export function landscapeVisibility(scene, sun) {
           bandStarts[last + 1] - bandStarts[first],
         );
       if (bandStarts && capture && reflected) {
-        save(patch.geometry);
-        patch.geometry.setDrawRange(
-          bandStarts[cubeFirst],
-          bandStarts[cubeLast + 1] - bandStarts[cubeFirst],
+        const bands = patch.userData.mirrorBands || bandStarts;
+        const target = patch.userData.lod?.far || patch.geometry;
+        save(target);
+        target.setDrawRange(
+          bands[cubeFirst],
+          bands[cubeLast + 1] - bands[cubeFirst],
         );
       }
     }

@@ -1,3 +1,4 @@
+import { oceanVertex, surf, waveColour } from "./swell.js";
 import { precipitation } from "./precipitation.js";
 import * as T from "three";
 import { textures } from "./scenery.js";
@@ -26,8 +27,10 @@ export function region(scene, track, sun, horizon, detailed = false) {
   if (ice || sea) {
     clock.coastline = { value: null };
     clock.traceWater = { value: false };
+    const ocean = detailed && sea;
+    const n = ice ? 1 : ocean ? 96 : 64;
     const water = new T.Mesh(
-      new T.PlaneGeometry(2200, 2200, ice ? 1 : 64, ice ? 1 : 64),
+      new T.PlaneGeometry(2200, 2200, n, n),
       new T.ShaderMaterial({
         uniforms: {
           t: clock,
@@ -39,11 +42,14 @@ export function region(scene, track, sun, horizon, detailed = false) {
           panorama: { value: horizon },
           useSky: { value: !!horizon },
         },
-        vertexShader: `varying vec3 pos;uniform float polar,t;
+        vertexShader: ocean
+          ? oceanVertex
+          : `varying vec3 pos;uniform float polar,t;
         void main(){pos=(modelMatrix*vec4(position,1.)).xyz;
         pos.y+=(1.-polar)*(.28*sin(dot(pos.xz,vec2(.063,.041))-t)+.14*sin(dot(pos.xz,vec2(.086,-.07))-t*.74));
         gl_Position=projectionMatrix*viewMatrix*vec4(pos,1.);}`,
-        fragmentShader: `varying vec3 pos;uniform float t,polar;uniform sampler2D ripple;
+        fragmentShader: `${ocean ? "varying vec2 surfaceSlope;varying float waveTop;" : ""}
+        varying vec3 pos;uniform float t,polar;uniform sampler2D ripple;
       uniform sampler2D panorama,coastline; uniform bool useSky,traceWater;uniform vec3 sunDir;
       void main(){
         vec2 q=pos.xz;
@@ -60,6 +66,7 @@ export function region(scene, track, sun, horizon, detailed = false) {
         n+=capillary*(1.-smoothstep(32.,135.,dist))*.53;
         vec3 normal=normalize(vec3((n.x*.32+.049*wave)*detail+.024*swell,1.,(n.y*.27+.045*chop)*detail+.026*swell));
         normal=normalize(mix(normal,vec3(n.x*.095,1.,n.y*.085),polar));
+        ${ocean ? surf : ""}
         vec3 ray=reflect(-eye,normal);
         float cosine=max(0.,dot(ray,sunDir));
         float glint=.17*pow(cosine,58.)+(1.42*detail+.28)*pow(cosine,145.+525.*detail);
@@ -95,6 +102,7 @@ export function region(scene, track, sun, horizon, detailed = false) {
         float front=1.-smoothstep(.018,.095,abs(fract(phase*.15915)-.5));
         float spray=front*smoothstep(.43,.91,caustic+.36*wave+.17*chop);
         foam=max(foam,spray*(1.-polar)*(1.-smoothstep(.27,1.9,fwidth(phase))));
+        ${ocean ? waveColour : ""}
         vec3 sky=vec3(.53,.79,.91);
         if(useSky){
           vec2 uv=vec2((atan(ray.x,-ray.z)-atan(sunDir.x,-sunDir.z))*.15915494+mix(.596,.639,polar),
@@ -139,6 +147,7 @@ export function region(scene, track, sun, horizon, detailed = false) {
       }`,
       }),
     );
+    if (ocean) water.frustumCulled = false;
     water.onBeforeRender = (renderer) => {
       const surface = renderer.getRenderTarget();
       clock.traceWater.value =
@@ -603,35 +612,90 @@ export function palmLeaves(clock) {
     roughness: 0.67,
     alphaToCoverage: true,
   });
+  // The same draw holds the angular bark chart and the two halves of
+  // each frond. Shift trunk V above two so only the leaves feel wind.
+  const bark = textures.palm;
+  mat.defines = { ...mat.defines, PALM_BARK: Number(!!bark) };
   mat.onBeforeCompile = (s) => {
     s.uniforms.breeze = clock;
+    if (bark) s.uniforms.palmBark = { value: bark };
     s.vertexShader =
       "uniform float breeze; varying vec2 leafUV;\n" +
       s.vertexShader.replace(
         "#include <begin_vertex>",
-        "#include <begin_vertex>\nleafUV=uv; float arc=uv.x*uv.x; transformed.x+=arc*(.17+.22*sin(1.79*breeze+position.z*.29+position.x*.47)); transformed.y+=arc*.19*sin(2.41*breeze+position.x*.89+uv.y*.5);",
+        `
+        #include <begin_vertex>
+        leafUV=uv;
+        if(uv.y<2.){
+          float arc=uv.x*uv.x;
+          float gust=sin(1.79*breeze+position.z*.29+position.x*.47);
+          float curl=sin(4.29*breeze+dot(position.xz,vec2(1.18,1.27)));
+          transformed.x+=arc*(.17+.22*gust+.041*curl);
+          transformed.y+=arc*(.15*sin(2.41*breeze+position.x*.89)+.074*curl*uv.y);
+          transformed.z+=.081*arc*gust;
+        }`,
       );
     s.fragmentShader =
-      "varying vec2 leafUV;\n" +
-      s.fragmentShader.replace(
-        "#include <color_fragment>",
-        `
+      "varying vec2 leafUV;uniform sampler2D palmBark;\n" +
+      s.fragmentShader
+        .replace(
+          "#include <color_fragment>",
+          `
      #include <color_fragment>
-     float v=abs(leafUV.y);
-     float f=(leafUV.x-.042*v)*37.+.12*sin(leafUV.x*48.);
-     float seed=fract(sin(floor(f)*37.36)*8461.);
-     float slit=abs(fract(f)-.5);
-     float edge=smoothstep(.04,.98,v);
-     float aa=clamp(fwidth(f),.003,.6);
-     float fringe=1.-smoothstep(.48+.34*seed,.69+.32*seed,v);
-     float mask=1.-smoothstep(.49-edge*.273-aa*.36,.49-edge*.273+aa*.36,slit);
-     float leaf=mix(mask,1.-edge*.55,smoothstep(.33,.59,aa))*fringe;
-     diffuseColor.a*=mix(1.,leaf,smoothstep(.08,.24,v));
-     if(diffuseColor.a<.17)discard;
-     diffuseColor.rgb*=.56+.45*seed+.21*mask;
-     diffuseColor.rgb+=vec3(.16,.13,.022)*(1.-smoothstep(.01,.06,v));
+     vec2 barkSlope=vec2(0.);
+     float veinFold=0.;
+     #if PALM_BARK
+     if(leafUV.y>2.){
+       vec3 tree=texture2D(palmBark,leafUV).rgb;
+       diffuseColor.rgb*=vec3(1.11,.98,.84)*tree.r*tree.r;
+       barkSlope=(tree.gb-.5)*1.98;
+     }else
+     #endif
+     {
+       float v=abs(leafUV.y);
+       float u=leafUV.x-.11*v*(1.-.35*v);
+       float f=u*43.+.18*sin(u*42.+leafUV.y*.87)+.67*leafUV.y;
+       vec2 h=fract(vec2(.1031,.1197)*floor(f));
+       h+=dot(h,h.yx+33.33);
+       vec2 seed=fract((h.xx+h.yy)*h.yx);
+       float slit=fract(f)-.5;
+       float edge=smoothstep(.05,.96,v);
+       float aa=clamp(fwidth(f),.003,.7);
+       float fringe=1.-smoothstep(.44+.41*seed.x,.65+.35*seed.x,v);
+       float halfWidth=.493-edge*(.24+.17*seed.y);
+       float mask=1.-smoothstep(halfWidth-aa*.41,halfWidth+aa*.41,abs(slit));
+       float afar=smoothstep(.31,.68,aa);
+       float blades=mix(mask*fringe,(1.-edge*.55)*(1.-smoothstep(.56,.98,v)),afar);
+       diffuseColor.a*=mix(1.,blades,smoothstep(.05,.17,v));
+       if(diffuseColor.a<.23)discard;
+       veinFold=slit*(1.-afar)*smoothstep(.08,.31,v);
+       float dry=mix(seed.x,.5,afar);
+       diffuseColor.rgb*=.48+.46*dry+.31*leafUV.x;
+       diffuseColor.rgb=mix(diffuseColor.rgb,diffuseColor.rgb*vec3(1.69,1.09,.38),smoothstep(.64,1.,v+.155*dry));
+       diffuseColor.rgb+=vec3(.14,.098,.022)*(1.-smoothstep(.01,.063,v));
+     }
    `,
-      );
+        )
+        .replace(
+          "#include <normal_fragment_maps>",
+          `
+       #include <normal_fragment_maps>
+       vec3 groundUp=mat3(viewMatrix)*vec3(0.,1.,0.);
+       vec3 tangentPalm=cross(normal,groundUp);
+       normal=normalize(normal+groundUp*(barkSlope.y+veinFold*.56)+tangentPalm*barkSlope.x);
+       if(leafUV.y>2.)roughnessFactor=.91;`,
+        )
+        .replace(
+          "#include <opaque_fragment>",
+          `
+       if(leafUV.y<2.){
+         // Waxy leaflets transmit warm green light from the far side.
+         float sunBack=max(0.,dot(directionalLights[0].direction,normalize(-vViewPosition)));
+         float through=max(0.,-dot(directionalLights[0].direction,normal));
+         outgoingLight+=diffuseColor.rgb*vec3(1.04,1.28,.46)*(.071+.35*through+sunBack*sunBack*.39)*(.47+.59*leafUV.x);
+       }
+       #include <opaque_fragment>`,
+        );
   };
   return mat;
 }
@@ -660,36 +724,66 @@ export function coast(i, side, p, quad, mat, fronds, ground) {
           base + h * v - 0.78,
         );
       };
+      const bark = !!textures.palm;
+      const origin = noise(n + 57);
+      const ring = (v) => Array.from({ length: 8 }, (_, j) => trunk(v, j));
+      let row = ring(0);
+      // Reuse ring corners, including the seam. The physical scan wraps
+      // once around the trunk, and travels 2.45 m up the growth axis.
       for (let k = 0; k < 15; k++) {
         const t = k / 15,
           u = (k + 1) / 15;
-        for (let j = 0; j < 8; j++)
+        const upper = ring(u);
+        for (let j = 0; j < 8; j++) {
+          const right = (j + 1) % 8;
           quad(
-            mat,
-            trunk(t, j),
-            trunk(t, j + 1),
-            trunk(u, j + 1),
-            trunk(u, j),
-            [-11, 0, -11, 1],
-            k < 2 ? 0x574132 : k % 2 ? 0x865f41 : 0x997858,
+            bark ? fronds : mat,
+            row[j],
+            row[right],
+            upper[right],
+            upper[j],
+            bark
+              ? [
+                  origin + j / 8,
+                  3 + origin + (t * h) / 2.45,
+                  origin + (j + 1) / 8,
+                  3 + origin + (u * h) / 2.45,
+                ]
+              : [-11, 0, -11, 1],
+            bark
+              ? k < 2
+                ? 0x736552
+                : k > 12
+                  ? 0x9a916c
+                  : 0xd9c9b5
+              : k < 2
+                ? 0x574132
+                : k % 2
+                  ? 0x865f41
+                  : 0x997858,
           );
+        }
+        row = upper;
       }
       const crown = p(axis(1), offset(1), base + h - 0.78);
       for (let j = 0; j < 21; j++) {
-        const a = j * 2.4 + n + 0.41 * noise(j + n);
+        const a = j * 2.4 + n + 0.72 * noise(j + n);
         const age = j / 20;
         const len =
           spread * (2.6 + 1.9 * noise(n + j)) * (0.43 + 0.71 * sin(age * 2.75));
-        const lift = 5.35 - 4.89 * age + 0.8 * (noise(n + j * 9) - 0.5);
+        const lift = 5.21 - 4.95 * age + 1.4 * (noise(n + j * 9) - 0.5);
         const tip = (t, b) =>
           crown
             .clone()
             .add(
               new T.Vector3(
-                len * t * cos(a) - b * sin(a) + 0.51 * t * t,
+                len * t * cos(a) -
+                  b * sin(a) +
+                  (0.6 + 0.29 * noise(n + 91)) * t * t,
                 t * lift -
                   (2.75 + age * 0.86) * t * t -
-                  abs(b) * (0.68 + 0.21 * sin(a)),
+                  abs(b) * (0.64 + 0.28 * sin(a)) +
+                  b * 0.51 * sin(3.4 * t + a),
                 len * t * sin(a) + b * cos(a),
               ),
             );
@@ -697,7 +791,10 @@ export function coast(i, side, p, quad, mat, fronds, ground) {
           const t = k / 6,
             u = (k + 1) / 6;
           for (const d of [-1, 1]) {
-            const width = (v) => (0.021 + 0.413 * sin(0.12 + 2.99 * v)) * d;
+            const width = (v) =>
+              (0.021 +
+                (0.35 + 0.15 * noise(n + j * 21)) * sin(0.112 + 2.99 * v)) *
+              d;
             quad(
               fronds,
               tip(t, 0),
@@ -706,7 +803,7 @@ export function coast(i, side, p, quad, mat, fronds, ground) {
               tip(t + 0.058, width(t)),
               [t, 0, u, d],
               j > 18
-                ? 0x8e672f
+                ? 0x765530
                 : [0x548236, 0x1d5738, 0x769a41, 0x2a623e][j % 4],
             );
           }

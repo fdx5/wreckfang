@@ -156,9 +156,19 @@ export function icefall(track, s, side, mass, r, emit) {
     const foot = ring(0.14, 1.04, -0.51, 1.1);
     const throat = ring(notch, 1.01, -0.21 + opening * 1.29, 1.19);
     const lip = ring(notch + 0.049, 0.99, -0.31 - opening * 0.58, 1.07);
-    const wall = ring(0.84, 0.93, 0.09, 1.41);
+    const wall = ring(0.814 + 0.065 * r(key + 71), 0.937, 0.09, 1.41);
     const rim = ring(0.936, 0.85, -0.18, 1.12);
     const cap = ring(1, 0.52 + 0.23 * r(key + 71), 0.93, 1.18);
+    // Break a cornice along the principal plane and lower one side
+    // of the fracture. Keep the two sides connected below its lip.
+    const splitDepth = h * (0.071 + 0.199 * r(key + 61));
+    for (const edge of [wall, rim, cap]) {
+      const top = edge === wall ? 0.24 : 1;
+      edge[5].y -= top * splitDepth;
+      edge[4].y -= top * splitDepth * 0.36;
+      edge[6].y += top * splitDepth * 0.21;
+      edge[9].y -= top * h * 0.102 * r(key + 74);
+    }
     seal(base.slice().reverse(), -0.12, 0.27);
     belt(base, foot, 0.51);
     belt(foot, throat, 0.79);
@@ -170,7 +180,7 @@ export function icefall(track, s, side, mass, r, emit) {
     } else belt(lip, wall, 0.94 + 0.22 * r(key + 90));
     belt(wall, rim, 1.25);
     belt(rim, cap, 1.49);
-    seal(cap, 0.21, 1.3);
+    seal(cap, 0.19 + 0.073 * h * r(key + 2), 1.3);
     // Rubble collects near either end of the wall, where the top has
     // broken away. A flared base and shear face replace vertical ends.
     if (j === 0 || j === count - 1) {
@@ -226,5 +236,51 @@ export function icefall(track, s, side, mass, r, emit) {
     belt(lower, upper, 0.69);
     belt(upper, tip, 1.22);
     seal(tip, 0.13, 1.27);
+  }
+}
+
+// Approximate the visible sky at shared ice corners before refining them.
+// A single metre grid per strip covers both sides of the road. Integrate
+// eight horizons once at load time and carry the shading in vertex colour.
+const horizons = [1, 129, 128, 127, -1, -129, -128, -127];
+export function shadeIce({ joints, colors }) {
+  if (!joints?.size) return;
+  let x0 = Infinity,
+    z0 = Infinity;
+  for (const p of joints.keys()) {
+    x0 = Math.min(x0, p.x);
+    z0 = Math.min(z0, p.z);
+  }
+  const field = new Float32Array(128 * 128).fill(-Infinity);
+  const index = (p) => {
+    const x = Math.round(p.x - x0) + 6,
+      z = Math.round(p.z - z0) + 6;
+    return x < 122 && z < 122 ? x + z * 128 : -1;
+  };
+  for (const p of joints.keys()) {
+    const k = index(p);
+    if (k >= 0 && field[k] < p.y) field[k] = p.y;
+  }
+  for (const [p, indices] of joints) {
+    const k = index(p);
+    if (k < 0) continue;
+    let cover = 0;
+    for (const step of horizons) {
+      const slope = Math.max(
+        0,
+        field[k + step] - p.y - 0.24,
+        (field[k + 2 * step] - p.y - 0.31) * 0.5,
+        (field[k + 3 * step] - p.y - 0.39) * 0.333,
+        (field[k + 5 * step] - p.y - 0.46) * 0.2,
+      );
+      cover += slope / (slope + 1.4);
+    }
+    const roof = Math.min(1, Math.max(0, field[k] - p.y - 0.33) * 0.35);
+    const ao = Math.min(0.61, cover * 0.094 + roof * 0.092);
+    for (const i of indices) {
+      colors[i * 3] *= 1 - ao;
+      colors[i * 3 + 1] *= 1 - 0.87 * ao;
+      colors[i * 3 + 2] *= 1 - 0.71 * ao;
+    }
   }
 }

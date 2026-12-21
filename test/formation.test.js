@@ -4,6 +4,7 @@ import { readFileSync } from "node:fs";
 import * as T from "three";
 import { Circuit } from "../src/race.js";
 import { openEdges, closeRock } from "../src/rock-shell.js";
+import { shadeIce } from "../src/icefall.js";
 import { formBank, splitIce } from "../src/formation.js";
 import { reducedRock } from "../src/scenery.js";
 import { millWindow, unpackSite } from "../src/sites.js";
@@ -204,4 +205,19 @@ test("The compact industrial window stays in its opening with fewer faces than t
     original.clone().expandByScalar(0.12).containsBox(frame.boundingBox),
   );
   assert.ok(size.x > 2.1 && size.y > 1.7 && size.z > 0.1);
+});
+
+test("Ice crowns stay bright and recessed vertices share occlusion across UV seams", () => {
+  const joints = new Map([
+    [new T.Vector3(0, 0, 0), [0, 1]],
+    [new T.Vector3(-1, 4, 0), [2]],
+    [new T.Vector3(1, 5, 0), [3]],
+    [new T.Vector3(0, 7, 0), [4]],
+  ]);
+  const colors = Array(15).fill(1);
+  shadeIce({ joints, colors });
+  assert.deepEqual(colors.slice(0, 3), colors.slice(3, 6));
+  assert.ok(colors[0] < 0.87 && colors[2] > colors[0]);
+  assert.deepEqual(colors.slice(-3), [1, 1, 1]);
+  assert.ok(colors.every((v) => Number.isFinite(v) && v >= 0 && v <= 1));
 });

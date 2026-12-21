@@ -1,3 +1,5 @@
+import { readFileSync } from "node:fs";
+import { decodePeaks } from "../src/peak-mesh.js";
 import { coast } from "../src/regions.js";
 import { bankCover } from "../src/verge.js";
 import test from "node:test";
@@ -316,4 +318,109 @@ test("Palm roots follow steep banks and avoid submerged ground", () => {
     coast(i, 1, point, assert.fail, trunks, leaves, () => -3.7);
   }
   assert.ok(trees > 5);
+});
+
+test("Opposite reflection faces use a reduced ridge mesh without leaking their draw window", () => {
+  const old = textures.range,
+    stone = textures.vault;
+  try {
+    const scene = new T.Scene();
+    scene.fog = new T.FogExp2();
+    const heights = new Int16Array(
+      Uint8Array.from(
+        readFileSync(new URL("../src/ranges/zion.bin", import.meta.url)),
+      ).buffer,
+      0,
+      columns * rings,
+    );
+    const peaks = decodePeaks(
+      Uint8Array.from(
+        readFileSync(new URL("../src/peaks/zion_hi.bin", import.meta.url)),
+      ).buffer,
+    );
+    textures.range = { peaks, heights, field: null };
+    textures.vault = { map: null };
+    mountainRange(scene, 0, new T.Vector3(0, 1, 0));
+    const cull = landscapeVisibility(scene);
+    const main = new T.PerspectiveCamera(60, 1.77, 0.2, 900),
+      face = new T.PerspectiveCamera(90, 1, 0.28, 125);
+    main.position.set(298, 20, -123);
+    face.position.copy(main.position);
+    facing(main, new T.Vector3(298, 0, -1000));
+    facing(face, new T.Vector3(298, 0, 1000));
+    cull(main, false, false);
+    const stored = scene.children.map((m) => ({ ...m.geometry.drawRange }));
+    const restore = cull(main, false, face);
+    let total = 0,
+      reflected = 0;
+    for (const [i, m] of scene.children.entries()) {
+      const { near, far } = m.userData.lod;
+      assert.equal(near, m.geometry);
+      assert.deepEqual(near.drawRange, stored[i]);
+      assert.equal(
+        far.attributes.skyAccess.count,
+        far.attributes.position.count,
+      );
+      assert.equal(far.index.count, m.userData.mirrorBands[8]);
+      total += far.index.count / 3;
+      if (m.layers.isEnabled(2)) {
+        reflected++;
+        assert.ok(far.drawRange.count > 0);
+        assert.ok(far.drawRange.start + far.drawRange.count <= far.index.count);
+      }
+      const prev = scene.children[(i + 7) % 8].userData.lod.far;
+      for (let row = 0; row < 33; row++) {
+        const p = row * 65;
+        for (const k of ["position", "skyAccess"]) {
+          const a = far.attributes[k],
+            b = prev.attributes[k];
+          for (let j = 0; j < a.itemSize; j++)
+            assert.equal(a.getComponent(p, j), b.getComponent(p + 64, j));
+        }
+      }
+    }
+    assert.ok(reflected > 0 && reflected < 8);
+    assert.equal(total, 32768);
+    restore();
+    for (const mesh of scene.children)
+      assert.equal(mesh.userData.lod.far.drawRange.count, Infinity);
+  } finally {
+    textures.range = old;
+    textures.vault = stone;
+  }
+});
+test("Palm bark uses the frond batch and a closed angular seam", () => {
+  const map = textures.palm;
+  try {
+    textures.palm = new T.Texture();
+    const point = (s, x, y) => new T.Vector3(x, y, s);
+    const fronds = {},
+      trunk = {};
+    let rings = 0;
+    for (let i = 0; i < 200; i++) {
+      const bark = [];
+      coast(
+        i,
+        1,
+        point,
+        (m, a, b, c, d, uv) => {
+          assert.equal(m, fronds);
+          if (uv[1] > 2) bark.push({ a, b, uv });
+        },
+        trunk,
+        fronds,
+        () => 0,
+      );
+      if (!bark.length) continue;
+      assert.equal(bark.length, 120);
+      for (let k = 0; k < bark.length; k += 8) {
+        assert.ok(bark[k].a.equals(bark[k + 7].b));
+        assert.ok(Math.abs(bark[k + 7].uv[2] - bark[k].uv[0] - 1) < 0.0001);
+        rings++;
+      }
+    }
+    assert.ok(rings >= 15);
+  } finally {
+    textures.palm = map;
+  }
 });

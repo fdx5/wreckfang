@@ -296,21 +296,11 @@ export function mountainRange(
     #include <colorspace_fragment>
    }`,
   });
-  if (peaks) {
-    for (const { geometry, cells, bandStarts } of peaks) {
-      const patch = new T.Mesh(geometry, mat);
-      patch.frustumCulled = false;
-      patch.userData.rangeCells = cells;
-      patch.userData.bandStarts = bandStarts;
-      patch.matrixAutoUpdate = false;
-      patch.layers.enable(2);
-      patch.renderOrder = 6;
-      scene.add(patch);
-    }
-    return;
-  }
+  const mirror = peaks ? mirrorLighting(peaks) : null;
   // Each wedge can be culled separately, including when the camera looks back.
-  const layout = reliefRows(heights, tablet ? Math.ceil(rings / 2) : rings);
+  const layout = mirror
+    ? Array.from({ length: 33 }, (_, i) => Math.round((i * (rings - 1)) / 32))
+    : reliefRows(heights, tablet ? Math.ceil(rings / 2) : rings);
   const span = columns / 8;
   for (let slice = 0; slice < 8; slice++) {
     const vertices = [],
@@ -352,7 +342,7 @@ export function mountainRange(
     );
     geometry.setAttribute("uv", new T.Float32BufferAttribute(uv, 2));
     geometry.setIndex(indices);
-    const patch = new T.Mesh(geometry, mat);
+    const patch = new T.Mesh(peaks ? peaks[slice].geometry : geometry, mat);
     // An ordinary bounding sphere extends far behind the camera here.
     // Keep tighter radial boxes for the four side planes of the view.
     const cells = Array.from({ length: 8 }, () => new T.Box3());
@@ -372,6 +362,7 @@ export function mountainRange(
           geometry.attributes.position,
           row * (span + 1) + k,
         );
+        // Bounds are evaluated against the submitted float positions.
         cells[band].expandByPoint(v);
         if (previous !== band) cells[previous].expandByPoint(v);
       }
@@ -386,9 +377,68 @@ export function mountainRange(
       { length: cells.length + 1 },
       (_, i) => Math.ceil((i * (rows - 1)) / cells.length) * span * 6,
     );
+    if (mirror) {
+      const exposure = new Uint8Array((vertices.length / 3) * 2);
+      for (let j = 0; j < rows; j++)
+        for (let k = 0; k <= span; k++) {
+          const p = (j * (span + 1) + k) * 2;
+          const cell = (j * columns + ((slice * span + k) % columns)) * 2;
+          exposure[p] = mirror[cell];
+          exposure[p + 1] = mirror[cell + 1];
+        }
+      geometry.setAttribute(
+        "skyAccess",
+        new T.BufferAttribute(exposure, 2, true),
+      );
+      patch.userData.lod = { near: patch.geometry, far: geometry };
+      patch.userData.mirrorBands = patch.userData.bandStarts;
+      patch.userData.bandStarts = peaks[slice].bandStarts;
+      for (let i = 0; i < 8; i++) cells[i].union(peaks[slice].cells[i]);
+    }
     patch.matrixAutoUpdate = false;
     patch.layers.enable(2);
     patch.renderOrder = 6;
     scene.add(patch);
   }
+}
+
+// Reduce only the cubemap. Keep the same eight radial cells and shader,
+// and average the baked sky and light terms over each probe footprint.
+function mirrorLighting(peaks) {
+  const stride = columns * 33,
+    count = new Uint16Array(stride);
+  const sky = new Float32Array(stride),
+    sun = new Float32Array(stride);
+  for (const { geometry } of peaks) {
+    const { uv, skyAccess } = geometry.attributes;
+    for (let i = 0; i < uv.count; i++) {
+      const k =
+        (Math.round(uv.getX(i) * columns) % columns) +
+        columns * Math.round(uv.getY(i) * 32);
+      count[k]++;
+      sky[k] += skyAccess.getX(i);
+      sun[k] += skyAccess.getY(i);
+    }
+  }
+  const pixels = new Uint8Array(stride * 2);
+  for (let j = 0; j < 33; j++)
+    for (let i = 0; i < columns; i++) {
+      const k = i + columns * j;
+      let n = count[k],
+        a = sky[k],
+        b = sun[k];
+      // On nearly flat terrain the decimator can remove the entire cell.
+      // Look along the same radial line for the closest locked boundary.
+      for (let d = 1; !n && d <= 4; d++)
+        for (const r of [j - d, j + d]) {
+          if (r < 0 || r > 32) continue;
+          const l = r * columns + i;
+          n += count[l];
+          a += sky[l];
+          b += sun[l];
+        }
+      pixels[2 * k] = n ? Math.round((a * 255) / n) : 211;
+      pixels[2 * k + 1] = n ? Math.round((b * 255) / n) : 171;
+    }
+  return pixels;
 }

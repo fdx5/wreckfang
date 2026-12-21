@@ -18,8 +18,10 @@ export function formationMaterial(id, weathering) {
     roughness: 0.86,
     normalScale: new T.Vector2().setScalar(id === 3 ? 0.48 : 1.64),
   });
-  mat.defines = { ...mat.defines, REGION: id };
+  const firn = id === 3 ? textures.firn : null;
+  mat.defines = { ...mat.defines, REGION: id, FIRN_MAP: Number(!!firn) };
   mat.onBeforeCompile = (s) => {
+    if (firn) s.uniforms.firnMap = { value: firn };
     s.uniforms.fractureMap = { value: weathering };
     s.vertexShader =
       "varying vec3 shelf;\n" +
@@ -28,7 +30,7 @@ export function formationMaterial(id, weathering) {
         "#include <begin_vertex>\nshelf=position;",
       );
     s.fragmentShader =
-      "uniform sampler2D fractureMap;varying vec3 shelf;\n" +
+      "uniform sampler2D fractureMap,firnMap;varying vec3 shelf;\n" +
       s.fragmentShader
         .replace(
           "#include <map_fragment>",
@@ -76,6 +78,45 @@ export function formationMaterial(id, weathering) {
        diffuseColor.rgb*=mix(vec3(1.19,1.04,.93),vec3(.23,.25,.34),varnish);
        diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.59,.318,.173)*(.35+2.07*face.g),ash*(.81-.52*varnish));
        strata+=.045*ash-.058*varnish;
+     #elif FIRN_MAP
+       // A world-space stress field crosses chart and mesh boundaries.
+       // The brittle surface and the deeper layer have different optical
+       // paths. Only the latter shifts with the viewing angle.
+       float upward=gl_FrontFacing?rockN.y:-rockN.y;
+       vec3 axis=rockN*rockN;
+       float axisW=smoothstep(.18,.82,axis.x/max(.001,axis.x+axis.z));
+       vec3 vs=normalize(cameraPosition-shelf);
+       vec3 flow=shelf*vec3(.073,.051,.073);
+       float compress=.022*sin(dot(shelf.xz,vec2(.24,-.157))+.52*shelf.y);
+       flow.y+=.031*field+compress;
+       flow.xz+=.009*vec2(face.g,weather)+.016*sin(.49*shelf.y+shelf.xz*.32);
+       vec3 wall=mix(texture2D(firnMap,flow.xy).rgb,texture2D(firnMap,flow.zy).rgb,axisW);
+       vec2 below=vec2(.61*shelf.x+.72*shelf.z,shelf.y+.17*shelf.z)*vec2(.118,.091);
+       vec3 travel=refract(-vs,gl_FrontFacing?rockN:-rockN,.763);
+       below+=(travel.xy+.63*travel.zy)*.026+vec2(.057*field,compress);
+       vec3 old=texture2D(firnMap,below).rgb;
+       float lee=smoothstep(.08,.42,weather+.38*field);
+       float wind=texture2D(map,shelf.xz*.139+flow.y+.079*face.rg).g;
+       float ledge=upward+.37*(wind-.18)+.32*(field-.17)+.22*(face.r-.21);
+       float cornice=smoothstep(.23,.72,ledge+.14*wall.b-.13*wall.r);
+       float hoar=smoothstep(.23,.67,field*.76+wind*.46+chip*.22+.23*wall.g-.21*wall.r);
+       float snow=clamp(cornice+.28*hoar,0.,1.);
+       float body=clamp(.34+.41*sin(layer*1.1)+.33*lee+.26*weather-.26*old.r,0.,1.);
+       // Light traverses more clear ice inside fissures. Cloudy crushed
+       // edges scatter light back before the red wavelengths are absorbed.
+       vec3 core=mix(vec3(.017,.131,.214),vec3(.174,.443,.571),body);
+       float trail=wall.b*(.26+.41*lee);
+       float milk=clamp(.52*hoar+trail+.27*old.b+.19*wind,0.,.86);
+       vec3 iceBody=mix(core,vec3(.56,.75,.84),milk);
+       iceBody*=.64+.77*face.g+.32*chip+.33*field;
+       iceBody*=1.-.43*old.r;
+       iceBody+=vec3(.104,.217,.245)*old.g;
+       iceBody=mix(iceBody,vec3(.008,.048,.092),wall.r*.88);
+       iceBody+=vec3(.35,.422,.484)*wall.g*(.51+.45*lee);
+       vec3 powder=vec3(.76,.859,.94)*(.51+.54*wind+.49*chip+.52*face.g);
+       diffuseColor.rgb*=mix(iceBody,powder,snow)*(.68+.32*smoothstep(-.74,.18,upward));
+       film=(1.-snow)*(.91-.48*wall.b);
+       strata=.049*field+.067*wind+.068*face.r+.092*snow-.174*wall.r+.039*wall.g-.014*parting;
      #elif REGION == 3
        // Ice is dense and blue below the firn line. Long transparent
        // seams reveal the older, tilted layers through adjoining blocks.
@@ -189,7 +230,11 @@ export function formationMaterial(id, weathering) {
         vec3 grad=(ax*dFdx(relief)+ay*dFdy(relief))*sign(det)/max(abs(det),1e-5);
         #if REGION == 3
           // Limit the high-frequency slope on white snow and clear ice.
-          grad*= (.56+.56*film)*inversesqrt(1.+dot(grad,grad)*1.62);
+          #if FIRN_MAP
+           grad*=(.36+.56*film)*inversesqrt(1.+dot(grad,grad)*1.97);
+          #else
+           grad*= (.56+.56*film)*inversesqrt(1.+dot(grad,grad)*1.62);
+          #endif
         #endif
         normal=normalize(normalize(tbn*vec3(mix(A,B,blend)*normalScale,1.))-grad);
         `,
@@ -210,6 +255,9 @@ export function formationMaterial(id, weathering) {
       float through=pow(forwardIce,3.)*(.28+.72*grazing);
       outgoingLight+=vec3(.013,.127,.148)*film*vColor.g*(.25+.6*wrap+grazing*grazing+1.56*through);
       outgoingLight+=vec3(.053,.073,.075)*snow*through*vColor.g;
+      #if FIRN_MAP
+       outgoingLight+=vec3(.18,.26,.31)*wall.g*(.19+through+.32*grazing)*(1.-snow);
+      #endif
       #include <opaque_fragment>
     `,
       );
@@ -258,7 +306,7 @@ export function splitIce(data, refine = false) {
   }
   const edges = new Map(),
     out = [];
-  const threshold = refine ? 3.92 : 5.76;
+  const threshold = refine ? 3.65 : 5.76;
   const chart = new Map();
   function cut(a, b) {
     const p = points[a],
@@ -286,6 +334,12 @@ export function splitIce(data, refine = false) {
         // Broken cornices on the exposed top, less undercut at the foot.
         m.y += amp * (0.48 + 1.29 * drift) * T.MathUtils.smoothstep(m.y, -3, 4);
         m.z += amp * 0.66 * drift;
+        // Long edges follow recessed flutes with narrower, raised ribs.
+        const melt =
+          sin(2.7 * m.x - 1.67 * m.z + 0.24 * m.y) +
+          0.46 * cos(5.78 * m.x + 3.41 * m.z);
+        m.x += amp * 0.63 * melt;
+        m.z -= amp * 0.48 * melt;
       }
       joints.set(m, []);
       edges.set(key, m);

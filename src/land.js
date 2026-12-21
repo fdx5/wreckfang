@@ -1,3 +1,4 @@
+import { shadeIce } from "./icefall.js";
 import { cloudSky } from "./cloud-deck.js";
 import { landmarks, levelFrame, crossings } from "./landmarks.js";
 import { bankChart, makeShoulder } from "./shoulder.js";
@@ -2704,6 +2705,7 @@ export async function buildCircuit(
     for (const [material, data] of meshes) {
       const original = data.index;
       if (!tablet && id === 3 && data.joints) {
+        if (textures.firn) shadeIce(data);
         splitIce(data);
         // Only the near mesh receives the finer wind-cut silhouette.
         splitIce(data, true);
