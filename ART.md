@@ -2,7 +2,7 @@
 
 ## REDLINE RIOT
 
-WRECKFANG 전투 레이싱을 위해 새로 작곡하고 편곡한 보컬 없는 록 트랙이다. D단조, 176 BPM, 4/4박자 220마디로 5분 동안 이어진다. 리듬 기타는 서로 다른 픽업의 녹음을 겹쳤고, 하프타임 전투 구간을 지나 기타 솔로와 마지막 후렴으로 이어진다. 게임과 [감상 페이지](https://wreckfang.onrender.com/music/)가 같은 192 kbps 스테레오 MP3를 스트리밍한다.
+WRECKFANG 전투 레이싱을 위해 새로 작곡하고 편곡한 보컬 없는 록 트랙이다. D단조, 176 BPM, 4/4박자 220마디로 5분 동안 이어진다. 리듬 기타는 서로 다른 픽업의 녹음을 겹쳤고, 하프타임 전투 구간을 지나 기타 솔로와 마지막 후렴으로 이어진다. [감상 페이지](https://wreckfang.onrender.com/music/)에서는 192 kbps 스테레오 MP3로 계속 들을 수 있다. 게임에서는 Touge Drift, Touge Drift_2, Nitro Overdrive 세 곡을 한 번씩 무작위 순서로 재생한다.
 
 개별 악기 음과 드럼 타격에는 Karoryfer Samples의 CC0 자료인 [Black and Green Guitars](https://github.com/sfzinstruments/karoryfer.black-and-green-guitars), [Growlybass](https://github.com/sfzinstruments/karoryfer.growlybass), [Big Rusty Drums](https://github.com/sfzinstruments/karoryfer.big-rusty-drums)를 사용했다. 앰프와 캐비닛의 음색, 딜레이, 공간계 효과와 신시사이저는 별도로 합성했다.
 

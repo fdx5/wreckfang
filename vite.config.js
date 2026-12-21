@@ -28,6 +28,18 @@ export default defineConfig(({ mode }) => ({
   ],
   experimental: {
     renderBuiltUrl(file, { type }) {
+      if (
+        type === "asset" &&
+        file.endsWith(".mp3") &&
+        mode !== "local-assets" &&
+        process.env.WF_MUSIC_REVISION
+      )
+        return (
+          "https://cdn.jsdelivr.net/gh/fdx5/wreckfang@" +
+          process.env.WF_MUSIC_REVISION +
+          "/" +
+          file
+        );
       const textures = file.endsWith(".avif")
         ? process.env.WF_SCAN_REVISION
         : process.env.WF_TEXTURE_REVISION;

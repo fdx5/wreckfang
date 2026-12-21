@@ -1,3 +1,4 @@
+import { playSoundtrack } from "./soundtrack.js";
 import { stuntBuffers, stuntCue, mixStunt } from "./stunt-sound.js";
 import { pulseBuffers } from "./pulse.js";
 import { reflections, mixTraffic } from "./acoustics.js";
@@ -68,7 +69,8 @@ export class Audio {
   startAudio() {
     if (this.ac) {
       if (this.ac.state !== "running") this.ac.resume().catch(() => {});
-      if (this.song?.paused) this.song.play().catch(() => {});
+      if (this.song?.paused && !this.song.error && !this.song.ended)
+        this.song.play().catch(() => {});
       return;
     }
     const Context = globalThis.AudioContext || globalThis.webkitAudioContext;
@@ -303,29 +305,10 @@ export class Audio {
     this.skid = this.play("skid", 0, 1, true, 0, this.tyreFilter);
     this.room = reflections(ac, this.fx, this.master);
     this.traffic = [];
-    // Stream the full track instead of decoding five minutes of stereo into RAM.
     const song = (this.song = new window.Audio());
     song.crossOrigin = "anonymous";
-    const musicFile = new URL("./redline-riot.mp3", import.meta.url).href;
-    const backup = musicFile.replace(
-      /^https:\/\/cdn\.jsdelivr\.net\/gh\/fdx5\/wreckfang@/,
-      "https://raw.githubusercontent.com/fdx5/wreckfang/",
-    );
-    if (backup !== musicFile)
-      song.addEventListener(
-        "error",
-        () => {
-          song.src = backup;
-          song.play().catch(() => {});
-        },
-        { once: true },
-      );
-    song.src = musicFile;
-    song.loop = true;
-    song.preload = "auto";
-    const musicSource = ac.createMediaElementSource(song);
-    musicSource.connect(this.music);
-    song.play().catch(() => {});
+    ac.createMediaElementSource(song).connect(this.music);
+    this.setMusicLevel = playSoundtrack(song);
     this.jet = this.play("jet", 0, 1, true);
     this.torch = this.play("torchRoar", 0, 1, true);
     this.fireUntil = 0;
@@ -909,8 +892,7 @@ export class Audio {
     }
     this.drive = drive;
     if (this.song && !this.song.error) {
-      // Redline Riot measures 1.6 LU louder than the prior track.
-      this.song.volume = active ? 0.7 : 0.45;
+      this.setMusicLevel(active);
       return;
     }
     if (document.hidden || this.s.mute || !this.s.music) return;

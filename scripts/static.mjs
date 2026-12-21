@@ -99,7 +99,8 @@ function publish(branch, folders) {
   return sha;
 }
 
-async function compile(textures, scans) {
+async function compile(textures, scans, soundtrack) {
+  process.env.WF_MUSIC_REVISION = soundtrack || "";
   const { build } = await import("vite");
   process.env.WF_TEXTURE_REVISION = textures || "";
   process.env.WF_SCAN_REVISION = scans || "";
@@ -107,8 +108,9 @@ async function compile(textures, scans) {
 }
 const previous = publishing || pinned ? release?.textures : null;
 const previousScans = publishing || pinned ? release?.scans : null;
+const previousMusic = publishing || pinned ? release?.soundtrack : null;
 if (publishing || !pinned || !process.env.RENDER)
-  await compile(previous, previousScans);
+  await compile(previous, previousScans, previousMusic);
 function musicAssets() {
   const filesBuilt = files("dist/assets");
   const find = (prefix, ext) => {
@@ -120,7 +122,7 @@ function musicAssets() {
     return file.slice("dist/".length);
   };
   return {
-    track: find("redline-riot", ".mp3"),
+    track: "music/redline-riot.mp3",
     font: find("anton-latin-400-normal", ".woff2"),
   };
 }
@@ -136,11 +138,22 @@ if (publishing) {
   const scans = publish("static-scans", {
     assets: files("dist/assets").filter(isScan),
   });
-  if (textures !== previous || scans !== previousScans)
-    await compile(textures, scans);
+  // Publish the playlist separately to keep both CDN packages under 50 MB.
+  const isSong = (path) => path.endsWith(".mp3");
+  const soundtrack = publish("static-music", {
+    assets: files("dist/assets").filter(isSong),
+  });
+  if (
+    textures !== previous ||
+    scans !== previousScans ||
+    soundtrack !== previousMusic
+  )
+    await compile(textures, scans, soundtrack);
   const sha = publish("static", {
-    assets: files("dist/assets").filter((x) => !isTexture(x) && !isScan(x)),
-    music: ["music/cover.jpg"],
+    assets: files("dist/assets").filter(
+      (x) => !isTexture(x) && !isScan(x) && !isSong(x),
+    ),
+    music: ["music/cover.jpg", "src/redline-riot.mp3"],
     "making-of": files("dist/making-of").filter((x) => !x.endsWith(".html")),
   });
   const entry = read("dist/index.html", "utf8");
@@ -157,6 +170,7 @@ if (publishing) {
     revision: sha,
     textures,
     scans,
+    soundtrack,
     tags,
     music: musicAssets(),
   };
@@ -200,7 +214,10 @@ const useCdn = publishing || pinned;
 const root = useCdn ? base(release.revision) : "../";
 const music = useCdn ? release.music : musicAssets();
 mkdirSync("dist/music", { recursive: true });
-if (!useCdn) write("dist/music/cover.jpg", read("music/cover.jpg"));
+if (!useCdn) {
+  write("dist/music/cover.jpg", read("music/cover.jpg"));
+  write("dist/" + music.track, read("src/redline-riot.mp3"));
+}
 write(
   "dist/music/index.html",
   read("music/index.html", "utf8")
