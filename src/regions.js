@@ -585,8 +585,11 @@ export function glacier(i, side, rocks, ground) {
       Math.min(-4.4, ground(i, setback) - 2.15),
       -side * 1.57 + (shelf ? 0.33 : 0.81) * (noise(n + 4) - 0.5),
       shelf ? 2.18 + noise(n + 23) * 1.12 : width * 1.2,
-      (7.7 + rise * (8.9 + 9.8 * noise(n + 137)) + 3.6 * noise(n + 13)) /
-        (shelf ? 7.18 : 4.96),
+      Math.min(
+        tablet ? 9 : shelf ? 3 : width * 1.6,
+        (7.7 + rise * (8.9 + 9.8 * noise(n + 137)) + 3.6 * noise(n + 13)) /
+          (shelf ? 7.18 : 4.96),
+      ),
       width,
     );
   }
@@ -603,6 +606,44 @@ export function glacier(i, side, rocks, ground) {
       height,
       0.91 + 1.14 * noise(n + 2),
     );
+  }
+}
+// Photoscanned cliffs along the glacier road. Overlapping scans at slightly
+// different depths and turns read as one broken wall.
+export function snowCrags(s, side, mass, r, rocks, ground) {
+  const count = 2 + Math.floor(2 * r(279));
+  for (let j = 0; j < count; j++) {
+    const k = j * 97;
+    const z = s + (j - (count - 1) / 2) * 8.4 + 3 * (r(k + 5) - 0.5);
+    const bluff = r(k + 9) > 0.42;
+    const width = 1.15 + 0.75 * r(k + 14);
+    // A scan stretched far beyond its own shape reads as pillars.
+    const tall = Math.min(
+      width * (bluff ? 1.5 : 1.35),
+      (4.2 + mass * (7 + 9 * r(k + 21))) / (bluff ? 7.18 : 4.96),
+    );
+    const x = 16.4 + width * 1.5 + 3.4 * r(k + 26);
+    rocks.add(
+      bluff ? "bluff" : "crag",
+      Math.round(z),
+      side * x,
+      ground(Math.round(z), Math.min(x, 20)) - 1.7,
+      -side * 1.57 + 0.75 * (r(k + 33) - 0.5),
+      width * 1.25,
+      tall,
+      width,
+    );
+    if (r(k + 40) > 0.3)
+      rocks.add(
+        "granite",
+        Math.round(z + 3),
+        side * (13.4 + 2.4 * r(k + 41)),
+        ground(Math.round(z + 3), 13.6) - 0.5,
+        6.28 * r(k + 43),
+        0.8 + 1.5 * r(k + 44),
+        0.7 + 1.2 * r(k + 45),
+        0.9 + 1.3 * r(k + 46),
+      );
   }
 }
 export function palmLeaves(clock) {

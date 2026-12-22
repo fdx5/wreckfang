@@ -50,6 +50,7 @@ import { assets, buildCircuit, preload, courseMaps } from "./land.js";
 import { clamp, wrap } from "./race.js";
 import { Ordnance } from "./ordnance.js";
 import { finishPass } from "./finish.js";
+import { crispMaps } from "./crisp.js";
 import { bakeSkylight } from "./skylight.js";
 const V = T.Vector3,
   rand = Math.random,
@@ -101,6 +102,7 @@ function glowSprite(color) {
 }
 export class World {
   async init() {
+    if (!tablet) crispMaps();
     this.gl = new T.WebGLRenderer({
       canvas: document.querySelector("#ground"),
       antialias: !tablet,
@@ -493,7 +495,7 @@ export class World {
       .normalize();
     this.shadowAxes = [across, new V().crossVectors(this.sunVector, across)];
     this.scene.environmentIntensity = 0.59;
-    this.sun.intensity = 3.98;
+    this.sun.intensity = tablet ? 3.98 : 4.7;
     this.sun.color.set(0xffc893);
     if (track.id > 0) {
       this.scene.environmentIntensity =
@@ -501,13 +503,14 @@ export class World {
       this.sun.color.set(
         track.id === 2 ? 0xdce8ff : tablet ? 0xffb36b : 0xffcb94,
       );
-      this.sun.intensity = track.id === 2 ? 1.48 : 2.72;
+      this.sun.intensity = track.id === 2 ? 1.48 : tablet ? 2.72 : 3.9;
     }
     if (track.id >= 3) {
       this.sun.color.set([0xd3eaff, 0xffdfa1, 0xfff4da][track.id - 3]);
       this.sun.intensity = (tablet ? [2.18, 3.22, 3.31] : [3.05, 3.7, 4.4])[
         track.id - 3
       ];
+      if (!tablet && track.id === 3) this.sun.intensity = 3.9;
       this.scene.environmentIntensity = (
         tablet ? [0.68, 0.67, 0.72] : [0.64, 0.86, 0.66]
       )[track.id - 3];

@@ -1,7 +1,8 @@
-﻿import * as T from "three";
+import * as T from "three";
 import { valleyFog } from "./valley-fog.js";
 import { canopy } from "./vistas.js";
 import { textures } from "./scenery.js";
+import { tablet } from "./device.js";
 
 const { sin, cos, abs, PI } = Math;
 const random = (n) => Math.abs(sin(n * 47.271 + 2.017) * 27123.456) % 1;
@@ -53,6 +54,47 @@ function industrialFloor() {
   return floor;
 }
 
+// Smooth lattice noise in metres.
+function lattice(x, z) {
+  const i = Math.floor(x),
+    k = Math.floor(z);
+  const u = x - i,
+    w = z - k;
+  const a = u * u * (3 - 2 * u),
+    b = w * w * (3 - 2 * w);
+  const n = (p, q) => {
+    const v = sin(p * 127.1 + q * 311.7) * 43758.5453;
+    return v - Math.floor(v);
+  };
+  return (
+    (n(i, k) * (1 - a) + n(i + 1, k) * a) * (1 - b) +
+    (n(i, k + 1) * (1 - a) + n(i + 1, k + 1) * a) * b
+  );
+}
+// Sharp crests with smaller spurs gathering on the high ground. Bending the
+// lattice first keeps valleys from lining up with its axes.
+export function erodedRidge(x, z) {
+  const bx = x + 19 * (lattice(x * 0.021, z * 0.021) - 0.5),
+    bz = z + 19 * (lattice(x * 0.021 + 7.3, z * 0.021 + 2.9) - 0.5);
+  let sum = 0,
+    gain = 0.56,
+    scale = 0.017,
+    carry = 1;
+  for (let octave = 0; octave < 5; octave++) {
+    const crest =
+      1 -
+      abs(
+        2 * lattice(bx * scale + octave * 5.7, bz * scale - octave * 3.1) - 1,
+      );
+    const ridge = crest * crest * carry;
+    sum += ridge * gain;
+    carry = Math.min(1, ridge * 1.7 + 0.12);
+    gain *= 0.52;
+    scale *= 2.07;
+  }
+  return Math.min(1, sum * 1.18);
+}
+
 // Fill the gaps between road cuttings and the skyline with geometry fixed in
 // world space. Measure clearance to every leg, including the other side of a hairpin.
 export function foothills(track, flora) {
@@ -68,9 +110,13 @@ export function foothills(track, flora) {
     index = [],
     tint = [];
   const sectors = new Map();
-  const bands = desert
-    ? [1, 0.91, 0.77, 0.68, 0.53, 0.42, 0.393, 0.39, 0.358, 0.34, 0.302, 0]
-    : [1, 0.95, 0.87, 0.82, 0.71, 0.62, 0.56, 0.51, 0.39, 0.34, 0.22, 0];
+  // A dense height field on desktop, the light cone of rings on tablets.
+  const fine = !tablet && !!textures.range;
+  const bands = fine
+    ? Array.from({ length: 31 }, (_, j) => 1 - j / 30)
+    : desert
+      ? [1, 0.91, 0.77, 0.68, 0.53, 0.42, 0.393, 0.39, 0.358, 0.34, 0.302, 0]
+      : [1, 0.95, 0.87, 0.82, 0.71, 0.62, 0.56, 0.51, 0.39, 0.34, 0.22, 0];
   const colors = desert
     ? [0x4b3022, 0x986349]
     : snow
@@ -111,7 +157,7 @@ export function foothills(track, flora) {
     if (!sectors.has(sector)) sectors.set(sector, { faces: [], distant: [] });
     const { faces, distant } = sectors.get(sector);
     const baseIndex = pos.length / 3;
-    const sides = textures.range ? 48 : 64;
+    const sides = fine ? 96 : textures.range ? 48 : 64;
     const skew = random(i + 18) * PI;
     // Shape a tilted ridge instead of a ring of concentric domes. Erosion
     // follows the same channels from the summit to the toe. Keep the
@@ -175,14 +221,32 @@ export function foothills(track, flora) {
                 (warp * (desert ? 0.38 : 0.81) + spur * ledge - 0.063 * gully) *
                 Math.min(1, f * 3, (1 - f) * 8)) +
           radius * (spine - notch + crag) * (desert ? 0.49 : snow ? 1.16 : 0.9);
+        const px = fine
+            ? center.x +
+              cos(a) * radius * bands[j] * (0.9 + 0.1 * sin(3 * a + i))
+            : center.x + ridgeX * edge - ridgeZ * slope,
+          pz = fine
+            ? center.z +
+              sin(a) * radius * bands[j] * (0.9 + 0.1 * sin(3 * a + i))
+            : center.z + ridgeZ * edge + ridgeX * slope;
+        // The envelope falls to the toe so spurs run out into the basin.
+        const eroded = fine ? erodedRidge(px, pz) : 0;
+        const dome = 1 - bands[j] * bands[j];
         const luma =
           (0.56 + 0.47 * f) * (0.84 + 0.22 * cut + 0.26 * random(i + j));
         pos.push(
-          center.x + ridgeX * edge - ridgeZ * slope,
-          y,
-          center.z + ridgeZ * edge + ridgeX * slope,
+          px,
+          fine
+            ? base +
+                (coast
+                  ? 0.72 * height
+                  : height + radius * (desert ? 0.1 : 0.2)) *
+                  dome *
+                  (0.42 + 0.58 * Math.pow(dome, 0.35) * eroded)
+            : y,
+          pz,
         );
-        const light = luma * (1 - 0.98 * notch);
+        const light = fine ? 0.62 + 0.55 * eroded : luma * (1 - 0.98 * notch);
         tint.push(
           rockColor.r * light,
           rockColor.g * light,
@@ -199,6 +263,17 @@ export function foothills(track, flora) {
     // Retain every crest sample. Below the skyline, connect the full
     // upper ring to half-density flanks with a stitched transition.
     // Store radial wedges together for frustum trimming in both views.
+    if (fine) {
+      for (let j = 2; j < bands.length; j += 2)
+        for (let k = 0; k < sides; k += 2) {
+          const a = baseIndex + (j - 2) * sides,
+            b = baseIndex + j * sides,
+            next = (k + 2) % sides;
+          distant.push(a + k, b + k, a + next);
+          if (j !== bands.length - 1) distant.push(a + next, b + k, b + next);
+        }
+      continue;
+    }
     const rows = [0, 4, 7, 9, 10, 11];
     for (let k = 0; k < sides; k += 2) {
       const mid = k + 1,

@@ -1,3 +1,4 @@
+import { softFoliage } from "./crisp.js";
 import * as T from "three";
 import { spans } from "./regions.js";
 const { sin, cos, abs, PI } = Math;
@@ -56,7 +57,7 @@ export function vegetation(map, clock) {
   `,
         );
   };
-  return mat;
+  return softFoliage(mat);
 }
 export function verge(
   track,

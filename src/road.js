@@ -1,5 +1,6 @@
 import * as T from "three";
 import { tablet } from "./device.js";
+import { crisp } from "./crisp.js";
 import { wheelTraces } from "./traces.js";
 import { stoneMaterial, textures } from "./scenery.js";
 
@@ -87,17 +88,17 @@ function roadShade(mat, mask, weather) {
         float exposedStone=defects.g*(.38+.62*bond);
         float split=defects.r*(.12+.88*bond)*(1.-dirt);
         float gritStone=defects.b*(.36+.64*max(dirt,edgeDist));
-        float loss=clamp((.78*split+.56*exposedStone+.34*gritStone)*footprint,0.,1.);
+        float loss=clamp((.78*split+${tablet ? ".56" : ".1"}*exposedStone+.34*gritStone)*footprint,0.,1.);
         vec3 ballast=mix(vec3(.076,.068,.055),diffuseColor.rgb*.61,dirt);
-        diffuseColor.rgb=mix(diffuseColor.rgb,ballast,exposedStone*(1.-dirt)*.71);
-        diffuseColor.rgb*=1.-loss+.57*gritStone*footprint;
-        float relief=(.006*gritStone-.013*split-.004*exposedStone)*footprint;
+        ${tablet ? "diffuseColor.rgb=mix(diffuseColor.rgb,ballast,exposedStone*(1.-dirt)*.71);" : ""}
+        diffuseColor.rgb*=1.-loss+${tablet ? ".57" : ".34"}*gritStone*footprint;
+        float relief=(.006*gritStone-.013*split-.004*exposedStone)*footprint${tablet ? "" : "*.3"};
         vec3 rx=dFdx(-vViewPosition),ry=dFdy(-vViewPosition);
         vec3 gx=cross(ry,normal),gy=cross(normal,rx);
         float handed=dot(rx,gx);
         vec3 displaced=gx*dFdx(relief)+gy*dFdy(relief);
         normal=normalize(normal-sign(handed)*displaced/max(abs(handed),1.e-7));
-        ${tablet ? "specularStrength*=1.-.65*loss;" : "roughnessFactor=mix(roughnessFactor,.84,loss);"}
+        ${tablet ? "specularStrength*=1.-.65*loss;" : "roughnessFactor=mix(roughnessFactor,.84,.12*loss);"}
         ${stage}`,
         );
     };
@@ -512,7 +513,8 @@ export function roadSurface(
  float grit=texture2D(macro,road*.813).r;
  float field=clamp(cloud*3.8+stones*1.6,.0,1.);
  float shoulder=smoothstep(6.77,9.7,abs(x)+field*.99);
- float dirt=smoothstep(.26,.83,vSurface.x+.58*(field-.48));
+ // A paved section stays paved: broad stains must not cross the threshold.
+ float dirt=smoothstep(.26,.83,vSurface.x+.58*(field-.48)*smoothstep(.02,.2,vSurface.x));
  // Rolling wheel paths diverge at different rates and cut toward the apex.
  float path=x-vSurface.y;
  float lane1=path+.67*sin(.038*s)+.19*sin(.109*s);
@@ -635,6 +637,8 @@ export function roadSurface(
  soil*=.64+field*.64+.14*trackWeight-rut*(.375+.23*tread*closeUp)+grit*.76;
  float ridge=smoothstep(.15,.32,groove)*(1.-smoothstep(.33,.55,groove));
  soil*=1.+ridge*(.17+.22*field)-.24*trackWeight;
+ // Under a dry sky the aggregate holds no water film to mirror it.
+ wet*=smoothstep(.1,.45,climate);
  float puddle=clamp(wet*(1.26+.85*dirt),0.,1.);
  vec2 regionUV=road*vec2(.217,.195)+vec2(.035*cloud,.013*stones);
  vec3 localSoil=texture2D(earth,regionUV).rgb;
@@ -669,7 +673,7 @@ export function roadSurface(
     float wetLine=smoothstep(.39,.69,field+.22*drainage+.18*rut);
     soil=sand*(.76+grit*.72-.22*rut+.16*ridge-.13*rut*tread*closeUp);
     soil*=vec3(1.)-vec3(.31,.33,.29)*wetLine;
-    puddle=wetLine*.26;
+    puddle=wetLine*.26*dirt;
     tar=mix(tar,soil,.59*shoulder);
  }
  #if TRACK_ID==2 || TRACK_ID==4 || TRACK_ID==1
@@ -680,7 +684,7 @@ export function roadSurface(
  float joint=abs(abs(x+.013*sin(s*2.4)+.04*(field-.5))-3.29);
  float sealLine=(1.-smoothstep(.012,.053,joint))*(1.-smoothstep(14.,42.,length(vViewPosition)));
  tar*=1.-.51*sealLine;
- puddle=max(puddle,climate*.65*sealLine*(1.-dirt));
+ puddle=max(puddle,smoothstep(.1,.45,climate)*climate*.65*sealLine*(1.-dirt));
  if(zone==4.) puddle=max(puddle,.84*smoothstep(.54,.71,.53*field+drainage*1.15+.15*rut+.16*vSurface.w));
  tar=mix(tar,vec3(.49,.47,.405)*(.77+.4*pavement.r),stripe);
  tar=mix(tar,vec3(.76,.422,.068)*(.81+.35*pavement.r),median);
@@ -724,8 +728,8 @@ export function roadSurface(
  #else
    float chipTone=1.;
  #endif
- float tarBase=zone==3.?.24:zone==2.?.062:.088;
- float evenTar=tarBase*pow(max(tarGrey,.002)/tarBase,.46)*mix(1.,clamp(chipTone,.45,1.9),.72*closeUp);
+ float tarBase=zone==3.?.24:zone==2.?.066:zone==5.?.135:.115;
+ float evenTar=tarBase*pow(max(tarGrey,.002)/tarBase,.3)*mix(1.,clamp(chipTone,.45,1.9),.72*closeUp);
  tar*=mix(evenTar/max(tarGrey,.002),1.,markings);
  tarGrey=mix(evenTar,tarGrey,markings);
  tar=mix(vec3(tarGrey)*(zone==3.?vec3(1.,1.,1.):vec3(1.03,1.,.955)),tar,(zone==3.?.3:.14)+(zone==3.?.7:.86)*markings);
@@ -891,7 +895,7 @@ export function roadSurface(
     float lace=texture2D(macro,castUV*.47+sway*2.).r;
     cover=smoothstep(.16,.36,crown*1.41+lace*.69+.063*shoulder)*(zone==4.?1.:.47);
  }
- vec3 day=mix(vec3(.81,.86,.94),vec3(1.22,1.14,1.04),sunlight);
+ ${tablet ? "vec3 day=mix(vec3(.81,.86,.94),vec3(1.22,1.14,1.04),sunlight);" : "vec3 day=vec3(1.04,1.02,1.);"}
  outgoingLight*=mix(day,vec3(.43,.55,.64),cover*(1.-vSurface.w));
  float grazing=pow(1.-clamp(dot(normal,normalize(vViewPosition)),0.,1.),4.);
  outgoingLight+=mix(vec3(.39,.58,.78),vec3(.077,.141,.109),cover)*grazing*puddle*.21*(1.-vSurface.w);
@@ -949,6 +953,7 @@ export function roadSurface(
  gl_FragColor.a=1.-.89*clamp(puddle*(.87+.16*grit)+.24*waveHeight,0.,1.);
  `,
         );
+    shader.fragmentShader = crisp(shader.fragmentShader);
   };
   return roadShade(mat, mask, weather);
 }

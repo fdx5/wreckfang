@@ -1,5 +1,6 @@
 import * as T from "three";
 import { natureFile } from "./detail.js";
+import { softFoliage } from "./crisp.js";
 
 // Bough cards baked from photoscanned trees (scripts/blender/bake_tree.py).
 // Boles and leaves share one vertex buffer, one atlas and one draw call.
@@ -143,6 +144,10 @@ export function leafMaterial(name, id, clock) {
   m.onBeforeCompile = (s) => {
     s.uniforms.breeze = clock;
     s.uniforms.treeHeight = { value: height };
+    // Broadleaf crowns only. Texels per leaflet, zero keeps the scan.
+    s.uniforms.leaflet = {
+      value: { maple: 34, jacaranda: 26, island: 30 }[name] ?? 0,
+    };
     // Atlas v below this line holds bark, which neither glows nor flutters.
     s.uniforms.barkLine = {
       value:
@@ -163,7 +168,7 @@ export function leafMaterial(name, id, clock) {
    `,
       );
     s.fragmentShader =
-      "varying float canopyShade;uniform float barkLine;\n" +
+      "varying float canopyShade;uniform float barkLine,leaflet;\n" +
       s.fragmentShader
         .replace(
           "#include <map_fragment>",
@@ -173,8 +178,25 @@ export function leafMaterial(name, id, clock) {
      vec2 texels=vMapUv*vec2(textureSize(map,0));
      float level=max(0.,.5*log2(max(dot(dFdx(texels),dFdx(texels)),dot(dFdy(texels),dFdy(texels)))));
      #include <map_fragment>
-     diffuseColor.a*=1.+.3*level;
+     diffuseColor.a*=1.+.12*level;
      leafBody=step(vMapUv.y,barkLine);
+     if(leafBody<.5&&leaflet>0.){
+       // Trees are planted larger than they were scanned. Split each
+       // oversized blade into leaflets at the scale of the new crown.
+       vec2 at=texels/leaflet,cell=floor(at);
+       float cover=0.,tone=0.;
+       for(int j=-1;j<=1;j++)for(int i=-1;i<=1;i++){
+         vec2 id=cell+vec2(i,j);
+         vec3 h=fract(vec3(id.xyx)*vec3(.1031,.103,.0973));h+=dot(h,h.yzx+33.33);h=fract((h.xxy+h.yzz)*h.zyx);
+         vec2 q=at-id-.2-.6*h.xy;
+         float turn=6.283*h.z;q=mat2(cos(turn),sin(turn),-sin(turn),cos(turn))*q;
+         float blade=1.-length(q*vec2(1.25,2.5+1.3*abs(q.x)));
+         if(blade>cover){cover=blade;tone=h.x-.22*exp(-26.*abs(q.y));}
+       }
+       float near=1.-smoothstep(1.6,3.6,level);
+       diffuseColor.a*=mix(1.,smoothstep(.0,.13,cover),near*.92);
+       diffuseColor.rgb*=mix(1.,.62+.8*tone,near);
+     }
      diffuseColor.rgb*=mix(.5,1.14,canopyShade);
    `,
         )
@@ -198,7 +220,7 @@ export function leafMaterial(name, id, clock) {
    `,
         );
   };
-  return m;
+  return softFoliage(m);
 }
 
 // One material and one normalised pair of meshes per species and course.

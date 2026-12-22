@@ -238,6 +238,12 @@ export function cutting(id, steep, mask = null, lap = 1) {
       // rock folds and keeps its scale at grazing angles.
       vec2 fold=sin(mat2(.146,.083,-.104,.129)*bank.xz+bank.y*.13);
       vec2 dirtUV=mat2(.187,-.119,.119,.187)*bank.xz+.21*fold;
+      ${
+        tablet
+          ? ""
+          : `// Advance the chart with height as well, or it smears down slopes.
+      dirtUV+=bank.y*vec2(.137,.171);`
+      }
       float deposit=texture2D(soilMap,bank.xz*.026+bank.y*.009).g;
       vec3 soil=texture2D(soilMap,dirtUV).rgb;
       vec3 p=bank*${steep ? ".072" : ".147"};
@@ -439,6 +445,7 @@ export function terrainBatch(track) {
           "#include <map_fragment>",
           `
          #include <map_fragment>
+         float polarSnow=0.,polarIce=0.;
          float h=rockCoord.y+.127*sin(rockCoord.z*.8)+.2*sin(rockCoord.x*.39);
          vec2 p=vec2(rockCoord.x*.25+rockCoord.z*.19,h*.33);
          vec3 rockAxis=inverseTransformDirection(normalize(vNormal),viewMatrix);
@@ -491,6 +498,27 @@ export function terrainBatch(track) {
          }
          diffuseColor.rgb*=.62+.33*smoothstep(.06,1.58,bankHeight);
          diffuseColor.rgb*=clamp(.57+1.55*noise.g+.48*grain-.08*ridge,.45,1.46);
+         #if TRACK_ID==3 && !COMPACT_ROCK
+         {
+           // Bare rock on steep faces, snow on every ledge that can hold it
+           // and refrozen meltwater down the wet gullies.
+           float stoneTone=dot(texture2D(map,vMapUv).rgb,vec3(.3333));
+           float rough=noise.g*.95+grain*.55+fractured.g*.5;
+           vec3 bare=stoneTone*vec3(.66,.69,.74)*(.55+1.5*noise.g)*(.72+.5*cavities);
+           float run=dot(rockCoord.xz,vec2(.71,.69));
+           float flute=texture2D(cliffMap,vec2(run*.62+.09*noise.r,h*.045)).g;
+           float gully=texture2D(cliffMap,vec2(run*.047,h*.013)).g;
+           float melt=smoothstep(.13,.24,gully+.22*(flute-.2))*(1.-smoothstep(.35,.7,rockAxis.y));
+           vec3 clearIce=mix(vec3(.09,.25,.34),vec3(.6,.75,.82),smoothstep(.06,.34,flute+.35*grain));
+           diffuseColor.rgb=mix(bare,clearIce,melt*.86);
+           float settle=rockAxis.y+.62*(rough-.42);
+           float rime=smoothstep(-.1,.42,settle)*(.35+.65*smoothstep(.16,.4,grain+noise.b));
+           diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.74,.78,.84),.46*rime);
+           float packed=smoothstep(.27,.43,settle);
+           diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.83,.86,.9)*(.9+.24*noise.g),packed);
+           polarSnow=packed;polarIce=melt*(1.-packed);
+         }
+         #else
          if(polarRock>0.){
            float ledge=rockAxis.y;
            float cap=smoothstep(.26,.69,ledge+grain*.58+ridge*.08);
@@ -520,6 +548,7 @@ export function terrainBatch(track) {
            diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.81,.88,.94)*(.68+grain*.54),firn*(.74-.49*till));
            diffuseColor.rgb*=.52+.48*smoothstep(.01,.94,bankHeight);
          }
+         #endif
          #if !COMPACT_ROCK
          float mineralGrey=dot(diffuseColor.rgb,vec3(.2126,.7152,.0722));
          const float chroma=TRACK_ID==0?.62:TRACK_ID==1?.45:.7;
@@ -555,6 +584,11 @@ export function terrainBatch(track) {
         if(polarRock>.5){
           float drift=smoothstep(.17,.72,inverseTransformDirection(normal,viewMatrix).y+grain*.3);
           roughnessFactor=mix(.41+.18*noise.r,.85,drift);
+          #if !COMPACT_ROCK
+          // Drifted snow fills the fine relief it covers.
+          roughnessFactor=mix(mix(.86,.2,polarIce),.93,polarSnow);
+          normal=normalize(mix(normal,normalize(vNormal)*faceDirection,.62*polarSnow+.3*polarIce));
+          #endif
         }
       `,
       );
@@ -590,7 +624,7 @@ export function terrainBatch(track) {
     function finish(shoulder) {
       for (const { key, center, matrices } of placements.values()) {
         const list =
-          (track.id === 0 || track.id === 3) && key !== "granite"
+          (track.id === 0 || (track.id === 3 && tablet)) && key !== "granite"
             ? matrices.filter(
                 (matrix) =>
                   !escarpment(

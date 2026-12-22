@@ -38,6 +38,7 @@ import { textureAsset } from "./assets.js";
 import {
   region,
   glacier,
+  snowCrags,
   coast,
   cavern,
   spans,
@@ -288,6 +289,8 @@ export async function buildCircuit(
     woodland(track, grove, clock, sites?.addition) ??
     coastalStand(track, clock, sites?.addition);
   const strata = formationMaterial(id, assets.weathering);
+  // Desktop glacier walls use photoscanned cliffs under snow.
+  const alpine = id === 3 && !tablet;
   // Only the current circuit needs a mask. Keep it linear and one byte per texel.
   const mask = await sunlightMap;
   if (mask) {
@@ -1610,7 +1613,23 @@ export async function buildCircuit(
           strata &&
           (i + (side > 0 ? 11 : 0)) % [31, 1, 26, 28, 24, 29][id] === 0
         ) {
-          formBank(track, i, side, (...face) => quad(strata, ...face));
+          formBank(
+            track,
+            i,
+            side,
+            (...face) => quad(strata, ...face),
+            alpine
+              ? (s, mass, r) =>
+                  snowCrags(
+                    s,
+                    side,
+                    mass,
+                    r,
+                    rocks,
+                    shoulders[side > 0 ? 1 : 0].ground,
+                  )
+              : null,
+          );
         }
         if (!dirt) {
           const paint = i % 6 < 3 ? 0xb42619 : 0xd2c8b7;
@@ -1663,13 +1682,19 @@ export async function buildCircuit(
           }
         }
         const { bank, h, ground } = shoulders[side > 0 ? 1 : 0];
-        if (strata && !onSpan && (i + (side > 0 ? 8 : 0)) % 17 === 0)
+        if (strata && !alpine && !onSpan && (i + (side > 0 ? 8 : 0)) % 17 === 0)
           apron(track, i, side, bank, (...face) => quad(strata, ...face));
         if (!onSpan && (id === 5 || id === 3)) {
           // Loose shards must sit behind the face of a retained snow cut.
           const retained =
             id === 3 && terrain.profiles[side > 0 ? 1 : 0][i] > 0;
-          if (strata && !retained && i < track.length - 96 && i % 3 === 0)
+          if (
+            strata &&
+            !alpine &&
+            !retained &&
+            i < track.length - 96 &&
+            i % 3 === 0
+          )
             talus(id, i, side, bank, feature, (...face) =>
               quad(strata, ...face),
             );
@@ -2098,16 +2123,16 @@ export async function buildCircuit(
         const j = i + (side < 0 ? 371 : 0);
         const station = id === 1 ? millStation(i, side) : 0;
         // Course furniture doubles as close-range speed references.
-        if (!dirt && i % 6 === 0) {
+        if (!dirt && i % (tablet ? 6 : 12) === 0) {
           for (const lane of [4.23, 7.96]) {
             slab(
               i,
               lane * side * (1 - abs(works) / 18.6) - works * 0.5,
-              0.023,
-              0.104,
-              0.02,
-              0.215,
-              0xffdf99,
+              tablet ? 0.023 : 0.016,
+              tablet ? 0.104 : 0.05,
+              tablet ? 0.02 : 0.012,
+              tablet ? 0.215 : 0.05,
+              tablet ? 0xffdf99 : 0xc9c3b2,
             );
           }
         }

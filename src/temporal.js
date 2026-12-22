@@ -1,5 +1,6 @@
 import { horizonAO } from "./horizon-ao.js";
 import * as T from "three";
+import { grain } from "./crisp.js";
 import { screenDoor } from "./motion.js";
 
 // Eight centred subpixel locations. Store linear colour and view distance
@@ -44,6 +45,7 @@ export function temporalResolve(input) {
     carSpace: { value: new T.Matrix4() },
     previousCar: { value: new T.Matrix4() },
     validHistory: { value: false },
+    jitter: { value: new T.Vector2() },
     screenDoor,
   };
   const mat = new T.ShaderMaterial({
@@ -57,11 +59,28 @@ export function temporalResolve(input) {
      uniform float screenDoor;
      uniform sampler2D currentFrame,previousFrame,depthMap;
      ${horizonAO}
-     vec3 compress(vec3 c){return c/(1.+dot(c,vec3(.25,.5,.25)));}
+     uniform vec2 jitter;
+     // Luminance-weighted YCoCg. The clip box follows edges in brightness
+     // rather than the red, green and blue axes, so it stays tight.
+     vec3 pack(vec3 c){c/=1.+dot(c,vec3(.25,.5,.25));return vec3(dot(c,vec3(.25,.5,.25)),.5*(c.r-c.b),dot(c,vec3(-.25,.5,-.25)));}
+     vec3 unpack(vec3 c){float t=c.x-c.z;vec3 rgb=max(vec3(0.),vec3(t+c.y,c.x+c.z,t-c.y));return rgb/max(.001,1.-dot(rgb,vec3(.25,.5,.25)));}
+     // Bicubic history. Bilinear reads blur a moving road a little more on
+     // every frame until only sharpening halos are left.
+     vec3 cubicHistory(vec2 uv){
+       vec2 q=uv/texel-.5,f=fract(q),tc=(floor(q)+.5)*texel;
+       vec2 w0=f*(-.5+f*(1.-.5*f)),w1=1.+f*f*(-2.5+1.5*f),w2=f*(.5+f*(2.-1.5*f)),w3=f*f*(-.5+.5*f);
+       vec2 w=w1+w2,mid=tc+w2/w*texel,lo=tc-texel,hi=tc+2.*texel;
+       vec4 sum=vec4(textureLod(previousFrame,vec2(mid.x,lo.y),0.).rgb,1.)*(w.x*w0.y)
+         +vec4(textureLod(previousFrame,vec2(lo.x,mid.y),0.).rgb,1.)*(w0.x*w.y)
+         +vec4(textureLod(previousFrame,mid,0.).rgb,1.)*(w.x*w.y)
+         +vec4(textureLod(previousFrame,vec2(hi.x,mid.y),0.).rgb,1.)*(w3.x*w.y)
+         +vec4(textureLod(previousFrame,vec2(mid.x,hi.y),0.).rgb,1.)*(w.x*w3.y);
+       return max(vec3(0.),sum.rgb/sum.a);
+     }
+     vec3 viewPoint(vec2 uv,float d){vec4 q=invProjection*vec4(2.*uv-1.,2.*d-1.,1.);return q.xyz/q.w;}
      void main(){
        float d=texture2D(depthMap,v).r;
-       vec4 view=invProjection*vec4(2.*v-1.,2.*d-1.,1.);
-       vec3 p=view.xyz/view.w;
+       vec3 p=viewPoint(v,d);
        vec3 raw=max(vec3(0.),texture2D(currentFrame,v).rgb);
        if(screenDoor>.5&&-p.z<14.){
          // Only pixels whose neighbourhood alternates between the near car
@@ -78,46 +97,57 @@ export function temporalResolve(input) {
          raw=mix(raw,sum/total,smoothstep(.5,3.,holes));
        }
        vec3 shade=occlusion(p,raw);
-       raw*=shade;
-       gl_FragColor=vec4(raw,-p.z);
+       gl_FragColor=vec4(raw*shade,-p.z);
        if(!validHistory)return;
-       vec4 prior=previousClip*vec4(p,1.);
+       // Read the neighbourhood once: colour bounds, the nearest surface and
+       // the reconstruction of this frame around the unjittered centre.
+       vec3 mean=vec3(0.),square=vec3(0.),lo=vec3(9.),hi=vec3(-9.),now=vec3(0.);
+       float total=0.,nearest=d;
+       vec2 lead=vec2(0.);
+       for(int j=-1;j<=1;j++)for(int i=-1;i<=1;i++){
+         vec2 o=vec2(i,j);
+         vec3 c=i==0&&j==0?raw:max(vec3(0.),textureLod(currentFrame,v+o*texel,0.).rgb);
+         c=pack(c*shade);
+         mean+=c;square+=c*c;lo=min(lo,c);hi=max(hi,c);
+         vec2 r=o+jitter;
+         float w=exp(-2.29*dot(r,r));
+         now+=c*w;total+=w;
+         float z=textureLod(depthMap,v+o*texel,0.).r;
+         if(z<nearest){nearest=z;lead=o;}
+       }
+       now/=total;
+       // Edges travel with the surface in front, not the scenery behind it.
+       vec2 at=v+lead*texel;
+       vec3 front=viewPoint(at,nearest);
+       vec4 prior=previousClip*vec4(front,1.);
        // Reproject the player's sprung shell, including roll and pitch.
        // Reject the exposed road below the car and the surrounding air.
-       vec3 body=(carSpace*vec4(p,1.)).xyz;
+       vec3 body=(carSpace*vec4(front,1.)).xyz;
        bool car=all(lessThan(abs(body-vec3(0.,1.19,0.)),vec3(1.33,1.14,3.19)));
        if(car) prior=previousCar*vec4(body,1.);
-       vec2 old=.5+.5*prior.xy/max(prior.w,.001);
+       gl_FragColor=vec4(max(vec3(0.),unpack(now)),-front.z);
+       vec2 travel=.5+.5*prior.xy/max(prior.w,.001)-at;
+       vec2 old=v+travel;
        if(prior.w<.15||any(greaterThan(abs(old-.5),vec2(.4999))))return;
-       vec4 history=textureLod(previousFrame,old,0.);
-       float gap=abs(history.a-prior.w);
-       float motion=length((old-v)/texel);
-       float trust=1.-smoothstep(.03+prior.w*.009,.09+prior.w*.039,gap);
-       // At stationary silhouettes, changing depth is also the subpixel
-       // coverage signal. Do not discard the entire AA history there.
-       trust=max(trust,.82*(1.-smoothstep(.09,.69,motion)));
+       float motion=length(travel/texel);
+       // The stored distance is dilated as well. A surface that was hidden
+       // reads nearer in the last frame than its own reprojection.
+       float gap=prior.w-textureLod(previousFrame,old,0.).a;
+       float trust=1.-smoothstep(.12+prior.w*.03,.5+prior.w*.12,gap);
+       trust=max(trust,.9*(1.-smoothstep(.09,.69,motion)));
        if(trust<.001)return;
-       vec2 x=vec2(texel.x,0.),y=vec2(0.,texel.y);
-       vec3 a=compress(shade*textureLod(currentFrame,v+x,0.).rgb);
-       vec3 b=compress(shade*textureLod(currentFrame,v-x,0.).rgb);
-       vec3 c=compress(shade*textureLod(currentFrame,v+y,0.).rgb);
-       vec3 e=compress(shade*textureLod(currentFrame,v-y,0.).rgb);
-       vec3 now=compress(raw), past=compress(history.rgb);
-       vec3 lo=min(now,min(min(a,b),min(c,e))),hi=max(now,max(max(a,b),max(c,e)));
-       // Clip in compressed linear light. Newly exposed surfaces and
-       // moving lamps must replace history rather than dragging trails.
-       // Allow a sliver of fractional coverage on thin rails, lamp
-       // strips and leaf tips. Keep the original tight clip in motion.
-       float stable=trust*(1.-smoothstep(.5,3.5,motion));
-       vec3 extent=(.5+.046*stable)*(hi-lo)+.0015;
-       vec3 mid=.5*(lo+hi);
-       vec3 ratio=abs((past-mid)/extent);
-       float clip=max(1.,max(max(ratio.r,ratio.g),ratio.b));
-       past=mid+(past-mid)/clip;
-       float keep=mix(.79+.051*stable,.36,smoothstep(1.,21.,motion));
-       keep*=trust*mix(1.,.28,smoothstep(1.5,4.,clip));
-       vec3 mixed=mix(now,past,keep);
-       gl_FragColor.rgb=max(vec3(0.),mixed/max(.001,1.-dot(mixed,vec3(.25,.5,.25))));
+       vec3 past=pack(cubicHistory(old));
+       mean/=9.;
+       vec3 spread=sqrt(max(vec3(0.),square/9.-mean*mean));
+       float still=1.-smoothstep(.4,4.,motion);
+       // Clip to the variance of the neighbourhood, within its true range.
+       // A still view may keep all of that range for thin rails and twigs.
+       vec3 extent=min(spread*mix(1.15,2.6,still),max(hi-mean,mean-lo))+.0015+.012*still;
+       vec3 ratio=abs((past-mean)/extent);
+       float clip=max(1.,max(max(ratio.x,ratio.y),ratio.z));
+       past=mean+(past-mean)/clip;
+       float keep=mix(.875,.94,still)*trust*mix(1.,.72,smoothstep(1.5,6.,clip));
+       gl_FragColor.rgb=max(vec3(0.),unpack(mix(now,past,keep)));
      }`,
   });
   scene.add(new T.Mesh(new T.PlaneGeometry(2, 2), mat));
@@ -142,6 +172,8 @@ export function temporalResolve(input) {
       position.distanceToSquared(lastPosition) < 81;
     const phase = dt > 0 ? frame % 8 : 0;
     const [jx, jy] = offsets[phase];
+    // The raster moves by minus half this clip-space offset, in pixels.
+    uniforms.jitter.value.set(jx, jy).multiplyScalar(dt > 0 ? 1 / 16 : 0);
     const angle = (Math.PI / 16) * (((phase * 3) % 8) + 0.5);
     uniforms.sliceAxis.value.set(Math.cos(angle), Math.sin(angle));
     projection.copy(camera.projectionMatrix);
@@ -153,7 +185,9 @@ export function temporalResolve(input) {
         camera.projectionMatrixInverse.copy(camera.projectionMatrix).invert();
       }
       gl.setRenderTarget(input);
+      grain.value = dt > 0 ? 1 + (frame % 64) : 0;
       gl.render(world, camera);
+      grain.value = 0;
       uniforms.validHistory.value = continuous;
       uniforms.previousFrame.value = buffers[1 - (frame & 1)].texture;
       // Accumulate around the unjittered pixel centre, including when
@@ -181,6 +215,7 @@ export function temporalResolve(input) {
       frame++;
       return output.texture;
     } finally {
+      grain.value = 0;
       camera.projectionMatrix.copy(projection);
       camera.projectionMatrixInverse.copy(inverse);
     }

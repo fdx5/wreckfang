@@ -1,3 +1,4 @@
+import { tablet } from "./device.js";
 import * as T from "three";
 import { cameraOcclusion, screenDoor } from "./motion.js";
 import { builder } from "./coachbuilder.js";
@@ -151,7 +152,7 @@ function enamel(map, probe, state, spec) {
         .replace(
           "#include <metalnessmap_fragment>",
           `
-      float metalnessFactor=coated?.46:pane?.67:alloy?.81:.074;
+      float metalnessFactor=coated?${tablet ? ".46" : ".16"}:pane?.67:alloy?.81:.074;
     `,
         )
         .replace(
@@ -179,7 +180,7 @@ function enamel(map, probe, state, spec) {
         if(coated)outgoingLight*=mix(1.,.52,1.-smoothstep(.18,.78,panel.y));
         if(pane){
           float laminate=smoothstep(.04,.35,abs(dot(normal,eye)));
-          outgoingLight*=mix(vec3(.83,.89,.98),vec3(.51,.68,.76),laminate);
+          outgoingLight*=${tablet ? "mix(vec3(.83,.89,.98),vec3(.51,.68,.76),laminate)" : "mix(vec3(.9,.92,.93),vec3(.5,.56,.56),laminate)"};
           // The glass charts cover a single atlas cell. Black ceramic edging,
           // a sun strip and a recessed parcel shelf follow each pane.
           vec2 paneUV=vec2(vMapUv.x*4.,(1.-vMapUv.y)*9.);
@@ -201,7 +202,7 @@ function enamel(map, probe, state, spec) {
           vec3 interior=vec3(.008,.012,.016)+vec3(.042,.056,.061)*inside;
           interior*=1.-.68*shelf;
           vec3 tinted=outgoingLight*(.51+.32*edge)+interior;
-          tinted*=mix(vec3(1.),vec3(.46,.63,.72),skyBand);
+          tinted*=mix(vec3(1.),${tablet ? "vec3(.46,.63,.72)" : "vec3(.5,.54,.55)"},skyBand);
           outgoingLight=mix(vec3(.009,.012,.015)+outgoingLight*.26,tinted,frame);
         }
       }

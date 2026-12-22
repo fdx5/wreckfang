@@ -1,3 +1,4 @@
+import { softFoliage } from "./crisp.js";
 import * as T from "three";
 import { spans } from "./regions.js";
 const { sin, cos, abs } = Math;
@@ -232,7 +233,7 @@ function brushMaterial(map, clock) {
    `,
         );
   };
-  return mat;
+  return softFoliage(mat);
 }
 
 function scatterBrush(track, side, i, key, ground, items, temp) {

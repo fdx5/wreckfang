@@ -1,3 +1,4 @@
+import { softFoliage } from "./crisp.js";
 import * as T from "three";
 import { sunlight } from "./range-layout.js";
 import { spans } from "./regions.js";
@@ -290,7 +291,7 @@ export function woodland(track, pack, clock, source) {
      `,
           );
     };
-    return m;
+    return softFoliage(m);
   }
   const branches = foliage(pack.sprays, false),
     bracken = fern && foliage(pack.fern, true);
@@ -518,6 +519,7 @@ export function coastalStand(track, clock, source) {
    `,
         );
   };
+  softFoliage(foliage);
   const obj = new T.Object3D();
   const scannedStand = hasGrove(track.id) ? arbor(track.id, clock) : null;
   return (group, first, end, shoulders) => {

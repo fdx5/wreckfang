@@ -1,4 +1,5 @@
-﻿import * as T from "three";
+import { tablet } from "./device.js";
+import * as T from "three";
 import { sunlight } from "./range-layout.js";
 import { arbor, hasGrove, leafTint } from "./arbor.js";
 const { sin, cos, PI } = Math;
@@ -282,6 +283,8 @@ export function canopy(track, clock) {
       key - cell * interval === Math.floor(interval * hash(cell + 144)) &&
       patch > -0.75 &&
       (!coast || side > 0);
+    // Bare drifts look better than green shrubs on the glacier.
+    if (id === 3 && !tablet) return;
     const water = T.MathUtils.smoothstep(patch, -0.82, 1.28);
     if (
       !tree &&

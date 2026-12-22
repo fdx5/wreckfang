@@ -1,3 +1,4 @@
+import { softFoliage } from "./crisp.js";
 import { crownTiles, distantCrowns } from "./arbor.js";
 import { valleyFog } from "./valley-fog.js";
 import { sunlight } from "./range-layout.js";
@@ -631,7 +632,7 @@ export function canopy(group, track, positions, indices, map) {
       );
     valleyFog(s);
   };
-  const grove = new T.Mesh(g, mat);
+  const grove = new T.Mesh(g, softFoliage(mat));
   grove.layers.enable(2);
   grove.renderOrder = 4;
   group.add(grove);

@@ -375,7 +375,7 @@ export function splitIce(data, refine = false) {
 // A stack of irregular, broken rock beds. Radius changes independently
 // at each corner. Project into the banked road frame only after cutting the
 // profile so the toe cannot push past the guardrail on the inside of a bend.
-export function formBank(track, s, side, emit) {
+export function formBank(track, s, side, emit, crag = null) {
   const id = track.id,
     ice = id === 3,
     coast = id === 5,
@@ -409,6 +409,7 @@ export function formBank(track, s, side, emit) {
     0.19 * cos(s * 0.067 + id) +
     0.21 * r(37);
   if (mass < 0.32 || r(89) < (k > 0.004 ? 0.53 : 0.12)) return;
+  if (ice && crag) return crag(s, mass, r);
   if (ice) return icefall(track, s, side, mass, r, emit);
   const height = mesa
     ? 7 + mass * 16
