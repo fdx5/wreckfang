@@ -28,7 +28,18 @@ export function exterior(kit, { box, cyl, add, body }, equipped) {
   };
   if (kit === 2) {
     // Split intake with an uninterrupted painted blade and lateral vanes.
-    rib(-0.807, 0.807, 0.287, -2.266, 0.085, 0.126, 0.718, body, "trim", 0.075);
+    rib(
+      -0.807,
+      0.807,
+      0.287,
+      -2.266,
+      0.085,
+      0.126,
+      0.718,
+      body,
+      "paint",
+      0.075,
+    );
     rib(-0.44, 0.44, 0.213, -2.247, 0.111, 0.085, 0.596, shadow);
     for (let j = 0; j < 3; j++)
       rib(-0.413, 0.413, 0.177 + j * 0.034, -2.29, 0.009, 0.026, 0.596, steel);

@@ -2,6 +2,7 @@ import * as T from "three";
 import { rolledOutlet } from "./fitments.js";
 import { exterior } from "./exterior.js";
 import { gtNose } from "./road-kit.js";
+import { lampUnit } from "./lens-units.js";
 
 // Project the original race number in undeformed body coordinates. It
 // bends with the door and stays under the same dirt, chips and clear coat.
@@ -97,6 +98,28 @@ export function wheelVisibility(root) {
 }
 const inverse = new T.Quaternion();
 
+// Cars that carry their own lamps keep them: round sealed beams on the
+// buggy, hot rod and hatch, the factory clusters on the pickup and carrier.
+// Only the two supercars wear LED strips. Positions are measured on the
+// housings of each model: x, y, z, half width, half height, direction.
+const housings = [
+  null,
+  [],
+  null,
+  [],
+  [
+    [0.438, 0.622, -1.942, 0.094, 0.094, -1],
+    [0.144, 0.612, -2.018, 0.094, 0.094, -1],
+    [0.72, 0.345, 2.119, 0.05, 0.05, 1, { bowl: 0.07, bezel: 0x3b4047 }],
+  ],
+  [
+    [0.507, 0.615, -2.166, 0.112, 0.118, -1],
+    [0.816, 0.543, 2.218, 0.05, 0.05, 1],
+  ],
+  [[0.798, 0.911, 2.41, 0.052, 0.052, 1]],
+  [[0.662, 0.74, -1.95, 0.088, 0.074, -1]],
+];
+
 // Lens centres in metres on each model. A strip sweeps back along the
 // fender, with a separate recessed high-intensity brake element.
 const clusters = [
@@ -105,7 +128,7 @@ const clusters = [
     [0.68, 0.717, 2.082, 0.397, 0.54],
   ],
   [
-    [0.7, 0.812, -2.149, 0.218, 0.11],
+    [0.6, 0.815, -2.149, 0.218, 0.11],
     [0.722, 0.94, 2.238, 0.148, 0.12],
   ],
   [
@@ -117,16 +140,16 @@ const clusters = [
     [0.155, 0.458, 2.288, 0.226, 0.06],
   ],
   [
-    [0.395, 0.638, -1.95, 0.183, 0.18],
-    [0.72, 0.296, 2.123, 0.164, 0.08],
+    [0.438, 0.622, -1.96, 0.183, 0.18],
+    [0.72, 0.345, 2.14, 0.164, 0.08],
   ],
   [
-    [0.503, 0.73, -2.174, 0.128, 0.05],
-    [0.718, 0.62, 2.201, 0.132, 0.06],
+    [0.507, 0.615, -2.19, 0.128, 0.05],
+    [0.816, 0.543, 2.24, 0.132, 0.06],
   ],
   [
     [0.798, 0.905, -2.556, 0.224, 0.12],
-    [0.804, 0.871, 2.426, 0.175, 0.08],
+    [0.798, 0.911, 2.426, 0.175, 0.08],
   ],
   [
     [0.662, 0.74, -1.934, 0.207, 0.22],
@@ -149,7 +172,33 @@ export function fitPlayerLights(root, kit, spots, tools) {
       head[2] - 0.052,
     );
   }
-  for (const s of [-1, 1]) {
+  const units = housings[kit];
+  if (units)
+    for (const [x, y, z, rx, ry, dir, options] of units)
+      for (const s of [-1, 1])
+        lampUnit(tools, s * x, y, z, rx, ry, dir, {
+          ...options,
+          red: dir > 0,
+        });
+  if (kit === 3) {
+    // Single seaters carry one rain light on the crash structure.
+    box(0x101317, 0, 0.36, 2.44, 0.118, 0.142, 0.05, 0.012);
+    for (let j = 0; j < 5; j++)
+      box(
+        0xff1408,
+        0,
+        0.312 + j * 0.024,
+        2.468,
+        0.084,
+        0.014,
+        0.01,
+        0,
+        "light",
+      );
+    spots.head.z = 9;
+    spots.tail.set(0.02, 0.36, 2.44);
+  }
+  for (const s of units ? [] : [-1, 1]) {
     for (const [rear, [x, y, z, span, sweep]] of [head, tail].entries()) {
       if (kit === 0 && !rear) continue;
       const dir = rear ? 1 : -1;
@@ -264,7 +313,6 @@ export function fitPlayerHardware(root, kit, tools, spec, equipped) {
     alloy = 0x858a90;
   if (kit === 3) {
     box(carbon, 0, 0.447, 2.202, 0.517, 0.098, 0.166);
-    box(alloy, 0, 0.324, -2.093, 0.456, 0.071, 0.09);
   }
   if (kit === 4) {
     for (const s of [-1, 1]) {
@@ -342,7 +390,10 @@ export function fitPlayerHardware(root, kit, tools, spec, equipped) {
   if (!equipped.turbo) {
     const [offset, y] = spec.exhaust;
     const z = fit.exhaustZ + 0.104;
-    const bore = Math.min(offset * 0.84, kit === 3 ? 0.067 : 0.085);
+    const bore = Math.min(
+      offset * 0.84,
+      kit === 2 ? 0.06 : kit === 3 ? 0.067 : 0.085,
+    );
     for (const side of [-1, 1]) {
       add(rolledOutlet(bore), null, offset * side, y, z);
       cyl(0x06070a, offset * side, y, z - 0.086, bore * 0.85, 0.013, "z");

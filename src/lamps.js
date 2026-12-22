@@ -97,7 +97,12 @@ export function lamps(root, kit, player) {
         "#include <color_fragment>",
         `
     #include <color_fragment>
-    if(vColor.g<.09 && vColor.r>.2){
+    if(vColor.b>3.*vColor.g && vColor.r>4.*vColor.b){
+       // Moulded round tail lens. Its bulb and bowl are stored per vertex.
+       float bead=sin(panel.x*330.)*sin(panel.y*330.)*(1.-smoothstep(.3,1.4,fwidth(panel.x)*330.));
+       diffuseColor.rgb=vColor.rgb*(1.9+braking*8.)*(1.+.3*bead)*(.5+.6*smoothstep(.1,.9,incidence));
+       diffuseColor.gb+=vColor.r*vColor.r*vec2(.05,.012)*(1.+3.*braking);
+    }else if(vColor.g<.09 && vColor.r>.2){
        bool stopOnly=vColor.r<.36;
        // Prismatic reflector flutes resolve into a continuous strip in the distance.
        float cell=panel.x*52.+panel.y*21.;

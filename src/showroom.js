@@ -260,8 +260,24 @@ export function lacquer({ map, finishMap, coat }, probe, state, race = false) {
           bool coated=kind<.5||abs(kind-10.)<.5;
           bool pane=abs(kind-2.)<.5, lamp=kind>4.5&&kind<6.5;
           finishTexel=texture2D(finishMap,vMapUv).rgb;
-          bool alloy=finishTexel.b>.5;
+          bool alloy=finishTexel.b>.5,carbon=kind>11.5;
+          float weave=0.;
           if(kind<.5)diffuseColor.rgb=coat;
+          else if(kind>11.5){
+            // Twill carbon under satin lacquer. The tows run diagonally and
+            // each crossing turns the fibres a quarter turn to the light.
+            vec2 cloth=vec2(panel.x+.64*panel.z,panel.y-.58*panel.z);
+            vec2 tow=vec2(cloth.x+cloth.y,cloth.x-cloth.y)*58.;
+            float near=1.-smoothstep(.3,1.1,length(fwidth(tow)));
+            float over=step(2.,mod(floor(tow.x)+floor(tow.y),4.));
+            vec2 thread=fract(tow);
+            float strand=mix(thread.x,thread.y,over);
+            float round=4.*strand*(1.-strand);
+            weave=mix(.5,mix(.18,1.,over)*(.45+.55*round),near);
+            diffuseColor.rgb=vec3(.021,.023,.026)*(.45+1.25*weave);
+            finishTexel=vec3(.502,.502,.17+.06*(1.-weave));
+          }
+          else if(kind>10.5){diffuseColor.rgb=vec3(.56,.57,.58);finishTexel=vec3(.502,.502,.62);alloy=true;}
           else if(kind>9.5){
             // Painted bodies drawn into a chart: tint only the pale base coat.
             float low=min(diffuseColor.r,min(diffuseColor.g,diffuseColor.b));
@@ -319,7 +335,7 @@ export function lacquer({ map, finishMap, coat }, probe, state, race = false) {
           // Pigment sits under lacquer of a similar index, so only the top
           // surface keeps a dielectric highlight.
           if(coated){material.specularColor*=.3;material.specularF90*=.18;}
-          material.clearcoat=coated?1.-.8*roadFilm:lamp||pane?1.:0.;
+          material.clearcoat=coated?1.-.8*roadFilm:lamp||pane?1.:carbon?.8:0.;
         `,
         )
         .replace(
@@ -338,12 +354,12 @@ export function lacquer({ map, finishMap, coat }, probe, state, race = false) {
         .replace(
           "#include <opaque_fragment>",
           `
-          if(coated||pane||lamp||alloy){
+          if(coated||pane||lamp||alloy||carbon){
             vec3 eye=normalize(vViewPosition);
             vec3 ray=inverseTransformDirection(reflect(-eye,normal),viewMatrix);
             float facing=min(1.,abs(dot(eye,normal)));
             float edge=pow(1.-facing,5.);
-            float blur=coated?.1+2.4*roadFilm:pane||lamp?.2:1.4+3.*roughnessFactor;
+            float blur=carbon?1.3:coated?.1+2.4*roadFilm:pane||lamp?.2:1.4+3.*roughnessFactor;
             vec3 env=min(textureLod(localMap,ray,blur).rgb,vec3(6.));
             float amount=coated?.05+.72*edge:alloy&&!lamp?.0:.05+.75*edge;
             amount*=smoothstep(.04,.6,cavity)*(1.-.85*roadFilm);

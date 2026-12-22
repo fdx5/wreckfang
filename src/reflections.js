@@ -3,6 +3,34 @@ import * as T from "three";
 
 // The workshop has a stationary capture. Sample its sharp highlights on
 // the original clear coat and laminate without rendering another camera.
+// The tail lamps spill red light on the bodywork from one point behind the
+// car. Keep its diffuse wash but not the mirror image of a bare bulb.
+export function softSpill(shader) {
+  const chunk = T.ShaderChunk.lights_fragment_begin;
+  const at = chunk.indexOf("getPointLightInfo(");
+  const call = chunk.indexOf("RE_Direct(", at),
+    end = chunk.indexOf(";", call) + 1;
+  if (at < 0 || call < 0) return;
+  shader.fragmentShader = shader.fragmentShader.replace(
+    "#include <lights_fragment_begin>",
+    chunk.slice(0, call) +
+      `{
+        vec3 bulb=reflectedLight.directSpecular;
+        #ifdef USE_CLEARCOAT
+        vec3 bulbCoat=clearcoatSpecularDirect;
+        #endif
+        ${chunk.slice(call, end)}
+        if(pointLight.color.r>20.*pointLight.color.g){
+          reflectedLight.directSpecular=bulb;
+          #ifdef USE_CLEARCOAT
+          clearcoatSpecularDirect=bulbCoat;
+          #endif
+        }
+      }` +
+      chunk.slice(end),
+  );
+}
+
 export function showroomReflections({ paint, glass }, texture) {
   for (const material of [paint, glass]) {
     const enamel = material === paint;
@@ -24,7 +52,7 @@ export function showroomReflections({ paint, glass }, texture) {
           float edge=pow(1.-clamp(dot(eye,n),0.,1.),5.);
           float pixel=.5*float(textureSize(workshopLight,0).x)*max(length(dFdx(dir)),length(dFdy(dir)));
           float spread=max(1.05,log2(max(1.,pixel))+.45);
-          vec3 mirror=min(textureLod(workshopLight,dir,spread).rgb,vec3(6.));
+          vec3 mirror=min(textureLod(workshopLight,dir,spread).rgb,vec3(18.));
           ${
             enamel
               ? `
@@ -32,8 +60,12 @@ export function showroomReflections({ paint, glass }, texture) {
           vec3 accent=max(mirror-textureLod(workshopLight,dir,spread+2.).rgb,vec3(0.));
           // Resolve bright light strips without whitening the entire body.
           float grazing=1.-clamp(dot(eye,n),0.,1.);
-          vec3 detailSpec=(mirror*(.061+.376*edge)+accent*(.23+.11*grazing))*material.clearcoat;
+          vec3 detailSpec=(mirror*(.045+.8*edge)+accent*(.05+.12*grazing))*material.clearcoat;
           outgoingLight+=detailSpec*mix(.18,1.,polishBand)*(1.-mud);
+          // Pale paint under the diffusers rolls off like exposed film.
+          float peak=max(outgoingLight.r,max(outgoingLight.g,outgoingLight.b));
+          float excess=max(0.,peak-.62);
+          outgoingLight*=min(1.,(.62+excess/(1.+1.15*excess))/max(peak,.001));
           `
               : `
           // Laminated glass transmits the cabin at face-on angles and
@@ -262,7 +294,7 @@ float footprint=max(max(spread.x,spread.y),spread.z)*float(textureSize(localMap,
                 // Compensate for the compressed highlight range in the captured
                 // sky and keep the edge reflection neutral over dark paint.
                 float brightSky=smoothstep(.24,1.12,max(probeColor.r,probeColor.g));
-                float coatReturn=1.11+.46*polishBand+1.26*brightSky;
+                float coatReturn=1.+.3*polishBand+.34*brightSky;
                 vec3 localCoat=probeColor*varnishF*coatReturn;
                 // Resolve narrow clear-coat highlights against a broad
                 // metallic base without adding another environment lookup.

@@ -1,4 +1,5 @@
 import * as T from "three";
+import { softSpill } from "./reflections.js";
 
 // Shared seamless noise in linear space. Two channels of independent
 // value noise at different scales, plus fine grit, filtered by the GPU.
@@ -195,23 +196,25 @@ export function bodyFinish(mats, noiseMap, player = false) {
           vec3 jitter=fract((hash.xxy+hash.yzz)*hash.zyx);
           vec2 delta=fract(uvDrop)-.5-.52*(jitter.xy-.5);
           delta.y*=1.-airflow*.24;
-          float radius=.061+.163*jitter.z*jitter.z;
+          float radius=.05+.15*jitter.z*jitter.z*jitter.z;
           vec2 d=delta/radius;
           float edge=dot(d,d);
           float cover=(1.-smoothstep(.52,1.16,edge))*(1.-smoothstep(.23,.75,length(span)));
           float crown=max(0.,dot(clearcoatNormal,mat3(viewMatrix)*vec3(0.,1.,0.)));
-          cover*=rain*(.5+.5*crown);
+          // Lacquer sheds most of the water: beads gather in patches.
+          cover*=rain*(.35+.65*crown)*step(jitter.x,.2+.4*texture2D(bodyMap,uvDrop*.0061).r);
           clearcoatNormal=normalize(clearcoatNormal+vec3(d*.68,0.)*cover);
           vec2 focus=d-vec2(-.25,.32);
-          dropGlint=cover*(1.85*max(0.,1.-dot(focus,focus)*3.2)+.28*edge);
-          dropShade=cover*.56;
+          dropGlint=cover*max(0.,1.-dot(focus,focus)*3.2);
+          dropShade=cover*.2*edge;
           vec3 flow=rivulet(panel)*rain;
           clearcoatNormal=normalize(clearcoatNormal+vec3(flow.xy*.54,0.));
-          dropGlint+=flow.z*.54;
+          dropGlint+=flow.z*.12;
         }`,
         );
       }
       const lit = part !== "light";
+      if (lit) softSpill(s);
       const stage = lit
         ? "#include <normal_fragment_begin>"
         : "#include <opaque_fragment>";
@@ -271,7 +274,15 @@ export function bodyFinish(mats, noiseMap, player = false) {
        outgoingLight*=mix(.49,1.,skyAccess)*(.85+.19*smoothstep(-.65,.62,horizon));
        if(rain>.01){
           outgoingLight*=1.-rain*(.09+.08*flecks);
-          ${coat ? "outgoingLight=outgoingLight*(1.-dropShade)+vec3(.81,.92,1.)*dropGlint;" : ""}
+          ${
+            coat
+              ? `
+          // Water has no colour of its own. A bead gathers the light that
+          // already reaches the panel, so it stays dark in shadow.
+          outgoingLight*=1.-dropShade+.55*dropGlint;
+          outgoingLight+=clearcoatSpecularIndirect*dropGlint*1.6;`
+              : ""
+          }
        }
        `
            : ""

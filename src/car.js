@@ -389,14 +389,14 @@ export function vehicle(
         );
       // Keep concentric rotor wear and drill marks flush with the visible
       // disc face. No hidden side walls or back caps behind the spokes.
-      cyl(0x434346, 0.181 * s, 0, 0, 0.334, 0.019);
+      cyl(modelled ? 0x2a2b2e : 0x434346, 0.181 * s, 0, 0, 0.334, 0.019);
       cyl(dark, 0.196 * s, 0, 0, 0.308, 0.018);
-      cyl(0x686363, 0.199 * s, 0, 0, 0.245, 0.013);
+      cyl(modelled ? 0xa8a6a2 : 0x686363, 0.199 * s, 0, 0, 0.245, 0.013);
       if (!id)
         for (const r of [0.127, 0.169, 0.202, 0.235, 0.245])
           add(
             new T.RingGeometry(r - 0.002, r + 0.002, 36),
-            0x303034,
+            modelled ? 0x77767a : 0x303034,
             s * 0.207,
             0,
             0,
@@ -433,7 +433,13 @@ export function vehicle(
       const rimColor =
         rimFinish ??
         [
-          0x60646a, 0x433e38, 0xa48662, 0x20242c, 0xe1a431, 0xb0aba5, 0x6b675b,
+          modelled ? 0x9a9ea4 : 0x60646a,
+          modelled ? 0x7d7c79 : 0x433e38,
+          modelled ? 0xb09a78 : 0xa48662,
+          0x20242c,
+          0xe1a431,
+          0xb0aba5,
+          0x6b675b,
           0xe7e5d3,
         ][kit];
       const offroad = [1, 4, 6].includes(kit);
@@ -670,7 +676,13 @@ export function vehicle(
         });
         const branding = new T.Mesh(
           new T.PlaneGeometry(0.879, 0.879),
-          new T.MeshBasicMaterial({ map: sidewall, alphaTest: 0.4 }),
+          // Printed rubber takes the light of the scene like the tyre does.
+          new T.MeshStandardMaterial({
+            map: sidewall,
+            alphaTest: 0.4,
+            color: 0x99958a,
+            roughness: 0.82,
+          }),
         );
         branding.position.x = 0.185 * s;
         branding.rotation.y = s * half;
@@ -705,7 +717,10 @@ export function vehicle(
   knuckle.visible = false;
   root.add(knuckle);
   mats.tire.onBeforeCompile = (s) => {
-    s.uniforms.compound = { value: tire };
+    // Slicks on the single seater, and modelled lugs on the off-road cars.
+    s.uniforms.compound = {
+      value: modelled && [1, 3, 4, 6].includes(kit) && !tire ? 5 : tire,
+    };
     s.vertexShader =
       "varying vec3 tyre;\n" +
       s.vertexShader.replace(
@@ -723,6 +738,16 @@ export function vehicle(
      float tile=atan(tyre.y,tyre.z)*10.186+abs(tyre.x)*3.8;
      float groove=1.-smoothstep(.021,.115,abs(fract(tile)-.5));
      float line=1.-smoothstep(.023,.094,abs(fract(tyre.x*14.)-.5));
+     // Road tread: slanted sipes cut the shoulders, four channels circle the
+     // tyre and the centre ribs stay continuous.
+     if(compound==0){
+       float across=abs(tyre.x);
+       float slant=atan(tyre.y,tyre.z)*11.141+tyre.x*9.;
+       groove=(1.-smoothstep(.03,.075+fwidth(slant),abs(fract(slant)-.5)))*smoothstep(.066,.072,across);
+       groove=max(groove,.55*(1.-smoothstep(.02,.05+fwidth(slant),abs(fract(slant*2.)-.5)))*smoothstep(.02,.024,across)*(1.-smoothstep(.05,.054,across)));
+       line=max(1.-smoothstep(.004,.0065,abs(across-.061)),1.-smoothstep(.003,.0055,abs(across-.014)));
+     }
+     if(compound==5){groove=0.;line=.12;}
      if(compound==1) groove=max(groove,1.-smoothstep(.055,.12,abs(fract(tile*2.)-.5)));
      if(compound==2){line=1.-smoothstep(.005,.014,abs(abs(tyre.x)-.078));groove*=smoothstep(.08,.12,abs(tyre.x));}
      if(compound==3){line=1.-smoothstep(.012,.021,abs(tyre.x));groove*=.35;}
@@ -871,9 +896,11 @@ export function vehicle(
  }
  // Keep the automotive colour underneath a distinct, much smoother clear layer.
  vec2 sampleCell=floor(vMapUv*761.);
- float flake=fract(52.982*fract(dot(sampleCell,vec2(.06711,.00584))));
+ vec2 flakeSeed=fract(sampleCell*vec2(.1031,.11369));
+ flakeSeed+=dot(flakeSeed,flakeSeed.yx+33.33);
+ float flake=fract((flakeSeed.x+flakeSeed.y)*flakeSeed.x);
  float detailFade=1.-smoothstep(.00068,.0024,length(fwidth(vMapUv)));
- diffuseColor.rgb*=.966+(.11*flake-.053)*detailFade;
+ diffuseColor.rgb*=.966+(.05*flake-.025)*detailFade;
  if(gtPanels){
    // The bonnet shuts just inboard of the two swept fender peaks.
    float fender=abs(panel.x)-(.492+.138*(panel.z+1.51));
@@ -926,7 +953,7 @@ export function vehicle(
         float invSpan=inversesqrt(max(1.e-21,max(dot(tu,tu),dot(tv,tv))));
         vec3 orangePeel=(tu*peel.x+tv*peel.y)*invSpan;
         vec3 bent=mat3(viewMatrix)*vWorldCurve;
-        clearcoatNormal=normalize(clearcoatNormal+orangePeel*.011+bent*.75);
+        clearcoatNormal=normalize(clearcoatNormal+orangePeel*.0032+bent*.75);
         normal=normalize(normal+bent*.74);
         // Angle-dependent pigment under the clear coat. Break up highlights
         // at flake scale only inside the camera's sampling limit.
@@ -941,11 +968,13 @@ export function vehicle(
         float flop=smoothstep(.06,.81,grazingCoat)*intactCoat*polishBand;
         diffuseColor.rgb*=1.-.32*flop;
         diffuseColor.rgb+=sqrt(diffuseColor.rgb)*vec3(.022,.026,.03)*flop;
-        float coverage=1.-smoothstep(.33,1.62,339.*length(abs(ux)+abs(uy)));
-        vec2 grainId=floor(vMapUv*339.);
-        vec2 scatter=fract(vec2(.75487766,.56984029)*dot(grainId,vec2(31.73,17.39)))-.5;
+        float coverage=1.-smoothstep(.33,1.62,720.*length(abs(ux)+abs(uy)));
+        // A linear hash lines the flakes up in rows that read as ripples.
+        vec3 grainId=fract(floor(vMapUv*720.).xyx*vec3(.1031,.103,.0973));
+        grainId+=dot(grainId,grainId.yzx+33.33);
+        vec2 scatter=fract((grainId.xx+grainId.yz)*grainId.zy)-.5;
         float sparkle=coverage*intactCoat*smoothstep(.015,.18,dot(scatter,scatter));
-        normal=normalize(normal+invSpan*(tu*scatter.x+tv*scatter.y)*(.088*sparkle));
+        normal=normalize(normal+invSpan*(tu*scatter.x+tv*scatter.y)*(.032*sparkle));
         roughnessFactor=clamp(roughnessFactor+.024*(1.-coverage)-.024*sparkle,.105,.96);
         // Saturated colour under a transparent top coat. Preserve white
         // decals and bare metal even on the edge facing away from the sun.

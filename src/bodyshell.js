@@ -1,6 +1,7 @@
 import * as T from "three";
 import { tablet } from "./device.js";
 import { bodyFinish } from "./impact.js";
+import { refinePhantom, wingChart } from "./refine.js";
 import { glazing, lacquer, parkMotor } from "./showroom.js";
 import {
   fitPlayerHardware,
@@ -59,7 +60,13 @@ export async function collectBodies(kits, compact = false, patience = 9000) {
         if (ready.has(key)) return;
         const motor = await parkMotor(key);
         if (motor && !ready.has(key))
-          ready.set(key, { ...motor, pieces: divide(motor.geo, kit) });
+          ready.set(key, {
+            ...motor,
+            pieces: divide(
+              kit === 2 ? refinePhantom(motor.geo) : motor.geo,
+              kit,
+            ),
+          });
       }),
     ),
   ]);
@@ -121,10 +128,23 @@ function extract(source, triangles, scale, place) {
   return { ...data, index };
 }
 
+// The buggy's windscreen and the hot rod's radiator bars were drawn into the
+// painted chart of the source models. Tell them apart by chart position.
+const windscreen = (kit, uv, v) =>
+  kit === 4 && uv.getX(v) > 0.93 && uv.getY(v) > 0.7 && uv.getY(v) < 0.88;
+const radiatorBar = (kit, p, uv, v) =>
+  kit === 5 &&
+  p.getZ(v) < -1.95 &&
+  Math.abs(p.getX(v)) < 0.3 &&
+  uv.getX(v) > 0.086 &&
+  uv.getX(v) < 0.18 &&
+  uv.getY(v) > 0.29 &&
+  uv.getY(v) < 0.41;
+
 // Sort a body into chassis, panels, glass and wheels once per model.
 export function divide(geo, kit) {
   const { scale, wing } = fittings[kit];
-  const { position: p, axle, motor } = geo.attributes;
+  const { position: p, axle, motor, uv } = geo.attributes;
   const { near, glass, distant } = geo.userData;
   const index = geo.index.array;
   const span = [Infinity, -Infinity, 0, 0];
@@ -166,6 +186,10 @@ export function divide(geo, kit) {
     n = new T.Vector3(),
     delta = new T.Vector3();
   const lens = { head: [], tail: [] };
+  const panes = [];
+  if (kit === 5)
+    for (let v = 0; v < p.count; v++)
+      if (motor.getX(v) === 10 && radiatorBar(kit, p, uv, v)) motor.setX(v, 11);
   for (let i = 0; i < near; i += 3) {
     const first = index[i],
       second = index[i + 1],
@@ -179,6 +203,10 @@ export function divide(geo, kit) {
         .list.push(first, second, third);
       continue;
     }
+    if (motor.getX(first) === 10 && windscreen(kit, uv, first)) {
+      panes.push(first, second, third);
+      continue;
+    }
     b.fromBufferAttribute(p, second);
     c.fromBufferAttribute(p, third);
     n.copy(b).sub(a).cross(delta.copy(c).sub(a)).normalize();
@@ -189,7 +217,12 @@ export function divide(geo, kit) {
       (kind === 5 ? lens.head : lens.tail).push(a.clone());
     const flank = Math.abs(a.x) > half * 0.72 && Math.abs(n.x) > 0.45;
     let name = "body";
-    if (wing && a.y * scale > wing && a.z > rear - 0.25) name = "wing";
+    if (
+      wing &&
+      ((a.y * scale > wing && a.z > rear - 0.25) ||
+        (kind === 12 && Math.abs(uv.getY(first) - wingChart) < 0.01))
+    )
+      name = "wing";
     else if (a.z < front - radius * 1.02 && a.y < height * 0.72) name = "front";
     else if (a.z > rear + radius * 1.05 && a.y < height * 0.82) name = "rear";
     else if (
@@ -215,9 +248,15 @@ export function divide(geo, kit) {
     if (list.length) cut[name] = extract(geo, list, scale, place);
   return {
     cut,
-    glass: glass
-      ? extract(geo, index.subarray(near, near + glass), scale, place)
-      : null,
+    glass:
+      glass || panes.length
+        ? extract(
+            geo,
+            [...index.subarray(near, near + glass), ...panes],
+            scale,
+            place,
+          )
+        : null,
     far: extract(
       geo,
       index.subarray(near + glass, near + glass + distant),

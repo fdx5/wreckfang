@@ -6,6 +6,38 @@ import harbor from "./harbor.webp";
 export const panelLayer = 4;
 function lightBank(scene) {
   const plane = new T.PlaneGeometry();
+  // Photographers light a car with large diffusers: one overhead bank whose
+  // edge runs along the roof and bonnet, and a tall screen on either side.
+  for (const [x, y, z, w, h, color, flux] of [
+    [0, 6.2, 0.4, 3.1, 8.6, 0xf2f6ff, 3.7],
+    [6.6, 2.2, -1.6, 7.5, 1.5, 0xdcebff, 2.3],
+    [-6.6, 2, 0.8, 7.5, 1.3, 0xffe6cd, 2.1],
+    [0.8, 2.3, -7.4, 4.6, 1.1, 0xe6f0ff, 2.2],
+    [-0.8, 2.3, 7.4, 4.6, 1.1, 0xffeadb, 2.1],
+  ]) {
+    const screen = new T.Mesh(
+      plane,
+      new T.ShaderMaterial({
+        transparent: true,
+        depthWrite: false,
+        uniforms: {
+          glow: { value: new T.Color(color).multiplyScalar(flux) },
+        },
+        vertexShader:
+          "varying vec2 at;void main(){at=uv*2.-1.;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}",
+        // Light falls off from the tubes in the middle to a defined frame.
+        fragmentShader:
+          "varying vec2 at;uniform vec3 glow;void main(){vec2 a=abs(at);vec2 frame=1.-smoothstep(vec2(.9),vec2(1.),a);gl_FragColor=vec4(glow*(1.-.45*dot(at,at)*.5),frame.x*frame.y);}",
+      }),
+    );
+    screen.position.set(x, y, z);
+    screen.scale.set(w, h, 1);
+    if (!x) screen.rotation.x = Math.PI / 2;
+    else screen.lookAt(0, 1, z);
+    if (Math.abs(z) > 7) screen.lookAt(0, 1, 0);
+    screen.layers.set(panelLayer);
+    scene.add(screen);
+  }
   for (const [x, y, z, w, h, color, flux] of [
     [3.6, 3.1, -0.75, 6, 0.29, 0xc7e5ff, 9],
     [3.6, 3.63, -0.75, 6, 0.062, 0xdaebff, 6],

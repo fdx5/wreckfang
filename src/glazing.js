@@ -161,7 +161,7 @@ ${fracturePattern} ` +
    normal=normalize(normal+vec3(offset*bead*2.41,0.));
    #ifdef MOVING_DROPS
     vec3 run=rivulet(pane);
-    normal=normalize(normal+vec3(run.xy*.75,0.));
+    normal=normalize(normal+vec3(run.xy*.34,0.));
     filmLight=run.z;
    #endif
  }`,
@@ -188,7 +188,7 @@ ${fracturePattern} ` +
  float filterWidth=max(.01,fwidth(wire)*.5);
  float lines=(1.-smoothstep(.0,.035+filterWidth,thread))*rear*(1.-side)*(.038/(.038+filterWidth));
  #ifdef MOVING_DROPS
- outgoingLight+=vec3(.51,.66,.77)*filmLight*(1.-seal);
+ outgoingLight*=1.+1.4*filmLight*(1.-seal);
  #endif
  outgoingLight+=vec3(.148,.081,.032)*lines;
  diffuseColor.a*=clamp(.62+.13*side+.155*rear+.33*band+.39*seal+.65*fresnel,.62,1.);
