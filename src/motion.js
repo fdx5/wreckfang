@@ -61,6 +61,9 @@ export function separateObstacle(track, a, b, plane) {
 
 // Limit cutaway to the camera corridor. A car alongside the player
 // should stay solid even when its centre is just behind the rear axle.
+// Raised while a car between the eye and the player is drawn as a screen
+// door. The temporal pass then blends that mask into even transparency.
+export const screenDoor = { value: 0 };
 export function cameraOcclusion(behind, dx, halfWidth, length = halfLength) {
   const rise = Math.max(
     0,
@@ -70,7 +73,9 @@ export function cameraOcclusion(behind, dx, halfWidth, length = halfLength) {
     0,
     Math.min(1, (halfWidth + 0.88 - Math.abs(dx)) / 0.88),
   );
-  return rise * across;
+  const fade = rise * across;
+  if (fade > 0.001) screenDoor.value = 1;
+  return fade;
 }
 
 export function resolveContact(a, b, dx, dz, plane) {

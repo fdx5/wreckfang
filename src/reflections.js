@@ -19,7 +19,11 @@ export function bakeCourseLight(gl, sky, id, size = 256) {
           [0xb06742, 0x955031, 0x435256, 0xb1d1ed, 0x466039, 0xc7a877][id],
         ),
       },
-      skyGain: { value: [1.76, 1.95, 1.92, 1.47, 1.72, 1.62][id] },
+      skyGain: {
+        value: source.uniforms.sky.value.userData.hdr
+          ? 1
+          : [1.76, 1.95, 1.92, 1.47, 1.72, 1.62][id],
+      },
     },
   });
   const scene = new T.Scene();

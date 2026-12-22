@@ -496,14 +496,21 @@ export class World {
     this.sun.intensity = 3.98;
     this.sun.color.set(0xffc893);
     if (track.id > 0) {
-      this.scene.environmentIntensity = track.id === 2 ? 0.51 : 0.46;
-      this.sun.color.set(track.id === 2 ? 0xdce8ff : 0xffb36b);
+      this.scene.environmentIntensity =
+        track.id === 2 ? (tablet ? 0.51 : 0.86) : tablet ? 0.46 : 0.6;
+      this.sun.color.set(
+        track.id === 2 ? 0xdce8ff : tablet ? 0xffb36b : 0xffcb94,
+      );
       this.sun.intensity = track.id === 2 ? 1.48 : 2.72;
     }
     if (track.id >= 3) {
       this.sun.color.set([0xd3eaff, 0xffdfa1, 0xfff4da][track.id - 3]);
-      this.sun.intensity = [2.18, 3.22, 3.31][track.id - 3];
-      this.scene.environmentIntensity = [0.68, 0.67, 0.72][track.id - 3];
+      this.sun.intensity = (tablet ? [2.18, 3.22, 3.31] : [3.05, 3.7, 4.4])[
+        track.id - 3
+      ];
+      this.scene.environmentIntensity = (
+        tablet ? [0.68, 0.67, 0.72] : [0.64, 0.86, 0.66]
+      )[track.id - 3];
       this.scene.children
         .find((o) => o.isHemisphereLight)
         .groundColor.set([0xa6d7f9, 0x68805c, 0xfbdd99][track.id - 3]);
@@ -614,7 +621,12 @@ export class World {
         this.sunVector,
         track.id,
       );
-      this.releaseLight = lightCircuit(this.scene, this.volume, this.skylight);
+      this.releaseLight = lightCircuit(
+        this.scene,
+        this.volume,
+        this.skylight,
+        track.id,
+      );
       this.skylight.volume = true;
     }
     this.lastLook = null;
@@ -1233,8 +1245,16 @@ export class World {
     this.land.line(g);
     if (track.id === 4) {
       this.darkness += (Number(f.cave) - this.darkness) * clamp(dt * 5);
-      this.sun.intensity = 3.22 - 3.13 * this.darkness;
-      this.scene.environmentIntensity = 0.67 - 0.47 * this.darkness;
+      this.sun.intensity = T.MathUtils.lerp(
+        tablet ? 3.22 : 3.7,
+        0.09,
+        this.darkness,
+      );
+      this.scene.environmentIntensity = T.MathUtils.lerp(
+        tablet ? 0.67 : 0.86,
+        0.2,
+        this.darkness,
+      );
       this.scene.fog.color
         .set(0x879e93)
         .multiplyScalar(1 - 0.92 * this.darkness);

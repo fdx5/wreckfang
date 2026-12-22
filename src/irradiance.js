@@ -124,7 +124,20 @@ const volumeVertex = `
 // Install after the vehicle's local reflection and surface shaders. All
 // cameras, including cube faces, now see the same diffuse lighting. No
 // irradiance is applied to emissive lamps, decals or the sky.
-export function lightCircuit(scene, volume, atlas) {
+// A camera meters for the scene, so open shade records only part of the sky's
+// blue. Gains per course, applied to the ambient terms and not to the sun.
+const shadeBalance = [
+  [1.26, 1, 0.7],
+  [1.12, 1, 0.88],
+  [1.06, 1, 0.92],
+  [1.3, 1, 0.72],
+  [1.08, 1, 0.9],
+  [1.12, 1, 0.84],
+];
+export function lightCircuit(scene, volume, atlas, course) {
+  const balance = {
+    value: new T.Vector3(...(shadeBalance[course] ?? [1, 1, 1])),
+  };
   const seen = new Map();
   const field = { value: volume.texture };
   const shadow = { value: atlas.shadow },
@@ -145,13 +158,15 @@ export function lightCircuit(scene, volume, atlas) {
     const before = m.onBeforeCompile,
       key = m.customProgramCacheKey();
     const road = !!m.userData.lightRoad;
+    const leaf = !!m.userData.leaf;
     m.customProgramCacheKey = () =>
-      key + "-valleyLight" + (road ? "-pavement" : "");
+      key + "-valleyLight" + (road ? "-pavement" : "") + (leaf ? "-leaf" : "");
     m.onBeforeCompile = function (s, renderer) {
       before.call(this, s, renderer);
       s.uniforms.wfVolume = field;
       s.uniforms.wfLight = matrix;
       s.uniforms.wfStatic = shadow;
+      s.uniforms.wfBalance = balance;
       s.vertexShader =
         volumeVertex +
         s.vertexShader.replace(
@@ -166,9 +181,20 @@ export function lightCircuit(scene, volume, atlas) {
        ${road ? "#define WF_ROAD" : ""}
        varying vec4 wfIncident;
        uniform mat4 wfLight;
+       uniform vec3 wfBalance;
        uniform highp sampler2DShadow wfStatic;
        ` +
-        s.fragmentShader.replace(
+        (leaf
+          ? s.fragmentShader.replace(
+              "#include <normal_fragment_begin>",
+              `
+       // Living leaves reflect more red and blue than drawn ones.
+       float wfLeaf=dot(diffuseColor.rgb,vec3(.2126,.7152,.0722));
+       diffuseColor.rgb=.86*mix(vec3(wfLeaf)*vec3(1.,1.,.72),diffuseColor.rgb,.46);
+       #include <normal_fragment_begin>`,
+            )
+          : s.fragmentShader
+        ).replace(
           "#include <lights_fragment_end>",
           `
        #include <lights_fragment_end>
@@ -193,6 +219,8 @@ export function lightCircuit(scene, volume, atlas) {
        float wfShelter=1.-wfIncident.a;
        reflectedLight.indirectDiffuse*=vec3(1.07,1.088,1.12)-wfShelter*vec3(.91,.92,.89);
        reflectedLight.indirectSpecular*=1.-.72*wfShelter;
+       reflectedLight.indirectDiffuse*=wfBalance;
+       reflectedLight.indirectSpecular*=mix(vec3(1.),wfBalance,.8);
        vec3 wfBounce=wfIncident.rgb*diffuseColor.rgb*(1.17-.48*wfN.y);
        #ifdef STANDARD
          wfBounce*=1.-metalnessFactor;

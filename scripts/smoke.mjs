@@ -178,6 +178,11 @@ try {
             "ledge-diff",
             "ledge-nor_gl",
             "understory",
+            "sky-0",
+            "tree-karee",
+            "tree-karee-n",
+            "tree-lucida",
+            "tree-lucida-n",
           ];
     assert.equal(
       scans.length,

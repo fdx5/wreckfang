@@ -806,7 +806,7 @@ export function vehicle(
         // the tint on the base layer and let the clear layer reflect white.
         float flop=smoothstep(.06,.81,grazingCoat)*intactCoat*polishBand;
         diffuseColor.rgb*=1.-.32*flop;
-        diffuseColor.rgb+=sqrt(diffuseColor.rgb)*vec3(.059,.081,.095)*flop;
+        diffuseColor.rgb+=sqrt(diffuseColor.rgb)*vec3(.022,.026,.03)*flop;
         float coverage=1.-smoothstep(.33,1.62,339.*length(abs(ux)+abs(uy)));
         vec2 grainId=floor(vMapUv*339.);
         vec2 scatter=fract(vec2(.75487766,.56984029)*dot(grainId,vec2(31.73,17.39)))-.5;
@@ -820,7 +820,7 @@ export function vehicle(
         // Saturated base coats absorb stray light on both passes through
         // the binder. Keep the dielectric clear layer and vinyl neutral.
         vec3 tintRoot=sqrt(max(diffuseColor.rgb,vec3(0.)));
-        diffuseColor.rgb*=mix(vec3(1.),.49+.39*tintRoot,pigment);
+        diffuseColor.rgb*=mix(vec3(1.),.3+.58*tintRoot,pigment);
         roughnessFactor=mix(roughnessFactor,max(roughnessFactor,.234),pigment*.73);
         #endif
       `,

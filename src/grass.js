@@ -180,6 +180,7 @@ function brushMaterial(map, clock) {
     alphaTest: 0.26,
     alphaToCoverage: true,
   });
+  mat.userData.leaf = true;
   mat.onBeforeCompile = (s) => {
     s.uniforms.windClock = clock;
     s.vertexShader =
@@ -226,7 +227,7 @@ function brushMaterial(map, clock) {
           `
      float backLight=pow(max(0.,dot(normalize(-vViewPosition),directionalLights[0].direction)),3.);
      outgoingLight*=mix(vec3(.47,.56,.64),vec3(1.31,1.24,1.09),tipHeight);
-     outgoingLight+=diffuseColor.rgb*vec3(1.82,1.38,.42)*backLight*tipHeight;
+     outgoingLight+=diffuseColor.rgb*vec3(1.2,1.24,.66)*backLight*tipHeight;
      #include <opaque_fragment>
    `,
         );

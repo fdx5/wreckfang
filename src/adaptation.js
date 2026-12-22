@@ -81,39 +81,31 @@ export const localExposure = `
    vec4 weight=1./(1.+delta*delta*78.);
    float base=(dot(weight,taps)+fine*.58)/(.58+dot(weight,vec4(1.)));
    float region=mix(base,dot(taps,vec4(.25)),.34);
-   float balance=clamp((.405-region)*.92,-.32,.32);
+   float balance=clamp((.405-region)*.24,-.1,.12);
    // Keep the silhouettes of cables, cars and branches free of halos.
-   float textureContrast=clamp((fine-region)*2.04+(stop-fine)*1.23,-.34,.33);
+   float textureContrast=clamp((fine-region)*.5+(stop-fine)*.3,-.1,.1);
    float matchLight=rangeWeight(stop-fine);
    return exp2((balance+textureContrast*matchLight)*smoothstep(.009,.062,l)
              *(1.-smoothstep(1.25,3.,l)));
  }
 `;
 
-// Linear middle section with a power toe and a smooth highlight roll-off.
-// Compress chroma along the line to equal-luminance grey, using one scale
-// for all three channels to preserve hue as a colour approaches gamut.
+// AgX display transform (Troy Sobotka, fitted by Benjamin Wrensch). Dye-like
+// crosstalk lets saturated light travel towards white the way film does,
+// instead of clipping one channel. A mild look restores mid-tone density.
 export const displayCurve = `
- vec3 raw=max(rgb,vec3(0.));
- float lum=dot(raw,vec3(.2126,.7152,.0722));
- float peak=max(max(raw.r,raw.g),raw.b);
- float saturated=smoothstep(.33,.75,(peak-lum)/max(.001,peak));
- float x=1.63*mix(lum,peak,.21+.43*saturated);
- float toe=.198;
- float slope=1.31;
- float middle=toe+(x-toe)*slope;
- float t=max(0.,middle-.46);
- // Retain separation between black rubber and painted trim. Fade to
- // the midtone slope with a continuous tangent at the toe.
- float foot=clamp(x/toe,0.,1.);
- float mapped=x<toe?x*(1.-(slope-1.)*(1.-foot)):
-                      min(middle,.46)+.54*t/(.54+t);
- vec3 film=raw*(mapped*1.63/max(.00001,x));
- float grey=dot(film,vec3(.2126,.7152,.0722));
- vec3 chroma=(film-grey)*(.98-.28*smoothstep(.83,3.65,peak));
- float span=max(max(chroma.r,chroma.g),chroma.b);
- float room=max(.00001,1.-grey);
- float over=max(0.,span-.77*room);
- float safe=.77*room+.23*room*over/(.23*room+over);
- return vec3(grey+.00036)+chroma*min(1.,safe/max(span,.00001));
+ const mat3 rec2020=mat3(.6274,.0691,.0164,.3293,.9195,.0880,.0433,.0113,.8956);
+ const mat3 rec709=mat3(1.6605,-.1246,-.0182,-.5876,1.1329,-.1006,-.0728,-.0083,1.1187);
+ const mat3 inset=mat3(.856627153,.137318973,.11189821,.0951212405,.761241991,.0767994187,.0482516061,.101439037,.811302369);
+ const mat3 outset=mat3(1.1271005818,-.1413297635,-.1413297635,-.1106066431,1.157823702,-.1106066431,-.0164939387,-.0164939387,1.2519364066);
+ vec3 x=inset*(rec2020*max(rgb*1.62,vec3(0.)));
+ x=clamp((log2(max(x,vec3(1e-10)))+12.47393)/16.5,0.,1.);
+ vec3 x2=x*x,x4=x2*x2;
+ x=15.5*x4*x2-40.14*x4*x+31.96*x4-6.868*x2*x+.4298*x2+.1191*x-.00232;
+ // Print contrast around middle grey.
+ x=pow(max(x,vec3(0.)),vec3(1.24));
+ float density=dot(x,vec3(.2126,.7152,.0722));
+ x=density+(x-density)*1.2;
+ x=outset*x;
+ return clamp(rec709*pow(max(x,vec3(0.)),vec3(2.2)),vec3(0.),vec3(1.));
 `;

@@ -40,6 +40,15 @@ AZURE COAST에는 Poly Haven의 [Palm Tree Bark](https://polyhaven.com/a/palm_tr
 - 타이어가 지나간 자리에서 튀는 물과 눈은 두 바퀴의 접지점을 사용합니다. 입자 수는 코스당 2,048개로 제한하고 새 입자의 시작점과 속도만 GPU로 전송합니다. 차량 판정과 시각 효과의 난수는 분리했습니다.
 - 빗물 웅덩이의 파문은 멀어질 때 픽셀 크기에 따라 약해집니다. 운전 차량의 유리와 도장에는 기류를 누적해 이동하는 물방울이 반사 방향을 바꿉니다.
 
+## 실측 하늘과 스캔 수목 (src/nature)
+
+데스크톱 경로에서만 쓰며, 불러오지 못하면 기존 생성 식생과 하늘을 유지합니다. 원본은 모두 [Poly Haven CC0](https://polyhaven.com/license)입니다.
+
+- `sky-0..5.avif`: qwantani_late_afternoon, kloppenheim_07, overcast_soil, kloofendal_38d_partly_cloudy, kloofendal_28d_misty, kloofendal_48d_partly_cloudy의 `_puresky` HDR. `python scripts/bake-sky.py <HDR 폴더>`로 변환합니다. 화면의 하늘과 반사, 환경광이 같은 휘도 자료를 씁니다.
+- `tree-*.avif`, `tree-*-n.avif`, `tree-*.bin`: fir_tree_01, tree_small_02(maple), island_tree_01, jacaranda_tree, searsia_burchellii(karee), searsia_lucida. `scripts/blender/bake_tree.py`가 잎을 가지 단위로 묶어 Blender Cycles로 색상, 노멀, 차폐를 굽고 `scripts/pack-trees.py`가 묶습니다.
+- `tree-far.avif`: 먼 비탈에 쓰는 네 수종. `scripts/blender/render_impostor.py`로 렌더링했습니다.
+- 화면 톤은 AgX 근사식(Troy Sobotka, Benjamin Wrensch)을 사용합니다.
+
 ## 산맥의 능선과 길가 군락, 차체 도장
 
 기존 미국 지질조사국 고도 자료에서 1,024방위와 257개 반경을 표본으로 추출한다. `node scripts/bake-relief.mjs --peaks`로 PC용 추가 지형을 만든다. 경계 정점을 고정한 채 64개 영역을 따로 단순화하고 위치마다 하늘이 보이는 비율과 태양광이 도달하는 비율을 기록한다. 해상도가 낮은 기기나 추가 자료를 받지 못한 경우 기존 지형을 사용한다.

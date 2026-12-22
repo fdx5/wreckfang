@@ -98,22 +98,22 @@ export function formationMaterial(id, weathering) {
        float lee=smoothstep(.08,.42,weather+.38*field);
        float wind=texture2D(map,shelf.xz*.139+flow.y+.079*face.rg).g;
        float ledge=upward+.37*(wind-.18)+.32*(field-.17)+.22*(face.r-.21);
-       float cornice=smoothstep(.23,.72,ledge+.14*wall.b-.13*wall.r);
+       float cornice=smoothstep(.12,.5,ledge+.14*wall.b-.13*wall.r);
        float hoar=smoothstep(.23,.67,field*.76+wind*.46+chip*.22+.23*wall.g-.21*wall.r);
        float snow=clamp(cornice+.28*hoar,0.,1.);
        float body=clamp(.34+.41*sin(layer*1.1)+.33*lee+.26*weather-.26*old.r,0.,1.);
        // Light traverses more clear ice inside fissures. Cloudy crushed
        // edges scatter light back before the red wavelengths are absorbed.
-       vec3 core=mix(vec3(.017,.131,.214),vec3(.174,.443,.571),body);
+       vec3 core=mix(vec3(.045,.15,.215),vec3(.27,.46,.55),body);
        float trail=wall.b*(.26+.41*lee);
        float milk=clamp(.52*hoar+trail+.27*old.b+.19*wind,0.,.86);
-       vec3 iceBody=mix(core,vec3(.56,.75,.84),milk);
+       vec3 iceBody=mix(core,vec3(.66,.76,.82),milk);
        iceBody*=.64+.77*face.g+.32*chip+.33*field;
        iceBody*=1.-.43*old.r;
        iceBody+=vec3(.104,.217,.245)*old.g;
        iceBody=mix(iceBody,vec3(.008,.048,.092),wall.r*.88);
        iceBody+=vec3(.35,.422,.484)*wall.g*(.51+.45*lee);
-       vec3 powder=vec3(.76,.859,.94)*(.51+.54*wind+.49*chip+.52*face.g);
+       vec3 powder=vec3(.86,.885,.915)*(.66+.34*wind+.24*chip+.26*face.g);
        diffuseColor.rgb*=mix(iceBody,powder,snow)*(.68+.32*smoothstep(-.74,.18,upward));
        film=(1.-snow)*(.91-.48*wall.b);
        strata=.049*field+.067*wind+.068*face.r+.092*snow-.174*wall.r+.039*wall.g-.014*parting;

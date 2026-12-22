@@ -1,5 +1,6 @@
 ﻿import * as T from "three";
 import { sunlight } from "./range-layout.js";
+import { arbor, hasGrove, leafTint } from "./arbor.js";
 const { sin, cos, PI } = Math;
 const hash = (n) => Math.abs(sin(n * 81.79 + 47.31) * 43527.5) % 1;
 const palettes = [
@@ -187,7 +188,18 @@ export function treeShape(id) {
   return { near, far };
 }
 
+// Species for one planting point: a tree of unit height, or a shrub.
+function specimen(id, tree, key) {
+  const pick = hash(key + 61);
+  if (!tree) return id === 0 && pick > 0.45 ? "karee" : "lucida";
+  if (id === 0) return "karee";
+  if (id === 1) return pick > 0.55 ? "karee" : "maple";
+  if (id === 4) return pick > 0.8 ? "jacaranda" : "maple";
+  return id === 5 ? (pick > 0.82 ? "jacaranda" : "island") : "maple";
+}
 export function canopy(track, clock) {
+  const scanned = hasGrove(track.id) ? arbor(track.id, clock) : null;
+  const beds = new Map();
   const id = track.id,
     lod = treeShape(id),
     items = [];
@@ -298,6 +310,25 @@ export function canopy(track, clock) {
     dummy.position.y -= tree ? 0.39 : 0.045;
     dummy.rotation.set(0, hash(key + 5) * PI * 2, (hash(key + 4) - 0.5) * 0.16);
     dummy.scale.set(w, h, w * (0.78 + hash(key + 6) * 0.38));
+    if (scanned) {
+      // Scans keep their own proportions. Only the height is varied.
+      const name = specimen(id, tree, key);
+      const broad = name === "jacaranda" ? 1.5 : 1;
+      const size = h * broad * (tree ? 1.12 : 1.25);
+      dummy.scale.set(size * (0.9 + 0.25 * hash(key + 13)), size, size);
+      dummy.updateMatrix();
+      if (!beds.has(name)) beds.set(name, []);
+      beds
+        .get(name)
+        .push([
+          dummy.matrix.clone(),
+          leafTint(
+            (n) => hash(key + n * 17),
+            forest && name === "maple" ? 0.16 : 0,
+          ),
+        ]);
+      return;
+    }
     dummy.updateMatrix();
     const amber = forest && hash(key + 10) > 0.65 + 0.23 * water;
     const dry = forest ? 0xead69c : id === 3 ? 0xb9ceda : 0xf5c185;
@@ -313,6 +344,9 @@ export function canopy(track, clock) {
     items.push([dummy.matrix.clone(), tint]);
   }
   function finish(group) {
+    for (const [name, list] of beds)
+      scanned(group, name, 1, list, name !== "lucida");
+    beds.clear();
     if (!items.length) return;
     const mesh = new T.InstancedMesh(lod.far, material, items.length);
     mesh.name = "evergreen";

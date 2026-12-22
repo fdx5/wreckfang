@@ -1,15 +1,16 @@
 {
-  "source": "8edd919178498ea57c77fdfca7d35e864d46ff65d402a38f6be1cc6ad57e8cd3",
-  "revision": "fcfa9770afb0ad47039778e0c9ce1ed648c95714",
+  "source": "94d6d9460b952d8b2dc7985050e5b957fc65d0c5daf4d4fd354e4fcf42e81394",
+  "revision": "3b55fc03d5b29171bf1070ed9a63a37cf0fc2c2b",
   "textures": "1fc1df0429c0b6ebcb01a77776be5947ea542143",
   "scans": "2b4972a98b557760d220f0215586bde5df9f17db",
+  "nature": "2f08f79536277c2f8cc4f24fe98213efcec722b6",
   "soundtrack": "22415af9af5ece6d94f2541b771071625e3bec75",
   "tags": [
-    "<script type=\"module\" crossorigin src=\"./assets/index-D4Ixc7Sr.js\"></script>",
+    "<script type=\"module\" crossorigin src=\"./assets/index-DbGqhQbE.js\"></script>",
     "<link rel=\"modulepreload\" crossorigin href=\"./assets/three-core-kxGDlzlr.js\">",
-    "<link rel=\"modulepreload\" crossorigin href=\"./assets/visual-models-Ik9wOox1.js\">",
-    "<link rel=\"modulepreload\" crossorigin href=\"./assets/body-contacts-ChkY1Qqu.js\">",
     "<link rel=\"modulepreload\" crossorigin href=\"./assets/three-webgl-CAjT7vsD.js\">",
+    "<link rel=\"modulepreload\" crossorigin href=\"./assets/visual-models-Dm3OnXj2.js\">",
+    "<link rel=\"modulepreload\" crossorigin href=\"./assets/body-contacts-ChkY1Qqu.js\">",
     "<link rel=\"stylesheet\" crossorigin href=\"./assets/index-BDzSsM81.css\">"
   ],
   "music": {

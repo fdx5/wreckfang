@@ -48,7 +48,12 @@ export function wake(scene, track, vapour, detailed = false) {
  vec3 point=birth.xyz+drift.xyz*((1.-exp(-1.62*age))/1.62);
  point.y+=.8*t*age;
  vec4 p=modelViewMatrix*vec4(point,1.);
- fade=smoothstep(2.15,5.36,-p.z);
+ ${
+   detailed
+     ? `// Parcels leave the contact patch thin and gather behind the car.
+ fade=smoothstep(3.4,15.,-p.z)*smoothstep(0.,.16,t);`
+     : "fade=smoothstep(2.15,5.36,-p.z);"
+ }
  if(fade<=0.){gl_Position=vec4(2.,2.,2.,1.);return;}
  float radius=props.x*(.22+sqrt(t)*1.67);
  p.xy+=position.xy*vec2(radius,radius*.76);

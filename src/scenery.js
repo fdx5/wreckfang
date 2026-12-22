@@ -167,7 +167,7 @@ export function cutting(id, steep, mask = null, lap = 1) {
   const m = new T.MeshStandardMaterial({
     side: T.DoubleSide,
     roughness: 0.88,
-    color: [0xffc296, 0xd5b6a0, 0x999d85, 0xe4f5ff, 0xbdc78a, 0xfff3da][id],
+    color: [0xf6c199, 0xccb99f, 0x999d85, 0xecf3f8, 0xb5b98c, 0xfff3da][id],
   });
   if (mask) m.defines = { ...m.defines, BANK_LIGHT: 1 };
   m.customProgramCacheKey = () => "cut-" + id + "-" + steep + "-" + !!mask;
@@ -329,6 +329,12 @@ export function cutting(id, steep, mask = null, lap = 1) {
       base*=mix(vec3(.71,.67,.61),vec3(1.19,1.14,1.07),scar);
       diffuseColor.rgb*=base*mix(vec3(1.07,1.045,1.015),vec3(.41,.49,.63),shade);
       diffuseColor.rgb*=1.-.25*shade*silt;
+      ${
+        !tablet
+          ? `float mineral=dot(diffuseColor.rgb,vec3(.2126,.7152,.0722));
+      diffuseColor.rgb=mix(vec3(mineral)*vec3(1.05,1.,.91),diffuseColor.rgb,${[".66", ".5", ".7", ".8", ".72", ".72"][id]});`
+          : ""
+      }
       ${id === 2 || id === 4 ? "float wetBed=smoothstep(.19,.77,deposit+shade*.27+silt*.39+soil.r*.17);diffuseColor.rgb*=mix(vec3(1.),vec3(.63,.74,.73),wetBed);" : ""}
       ${
         id === 5
@@ -371,7 +377,7 @@ export function terrainBatch(track) {
   for (const k of Object.keys(scans)) {
     const m = (mats[k] = stoneMaterial(
       k,
-      [0xffb89e, 0xbaa78d, 0x9c9394, 0x8dc8ff, 0x727e68, 0xd0b697][track.id],
+      [0xf4b795, 0xb5a78f, 0x989590, 0xb9d3e6, 0x747d6c, 0xd0b697][track.id],
       1,
       1.25,
     ));
@@ -491,6 +497,11 @@ export function terrainBatch(track) {
            diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.81,.88,.94)*(.68+grain*.54),firn*(.74-.49*till));
            diffuseColor.rgb*=.52+.48*smoothstep(.01,.94,bankHeight);
          }
+         #if !COMPACT_ROCK
+         float mineralGrey=dot(diffuseColor.rgb,vec3(.2126,.7152,.0722));
+         const float chroma=TRACK_ID==0?.62:TRACK_ID==1?.45:.7;
+         diffuseColor.rgb=mix(vec3(mineralGrey)*vec3(1.05,1.,.91),diffuseColor.rgb,chroma);
+         #endif
        `,
         );
       shader.fragmentShader = shader.fragmentShader.replace(

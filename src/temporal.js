@@ -1,5 +1,6 @@
 import { horizonAO } from "./horizon-ao.js";
 import * as T from "three";
+import { screenDoor } from "./motion.js";
 
 // Eight centred subpixel locations. Store linear colour and view distance
 // together, leaving the current road-water mask on the original surface.
@@ -43,6 +44,7 @@ export function temporalResolve(input) {
     carSpace: { value: new T.Matrix4() },
     previousCar: { value: new T.Matrix4() },
     validHistory: { value: false },
+    screenDoor,
   };
   const mat = new T.ShaderMaterial({
     uniforms,
@@ -52,6 +54,7 @@ export function temporalResolve(input) {
      uniform vec2 texel;
      uniform mat4 invProjection,previousClip,carSpace,previousCar;
      uniform bool validHistory;
+     uniform float screenDoor;
      uniform sampler2D currentFrame,previousFrame,depthMap;
      ${horizonAO}
      vec3 compress(vec3 c){return c/(1.+dot(c,vec3(.25,.5,.25)));}
@@ -60,6 +63,20 @@ export function temporalResolve(input) {
        vec4 view=invProjection*vec4(2.*v-1.,2.*d-1.,1.);
        vec3 p=view.xyz/view.w;
        vec3 raw=max(vec3(0.),texture2D(currentFrame,v).rgb);
+       if(screenDoor>.5&&-p.z<14.){
+         // Only pixels whose neighbourhood alternates between the near car
+         // and the scene behind it belong to the mask.
+         vec3 sum=vec3(0.);
+         float total=0.,holes=0.;
+         for(int j=-2;j<=2;j++)for(int i=-2;i<=2;i++){
+           vec2 q=v+texel*vec2(i,j);
+           float z=texture2D(depthMap,q).r;
+           holes+=step(.06*(1.-d),abs(z-d));
+           float w=exp(-.3*float(i*i+j*j));
+           sum+=w*min(texture2D(currentFrame,q).rgb,vec3(8.));total+=w;
+         }
+         raw=mix(raw,sum/total,smoothstep(.5,3.,holes));
+       }
        vec3 shade=occlusion(p,raw);
        raw*=shade;
        gl_FragColor=vec4(raw,-p.z);
@@ -155,6 +172,7 @@ export function temporalResolve(input) {
       const output = buffers[frame & 1];
       gl.setRenderTarget(output);
       gl.render(scene, quad);
+      screenDoor.value = 0;
       previous.multiplyMatrices(projection, camera.matrixWorldInverse);
       lastCamera.copy(camera.matrixWorld);
       lastPosition.copy(position);

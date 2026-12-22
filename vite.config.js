@@ -40,14 +40,17 @@ export default defineConfig(({ mode }) => ({
           "/" +
           file
         );
-      const textures = file.endsWith(".avif")
-        ? process.env.WF_SCAN_REVISION
-        : process.env.WF_TEXTURE_REVISION;
+      const nature = /\/(sky|tree)-[^/]*\.(avif|bin)$/.test(file);
+      const textures = nature
+        ? process.env.WF_NATURE_REVISION
+        : file.endsWith(".avif")
+          ? process.env.WF_SCAN_REVISION
+          : process.env.WF_TEXTURE_REVISION;
       if (
         type === "asset" &&
         textures &&
         mode !== "local-assets" &&
-        (file.endsWith(".webp") || file.endsWith(".avif"))
+        (nature || file.endsWith(".webp") || file.endsWith(".avif"))
       )
         return (
           "https://cdn.jsdelivr.net/gh/fdx5/wreckfang@" + textures + "/" + file

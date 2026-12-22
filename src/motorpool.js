@@ -1,5 +1,5 @@
 import * as T from "three";
-import { cameraOcclusion } from "./motion.js";
+import { cameraOcclusion, screenDoor } from "./motion.js";
 import { builder } from "./coachbuilder.js";
 import { commercial } from "./commercial.js";
 import { passenger } from "./passenger.js";
@@ -118,6 +118,7 @@ function enamel(map, probe, state, spec) {
       varying float kind;
       varying vec3 cabinRay;
       varying vec3 panelCurve;
+      float roadFilm=0.;
       uniform vec4 cabin;
       uniform vec4 dynamic;
       uniform samplerCube localMap;
@@ -135,7 +136,16 @@ function enamel(map, probe, state, spec) {
         .replace(
           "#include <roughnessmap_fragment>",
           `
-      float roughnessFactor=coated?.204:pane?.058:alloy?.25:kind<1.5?.52:.79;
+      if(coated){
+        // Pigment under lacquer absorbs on both passes. Road film collects
+        // on the sills and fades out by the door handles.
+        vec3 tint=sqrt(max(diffuseColor.rgb,vec3(0.)));
+        float chroma=max(tint.r,max(tint.g,tint.b))-min(tint.r,min(tint.g,tint.b));
+        diffuseColor.rgb*=mix(vec3(.88),.42+.46*tint,smoothstep(.04,.3,chroma));
+        roadFilm=(1.-smoothstep(.3,1.05,panel.y))*(.55+.45*sin(panel.z*2.3+panel.y*5.+1.7*sin(panel.z*5.1)));
+        diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.13,.118,.1),.5*clamp(roadFilm,0.,1.));
+      }
+      float roughnessFactor=coated?.204+.4*clamp(roadFilm,0.,1.):pane?.058:alloy?.25:kind<1.5?.52:.79;
     `,
         )
         .replace(
@@ -163,7 +173,10 @@ function enamel(map, probe, state, spec) {
         float edge=pow(1.-min(1.,abs(dot(eye,normal))),3.);
         vec3 env=min(textureLod(localMap,ray,pane?.26:.65).rgb,vec3(4.));
         float reflectance=pane?.37+.52*edge:.125+.68*edge;
+        if(coated)reflectance*=1.-.75*clamp(roadFilm,0.,1.);
         outgoingLight=mix(outgoingLight,env*vec3(.88,.94,1.),reflectance*localMix);
+        // The road hides most of the sky from the lower flanks.
+        if(coated)outgoingLight*=mix(1.,.52,1.-smoothstep(.18,.78,panel.y));
         if(pane){
           float laminate=smoothstep(.04,.35,abs(dot(normal,eye)));
           outgoingLight*=mix(vec3(.83,.89,.98),vec3(.51,.68,.76),laminate);
@@ -272,6 +285,7 @@ export function motorPool(scene, race, assets, probe) {
           ? cameraOcclusion(behind, player.x - c.x, c.halfWidth, c.halfLength)
           : 0;
       car.material.opacity = opacity * (1 - 0.855 * fade);
+      if (range < 14 && opacity < 0.999) screenDoor.value = 1;
       car.castShadow = range < 52 && opacity > 0.65;
       car.rotation.z = c.roll;
       shadow.material.opacity = opacity * 0.78;

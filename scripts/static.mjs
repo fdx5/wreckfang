@@ -99,7 +99,8 @@ function publish(branch, folders) {
   return sha;
 }
 
-async function compile(textures, scans, soundtrack) {
+async function compile(textures, scans, soundtrack, nature) {
+  process.env.WF_NATURE_REVISION = nature || "";
   process.env.WF_MUSIC_REVISION = soundtrack || "";
   const { build } = await import("vite");
   process.env.WF_TEXTURE_REVISION = textures || "";
@@ -108,9 +109,10 @@ async function compile(textures, scans, soundtrack) {
 }
 const previous = publishing || pinned ? release?.textures : null;
 const previousScans = publishing || pinned ? release?.scans : null;
+const previousNature = publishing || pinned ? release?.nature : null;
 const previousMusic = publishing || pinned ? release?.soundtrack : null;
 if (publishing || !pinned || !process.env.RENDER)
-  await compile(previous, previousScans, previousMusic);
+  await compile(previous, previousScans, previousMusic, previousNature);
 function musicAssets() {
   const filesBuilt = files("dist/assets");
   const find = (prefix, ext) => {
@@ -132,9 +134,14 @@ if (publishing) {
   const textures = publish("static-textures", {
     assets: files("dist/assets").filter(isTexture),
   });
+  // Captured skies and scanned trees form their own package.
+  const isNature = (path) => /\/(sky|tree)-[^/]*\.(avif|bin)$/.test(path);
+  const nature = publish("static-nature", {
+    assets: files("dist/assets").filter(isNature),
+  });
   // Keep high-detail optical scans under a separate immutable revision.
   // The compact/mobile texture package should not change with these assets.
-  const isScan = (path) => path.endsWith(".avif");
+  const isScan = (path) => path.endsWith(".avif") && !isNature(path);
   const scans = publish("static-scans", {
     assets: files("dist/assets").filter(isScan),
   });
@@ -146,12 +153,13 @@ if (publishing) {
   if (
     textures !== previous ||
     scans !== previousScans ||
+    nature !== previousNature ||
     soundtrack !== previousMusic
   )
-    await compile(textures, scans, soundtrack);
+    await compile(textures, scans, soundtrack, nature);
   const sha = publish("static", {
     assets: files("dist/assets").filter(
-      (x) => !isTexture(x) && !isScan(x) && !isSong(x),
+      (x) => !isTexture(x) && !isScan(x) && !isSong(x) && !isNature(x),
     ),
     music: ["music/cover.jpg", "src/redline-riot.mp3"],
     "making-of": files("dist/making-of").filter((x) => !x.endsWith(".html")),
@@ -170,6 +178,7 @@ if (publishing) {
     revision: sha,
     textures,
     scans,
+    nature,
     soundtrack,
     tags,
     music: musicAssets(),

@@ -491,10 +491,10 @@ export function cavern(i, p, quad, rock, glow, slab, rocks, concrete) {
         "crag",
         s + sign * (1.08 + noise(seed) * 1.13),
         j * 4.47,
-        8.17 + 0.96 * noise(seed + 97),
+        10.05 + 0.96 * noise(seed + 97),
         noise(seed + 76) * 0.47,
-        1.16,
-        1.37 + noise(seed + 38) * 0.72,
+        1.42,
+        0.82 + noise(seed + 38) * 0.34,
         1.12,
       );
       rocks.add(
@@ -612,6 +612,7 @@ export function palmLeaves(clock) {
     roughness: 0.67,
     alphaToCoverage: true,
   });
+  mat.userData.leaf = true;
   // The same draw holds the angular bark chart and the two halves of
   // each frond. Shift trunk V above two so only the leaves feel wind.
   const bark = textures.palm;

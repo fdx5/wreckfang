@@ -1,3 +1,4 @@
+import { crownTiles, distantCrowns } from "./arbor.js";
 import { valleyFog } from "./valley-fog.js";
 import { sunlight } from "./range-layout.js";
 import * as T from "three";
@@ -49,9 +50,11 @@ export function districts(scene, track, clock, stacks, noise, compact = false) {
       vec3 slab=texture2D(concrete,tex*panelSize*.18).rgb;
       outgoingLight*=.4+3.6*slab;
       float panes=smoothstep(.018,.059,min(abs(fract(q.x*4.)-.5),abs(fract(q.y*3.)-.5)));
-      float warmth=step(.76,intensity)*(.72+.44*rust);
-      vec3 glazing=mix(vec3(.016,.034,.056)*(.56+intensity*1.85),vec3(1.21,.54,.197),warmth);
-      glazing+=vec3(.13,.17,.19)*smoothstep(.39,.59,fract(q.y))*(.2+intensity);
+      // By day a pane mirrors the sky at a slightly different angle in each
+      // sash. A handful of offices still have their lights on.
+      float warmth=step(.94,intensity)*(.72+.44*rust);
+      vec3 glazing=mix(vec3(.022,.028,.034),vec3(.2,.235,.27),smoothstep(.2,.9,fract(q.y)*.5+intensity*.62));
+      glazing=mix(glazing,vec3(.62,.36,.17),warmth);
       outgoingLight=mix(outgoingLight,glazing*(.18+.82*panes),window);
       outgoingLight*=.52+.48*smoothstep(.0,.082,abs(fract(q.x)-.164));
    }
@@ -448,6 +451,7 @@ export function canopy(group, track, positions, indices, map) {
   const snowy = track.id === 3,
     coast = track.id === 5;
   if (track.id < 2) return;
+  const crowns = distantCrowns();
   const root = [],
     uv = [],
     size = [],
@@ -494,9 +498,18 @@ export function canopy(group, track, positions, indices, map) {
       const h =
         (coast ? 4.1 : 6) *
         (0.69 + 1.34 * seed(key + 20) + 0.54 * density) *
-        (j ? 0.72 : 1);
+        (j ? 0.72 : 1) *
+        (crowns ? (coast ? 1.35 : 1.5) : 1);
       const broad = coast || (!snowy && seed(i + 27) > 0.89);
-      const width = (broad ? 0.85 : 0.43) + seed(key + 47) * 0.32;
+      const draw = seed(key + 71);
+      const kind = crowns
+        ? crownTiles[
+            coast ? (draw > 0.72 ? 2 : 3) : snowy || draw < 0.72 ? 0 : 1
+          ]
+        : null;
+      const width = kind
+        ? kind[1] * (0.88 + 0.3 * seed(key + 47))
+        : (broad ? 0.85 : 0.43) + seed(key + 47) * 0.32;
       const k = root.length / 3;
       for (const [x, y] of [
         [0, 0],
@@ -506,10 +519,12 @@ export function canopy(group, track, positions, indices, map) {
       ]) {
         root.push(point.x, point.y - h * 0.135, point.z);
         const flip = seed(key) > 0.5 ? 1 - x : x;
-        uv.push(
-          (broad ? 830 + flip * 420 : 441 + flip * 349) / 1254,
-          1 - (414 - y * 411) / 1254,
-        );
+        if (kind) uv.push((kind[0] + 0.012 + flip * 0.976) / 4, y);
+        else
+          uv.push(
+            (broad ? 830 + flip * 420 : 441 + flip * 349) / 1254,
+            1 - (414 - y * 411) / 1254,
+          );
         size.push((x - 0.5) * h * width, y * h, y, seed(key + 13));
       }
       index.push(k, k + 1, k + 2, k, k + 2, k + 3);
@@ -524,11 +539,12 @@ export function canopy(group, track, positions, indices, map) {
   ])
     g.setAttribute(key, new T.Float32BufferAttribute(values, n));
   const mat = new T.MeshBasicMaterial({
-    map,
-    alphaTest: 0.4,
+    map: crowns || map,
+    alphaTest: crowns ? 0.3 : 0.4,
     alphaToCoverage: true,
     side: T.DoubleSide,
   });
+  if (crowns) mat.customProgramCacheKey = () => "crowns-" + track.id;
   mat.onBeforeCompile = (s) => {
     s.uniforms.sunAxis = {
       value: new T.Vector3(...sunlight[track.id]).normalize(),
@@ -552,7 +568,16 @@ export function canopy(group, track, positions, indices, map) {
       "varying vec3 tones;varying vec3 place;\n" +
       s.fragmentShader.replace(
         "#include <map_fragment>",
-        `
+        crowns
+          ? `
+   #include <map_fragment>
+   // The chart already holds sky occlusion between the leaves. Add only
+   // the course sun, the shade of the stand and slight species drift.
+   float key=clamp(tones.z,0.,1.25);
+   diffuseColor.rgb*=mix(vec3(.4,.48,.6),vec3(1.62,1.5,1.2),key)*(.42+.58*tones.x)*(.72+.5*tones.y);
+   ${snowy ? "diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.6,.68,.78)*(.4+.6*key),.62*smoothstep(.15,.8,tones.x+.4*tones.y-.2)*smoothstep(.01,.07,diffuseColor.g));" : ""}
+   `
+          : `
    #include <map_fragment>
    float top=tones.x;
    diffuseColor.rgb*=mix(vec3(.13,.23,.32),vec3(1.09,1.12,.97),top)*(.56+tones.y*.86);

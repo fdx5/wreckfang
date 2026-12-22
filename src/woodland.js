@@ -1,6 +1,7 @@
 import * as T from "three";
 import { sunlight } from "./range-layout.js";
 import { spans } from "./regions.js";
+import { arbor, hasGrove, leafTint } from "./arbor.js";
 const { sin, cos, PI } = Math;
 const rand = (n) => Math.abs(Math.sin(n * 41.51 + 1.787) * 65342.212) % 1;
 
@@ -235,6 +236,7 @@ export function woodland(track, pack, clock, source) {
       vertexColors: !small,
       alphaToCoverage: true,
     });
+    if (small) m.userData.leaf = true;
     m.customProgramCacheKey = () => (small ? "fern" : "fir");
     m.onBeforeCompile = (s) => {
       s.uniforms.windTime = clock;
@@ -293,6 +295,7 @@ export function woodland(track, pack, clock, source) {
   const branches = foliage(pack.sprays, false),
     bracken = fern && foliage(pack.fern, true);
   const dummy = new T.Object3D();
+  const scannedFirs = hasGrove(track.id) ? arbor(track.id, clock) : null;
   return (group, first, end, shoulders) => {
     const {
       wood,
@@ -393,8 +396,20 @@ export function woodland(track, pack, clock, source) {
       mesh.receiveShadow = true;
       group.add(mesh);
     }
-    batch(trees, wood, bark, "timber", true);
-    batch(trees, needles, branches, "evergreen", true);
+    if (scannedFirs)
+      scannedFirs(
+        group,
+        "firb",
+        19.8,
+        trees.map(([matrix], i) => [
+          matrix,
+          leafTint((n) => rand(first + i * 7 + n * 31)),
+        ]),
+      );
+    else {
+      batch(trees, wood, bark, "timber", true);
+      batch(trees, needles, branches, "evergreen", true);
+    }
     batch(plants, fern, bracken, "fern", false);
   };
 }
@@ -504,6 +519,7 @@ export function coastalStand(track, clock, source) {
         );
   };
   const obj = new T.Object3D();
+  const scannedStand = hasGrove(track.id) ? arbor(track.id, clock) : null;
   return (group, first, end, shoulders) => {
     const list = [];
     for (let i = first; i < end; i++) {
@@ -531,6 +547,14 @@ export function coastalStand(track, clock, source) {
       }
     }
     if (!list.length) return;
+    if (scannedStand) {
+      const rows = list.map((matrix, i) => [
+        matrix,
+        leafTint((n) => rand(first + i * 5 + n * 23)),
+      ]);
+      scannedStand(group, "island", 5.6, rows);
+      return;
+    }
     for (const [geo, mat, name] of [
       [geometry, bark, "timber"],
       [canopy, foliage, "evergreen"],

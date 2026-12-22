@@ -191,6 +191,14 @@ export const optics = `
          .15*(textureLod(screen,uv+blur,0.).rgb+textureLod(screen,uv-blur,0.).rgb+
             textureLod(screen,uv+vec2(blur.x,-blur.y),0.).rgb+
             textureLod(screen,uv+vec2(-blur.x,blur.y),0.).rgb);
+       if(!ocean){
+         // Ripples smaller than a pixel spread a lamp into a soft column.
+         // Read that energy from the glare pyramid, already filtered, and
+         // keep the mirror image for everything below lamp brightness.
+         float hot=max(bounce.r,max(bounce.g,bounce.b));
+         bounce*=min(1.,.42/max(hot,.001)+.12);
+         bounce+=.34*(textureLod(brightMap,uv,1.6).rgb+textureLod(brightMap,uv+blur*4.,2.6).rgb);
+       }
        #endif
        if(ocean) return mix(fallback,min(bounce,vec3(1.6))*vec3(.73,.91,.96),fade*(.21+.49*fresnel));
        return mix(fallback,min(bounce,vec3(3.)),fade*film*(.27+.69*fresnel));

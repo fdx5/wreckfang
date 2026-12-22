@@ -123,12 +123,14 @@ function skyBox(map, haze, id, sun, clock, clouds, weather) {
       band: { value: id },
       axis: { value: sun },
       photo: { value: map === horizon ? 1 : 0 },
+      ...(map.userData.hdr ? { veil: { value: map.userData.hdr } } : {}),
     },
     // A sky ray has no finite distance. Keep the dome inside the short
     // reflection camera frustum as well as the main camera frustum.
     vertexShader: `varying vec3 v;void main(){v=position;gl_Position=projectionMatrix*vec4(mat3(viewMatrix)*position,1.0);gl_Position.z=gl_Position.w;}`,
     fragmentShader: `varying vec3 v;uniform sampler2D sky;uniform vec3 haze,axis;uniform float band,photo;
- ${weather ? "" : "#define STILL"}
+ ${weather && !map.userData.hdr ? "" : "#define STILL"}
+ ${map.userData.hdr ? "#define PHOTO_HDR\n uniform float veil;" : ""}
  ${weather ? cloudSky : ""}
  vec3 solar(vec3 d){
     float f=max(0.,dot(d,axis));
@@ -144,6 +146,17 @@ function skyBox(map, haze, id, sun, clock, clouds, weather) {
  void main(){
  vec3 d=normalize(v);
  vec3 skyLight=haze;
+ #ifdef PHOTO_HDR
+   // Measured radiance with the photographed sun turned to the key light.
+   float turn=(atan(d.x,-d.z)-atan(axis.x,-axis.z))*.15915494+.5;
+   float rise=(degrees(asin(clamp(d.y,-1.,1.)))+4.)/94.;
+   vec3 code=textureLod(sky,vec2(turn,clamp(rise,.001,.999)),0.).rgb;
+   code*=code;
+   skyLight=code/max(vec3(.024),1.-code);
+   float facing=max(0.,dot(d,axis));
+   skyLight+=veil*vec3(1.,.93,.82)*(9.*smoothstep(.99992,.99997,facing)+.5*pow(facing,1800.));
+   skyLight=mix(skyLight,haze,.55*(1.-smoothstep(-.02,.05,d.y)));
+ #else
  if(photo>.5 && band<3.){
    float sunAz=atan(axis.x,-axis.z);
    float az=(atan(d.x,-d.z)-sunAz)*.15915494+(band==2.?.554:band==1.?.641:.606);
@@ -196,6 +209,7 @@ function skyBox(map, haze, id, sun, clock, clouds, weather) {
  }else c=mix(haze,c,.58+.42*smoothstep(-.05,.2,d.y));
  skyLight=c+solar(d);
  }
+ #endif
  #ifndef STILL
  skyLight=atmosphere(skyLight,d);
  #endif
@@ -242,6 +256,20 @@ export async function buildCircuit(
       ? [0.0045, 0.0049, 0.0056, 0.0047, 0.0055, 0.004][id]
       : [0.00276, 0.00315, 0.00392, 0.0031, 0.0041, 0.00252][id],
   );
+  if (map.userData.hdr) {
+    // Air takes the measured colour of the photographed horizon.
+    scene.fog.color.setRGB(
+      ...[
+        [0.78, 0.73, 0.64],
+        [0.47, 0.465, 0.46],
+        [0.27, 0.28, 0.285],
+        [0.68, 0.75, 0.81],
+        [0.68, 0.71, 0.72],
+        [0.64, 0.73, 0.88],
+      ][id],
+    );
+    scene.fog.density *= [0.52, 0.66, 0.78, 0.5, 0.74, 0.5][id];
+  }
   const clock = region(scene, track, sun, horizon, !!weather);
   const sky = skyBox(map, scene.fog.color, id, sun, clock, clouds, weather);
   scene.add(sky);

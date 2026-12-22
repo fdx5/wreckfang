@@ -3,6 +3,7 @@ import { streamSite } from "./sites.js";
 import * as T from "three";
 import { largeSurfaces, textures } from "./scenery.js";
 import { readRange } from "./ranges.js";
+import { loadGrove, loadCrowns } from "./arbor.js";
 
 // Only retain the chosen region on the GPU. The small atlas in the course
 // picker doubles as a fallback if the full-size panorama cannot load.
@@ -22,6 +23,14 @@ function path(key) {
   );
   return files[`./terrain/${key}.webp`];
 }
+const nature = import.meta.env
+  ? import.meta.glob("./nature/*.{avif,bin}", {
+      eager: true,
+      query: "?url",
+      import: "default",
+    })
+  : {};
+export const natureFile = (name) => nature[`./nature/${name}`];
 const surfaces = [
   "cliff_side",
   "rusty_metal_sheet",
@@ -247,6 +256,17 @@ export async function loadDetail(id, renderer) {
     return { bark, sprays, fern, data };
   };
   const panorama = region?.[0] || (large || tablet ? skies[id] : null);
+  // Desktop skies are photographed radiance rather than display colours.
+  async function radiance() {
+    const t = await loader.loadAsync(natureFile(`sky-${id}.avif`));
+    t.wrapS = T.RepeatWrapping;
+    t.generateMipmaps = false;
+    t.minFilter = T.LinearFilter;
+    // Strength of the visible disc. Zero hides it behind the cloud layer.
+    t.userData.hdr = [1, 0.001, 0.001, 1, 0.3, 1][id];
+    return t;
+  }
+  const dome = () => (panorama ? read(panorama, true) : null);
   const shared = async (slot, key) => {
     if (textures[slot]) return;
     try {
@@ -277,7 +297,7 @@ export async function loadDetail(id, renderer) {
       ]);
   const wear = id === 3 ? "asphalt_snow" : "worn_asphalt";
   const next = await Promise.allSettled([
-    panorama ? read(panorama, true) : null,
+    large ? radiance().catch(dome) : dome(),
     region ? material(["powder", "leafbed", "beach"][id - 3], region[1]) : null,
     id === 2 || id === 4 ? forest() : null,
     material(
@@ -328,7 +348,12 @@ export async function loadDetail(id, renderer) {
   textures.vault = id === 1 ? null : surface;
   textures.steel = id === 1 ? surface : null;
   textures.wear = wearMap;
-  await Promise.all([common, stream]);
+  await Promise.all([
+    common,
+    stream,
+    large ? loadGrove(id, 6) : null,
+    large ? loadCrowns(id) : null,
+  ]);
   return { uploads: Promise.all(uploads) };
 }
 

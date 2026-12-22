@@ -711,6 +711,33 @@ export function roadSurface(
  tar*=1.-.46*marbles-.17*contactBed*(.35+.65*braking);
  tar*=1.-.12*imprint*braking;
  tar*=.96+.13*detailMask*(pavement.g-.41);
+ // Weathered bitumen is nearly neutral. Iron-rich soil keeps its hue,
+ // at the chroma measured on dry ground rather than on polished rock.
+ float tarGrey=dot(tar,vec3(.2126,.7152,.0722));
+ float markings=max(stripe,median);
+ // Laid tarmac varies by a third of a stop across a lane, far less than the
+ // product of the masks above. Compress that range around the measured
+ // albedo and put the photographed aggregate back at its own contrast.
+ #if MATCHED_PAVING
+   float chipMean=dot(textureLod(map,aggregateUV,9.).rgb,vec3(.3333));
+   float chipTone=dot(texture2D(map,aggregateUV).rgb,vec3(.3333))/max(chipMean,.01);
+ #else
+   float chipTone=1.;
+ #endif
+ float tarBase=zone==3.?.24:zone==2.?.062:.088;
+ float evenTar=tarBase*pow(max(tarGrey,.002)/tarBase,.46)*mix(1.,clamp(chipTone,.45,1.9),.72*closeUp);
+ tar*=mix(evenTar/max(tarGrey,.002),1.,markings);
+ tarGrey=mix(evenTar,tarGrey,markings);
+ tar=mix(vec3(tarGrey)*(zone==3.?vec3(1.,1.,1.):vec3(1.03,1.,.955)),tar,(zone==3.?.3:.14)+(zone==3.?.7:.86)*markings);
+ float soilGrey=dot(soil,vec3(.2126,.7152,.0722));
+ float soilBase=zone==3.?.4:zone==2.?.075:zone==4.?.07:zone==5.?.3:.16;
+ float evenSoil=soilBase*pow(max(soilGrey,.002)/soilBase,.68);
+ soil*=evenSoil/max(soilGrey,.002);soilGrey=evenSoil;
+ // Dry earth is ochre. The source scans were graded towards magenta.
+ if(zone<3.)soil=mix(vec3(soilGrey)*(zone==0.?vec3(1.27,.97,.68):zone==1.?vec3(1.03,1.02,.84):vec3(1.1,1.,.83)),soil,zone==0.?.3:.12);
+ if(zone==3.)soil=mix(vec3(soilGrey)*vec3(.99,1.,1.02),soil,.25);
+ if(zone==4.)soil=mix(vec3(soilGrey)*vec3(1.1,1.,.82),soil,.3);
+ if(zone==5.)soil=mix(vec3(soilGrey)*vec3(1.05,1.,.9),soil,.72);
  diffuseColor.rgb=mix(tar,soil,dirt)*(1.-.57*puddle);
  // Rubber laid on tarmac, compression and displaced grit in loose ground.
  // Read the same tyre history in the main camera and vehicle reflections.
@@ -840,12 +867,16 @@ export function roadSurface(
         .replace(
           "#include <opaque_fragment>",
           `
+ #if TRACK_ID==2
+ // Overcast hides the solar disc, so water has no hard glint to mirror.
+ outgoingLight-=reflectedLight.directSpecular*.86;
+ #endif
  float reflection=exp(-abs(abs(x)-5.65)*1.92)*(.52+.39*cos(s*1.047));
  if(zone==3.){
    // Cool the warm pit environment reflected in the ice, retaining the
    // high frequency relief and the highlights seen at grazing angles.
    float skyLight=dot(outgoingLight,vec3(.2126,.7152,.0722));
-   vec3 cold=vec3(.63,.92,1.19)*skyLight+vec3(.048,.091,.134)*frost;
+   vec3 cold=vec3(.88,.98,1.08)*skyLight+vec3(.07,.082,.094)*frost;
    outgoingLight=mix(outgoingLight,cold,dirt*.72);
  }
  outgoingLight=mix(outgoingLight,outgoingLight*.51+vec3(.17,.124,.071)*reflection*(.32+field*1.41),shade);
@@ -882,8 +913,8 @@ export function roadSurface(
      float tail=exp(-1.05*abs(along)-3.6*abs(dx));
      float beam=exp(-.21*abs(along)-dx*dx/(.14+.095*along));
      float streak=exp(-.37*abs(along)-7.*abs(dx+.07*(field-.5)))*puddle;
-     outgoingLight+=ds<0.?vec3(1.,.035,.006)*car.w*(tail*.49+streak):
-       vec3(.7,.83,1.)*(beam*(.059+.17*climate+.34*vSurface.w)+streak*.83);
+     outgoingLight+=ds<0.?vec3(1.,.035,.006)*car.w*mix(.3,1.,vSurface.w)*(tail*mix(.12,.49,vSurface.w)+streak):
+       vec3(.7,.83,1.)*(beam*(.02+.09*climate+.38*vSurface.w)+streak*mix(.4,.83,vSurface.w));
    }
    for(int j=0;j<8;j++){
      if(j>=lampCount)break;
@@ -901,7 +932,8 @@ export function roadSurface(
      // increases at grazing angles while aggregate breaks up the edges.
      float sheen=puddle*(.76+.24*grazing);
      float glint=exp(-(.78-.53*sheen)*abs(along)-(4.4+2.1*sheen)*streakWidth)*puddle;
-     outgoingLight+=vec3(1.,.043,.012)*light.w*(halo*.26+glint*(.41+field*.83+grit));
+     // Daylight outshines a lamp on dry ground. Only water and tunnels show it.
+     outgoingLight+=vec3(1.,.043,.012)*light.w*(halo*mix(.035,.26,vSurface.w)+glint*mix(.42,1.,vSurface.w)*(.41+field*.83+grit));
      float jet=jetPower[j];
      if(jet>.05){
        float dx=abs(laneX-light.x+light.z*gap)-.69;

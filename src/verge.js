@@ -23,6 +23,7 @@ export function vegetation(map, clock) {
     vertexColors: true,
     alphaToCoverage: true,
   });
+  mat.userData.leaf = true;
   mat.onBeforeCompile = (s) => {
     s.uniforms.breeze = clock;
     s.vertexShader =
@@ -245,7 +246,7 @@ export function verge(
       const x =
         (j % 2 ? 1 : -1) *
         (dirt ? 5.68 + 3.52 * hash(n) : 7.43 + 0.66 * hash(n));
-      const size = dirt ? 0.023 + hash(n + 13) ** 3 * 0.127 : 0.028;
+      const size = dirt ? 0.023 + hash(n + 13) ** 4 * 0.088 : 0.028;
       const y = dirt ? 0.087 * T.MathUtils.smoothstep(abs(x), 6.55, 9.45) : 0;
       dummy.position.copy(track.roadside(i + hash(n + 39), x, y));
       dummy.rotation.set(0.21, hash(n + 9) * 6, 0.14);
@@ -253,9 +254,12 @@ export function verge(
       dummy.updateMatrix();
       matrices.push(dummy.matrix.clone());
       tints.push(
-        new T.Color(pine ? 0x979186 : 0xba8860).multiplyScalar(
-          0.36 + hash(n + 8),
-        ),
+        new T.Color(
+          pine
+            ? 0x979186
+            : ([0xa8866a, 0x96897a, , 0xb4bcc2, , 0xb3a68e][track.id] ??
+                0x979186),
+        ).multiplyScalar(0.36 + hash(n + 8)),
       );
     }
   }

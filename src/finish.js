@@ -209,7 +209,7 @@ export function finishPass(gl) {
    float blend=smoothstep(.34,.88,edge);
    vec2 slope=vec2(dot(c-e,luma),dot(b-a,luma));
    // Bound sharpening by the neighbourhood to avoid light rims on dark trim.
-   vec3 detail=clamp((center-avg)*(accumulated?.39:.36),min(lo-center,vec3(0.)),max(hi-center,vec3(0.)));
+   vec3 detail=clamp((center-avg)*(accumulated?.2:.24),min(lo-center,vec3(0.)),max(hi-center,vec3(0.)));
    if(blend<.01) return center+detail;
    vec2 along=slope*stepUV/max(.001,max(abs(slope.x),abs(slope.y)));
    vec3 aa=.5*(textureLod(screen,v+.72*along,0.).rgb+textureLod(screen,v-.72*along,0.).rgb);
@@ -318,7 +318,15 @@ export function finishPass(gl) {
  float wetness=clamp((1.-filmAlpha)*1.12,0.,1.);
  // The road supplies a continuous coverage field including ripple rings
  // and tyre cuts. Tilt the reflection at the pool rim, never at silhouettes.
- vec2 slope=clamp(vec2(dFdx(wetness),dFdy(wetness)),vec2(-.17),vec2(.17));
+ // Central differences over a few pixels. Quad derivatives are constant in
+ // 2x2 blocks, which showed as stair steps in puddles beside the car.
+ vec2 slope=vec2(0.);
+ if(filmAlpha>=0. && wetness>.07 && z<32.){
+   vec2 wide=stepUV*2.5;
+   slope=.4*vec2(textureLod(rawScene,v-vec2(wide.x,0.),0.).a-textureLod(rawScene,v+vec2(wide.x,0.),0.).a,
+                 textureLod(rawScene,v-vec2(0.,wide.y),0.).a-textureLod(rawScene,v+vec2(0.,wide.y),0.).a);
+   slope=clamp(slope,vec2(-.1),vec2(.1));
+ }
  if(filmAlpha<0. && z<184.){
    float code=round(-filmAlpha*1024.)-1.;
    vec2 tilt=(vec2(mod(code,32.),floor(code/32.))-15.5)/78.;
@@ -390,9 +398,11 @@ export function finishPass(gl) {
  col+=vec3(1.,.565,.19)*sunUv.z*glow;
  }
  col*=exposure;
- col*=1.-.138*power;
+ col*=1.-.09*power;
  float lightness=dot(col,vec3(.2126,.7152,.0722));
+ #ifdef TABLET
  col*=mix(vec3(.958,1.005,1.056),vec3(1.026,1.003,.982),smoothstep(.04,.72,lightness));
+ #endif
  col+=vec3(.53,.023,.006)*damage*power;
  if(concussion.z>0.){
  vec2 delta=v-concussion.xy;
@@ -410,6 +420,12 @@ export function finishPass(gl) {
 
  gl_FragColor=vec4(grade(col),1.);
  #include <colorspace_fragment>
+ #ifndef TABLET
+ // Sensor noise peaks in the shadows and hides eight-bit banding.
+ float seed=fract(52.9829189*fract(dot(gl_FragCoord.xy+5.588238*mod(floor(time*60.),64.),vec2(.06711056,.00583715))));
+ float shade=dot(gl_FragColor.rgb,vec3(.2126,.7152,.0722));
+ gl_FragColor.rgb+=(seed-.5)*mix(.018,.006,smoothstep(.05,.7,shade));
+ #endif
  #ifdef TABLET
  // Keep the centre clear and darken only behind the instruments and pad.
  // Protect control contrast at the edges without dimming the horizon
