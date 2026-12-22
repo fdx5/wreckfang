@@ -56,7 +56,7 @@ export function loadSunlight(id) {
     .catch(() => null);
 }
 export let horizon, grove;
-export async function loadDetail(id, renderer) {
+export async function loadDetail(id, renderer, terrain) {
   if (active === id) return;
   const large = largeSurfaces(renderer);
   // Decode only the largest scans in the background while the circuit
@@ -322,6 +322,9 @@ export async function loadDetail(id, renderer) {
   for (const result of next)
     if (result.status === "rejected")
       console.warn("Using standard terrain", result.reason);
+  // Detailing reuses the base rock origins. Keep downloads concurrent but
+  // never commit a region before its base meshes have successfully loaded.
+  await terrain;
   active = next.every((r) => r.status === "fulfilled") ? id : undefined;
   for (const t of [
     horizon,

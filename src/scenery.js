@@ -75,6 +75,14 @@ export function denseScenery(renderer) {
   ]));
 }
 
+// Garage lighting must be ready for its one-shot reflection capture.
+// The rock meshes and asphalt maps can load independently of this HDR.
+export async function loadEnvironment() {
+  if (environment.hdr) return;
+  const hdr = await textureAsset(new HDRLoader(), base + "speedway.hdr");
+  hdr.mapping = T.EquirectangularReflectionMapping;
+  environment.hdr = hdr;
+}
 export async function scenery(large) {
   const loader = new T.TextureLoader();
   // Keep the 1K scans as a low-memory and network fallback. New scans
@@ -87,10 +95,7 @@ export async function scenery(large) {
     return loader.loadAsync(url).catch(fallback);
   }
   await Promise.all([
-    textureAsset(new HDRLoader(), base + "speedway.hdr").then((hdr) => {
-      hdr.mapping = T.EquirectangularReflectionMapping;
-      environment.hdr = hdr;
-    }),
+    loadEnvironment(),
     ...(tablet
       ? ["rocks_ground_05", "gravel"]
       : ["muddy_tracks", "rocks_ground_05", "gravel"]

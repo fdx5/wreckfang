@@ -72,23 +72,38 @@ export const warmBodies = async (compact) => {
 
 // Copy the listed triangles with their own vertices. Neighbouring vertices
 // stay together so a dent only has to visit a few short runs.
-function extract(source, triangles, scale) {
+function extract(source, triangles, scale, place) {
   const { position, normal, uv, motor } = source.attributes;
-  const used = [...new Set(triangles)];
+  // Pack the cell and its first-seen ordinal into an exact integer.
+  // Numeric sorting keeps the original stable dent order without pairs
+  // or allocating a hash map for every panel.
+  const used = new Uint32Array(Math.min(position.count, triangles.length));
+  const keys = new Float64Array(used.length);
+  const stride = used.length + 1;
+  let count = 0;
   const cell = (i) =>
     (Math.floor((position.getZ(i) + 8) * 4) * 64 +
       Math.floor((position.getY(i) + 1) * 4)) *
       64 +
     Math.floor((position.getX(i) + 4) * 4);
-  const order = used.map((i) => [cell(i), i]).sort((a, b) => a[0] - b[0]);
-  const place = new Map(order.map(([, i], j) => [i, j]));
+  for (let j = 0; j < triangles.length; j++) {
+    const i = triangles[j];
+    if (place[i]) continue;
+    place[i] = 1;
+    used[count] = i;
+    keys[count] = cell(i) * stride + count;
+    count++;
+  }
+  const order = keys.subarray(0, count).sort();
   const data = {
-    position: new Float32Array(3 * used.length),
-    normal: new Float32Array(3 * used.length),
-    uv: new Uint16Array(2 * used.length),
-    motor: new Uint8Array(2 * used.length),
+    position: new Float32Array(3 * count),
+    normal: new Float32Array(3 * count),
+    uv: new Uint16Array(2 * count),
+    motor: new Uint8Array(2 * count),
   };
-  order.forEach(([, i], j) => {
+  for (let j = 0; j < count; j++) {
+    const i = used[order[j] % stride];
+    place[i] = j;
     data.position[3 * j] = position.getX(i) * scale;
     data.position[3 * j + 1] = position.getY(i) * scale;
     data.position[3 * j + 2] = position.getZ(i) * scale;
@@ -99,8 +114,11 @@ function extract(source, triangles, scale) {
     data.uv[2 * j + 1] = uv.array[2 * i + 1];
     data.motor[2 * j] = motor.array[2 * i];
     data.motor[2 * j + 1] = motor.array[2 * i + 1];
-  });
-  return { ...data, index: Uint32Array.from(triangles, (i) => place.get(i)) };
+  }
+  const index = new Uint32Array(triangles.length);
+  for (let j = 0; j < index.length; j++) index[j] = place[triangles[j]];
+  for (let j = 0; j < count; j++) place[used[j]] = 0;
+  return { ...data, index };
 }
 
 // Sort a body into chassis, panels, glass and wheels once per model.
@@ -145,24 +163,27 @@ export function divide(geo, kit) {
   const a = new T.Vector3(),
     b = new T.Vector3(),
     c = new T.Vector3(),
-    n = new T.Vector3();
+    n = new T.Vector3(),
+    delta = new T.Vector3();
   const lens = { head: [], tail: [] };
   for (let i = 0; i < near; i += 3) {
-    const tri = [index[i], index[i + 1], index[i + 2]];
-    a.fromBufferAttribute(p, tri[0]);
-    if (axle.getX(tri[0]) > 0.5) {
-      const z = axle.getZ(tri[0]),
+    const first = index[i],
+      second = index[i + 1],
+      third = index[i + 2];
+    a.fromBufferAttribute(p, first);
+    if (axle.getX(first) > 0.5) {
+      const z = axle.getZ(first),
         side = a.x < 0 ? -1 : 1;
       hubs
         .find((h) => h.side === side && Math.abs(h.z - z) < 0.3)
-        .list.push(...tri);
+        .list.push(first, second, third);
       continue;
     }
-    b.fromBufferAttribute(p, tri[1]);
-    c.fromBufferAttribute(p, tri[2]);
-    n.copy(b).sub(a).cross(c.clone().sub(a)).normalize();
+    b.fromBufferAttribute(p, second);
+    c.fromBufferAttribute(p, third);
+    n.copy(b).sub(a).cross(delta.copy(c).sub(a)).normalize();
     a.add(b).add(c).divideScalar(3);
-    const kind = motor.getX(tri[0]);
+    const kind = motor.getX(first);
     // Cabin and marker lamps do not throw a beam.
     if ((kind === 5 && a.z < front) || (kind === 6 && a.z > rear))
       (kind === 5 ? lens.head : lens.tail).push(a.clone());
@@ -186,27 +207,29 @@ export function divide(geo, kit) {
       a.y < height * 0.68
     )
       name = a.x < 0 ? "left" : "right";
-    lists[name].push(...tri);
+    lists[name].push(first, second, third);
   }
   const cut = {};
+  const place = new Uint32Array(p.count);
   for (const [name, list] of Object.entries(lists))
-    if (list.length) cut[name] = extract(geo, list, scale);
+    if (list.length) cut[name] = extract(geo, list, scale, place);
   return {
     cut,
     glass: glass
-      ? extract(geo, index.subarray(near, near + glass), scale)
+      ? extract(geo, index.subarray(near, near + glass), scale, place)
       : null,
     far: extract(
       geo,
       index.subarray(near + glass, near + glass + distant),
       scale,
+      place,
     ),
     wheels: hubs.map(({ side, y, z, lo, hi, list }) => ({
       side,
       x: ((lo + hi) / 2) * scale,
       y: y * scale,
       z: z * scale,
-      data: extract(geo, list, scale),
+      data: extract(geo, list, scale, place),
     })),
     radius: radius * scale,
     nose: nose * scale,

@@ -46,3 +46,11 @@ The music and combat sounds below are [CC0 1.0](https://creativecommons.org/publ
 ### V8 recordings under CC BY-SA 4.0
 
 power.wav and coast.wav are adapted from Acc_05570.wav and Dec_05581.wav respectively in [Generic V8 Engine Sound](https://opengameart.org/content/generic-v8-engine-sound) by DerMeehdrescher / Meehdrescher Studios. The original files and both adaptations are licensed under [Creative Commons Attribution-ShareAlike 4.0 International](https://creativecommons.org/licenses/by-sa/4.0/). Changes include downmixing to mono, resampling to 24 kHz PCM, DC offset removal and peak normalization.
+
+## Phantom RS and Goliath
+
+Three original 32 kHz mono mixes with synthesized pitch sweeps, filtered transients, saturation and short room responses. The following CC0 sources come from [150 Combat Sound Effects](https://opengameart.org/content/150-combat-sound-effects) and [Gunshot Sounds](https://opengameart.org/content/gunshot-sounds).
+
+* src/phantom-beam.wav uses Laser Rifle 3 and 5 and Laser Beam 4 by lentikula (s09), plus HeavyZap and ElectricExplosion by Cosmo Myzrail Gorynych (s01).
+* src/ion-contact.wav uses ElectricExplosion, Impact_01 and EnergyZap (s01).
+* src/goliath-siege.wav uses cz.wav by Tabasco, HeavyShot_01, BlastImpact_02, GravityBomb_02 and Break_01 (s01) and explosion_crunch_000 and 001 by Kenney (s04).

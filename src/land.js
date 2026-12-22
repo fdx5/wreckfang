@@ -85,9 +85,9 @@ async function loadMaps(keys) {
 export function courseMaps() {
   return loadMaps(["flora", "weathering", "raceFans"]);
 }
-export async function preload() {
+export async function preload(garageOnly = false) {
   await loadMaps(
-    tablet
+    garageOnly || tablet
       ? ["tar", "wearplate"]
       : ["raceFans", "tar", "wearplate", "flora", "weathering"],
   );

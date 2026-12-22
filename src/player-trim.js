@@ -1,5 +1,6 @@
 import * as T from "three";
 import { rolledOutlet } from "./fitments.js";
+import { exterior } from "./exterior.js";
 import { gtNose } from "./road-kit.js";
 
 // Project the original race number in undeformed body coordinates. It
@@ -192,7 +193,40 @@ export function fitPlayerLights(root, kit, spots, tools) {
         rear ? 0xee0b04 : 0xa2d5ff,
         "light",
       );
-      const count = rear ? 7 : 4;
+      // Edge-lit return, a stamped bezel and three recessed projector cups.
+      // Reuse the lamp plane so the whole cluster follows the fender angle.
+      strip(-half, half, -0.048, 0.006, -0.006, 0x394452);
+      strip(-half * 0.96, half * 0.97, 0.033, 0.003, 0.017, 0x78858c);
+      const end = half * 0.93;
+      strip(
+        end - 0.019,
+        end + 0.006,
+        0.002,
+        0.016,
+        0.032,
+        rear ? 0xea3610 : 0xff8918,
+        "light",
+      );
+      if (!rear) {
+        const r = Math.min(0.021, span * 0.106);
+        const yaw = -s * Math.atan(sweep);
+        for (const f of [-0.62, -0.02, 0.58]) {
+          const place = (radius, d, c, type = "trim") => {
+            const g = new T.CylinderGeometry(
+              radius * 0.84,
+              radius,
+              0.011,
+              12,
+            ).rotateX(Math.PI * 0.5);
+            add(g, c, ...at(f * half, 0, d).toArray(), 0, yaw, 0, type);
+          };
+          place(r * 1.26, 0.031, 0x969fad);
+          place(r, 0.039, 0x152235);
+          place(r * 0.71, 0.047, 0xe4f6ff, "light");
+        }
+        continue;
+      }
+      const count = 7;
       for (let i = 0; i < count; i++) {
         const a = (i / count - 0.49) * span * 0.93;
         strip(
@@ -201,7 +235,7 @@ export function fitPlayerLights(root, kit, spots, tools) {
           -0.003,
           0.012,
           0.031,
-          rear ? 0x930609 : 0xf2faff,
+          0x930609,
           "light",
         );
       }
@@ -224,6 +258,7 @@ export function fitPlayerLights(root, kit, spots, tools) {
 
 export function fitPlayerHardware(root, kit, tools, spec, equipped) {
   const { shell, fit } = root.userData;
+  exterior(kit, tools, equipped);
   const { cyl, finish, box, add } = tools;
   const carbon = 0x191d22,
     alloy = 0x858a90;

@@ -30,11 +30,16 @@ export function showroomReflections({ paint, glass }, texture) {
               ? `
           // Retain bright narrow luminaires above the coloured base.
           vec3 accent=max(mirror-textureLod(workshopLight,dir,spread+2.).rgb,vec3(0.));
-          vec3 detailSpec=(mirror*(.069+.34*edge)+accent*.17)*material.clearcoat;
+          // Resolve bright light strips without whitening the entire body.
+          float grazing=1.-clamp(dot(eye,n),0.,1.);
+          vec3 detailSpec=(mirror*(.061+.376*edge)+accent*(.23+.11*grazing))*material.clearcoat;
           outgoingLight+=detailSpec*mix(.18,1.,polishBand)*(1.-mud);
           `
               : `
-          outgoingLight+=mirror*vec3(.82,.92,1.)*(.095+.42*edge)*(1.-seal)*(1.-splinters);
+          // Laminated glass transmits the cabin at face-on angles and
+          // reflects more of the surroundings at grazing incidence.
+          float fresnelGlass=(.084+.58*edge)*(1.-seal)*(1.-splinters);
+          outgoingLight=mix(outgoingLight,mirror*vec3(.84,.94,1.),fresnelGlass);
           `
           }
         }

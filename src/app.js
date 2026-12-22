@@ -729,14 +729,14 @@ function event(name, e) {
     else
       audio.play(
         {
-          laser: "laser",
+          laser: audio.buffers?.phantom ? "phantom" : "laser",
           rail: "railLaunch",
           pulse: "pulseLaunch",
           rocket: "slug",
           scatter: "report",
           flame: "torchRoar",
           twin: "bolt",
-          shell: "cannon",
+          shell: audio.buffers?.siege ? "siege" : "cannon",
         }[e.kind] || "punch",
         (e.kind === "flame" ? 0.021 : 0.19) /
           (1 + Math.abs(game.gap(game.player, car)) * 0.052),
@@ -818,9 +818,10 @@ function start(id, cup) {
 }
 async function prepareGrid(id, cup) {
   const sunlightMap = loadSunlight(id);
+  const circuit = view.loadCircuit();
   const [detail] = await Promise.all([
-    loadDetail(id, view.gl),
-    tablet ? view.loadCircuit() : null,
+    loadDetail(id, view.gl, circuit),
+    circuit,
   ]);
   if (mode !== "staging") return;
   cupMode = cup;
@@ -1843,7 +1844,7 @@ const init = async () => {
         loginMessage = tr("서버 연결을 확인하고 다시 시도해 주세요.");
         return {};
       }),
-      view.init(),
+      view.init(opts.kit),
       document.fonts.load("100px Anton"),
       document.fonts.load('700 60px "Barlow Condensed"'),
     ]);

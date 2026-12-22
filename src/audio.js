@@ -4,6 +4,26 @@ import { pulseBuffers } from "./pulse.js";
 import { reflections, mixTraffic } from "./acoustics.js";
 import { binaryAsset } from "./assets.js";
 import { builds } from "./race.js";
+// Pre-mixed 32 kHz one-shots. Vite versions the files with the game.
+const ordnance = {
+  phantom: new URL("./phantom-beam.wav", import.meta.url).href,
+  siege: new URL("./goliath-siege.wav", import.meta.url).href,
+  ion: new URL("./ion-contact.wav", import.meta.url).href,
+};
+async function loadShot(url) {
+  const get = async (src) => {
+    const response = await fetch(src, { signal: AbortSignal.timeout?.(12000) });
+    if (!response.ok) throw Error("Shot unavailable");
+    return response.arrayBuffer();
+  };
+  try {
+    return await get(url);
+  } catch (error) {
+    const mirror = url.replace("cdn.jsdelivr.net", "fastly.jsdelivr.net");
+    if (mirror === url) throw error;
+    return get(mirror);
+  }
+}
 const tau = Math.PI * 2;
 // Reuse decoded samples across every race.
 export class Audio {
@@ -12,6 +32,7 @@ export class Audio {
   }
   loadSamples() {
     this.samples ??= [
+      ...Object.keys(ordnance),
       "avenger",
       "swarm",
       "prism",
@@ -46,6 +67,7 @@ export class Audio {
       "report",
     ].map(async (key) => {
       try {
+        if (ordnance[key]) return [key, await loadShot(ordnance[key])];
         return [key, await binaryAsset("audio/" + key + ".wav")];
       } catch {
         /* Synth layers remain playable offline. */
@@ -426,30 +448,22 @@ export class Audio {
         tap("jet", 0.14, 0.73 * p, 0, e.side * 0.18, 0.15);
         this.fireUntil = now + 0.12;
         break;
-      case "laser":
-        {
-          const pitch = 0.98 + Math.random() * 0.04;
-          this.play("laser", 0.84, pitch);
+      case "laser": {
+        const pitch = 1 + (p - 1) * 0.32;
+        // The discharge and room response are already printed into the sample.
+        if (this.buffers.phantom)
           this.play(
-            "laser",
-            0.17,
-            pitch * 0.94,
+            "phantom",
+            1.07,
+            pitch,
             false,
-            now + 0.086,
+            now,
             this.fx,
-            -0.42,
+            (e.side || 0) * 0.11,
           );
-          this.play(
-            "laser",
-            0.09,
-            pitch * 0.89,
-            false,
-            now + 0.173,
-            this.fx,
-            0.49,
-          );
-        }
+        else this.play("laser", 0.94, pitch);
         break;
+      }
       case "rail":
         tap(
           "railLaunch",
@@ -498,6 +512,20 @@ export class Audio {
         tap("hammer", 0.18, 1.67, 0.107, -e.side * 0.3, 0.11);
         break;
       case "shell":
+        if (this.buffers.siege) {
+          this.play(
+            "siege",
+            1.11,
+            0.996 + (p - 1) * 0.38,
+            false,
+            now,
+            this.fx,
+            (e.side || 0) * 0.09,
+          );
+          tap("breach", 0.29, 0.81, 0.468, -0.19, 0.32);
+          tap("hammer", 0.21, 0.88, 0.657, 0.17, 0.19);
+          break;
+        }
         tap("cannon", 0.8, 0.64, 0, 0, 0.81);
         tap("slug", 0.77, 0.6, 0.015, 0, 0.74);
         tap("sub", 0.79, 0.75, 0, 0, 0.72);
@@ -547,7 +575,13 @@ export class Audio {
           strike("smash", 0.41, 0.88);
         } else if (e.kind === "laser") {
           // Beam contact and launch may share a frame.
-          strike("arc", 0.78, 1, e.c.id ? 0.074 : 0, 0.34);
+          strike(
+            this.buffers.ion ? "ion" : "arc",
+            0.76,
+            1,
+            e.c.id ? 0.058 : 0,
+            0.37,
+          );
           strike("pingPlate", 0.17, 1.54, 0.092, 0.14);
         } else if (e.kind === "rail") {
           strike("railImpact", 0.94, 0.97, e.c.id ? 0.046 : 0, 0.42);

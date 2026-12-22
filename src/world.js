@@ -33,6 +33,7 @@ import { builds } from "./race.js";
 import { wake } from "./wake.js";
 import {
   scenery,
+  loadEnvironment,
   largeSurfaces,
   environment,
   isSurface,
@@ -107,7 +108,7 @@ function glowSprite(color) {
   return canvas;
 }
 export class World {
-  async init() {
+  async init(kit = 0) {
     if (!tablet) crispMaps();
     this.gl = new T.WebGLRenderer({
       canvas: document.querySelector("#ground"),
@@ -120,14 +121,15 @@ export class World {
     this.transparentCanvas =
       tablet && this.gl.getContext().getContextAttributes()?.alpha;
     if (this.transparentCanvas) this.gl.domElement.dataset.composited = "";
-    // Load the starting cars alongside the scenery on capable desktops.
+    // Prioritize the selected car and garage lighting over terrain downloads.
     // Phones and tablets keep the compact body and skip the charts.
     const compact = !largeSurfaces(this.gl);
     await Promise.all([
-      collectBodies([0, 1], compact, 6500),
-      preload(),
-      tablet ? null : scenery(!compact),
+      collectBodies([kit], compact, 6500),
+      preload(true),
+      tablet ? null : loadEnvironment(),
     ]);
+    if (!tablet) this.warmCircuit();
     warmBodies(compact).then(() => warmMotors(compact));
     this.gl.shadowMap.enabled = true;
     this.gl.shadowMap.type = T.PCFShadowMap;
@@ -153,8 +155,10 @@ export class World {
     this.resize(2073600);
   }
   warmCircuit() {
-    if (!tablet) return;
-    this.terrainLoad ??= scenery(false)
+    this.terrainLoad ??= Promise.all([
+      scenery(largeSurfaces(this.gl)),
+      tablet ? null : courseMaps(),
+    ])
       .then(() => {
         this.env = environment.hdr;
         return true;
@@ -166,8 +170,10 @@ export class World {
     return this.terrainLoad;
   }
   async loadCircuit() {
-    if (!tablet) return;
-    const [ready] = await Promise.all([this.warmCircuit(), courseMaps()]);
+    const [ready] = await Promise.all([
+      this.warmCircuit(),
+      tablet ? courseMaps() : null,
+    ]);
     if (!ready) throw Error("Course textures unavailable");
   }
   resize(budget, level = initialLevel, quality = 0) {
