@@ -1,5 +1,23 @@
 import * as T from "three";
 
+// Radial and concentric cracks around an impact, in pane coordinates.
+export const fracturePattern = `
+ float shardHash(float x){return fract(sin(x*32.271)*1334.17);}
+ float fracture(vec2 p){
+ float r=length(p);
+ float theta=atan(p.y,p.x+.000001)*1.90986;
+ float ray=floor(theta+.5);
+ float jitter=shardHash(ray);
+ float kink=.082*sin(r*92.+jitter*6.)+.045*sin(r*231.+ray);
+ float radial=abs(theta-ray+(jitter-.5)*.63+kink)*r;
+ float ring=(r+.018*sin(theta*3.14)+.004*sin(17.*theta))*28.;
+ float web=abs(fract(ring)-.5);
+ float wire=1.-smoothstep(.00042,.0027,radial);
+ float arc=(1.-smoothstep(.007,.067,web))*step(.38,shardHash(floor(ring)+ray));
+ return max(wire,arc*.67)*(1.-smoothstep(.037,.105+.124*jitter,r));
+ }
+`;
+
 // Each cockpit has its own belt, roof, seat position and instrument panel.
 const cabins = [
   [1, 1.4, 0.82, 0.35, -0.73],
@@ -109,21 +127,7 @@ export function coatGlass(material, kit, wear) {
       `varying vec3 pane,glassCurve;
  uniform vec2 glassLimits;
  uniform float wearGlass;
- float shardHash(float x){return fract(sin(x*32.271)*1334.17);}
- float fracture(vec2 p){
- float r=length(p);
- float theta=atan(p.y,p.x+.000001)*1.90986;
- float ray=floor(theta+.5);
- float jitter=shardHash(ray);
- float kink=.082*sin(r*92.+jitter*6.)+.045*sin(r*231.+ray);
- float radial=abs(theta-ray+(jitter-.5)*.63+kink)*r;
- float ring=(r+.018*sin(theta*3.14)+.004*sin(17.*theta))*28.;
- float web=abs(fract(ring)-.5);
- float wire=1.-smoothstep(.00042,.0027,radial);
- float arc=(1.-smoothstep(.007,.067,web))*step(.38,shardHash(floor(ring)+ray));
- return max(wire,arc*.67)*(1.-smoothstep(.037,.105+.124*jitter,r));
- }
- ` +
+${fracturePattern} ` +
       shader.fragmentShader
         .replace(
           "#include <normal_fragment_maps>",

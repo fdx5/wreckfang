@@ -156,7 +156,8 @@ try {
       1,
       "The start grid needs one shared spectator atlas",
     );
-    const scans = [...loaded].filter((url) => url.endsWith(".avif"));
+    const charts = [...loaded].filter((url) => url.endsWith(".avif"));
+    const scans = charts.filter((url) => !url.includes("/fleet-"));
     const largeSurfaces = await page.evaluate(() => {
       const gl = document.querySelector("#ground").getContext("webgl2");
       return (
@@ -206,6 +207,14 @@ try {
       expectedScans.length,
       "Load only the selected circuit's scans",
     );
+    // Modelled vehicles arrive as a mesh with both of its charts, and never
+    // on phones, which keep the compact coachwork.
+    const vehicles = [...loaded].filter((url) => url.includes("/fleet-"));
+    if (mobile || !largeSurfaces) assert.equal(vehicles.length, 0);
+    else {
+      assert.ok(vehicles.some((url) => /fleet-goblin-[^/]*\.bin$/.test(url)));
+      assert.ok(vehicles.length <= 87);
+    }
     for (const name of expectedScans)
       assert.ok(
         scans.some((url) => url.includes("/" + name + "-")),

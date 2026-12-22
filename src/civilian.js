@@ -1,4 +1,44 @@
 import { contactPlane, separateObstacle } from "./motion.js";
+import { tablet } from "./device.js";
+
+// Length, width across the sills and height of the modelled desktop bodies.
+// Contact boxes and gunfire follow the vehicle that is actually drawn.
+const bodies = {
+  Metro: [4.04, 1.71, 1.52],
+  Linea: [4.55, 1.74, 1.5],
+  Crest: [5.18, 1.96, 1.45],
+  Comet: [4.42, 1.92, 1.38],
+  Parcel: [4.88, 1.86, 1.32],
+  "City Cab": [4.98, 1.8, 1.5],
+  Kite: [3.82, 1.75, 1.53],
+  Volt: [4.42, 1.74, 1.35],
+  Veloce: [4.6, 2.08, 1.17],
+  Aria: [4.6, 2.08, 1.17],
+  Sprint: [4.82, 1.9, 1.42],
+  Meteor: [4.6, 2.08, 1.17],
+  Atlas: [4.32, 1.75, 1.53],
+  Nomad: [4.32, 1.75, 1.53],
+  Ranger: [4.42, 1.81, 1.88],
+  Summit: [4.42, 1.81, 1.88],
+  Trail: [4.92, 1.9, 1.92],
+  Field: [5, 1.8, 1.94],
+  Voyager: [5.1, 2, 2.14],
+  Transit: [5.1, 2, 2.14],
+  Shuttle: [6.9, 2.13, 2.3],
+  "City 32": [11.4, 2.5, 2.82],
+  Horizon: [11.9, 2.48, 3.49],
+  Aggregate: [7.9, 2.6, 3.12],
+  Batch: [7.9, 2.6, 3.81],
+  Freight: [6.3, 2.42, 2.98],
+  Fuel: [8.64, 2.6, 3.65],
+  Recovery: [6.6, 2.44, 2.92],
+  Rescue: [5.7, 2.2, 2.53],
+  Lift: [6.6, 2.5, 2.68],
+};
+function measured(name, length, width, height) {
+  if (!tablet) [length, width, height] = bodies[name];
+  return { length, width, height };
+}
 
 // Dimensions in metres. Last two columns locate the roof ends along the
 // wheelbase as fractions of the full length, measured from the nose.
@@ -37,9 +77,7 @@ export const fleet = [
   ([name, style, length, width, height, color, roofStart, roofEnd], index) => ({
     name,
     style,
-    length,
-    width,
-    height,
+    ...measured(name, length, width, height),
     color,
     roofStart,
     roofEnd,

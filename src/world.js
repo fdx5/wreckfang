@@ -23,6 +23,8 @@ import { bakeCourseLight, trackProbe } from "./reflections.js";
 import { trafficBody } from "./traffic.js";
 import { batchPanels } from "./panel-batches.js";
 import { motorPool } from "./motorpool.js";
+import { collectMotors, warmMotors } from "./showroom.js";
+import { collectBodies, raceBody, warmBodies } from "./bodyshell.js";
 import { builds } from "./race.js";
 import { wake } from "./wake.js";
 import {
@@ -118,6 +120,8 @@ export class World {
       preload(),
       tablet ? null : scenery(largeSurfaces(this.gl)),
     ]);
+    const compact = !largeSurfaces(this.gl);
+    warmBodies(compact).then(() => warmMotors(compact));
     this.gl.shadowMap.enabled = true;
     this.gl.shadowMap.type = T.PCFShadowMap;
     this.post = finishPass(this.gl);
@@ -267,7 +271,25 @@ export class World {
       dispose(this.model);
     }
     this.showKit = kit;
-    this.model = vehicle(kit, 0, col, assets.wearplate, equipped);
+    const modelled = raceBody(kit);
+    this.model = vehicle(
+      kit,
+      0,
+      col,
+      assets.wearplate,
+      equipped,
+      modelled && {
+        ...modelled,
+        probe: { texture: null, weight: { value: 0 } },
+      },
+    );
+    if (!modelled && !tablet) {
+      const model = this.model;
+      collectBodies([kit], !largeSurfaces(this.gl), 60000).then(() => {
+        if (this.inGarage && this.model === model && raceBody(kit))
+          this.garage(kit, col, equipped);
+      });
+    }
     this.model.userData.finish.tick({ v: 0 }, 0, false, this.bay === 2);
     this.scene.add(this.model);
     this.shadow(this.model);
@@ -460,6 +482,14 @@ export class World {
     this.race = race;
     this.dents = dentQueue();
     const track = race.track;
+    const bodywork = collectBodies(
+      race.cars.map((c) => c.kit),
+      !largeSurfaces(this.gl),
+    );
+    const motors = collectMotors(
+      race.traffic.map((c) => c.spec),
+      !largeSurfaces(this.gl),
+    );
     this.sunVector = new V(...sunlight[track.id]).normalize();
     const weather =
       !tablet && largeSurfaces(this.gl) ? this.post.weather : null;
@@ -549,6 +579,13 @@ export class World {
     );
     this.bodies = race.cars.map(suspension);
     this.models = [];
+    await bodywork;
+    // The reflection cube is created after the cars; share a slot for it.
+    const localProbe = { texture: null, weight: { value: 0 } };
+    const fitted = (kit) => {
+      const body = raceBody(kit);
+      return body && { ...body, probe: localProbe };
+    };
     let batchStart = performance.now();
     for (const c of race.cars) {
       if (tablet && performance.now() - batchStart > 50) {
@@ -561,6 +598,7 @@ export class World {
         c.id ? (col === c.id ? 0 : c.id) : col,
         assets.wearplate,
         c.id ? c.equipped : race.equipped,
+        fitted(c.kit),
       );
       // Fade only the car blocking the chase camera. One discard pattern across
       // all its surfaces avoids stacking translucent windows, doors and body panels.
@@ -585,7 +623,7 @@ export class World {
           };
         }
         car.userData.occluders = materials;
-        car.userData.detail = trafficBody(car, largeSurfaces(this.gl));
+        car.userData.detail ??= trafficBody(car, largeSurfaces(this.gl));
       }
       prepareImpacts(car.userData.shell);
       car.userData.syncPanels = batchPanels(car, tablet);
@@ -615,7 +653,15 @@ export class World {
       this.models,
       largeSurfaces(this.gl),
     );
-    this.traffic = motorPool(this.scene, race, assets, this.reflection);
+    localProbe.texture = this.reflection.texture;
+    localProbe.weight = this.reflection.weight;
+    this.traffic = motorPool(
+      this.scene,
+      race,
+      assets,
+      this.reflection,
+      await motors,
+    );
     this.items = suppliesFX(this.scene, race, this.models);
     if (!tablet && this.skylight) {
       this.volume = bakeIrradiance(

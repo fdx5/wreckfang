@@ -286,7 +286,9 @@ The binary file starts with a little-endian uint32 JSON byte length, followed by
 
 ## Body shading
 
-The eight vehicle designs are original procedural geometry. After editing the body panels, run `node scripts/bake-body.mjs` and commit the regenerated `src/contact-data.js`. It contains two visibility maps per car, with two 4-bit samples per byte. `npm test` checks their correspondence to the assembled geometry.
+On tablets, and until the modelled bodies have loaded, the eight vehicle designs are original procedural geometry. On desktop, race cars and traffic use bodies adapted from CC BY 4.0 models; authors, links and changes are listed in [public/licenses/Vehicles.md](public/licenses/Vehicles.md). The conversion tools are in `scripts/motors`.
+
+ After editing the body panels, run `node scripts/bake-body.mjs` and commit the regenerated `src/contact-data.js`. It contains two visibility maps per car, with two 4-bit samples per byte. `npm test` checks their correspondence to the assembled geometry.
 
 ## Distant geometry and captures
 

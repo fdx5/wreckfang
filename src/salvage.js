@@ -347,9 +347,22 @@ export function impactPoint(shell, target, center) {
     if (
       !mesh.isMesh ||
       !mesh.geometry.attributes.skin ||
-      mesh.parent.name === "factory-panels"
+      mesh.parent.name === "factory-panels" ||
+      mesh.userData.impactProxy === false
     )
       return;
+    if (mesh.userData.impactProxy) {
+      const shape = new T.Mesh(mesh.userData.impactProxy, mesh.material);
+      shape.matrixWorld.copy(mesh.matrixWorld);
+      const hit = new T.Raycaster(ray.origin, inward, 0, 3.6).intersectObject(
+        shape,
+      )[0];
+      if (hit && hit.distance < distance) {
+        distance = hit.distance;
+        best.copy(hit.point);
+      }
+      return;
+    }
     const g = mesh.geometry;
     if (g.index) {
       const hit = new T.Raycaster(ray.origin, inward, 0, 3.6).intersectObject(

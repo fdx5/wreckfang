@@ -311,6 +311,12 @@ export function millStation(i, side) {
   return (i + (side === 1 ? 37 : 0) + 40) % 67;
 }
 
+// Brick and steel sash scans, shared with the mills beyond the fence.
+export const millCharts = (id) =>
+  active?.id === id
+    ? { brick: active.maps.get("brick"), sash: active.maps.get("window") }
+    : {};
+
 export function roadworks(track) {
   if (active?.id !== track.id) return null;
   const { maps, components, compact } = active;

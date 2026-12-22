@@ -317,6 +317,7 @@ export async function loadDetail(id, renderer) {
     !tablet && id !== 1 && id !== 4 ? pair("rusty_metal_sheet") : null,
     large && id === 3 ? scanned("firn", "fracture").catch(() => null) : null,
     large && id === 5 ? scanned("palm", "bark").catch(() => null) : null,
+    large && id === 4 ? material("schist", "rock_face_03") : null,
   ]);
   for (const result of next)
     if (result.status === "rejected")
@@ -335,12 +336,24 @@ export async function loadDetail(id, renderer) {
     textures.range?.field,
     textures.firn,
     textures.palm,
+    ...Object.values(textures.cave || {}),
   ])
     if (t) release(t);
-  const [sky, local, trees, surface, wearMap, range, bridgeSteel, firn, palm] =
-    next.map((r) => r.value);
+  const [
+    sky,
+    local,
+    trees,
+    surface,
+    wearMap,
+    range,
+    bridgeSteel,
+    firn,
+    palm,
+    cave,
+  ] = next.map((r) => r.value);
   textures.firn = firn;
   textures.palm = palm;
+  textures.cave = cave;
   textures.bridgeSteel = bridgeSteel;
   textures.range = range;
   horizon = sky;
@@ -359,21 +372,62 @@ export async function loadDetail(id, renderer) {
   return { uploads: Promise.all(uploads) };
 }
 
+// Bare schist, read at two scales so the scan never lines up with itself.
+// Seepage darkens whole runs from crown to floor and polishes the stone.
+const blasted = `
+     vec2 st=vMapUv;
+     float station=st.x*5.;
+     float section=st.y*5.;
+     vec3 fine=texture2D(map,st).rgb;
+     // Only the blurred mass of the second read is used: two sharp beddings
+     // at different angles would weave into a cross-hatch.
+     float mass=dot(textureLod(map,st*.23+.37,5.).rgb,vec3(.3,.59,.11));
+     vec3 bedrock=fine*(.5+2.2*mass);
+     bedrock=mix(vec3(dot(bedrock,vec3(.3,.59,.11))),bedrock,.7);
+     float run=textureLod(map,vec2(st.x*.31,st.y*.045),5.5).g;
+     float seep=smoothstep(.12,.3,run+.25*(mass-.2));
+     diffuseColor.rgb*=bedrock*mix(vec3(.36,.38,.4),vec3(1.),seep);
+     float skylight=pow(max(0.,sin(section*.087266)),2.);
+   `;
+// Lamps stand on both verges every nine metres. Light the wall from the two
+// nearest ones, in the frame of the rock face, so that ledges throw shade.
+const lampLight = `
+     vec3 px=dFdx(-vViewPosition),py=dFdy(-vViewPosition);
+     vec2 ux=dFdx(vMapUv),uy=dFdy(vMapUv);
+     float turn=sign(ux.x*uy.y-ux.y*uy.x);
+     vec3 along=normalize((px*uy.y-py*ux.y)*turn+1e-7),rise=normalize((py*ux.x-px*uy.x)*turn+1e-7);
+     vec3 face=normalize(cross(px,py));
+     float up=section<18.?section:36.-section;
+     rise*=section<18.?1.:-1.;
+     float gap=mod(station,9.);
+     float lit=0.;
+     for(int i=0;i<3;i++){
+       vec3 ray=(float(i)*9.-9.-gap+(gap>4.5?9.:0.))*along-(up-1.2)*1.11*rise+3.6*face;
+       lit+=max(0.,dot(normal,normalize(ray))+.12)/(1.+.075*dot(ray,ray));
+     }
+     float open=.35+.65*clamp(dot(normal,face),0.,1.);
+     outgoingLight+=diffuseColor.rgb*(vec3(4.1,2.45,1.15)*lit+vec3(.17,.2,.24)*(.35+.65*skylight)*open);
+     #include <opaque_fragment>
+   `;
+
 // The tunnel uses a continuous chart in metres, with warm pools of light
 // anchored to the actual lamps and a cooler reflection from the road.
 export function caveStone() {
   const mat = new T.MeshStandardMaterial({
-    ...(textures.vault || textures.rocks_ground_05),
-    color: 0xcbc7bd,
+    ...(textures.cave || textures.vault || textures.rocks_ground_05),
+    color: textures.cave ? 0xffffff : 0xcbc7bd,
     roughness: 0.72,
     side: T.DoubleSide,
     normalScale: new T.Vector2(1.16, 1.16),
   });
+  const bare = !!textures.cave;
   mat.onBeforeCompile = (s) => {
     s.fragmentShader = s.fragmentShader
       .replace(
         "#include <map_fragment>",
-        `
+        bare
+          ? blasted
+          : `
      vec2 st=vMapUv;
      float station=st.x*5.;
      float section=st.y*5.;
@@ -394,7 +448,9 @@ export function caveStone() {
       )
       .replace(
         "#include <opaque_fragment>",
-        `
+        bare
+          ? lampLight
+          : `
      float relief=clamp(.53+dot(normal,normalize(vec3(.35,-.68,.23)))*.44,.08,1.);
      outgoingLight+=diffuseColor.rgb*relief*(vec3(3.4,1.64,.47)*light+vec3(.16,.29,.52)*skylight);
      #include <opaque_fragment>

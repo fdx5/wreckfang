@@ -375,11 +375,34 @@ function tunnelPortal(s, sign, p, quad, concrete, lamps) {
 
 // Continuous cross sections share seam vertices. Keep relief frequencies
 // below the sampling rate and round the portal into a flared rock lip.
+// Joint planes left by blasting: stepped cells at two sizes, always outside
+// the clearance of the smooth arch.
+function quarried(s, w) {
+  const cell = (x, y, seed) =>
+    noise(Math.floor(x) * 17.3 + Math.floor(y) * 91.7 + seed);
+  const step = (x, y, seed) => {
+    const fx = x - Math.floor(x),
+      fy = y - Math.floor(y);
+    // Narrow blends keep the break between blocks crisp but closed.
+    const u = Math.min(1, Math.max(0, (fx - 0.84) / 0.16)),
+      v = Math.min(1, Math.max(0, (fy - 0.8) / 0.2));
+    const a = cell(x, y, seed) * (1 - u) + cell(x + 1, y, seed) * u;
+    const b = cell(x, y + 1, seed) * (1 - u) + cell(x + 1, y + 1, seed) * u;
+    return a * (1 - v) + b * v + 0.35 * (fx * noise(seed) - fy * 0.4);
+  };
+  const tilt = 0.35 * w;
+  return (
+    0.95 * step((s + tilt) / 3.7, (w - 0.2 * s) / 2.9, 3) +
+    0.34 * step((s - tilt) / 1.35, (w + 0.4 * s) / 1.1, 8)
+  );
+}
 export function cavern(i, p, quad, rock, glow, slab, rocks, concrete) {
   const pair = caves.find(([a, b]) => i >= a && i < b);
   if (!pair) return;
   const [start, end] = pair;
-  const count = 36;
+  // Desktop walls break into blocks and ledges instead of smooth waves.
+  const count = tablet ? 36 : 84;
+  const cut = tablet ? 1 : 3;
   function section(s, n, lift = 0, overhang = 0) {
     const a = (n * Math.PI) / count;
     const ridge =
@@ -387,7 +410,8 @@ export function cavern(i, p, quad, rock, glow, slab, rocks, concrete) {
       0.52 * cos(s * 0.43 - 5 * a) +
       0.37 * sin(7 * a + s * 0.16);
     const swell = 0.32 * sin(11 * a + s * 0.47) + 0.14 * sin(17 * a - s * 1.1);
-    const r = 12.75 + 0.79 * ridge + swell + lift;
+    const blocks = tablet ? 0 : quarried(s, a * 12.75);
+    const r = 12.75 + 0.79 * ridge + swell + lift + blocks;
     return p(
       s + overhang,
       r * cos(a),
@@ -396,19 +420,28 @@ export function cavern(i, p, quad, rock, glow, slab, rocks, concrete) {
         0.29 * sin(3 * a + 0.36 * s),
     );
   }
-  const rows = [i, i + 1].map((s) =>
-    Array.from({ length: count + 1 }, (_, n) => section(s, n)),
+  const rows = Array.from({ length: cut + 1 }, (_, k) =>
+    Array.from({ length: count + 1 }, (_, n) => section(i + k / cut, n)),
   );
-  for (let n = 0; n < count; n++) {
-    quad(rock, rows[0][n], rows[1][n], rows[1][n + 1], rows[0][n + 1], [
-      i / 5,
-      n / 5,
-      (i + 1) / 5,
-      (n + 1) / 5,
-    ]);
-  }
+  // The chart keeps 36 units around the arch, whatever its tessellation.
+  const around = 36 / count / 5;
+  for (let k = 0; k < cut; k++)
+    for (let n = 0; n < count; n++)
+      quad(
+        rock,
+        rows[k][n],
+        rows[k + 1][n],
+        rows[k + 1][n + 1],
+        rows[k][n + 1],
+        [
+          (i + k / cut) / 5,
+          n * around,
+          (i + (k + 1) / cut) / 5,
+          (n + 1) * around,
+        ],
+      );
   // Mineral flutes grow inward from the actual arch and vary in length within each cluster.
-  if (noise(i * 5 + 12) < 0.103 && i > start + 2 && i < end - 3) {
+  if (tablet && noise(i * 5 + 12) < 0.103 && i > start + 2 && i < end - 3) {
     const center = 10 + noise(i) * 16;
     for (let j = 0; j < 2 + noise(i + 82) * 6; j++) {
       const u = i + j * 0.58;
@@ -476,26 +509,27 @@ export function cavern(i, p, quad, rock, glow, slab, rocks, concrete) {
       }
       rocks.add(
         "bluff",
-        s + sign * 0.86,
+        // Keep the unlit back of the scan out of the vault behind it.
+        s + sign * (tablet ? 0.86 : 3.5),
         side * 10.13,
         8.66 + noise(s * side) * 0.99,
         side * 0.14,
         0.88,
         1.49,
-        1.28,
+        tablet ? 1.28 : 0.42,
       );
     }
     for (let j = -2; j <= 2; j++) {
       const seed = s + j * 71;
       rocks.add(
         "crag",
-        s + sign * (1.08 + noise(seed) * 1.13),
+        s + sign * ((tablet ? 1.08 : 3.1) + noise(seed) * 1.13),
         j * 4.47,
         10.05 + 0.96 * noise(seed + 97),
         noise(seed + 76) * 0.47,
         1.42,
         0.82 + noise(seed + 38) * 0.34,
-        1.12,
+        tablet ? 1.12 : 0.5,
       );
       rocks.add(
         "crag",
@@ -508,11 +542,12 @@ export function cavern(i, p, quad, rock, glow, slab, rocks, concrete) {
         2.12,
       );
     }
-    let prev = rows[i === start ? 0 : 1];
+    let prev = rows[i === start ? 0 : cut];
     for (let j = 1; j <= 9; j++) {
       const offset = j / 9;
       const row = Array.from({ length: count + 1 }, (_, n) => {
-        const profile = sin(n * 0.52 + s) + 0.47 * cos(n * 1.21);
+        const m = (n * 36) / count;
+        const profile = sin(m * 0.52 + s) + 0.47 * cos(m * 1.21);
         const rise = (9.5 + profile * 1.27) * offset;
         return section(
           s,
@@ -526,9 +561,9 @@ export function cavern(i, p, quad, rock, glow, slab, rocks, concrete) {
       for (let n = 0; n < count; n++)
         quad(rock, prev[n], row[n], row[n + 1], prev[n + 1], [
           (s + sign * (j - 1)) / 5,
-          n / 5,
+          n * around,
           (s + sign * j) / 5,
-          (n + 1) / 5,
+          (n + 1) * around,
         ]);
       prev = row;
     }
@@ -578,20 +613,25 @@ export function glacier(i, side, rocks, ground) {
     const rise = Math.max(0.04, flow + 0.13);
     const width = 1.16 + 1.12 * noise(n + 12);
     const setback = (shelf ? 22 : 18) + width * 1.6 + 5.4 * noise(n - 9);
+    const base = Math.min(-4.4, ground(i, setback) - 2.15);
+    const wide = shelf ? 2.18 + noise(n + 23) * 1.12 : width * 1.2;
+    const tall = Math.min(
+      tablet ? 9 : shelf ? 3 : width * 1.6,
+      (7.7 + rise * (8.9 + 9.8 * noise(n + 137)) + 3.6 * noise(n + 13)) /
+        (shelf ? 7.18 : 4.96),
+    );
+    const key = shelf ? "bluff" : "crag";
     rocks.add(
-      shelf ? "bluff" : "crag",
+      key,
       i,
       side * setback,
-      Math.min(-4.4, ground(i, setback) - 2.15),
+      base,
       -side * 1.57 + (shelf ? 0.33 : 0.81) * (noise(n + 4) - 0.5),
-      shelf ? 2.18 + noise(n + 23) * 1.12 : width * 1.2,
-      Math.min(
-        tablet ? 9 : shelf ? 3 : width * 1.6,
-        (7.7 + rise * (8.9 + 9.8 * noise(n + 137)) + 3.6 * noise(n + 13)) /
-          (shelf ? 7.18 : 4.96),
-      ),
+      wide,
+      tall,
       width,
     );
+    flank(rocks, key, i, setback, ground, side, wide, tall, width);
   }
   if (noise(n * 4.64) < 0.105) {
     const x = 13.4 + noise(n) * 7,
@@ -610,6 +650,26 @@ export function glacier(i, side, rocks, ground) {
 }
 // Photoscanned cliffs along the glacier road. Overlapping scans at slightly
 // different depths and turns read as one broken wall.
+// A scan is a shell that faces the road. Stand another across the near end,
+// turned towards oncoming cars, so the hollow side is never seen when approaching.
+function flank(rocks, key, s, x, ground, side, sx, sy, sz) {
+  if (tablet) return;
+  const half = (key === "bluff" ? 9.9 : 4.1) * sx,
+    tall = ((key === "bluff" ? 7.18 : 4.96) * sy) / 4.96;
+  const at = Math.round(s - half * 0.98),
+    r = noise(at + side * 37);
+  rocks.add(
+    "crag",
+    at,
+    side * (x + 0.9 * sz),
+    // Root it in the bank at its own station; the verge drops away quickly.
+    ground(at, x + 0.9 * sz) - 2.6,
+    -side * 0.45 + 0.3 * (r - 0.5),
+    1.5 * sz + 0.35 * r,
+    tall * (0.86 + 0.16 * r),
+    1.1 + 0.4 * r,
+  );
+}
 export function snowCrags(s, side, mass, r, rocks, ground) {
   const count = 2 + Math.floor(2 * r(279));
   for (let j = 0; j < count; j++) {
@@ -629,6 +689,17 @@ export function snowCrags(s, side, mass, r, rocks, ground) {
       side * x,
       ground(Math.round(z), Math.min(x, 20)) - 1.7,
       -side * 1.57 + 0.75 * (r(k + 33) - 0.5),
+      width * 1.25,
+      tall,
+      width,
+    );
+    flank(
+      rocks,
+      bluff ? "bluff" : "crag",
+      Math.round(z),
+      x,
+      ground,
+      side,
       width * 1.25,
       tall,
       width,

@@ -40,7 +40,8 @@ export default defineConfig(({ mode }) => ({
           "/" +
           file
         );
-      const nature = /\/(sky|tree|rock)-[^/]*\.(avif|bin)$/.test(file);
+      const nature =
+        /\/((sky|tree|rock)-[^/]*\.(avif|bin)|fleet-[^/]*\.bin)$/.test(file);
       const textures = nature
         ? process.env.WF_NATURE_REVISION
         : file.endsWith(".avif")

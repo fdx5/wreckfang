@@ -403,7 +403,7 @@ export function finishPass(gl) {
  #ifdef TABLET
  col*=mix(vec3(.958,1.005,1.056),vec3(1.026,1.003,.982),smoothstep(.04,.72,lightness));
  #endif
- col+=vec3(.53,.023,.006)*damage*power;
+ col=mix(col,col*vec3(1.05,.42,.36)+vec3(.035,.002,.001),damage*power);
  if(concussion.z>0.){
  vec2 delta=v-concussion.xy;
  float distance=length(delta*vec2(stepUV.y/stepUV.x,1.));

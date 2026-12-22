@@ -1,4 +1,5 @@
 import { softFoliage } from "./crisp.js";
+import { millCharts } from "./sites.js";
 import { crownTiles, distantCrowns } from "./arbor.js";
 import { valleyFog } from "./valley-fog.js";
 import { sunlight } from "./range-layout.js";
@@ -6,6 +7,53 @@ import * as T from "three";
 import { scans, reducedRock, stoneMaterial, textures } from "./scenery.js";
 const { sin, cos, PI } = Math;
 const seed = (i) => Math.abs(sin(i * 7.233 + 4.274) * 7832.575) % 1;
+// Brick bays between concrete floors, each with a photographed steel sash.
+// Everything is laid out in metres so neighbouring mills share one scale.
+const millFront = `
+   if(panelSize.x>5. && panelSize.y>5. && vertical>.7){
+     vec2 metres=tex*panelSize;
+     vec2 bays=max(vec2(1.),floor(panelSize/vec2(5.6,6.4)));
+     vec2 grid=tex*bays,cell=floor(grid),bay=panelSize/bays;
+     vec2 local=(fract(grid)-.5)*bay;
+     vec2 opening=bay*.5-vec2(.85,1.2);
+     vec2 mx=dFdx(metres),my=dFdy(metres);
+     float pixel=max(length(mx),length(my));
+     vec3 masonry=texture2D(brickMap,metres*.31).rgb;
+     float mean=dot(masonry,vec3(.3,.59,.11));
+     // Soot settles below the sills and rain washes the parapets pale.
+     float tone=fract(sin(dot(floor(site.xz*.021),vec2(12.99,78.23)))*4375.5);
+     masonry=mix(vec3(mean),masonry,.55+.3*tone)*mix(vec3(.62,.6,.6),vec3(1.05,.98,.92),tone);
+     float grime=texture2D(weatherMap,vec2(metres.x*.09,metres.y*.012)).r;
+     vec3 wall=masonry*(.55+1.1*smoothstep(.05,.5,grime));
+     vec3 slabs=texture2D(concrete,metres*.16).rgb;
+     float floorBand=1.-smoothstep(.24,.24+pixel,bay.y*.5-abs(local.y));
+     float pier=1.-smoothstep(.34,.34+pixel,bay.x*.5-abs(local.x));
+     wall=mix(wall,wall*1.18,pier*(1.-floorBand));
+     wall=mix(wall,slabs*(.75+.6*grime),floorBand);
+     vec2 inset=opening-abs(local);
+     float sill=(1.-smoothstep(.0,.16+pixel,abs(local.y+opening.y+.1)))*step(abs(local.x),opening.x+.2);
+     wall=mix(wall,slabs*1.15,sill*.8);
+     float streak=smoothstep(-opening.y,-bay.y*.5,local.y)*smoothstep(.3,.7,grime+.2*sin(metres.x*7.));
+     wall*=1.-.35*streak;
+     float glazed=smoothstep(-.5*pixel,.5*pixel+.01,min(inset.x,inset.y));
+     vec2 scale=vec2(.8,.465)/(2.*opening);
+     vec2 pane=local*scale+vec2(.4,.2475);
+     vec3 frame=textureGrad(sashMap,pane,mx*scale,my*scale).rgb;
+     float steel=smoothstep(.08,.24,dot(frame,vec3(.333)));
+     vec2 light=floor(pane/vec2(.0727,.1163));
+     float id=fract(sin(dot(light+cell*17.,vec2(41.3,289.1)))*9173.1);
+     // Old panes tilt slightly, so each one mirrors another part of the sky.
+     vec3 mirror=mix(vec3(.035,.042,.05),vec3(.33,.37,.41),smoothstep(.35,1.,id)*(.45+.55*fract(grid.y)));
+     float lamp=step(.955,fract(sin(dot(cell,vec2(7.7,3.1))+tone*50.)*931.7));
+     mirror=mix(mirror,vec3(.95,.6,.28)*(.5+.5*id),lamp*.75);
+     vec3 sashColour=frame*1.1*daylight;
+     vec3 glass=mirror*(.55+.45*id)+frame*.5*daylight;
+     // The wall is half a metre thick; its reveal shades the head and a jamb.
+     float reveal=smoothstep(0.,.42,opening.y-local.y)*smoothstep(0.,.3,local.x+opening.x);
+     vec3 window=mix(glass,sashColour,steel)*(.35+.65*reveal);
+     outgoingLight=mix(wall*daylight,window,glazed);
+     outgoingLight*=.6+.4*smoothstep(0.,6.,metres.y);
+   }`;
 // Fill the industrial valley with a skyline that has real depth. Each type
 // shares a mesh, regardless of the number of districts visible from the road.
 export function districts(scene, track, clock, stacks, noise, compact = false) {
@@ -14,7 +62,13 @@ export function districts(scene, track, clock, stacks, noise, compact = false) {
   const rows = [[], [], [], []];
   const placed = [];
   const material = new T.MeshLambertMaterial();
+  const { brick, sash } = !compact && !coast ? millCharts(track.id) : {};
+  const scanned = !!(brick && sash);
   material.onBeforeCompile = (s) => {
+    if (scanned) {
+      s.uniforms.brickMap = { value: brick.map };
+      s.uniforms.sashMap = { value: sash.map };
+    }
     s.uniforms.weatherMap = { value: noise };
     s.uniforms.concrete = {
       value: (textures.concrete || textures.rocks_ground_05).map,
@@ -28,19 +82,23 @@ export function districts(scene, track, clock, stacks, noise, compact = false) {
   #include <begin_vertex>
   site=(instanceMatrix*vec4(position,1.)).xyz;
   panelSize=vec2(length(instanceMatrix[0].xyz),length(instanceMatrix[1].xyz));
+  ${scanned ? "if(abs(normal.x)>.5)panelSize.x=length(instanceMatrix[2].xyz);" : ""}
   tex=uv;
  `,
       );
     s.fragmentShader =
+      (scanned ? "uniform sampler2D brickMap,sashMap;\n" : "") +
       "varying vec3 site; varying vec2 panelSize; varying vec2 tex;uniform sampler2D weatherMap,concrete;uniform float localTime;\n" +
       s.fragmentShader.replace(
         "#include <opaque_fragment>",
         `
    float rust=texture2D(weatherMap,vec2(dot(site.xz,vec2(.123,.086)),site.y*.033)).r;
    float vertical=1.-abs(inverseTransformDirection(normal,viewMatrix).y);
+   ${scanned ? "vec3 daylight=outgoingLight/max(diffuseColor.rgb,vec3(.02));" : ""}
    outgoingLight*=.58+.57*smoothstep(.04,.32,rust)+.28*smoothstep(.1,.83,tex.y);
    float span=max(fwidth(site.y),.001);
-   if(${coast ? "false" : "true"} && panelSize.x>5. && panelSize.y>5. && vertical>.7){
+   ${scanned ? millFront : ""}
+   if(${coast || scanned ? "false" : "true"} && panelSize.x>5. && panelSize.y>5. && vertical>.7){
       vec2 q=tex*max(vec2(1.),floor(panelSize/vec2(2.28,3.51)));
       vec2 frame=abs(fract(q)-.5);
       float intensity=fract(37.23*fract(dot(floor(q),vec2(.31,.156))));

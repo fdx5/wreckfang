@@ -75,6 +75,8 @@ export function trackProbe(gl, scene, land, models, high = false) {
   for (const model of models) {
     const { paint, glass } = model.userData.mats;
     for (const material of [paint, glass]) {
+      // Modelled bodies sample the cube in their own lacquer.
+      if (material.userData.motor) continue;
       const original = material.onBeforeCompile,
         key = material.customProgramCacheKey();
       material.customProgramCacheKey = () =>

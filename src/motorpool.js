@@ -7,6 +7,7 @@ import { passenger } from "./passenger.js";
 import { bodyFinish } from "./impact.js";
 import { texture } from "./car.js";
 import { fleet as catalog } from "./civilian.js";
+import { glazing, lacquer } from "./showroom.js";
 
 export function civilianBody(spec) {
   const b = builder(spec);
@@ -215,15 +216,96 @@ function enamel(map, probe, state, spec) {
   return mat;
 }
 
-export function motorPool(scene, race, assets, probe) {
+// Share the vertex buffers of a parked body, but not its draw range.
+function shareGeometry(source, start, count) {
+  const geo = new T.BufferGeometry();
+  for (const [name, attribute] of Object.entries(source.attributes))
+    geo.setAttribute(name, attribute);
+  geo.setIndex(source.index);
+  geo.boundingBox = source.boundingBox;
+  geo.boundingSphere = source.boundingSphere;
+  geo.userData = source.userData;
+  geo.setDrawRange(start, count);
+  return geo;
+}
+
+// Livery on plain panels: a lit roof sign and a haulier's side lettering.
+function livery(name, atlas) {
+  const cell = (geo, index) => {
+    const { uv } = geo.attributes;
+    for (let i = 0; i < uv.count; i++)
+      uv.setXY(
+        i,
+        ((index % 4) + uv.getX(i)) / 4,
+        1 - (Math.floor(index / 4) + 1 - uv.getY(i)) / 9,
+      );
+    return geo;
+  };
+  const group = new T.Group();
+  if (name === "City Cab") {
+    const sign = new T.Mesh(
+      cell(new T.BoxGeometry(0.62, 0.17, 0.2), 1),
+      new T.MeshStandardMaterial({
+        map: atlas,
+        emissiveMap: atlas,
+        emissive: 0xffffff,
+        emissiveIntensity: 0.55,
+        roughness: 0.4,
+      }),
+    );
+    sign.position.set(0, 1.44, 0.12);
+    group.add(sign);
+  } else if (name === "Freight") {
+    const material = new T.MeshStandardMaterial({
+      map: atlas,
+      roughness: 0.42,
+    });
+    for (const side of [-1, 1]) {
+      const panel = new T.Mesh(
+        cell(new T.PlaneGeometry(2.9, 0.62), 4),
+        material,
+      );
+      panel.rotation.y = (side * Math.PI) / 2;
+      panel.position.set(side * 1.222, 2.05, 1.05);
+      group.add(panel);
+    }
+  } else return null;
+  return group;
+}
+
+export function motorPool(scene, race, assets, probe, bodies = new Map()) {
   const atlas = decals();
   const fleet = race.traffic.map((c, index) => {
-    const geo = civilianBody(c.spec);
+    const body = bodies.get(c.name);
+    const geo = body
+      ? shareGeometry(body.geo, 0, body.geo.userData.near)
+      : civilianBody(c.spec);
     const state = new T.Vector4();
-    const material = enamel(atlas, probe, state, c.spec);
-    const finish = bodyFinish({ paint: material }, assets.wearplate);
+    const material = body
+      ? lacquer(body, probe, state)
+      : enamel(atlas, probe, state, c.spec);
+    const paints = { paint: material };
     const car = new T.Mesh(geo, material);
-    if (!index) car.userData.launchDraw = true;
+    let panes = null;
+    if (body) {
+      const { near, glass } = body.geo.userData;
+      if (glass) {
+        paints.glass = glazing(probe, state);
+        panes = new T.Mesh(shareGeometry(body.geo, near, glass), paints.glass);
+        car.add(panes);
+      }
+      const extra = livery(c.name, atlas);
+      if (extra) {
+        // The lettering is a canvas; its first upload costs several frames.
+        for (const part of extra.children) part.userData.launchDraw = true;
+        car.add(extra);
+      }
+    }
+    const finish = bodyFinish(paints, assets.wearplate);
+    // A modelled body brings its own charts and buffers. Hand them to the
+    // driver on the grid, not when the car first appears in the race.
+    if (!index || body) car.userData.launchDraw = true;
+    if (panes) panes.userData.launchDraw = true;
     car.name = c.name;
     car.receiveShadow = true;
     const shadow = new T.Mesh(
@@ -239,7 +321,7 @@ export function motorPool(scene, race, assets, probe) {
     const root = new T.Group();
     root.add(car, shadow);
     scene.add(root);
-    return { root, car, shadow, state, finish, c };
+    return { root, car, panes, shadow, state, finish, c };
   });
   const { track, player } = race;
   function pose(root, c) {
@@ -272,7 +354,7 @@ export function motorPool(scene, race, assets, probe) {
     finish.hit(point, e.kind, e.amount);
   }
   function draw(dt, look) {
-    for (const { root, car, shadow, state, finish, c } of fleet) {
+    for (const { root, car, panes, shadow, state, finish, c } of fleet) {
       const delta = race.gap(player, c),
         range = Math.abs(delta);
       const behind = look ? delta : -delta;
@@ -292,10 +374,12 @@ export function motorPool(scene, race, assets, probe) {
       shadow.material.opacity = opacity * 0.78;
       const geo = car.geometry;
       const far = range > (geo.drawRange.start ? 53 : 61);
-      geo.setDrawRange(
-        far ? geo.userData.near : 0,
-        far ? geo.userData.distant : geo.userData.near,
-      );
+      const { near, distant, glass = 0 } = geo.userData;
+      geo.setDrawRange(far ? near + glass : 0, far ? distant : near);
+      if (panes) {
+        panes.visible = !far;
+        panes.material.opacity = car.material.opacity;
+      }
       state.set(
         c.spin / geo.userData.radius,
         c.spin * 0.041,

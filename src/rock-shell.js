@@ -1,4 +1,5 @@
 import * as T from "three";
+import { tablet } from "./device.js";
 
 // Weld only for topology. Keep the artist's split UVs and normals on the scan.
 // Oppositely wound pairs cancel, including interior non-manifold seams.
@@ -180,6 +181,15 @@ export function rockMaterial(mat, stone, id) {
         axisWeight.y*texture2D(returnMap,rockChart.xz).rgb+
         axisWeight.z*texture2D(returnMap,rockChart.xy).rgb;
       diffuseColor.rgb=slopes*mix(vec3(.52,.51,.48),vec3(1.37,1.21,1.08),smoothstep(.04,.34,coarse.g));
+      ${
+        id === 3 && !tablet
+          ? `// Drifts pack the lee side of a glacier wall; only steep, wind-scoured
+      // patches keep their bare slate.
+      float drift=texture2D(returnMap,rockChart.xz*.31+rockChart.y*.12).g;
+      float pack=smoothstep(-.32,.3,outward.y+1.5*(drift-.2)+.6*(coarse.g-.2));
+      diffuseColor.rgb=mix(slopes*vec3(.62,.68,.75),vec3(.74,.82,.89)*(.86+.5*drift),pack);`
+          : ""
+      }
     }
    `,
         )

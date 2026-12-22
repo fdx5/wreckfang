@@ -10,6 +10,7 @@ import { cockpit, coatGlass, glazingPatch } from "./glazing.js";
 import { special } from "./fleet.js";
 import { builds } from "./race.js";
 import { phantom } from "./phantom.js";
+import { dress } from "./bodyshell.js";
 import * as T from "three";
 import { RoundedBoxGeometry } from "three/addons/geometries/RoundedBoxGeometry.js";
 import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
@@ -40,6 +41,7 @@ export function vehicle(
   colorIndex = id,
   wear = null,
   equipped = {},
+  modelled = null,
 ) {
   const { fine } = tessellation;
   const root = new T.Group(),
@@ -943,6 +945,18 @@ export function vehicle(
   root.userData.finish = bodyFinish(mats, wear, !id);
   tint(shell, mats, contacts[kit]?.[(fine ? 2 : 0) + (id ? 1 : 0)]);
   equip(spec.weapon);
+  if (modelled)
+    dress(root, modelled, {
+      kit,
+      player: !id,
+      coat: body,
+      colorIndex,
+      equipped,
+      wear,
+      probe: modelled.probe,
+      rim: rimFinish,
+      stripe: tire ? tireColor : 0,
+    });
   if (!id || Object.keys(equipped).length)
     accessories(root, spec, equipped, kit, !id);
   return root;

@@ -172,7 +172,9 @@ function performanceParts(
     root.userData.updateSprings(false);
   }
   if (engine) {
-    const h = [0.972, 1.29, 0.737, 0.559, 0.83, 1.265, 2.709, 1.02][kit];
+    const h =
+      root.userData.fit?.hood ??
+      [0.972, 1.29, 0.737, 0.559, 0.83, 1.265, 2.709, 1.02][kit];
     const width = kit === 3 ? 0.35 : 0.45 + engine * 0.087;
     const rise = 0.07 + engine * 0.047;
     const color = [0, alloy, 0xe78f20, 0xda2825, 0x3685ef][engine];
@@ -242,7 +244,10 @@ function performanceParts(
   }
   for (const side of [-1, 1]) {
     if (armor) {
-      const x = side * [1, 1.034, 1, 0.755, 0.731, 0.811, 0.884, 0.981][kit];
+      const x =
+        side *
+        (root.userData.fit?.side ??
+          [1, 1.034, 1, 0.755, 0.731, 0.811, 0.884, 0.981][kit]);
       const y = [0.6, 0.765, 0.546, 0.464, 0.52, 0.611, 0.714, 0.62][kit];
       const d =
         kit === 6 ? 1.16 : Math.min(1.48, 2 * (spec.axle - spec.rim - 0.38));
