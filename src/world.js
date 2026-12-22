@@ -578,7 +578,7 @@ export class World {
         car.userData.detail = trafficBody(car, largeSurfaces(this.gl));
       }
       prepareImpacts(car.userData.shell);
-      if (!tablet) car.userData.syncPanels = batchPanels(car);
+      car.userData.syncPanels = batchPanels(car, tablet);
       this.shadow(car, c);
       // Fill depth under the chase camera before shading the road and
       // terrain hidden by the player's car. Keep glass in the transparent pass.

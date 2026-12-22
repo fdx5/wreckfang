@@ -35,6 +35,9 @@ function kit() {
     const mesh = finish(),
       mat = mesh.material;
     mesh.name = name;
+    // Sites are outside the grid's view. Bind both the static steelwork
+    // and the instanced vehicles before their first bend.
+    mesh.userData.launchDraw = true;
     const colors = mesh.geometry.attributes.color,
       types = new Uint8Array(colors.count);
     for (const [i, paint] of [glass, signal, wood, tar].entries()) {
@@ -100,6 +103,7 @@ function kit() {
 function vehicles(group, model, count, radius, place) {
   const fleet = new T.InstancedMesh(model.geometry, model.material, count);
   fleet.name = model.name;
+  fleet.userData.launchDraw = true;
   fleet.receiveShadow = true;
   fleet.instanceMatrix.setUsage(T.DynamicDrawUsage);
   fleet.userData.movingScenery = true;
@@ -371,6 +375,7 @@ export function landmarks(scene, track, chunks) {
   const motion = [];
   const site = (s, build) => {
     const group = new T.Group();
+    group.name = "track-landmark";
     group.matrixAutoUpdate = false;
     group.matrix.copy(levelFrame(track, s).basis);
     group.matrixWorldNeedsUpdate = true;

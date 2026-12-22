@@ -105,33 +105,43 @@ export function desktopGovernor() {
     ceiling = 2880000;
   let pixels = ceiling,
     uneven = 0,
+    strained = 0,
+    slow = 0,
     fast = 0,
+    stable = 0,
     hold = 0;
   return {
     get pixels() {
       return pixels;
     },
     reset() {
-      uneven = fast = hold = 0;
+      uneven = strained = slow = fast = stable = hold = 0;
     },
     sample(fps, lateRatio, settled, area) {
       const previous = pixels;
       uneven = lateRatio >= 0.1 ? uneven + 1 : 0;
+      // Repeated misses can cost several frames per second without
+      // crossing either emergency threshold. Ignore a steady 50 Hz cap.
+      strained = fps < 55 && lateRatio >= 0.06 ? strained + 1 : 0;
+      slow = fps < 43 ? slow + 1 : 0;
       fast = settled && fps > 58 && lateRatio < 0.03 ? fast + 1 : 0;
+      // Some browsers deliver a steady 56-58 Hz. Let those recover
+      // detail too, but require a much longer run of even frames.
+      stable = settled && fps >= 55.5 && lateRatio < 0.015 ? stable + 1 : 0;
       if (hold) hold--;
-      if (fps < 34 && pixels <= floor) {
+      if (pixels <= floor && (fps < 34 || slow >= 3)) {
         pixels = low;
-      } else if (pixels > floor && (fps < 49 || uneven >= 2)) {
+      } else if (pixels > floor && (fps < 49 || uneven >= 2 || strained >= 3)) {
         const scale = fps < 35 ? 0.73 : 0.88;
         const next = Math.min(pixels, area) * scale;
         // Skip an extra resize when the next step nearly hits the floor.
         pixels = next < floor * 1.05 ? floor : next;
-      } else if (!hold && fast >= (pixels === low ? 10 : 3)) {
+      } else if (!hold && (fast >= (pixels === low ? 10 : 3) || stable >= 12)) {
         pixels = pixels === low ? floor : Math.min(ceiling, pixels * 1.12);
       }
       if (previous === pixels) return false;
       if (pixels < previous) hold = 6;
-      fast = uneven = 0;
+      fast = stable = uneven = strained = slow = 0;
       return true;
     },
   };

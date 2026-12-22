@@ -52,6 +52,9 @@ export function casterShape(car) {
   shell.traverse((o) => {
     if (
       o.isMesh &&
+      // A factory batch duplicates the original panels for the colour
+      // pass. Only the individual panels track loss and reattachment.
+      o.parent.name !== "factory-panels" &&
       (o.material === mats.paint ||
         o.material === mats.trim ||
         o.material === mats.glass)

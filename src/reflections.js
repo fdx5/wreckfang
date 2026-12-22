@@ -184,7 +184,10 @@ float footprint=max(max(spread.x,spread.y),spread.z)*float(textureSize(localMap,
              ? `float clarity=(1.-.32*band)*(1.-.65*splinters)*(1.-.92*seal);
                 // Soft film tint deepens toward the roof seal.
                 vec3 film=mix(vec3(.72,.88,.97),vec3(.41,.61,.74),smoothstep(.69,.98,height));
-                float reflectance=.128+.78*fresnel+.22*fr;
+                // The outer surface reflects daylight before it reaches
+                // the tinted interlayer. Keep grazing reflections neutral.
+                film=mix(film,vec3(.97,.985,1.),.19+.81*fresnel);
+                float reflectance=.116+.57*fresnel+.314*fr;
                 vec3 laminate=outgoingLight*.44+probeColor*film*reflectance*clarity;
                 outgoingLight=mix(outgoingLight,laminate,blend);
                 diffuseColor.a=mix(diffuseColor.a,1.,blend*clarity*fresnel);`
@@ -195,7 +198,10 @@ float footprint=max(max(spread.x,spread.y),spread.z)*float(textureSize(localMap,
                 float varnish=material.clearcoat*intact;
                 vec3 varnishF=Fcc*varnish;
                 vec3 transmittance=vec3(1.)-varnishF;
-                float underLod=clamp(log2(float(textureSize(localMap,0).x)*max(.005,roughnessFactor*roughnessFactor)*.59),.6,5.9);
+                // The pigment cannot resolve finer detail than the
+                // projected pixel footprint, even at a sharp crease.
+                float footprint=max(major*.48,minor);
+                float underLod=clamp(log2(max(footprint,pixels*max(.005,roughnessFactor*roughnessFactor)*1.18)),.6,5.9);
                 vec3 wideReflection=textureLod(localMap,directionWorld,underLod).rgb;
                 vec3 pigmentF=mix(vec3(.04),diffuseColor.rgb,metalnessFactor);
                 vec3 baseF=mix(pigmentF,vec3(1.),fr*.84);

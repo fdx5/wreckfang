@@ -653,7 +653,13 @@ export function roadSurface(
     tar=mix(tar*vec3(.89,1.16,1.46),glaze,.18+.52*shoulder);
     float slush=smoothstep(.32,.85,.25+.77*looseEdge+.44*drainage+.62*wearSample.g-.41*trackWeight);
     tar=mix(tar,vec3(.78,.9,1.)*(.043+wearSample.g*1.22),.18+.73*slush);
-    puddle=mix(.16,.89-.72*pack,dirt);
+    // Clear, compressed ice follows wheel paths. Broken snow gathers in
+    // the rough margins. Keep the same samples for colour and smoothness.
+    float polishedIce=smoothstep(.26,.86,trackWeight*.58+rut*.37+drainage*.93+.17*field);
+    float rimIce=smoothstep(.08,.43,looseEdge+.33*ridge+.2*chips)*(1.-polishedIce);
+    tar*=mix(vec3(1.),vec3(.66,.78,.87),polishedIce*(1.-slush));
+    tar+=vec3(.068,.083,.097)*rimIce*(.55+chips);
+    puddle=mix(.09+.38*polishedIce*(1.-.77*slush),.89-.72*pack,dirt);
  }else if(zone==4.){
     soil=mix(clay*vec3(1.54,1.46,1.22),localSoil*.76,clamp(.085+.73*shoulderMix-.33*trackWeight,.04,.9))*(.62+field*.58-rut*.41);
     soil*=1.-.18*tread*closeUp*rut;
@@ -772,11 +778,20 @@ export function roadSurface(
  // Reuse the regional rock normal at gravel scale. This keeps the
  // weathered road inside the 16-sampler budget with shadows enabled.
  vec3 rockN=texture2D(earthN,pebbleUV).xyz*2.-1.;
- vec3 soilN=mix(texture2D(earthN,road*.18).xyz,texture2D(mudN,rutUV).xyz,erosion)*2.-1.;
- vec3 mixedN=mix(asphaltN*vec3(vec2(mix(2.28,1.21,freshPaving)),1.),soilN,dirt);
+ vec3 mixedN=asphaltN*vec3(vec2(mix(2.28,1.21,freshPaving)),1.);
+ // Fully paved pixels don't use the mud or subsoil normals. Evaluate
+ // gradients before diverging so the transition keeps its mip level.
+ vec2 roadDx=dFdx(road),roadDy=dFdy(road);
+ vec2 rutDx=dFdx(rutUV),rutDy=dFdy(rutUV);
+ vec2 regionDx=dFdx(regionUV),regionDy=dFdy(regionUV);
+ if(dirt>0.){
+   vec3 soilN=textureGrad(earthN,road*.18,roadDx*.18,roadDy*.18).xyz;
+   vec3 rutN=textureGrad(mudN,rutUV,rutDx,rutDy).xyz;
+   mixedN=mix(mixedN,mix(soilN,rutN,erosion)*2.-1.,dirt);
+ }
  mixedN=mix(mixedN,rockN,mix(.14+.61*shoulder,debris,dirt));
- if(zone>=3.){
-   vec3 detailN=texture2D(earthN,regionUV).xyz*2.-1.;
+ if(zone>=3.&&dirt>0.){
+   vec3 detailN=textureGrad(earthN,regionUV,regionDx,regionDy).xyz*2.-1.;
    detailN.xy*=zone==3.?.86:zone==4.?.91:.73;
    detailN.x+=.17*sign(x)*ridge;
    mixedN=mix(mixedN,detailN,dirt*(zone==4.?.34+.53*shoulderMix:.91));
@@ -882,7 +897,10 @@ export function roadSurface(
      // A rough wet patch breaks the lamp into a long, uneven streak.
      // Stretch along the travel direction, not across the tyre tracks.
      float streakWidth=abs(crossRoad+.092*(field-.5)+.12*(grit-.11));
-     float glint=exp(-(.66-.35*puddle)*abs(along)-5.6*streakWidth)*puddle;
+     // The reflection narrows on smooth water. Its apparent length
+     // increases at grazing angles while aggregate breaks up the edges.
+     float sheen=puddle*(.76+.24*grazing);
+     float glint=exp(-(.78-.53*sheen)*abs(along)-(4.4+2.1*sheen)*streakWidth)*puddle;
      outgoingLight+=vec3(1.,.043,.012)*light.w*(halo*.26+glint*(.41+field*.83+grit));
      float jet=jetPower[j];
      if(jet>.05){

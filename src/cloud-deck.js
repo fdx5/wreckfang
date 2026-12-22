@@ -101,16 +101,20 @@ export const cloudSky =
  vec3 atmosphere(vec3 clear,vec3 d){
    if(d.y<=.016)return clear;
    float cosine=max(dot(axis,d),0.);
-   float forward=pow(cosine,7.);
+   float phase=1./(1.+17.*(1.-cosine));
    float dusk=1.-smoothstep(.5,1.5,band);
-   float overcast=band==2.?1.:0.;
    vec3 sunColor=mix(vec3(1.,.949,.861),vec3(1.28,.723,.365),dusk);
+   // Distant cloud detail vanishes into the photographic horizon.
+   // Fade the forward halo separately so the sun has no horizontal seam.
+   vec3 halo=sunColor*.096*phase*smoothstep(.016,.055,d.y);
+   if(d.y<=.055)return clear+halo;
+   float forward=pow(cosine,7.);
+   float overcast=band==2.?1.:0.;
    vec3 ambient=mix(vec3(.179,.252,.367),vec3(.215,.153,.149),dusk);
    float dy=max(.078,d.y);
    vec2 march=d.xz/dy;
    vec2 start=windUV(cameraPosition.xz+march*(skyBase-cameraPosition.y),cloudTime);
    vec2 travel=march*skyThickness/skySpan;
-   float phase=1./(1.+17.*(1.-cosine));
    float absorption=skyThickness/(16.*dy*47.);
    float tr=1.;
    vec3 radiant=vec3(0.);
@@ -123,22 +127,25 @@ export const cloudSky =
       vec2 field=textureLod(skyVolume,vec3(q,h),0.).rg;
       if(field.r<.002)continue;
       float curl=textureLod(turbulence,q*22.+vec2(h*.12,cloudTime*.004),0.).r;
-      float mass=max(0.,field.r+(curl-.48)*min(.72,3.*field.r));
+      float mass=max(0.,field.r+(curl-.48)*min(.89,3.*field.r));
       float alpha=1.-exp(-mass*absorption);
-      float scatter=.41*sqrt(field.g)+.59*field.g;
-      float rim=phase*(.54+2.76*scatter)*(1.-.7*mass);
-      vec3 light=ambient*(.82+.75*h)+sunColor*(scatter*(.59+.52*forward)+rim);
+      // Sunlight passes through the thin windward fringe. Shade the
+      // dense base with cool diffuse light from the surrounding sky.
+      float scatter=.31*sqrt(field.g)+.69*field.g;
+      float fringe=max(0.,1.-mass)*field.g;
+      float rim=phase*(.41+2.76*scatter)*(1.-.67*mass)+fringe*(.16+.42*forward);
+      vec3 light=ambient*(.68+.92*h+.19*fringe)+sunColor*(scatter*(.57+.54*forward)+rim);
       radiant+=tr*alpha*light;
       tr*=1.-alpha;
       if(tr<.015)break;
    }
-   float horizon=smoothstep(.016,.19,d.y);
+   float horizon=smoothstep(.055,.19,d.y);
    vec3 air=mix(haze,clear,.62)+sunColor*(.28*phase+.044*forward);
    float weight=mix(.74,.66,dusk)*horizon;
    vec3 cumulus=mix(air,radiant/max(.001,1.-tr),horizon)*(1.-.46*overcast);
    // Preserve the panorama in gaps and soften the low horizon. Keep the
    // solar disc bright enough to drive the existing lens glare.
    vec3 color=mix(clear,cumulus,(1.-tr)*weight);
-   return color+sunColor*.096*phase*(.16+.84*tr);
+   return color+halo*(1.-.84*(1.-tr)*horizon);
  }
 `;

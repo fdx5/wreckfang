@@ -3,7 +3,7 @@ import * as T from "three";
 // Adjacent triangles from the coachbuilder often share two corners. Weld
 // only exact matches, including normal, baked colour and livery coordinates.
 // A short look-back avoids a per-vertex string key or per-car hash table.
-function indexCorners(geometry, count) {
+function indexCorners(geometry, count, compact) {
   const attrs = Object.values(geometry.attributes);
   const order = new Uint32Array(count);
   const x = geometry.attributes.skin.array;
@@ -29,7 +29,19 @@ function indexCorners(geometry, count) {
     }
     order[i] = index;
   }
-  for (const [name, attr] of Object.entries(geometry.attributes))
+  for (const [name, attr] of Object.entries(geometry.attributes)) {
+    // Mobile keeps the same seams, position and UV precision. Store the
+    // unit normals in signed normalized shorts after exact welding.
+    if (compact && name === "normal") {
+      const packed = new Int16Array(used * attr.itemSize);
+      for (let i = 0; i < packed.length; i++)
+        packed[i] = Math.round(T.MathUtils.clamp(attr.array[i], -1, 1) * 32767);
+      geometry.setAttribute(
+        name,
+        new T.BufferAttribute(packed, attr.itemSize, true),
+      );
+      continue;
+    }
     geometry.setAttribute(
       name,
       new T.BufferAttribute(
@@ -37,13 +49,14 @@ function indexCorners(geometry, count) {
         attr.itemSize,
       ),
     );
+  }
   return used < 65535 ? new Uint16Array(order) : order;
 }
 
 // Factory skin is the original position in sprung-body space. Use it for
 // both attributes while a panel is straight. Keep the physical meshes for
 // ray tests, dents and thrown debris, including their original local pivots.
-export function batchPanels(car) {
+export function batchPanels(car, compact = false) {
   const { shell, parts } = car.userData;
   const groups = new Map();
   for (const part of Object.values(parts)) {
@@ -84,7 +97,7 @@ export function batchPanels(car) {
         data.set(mesh.geometry.attributes[name].array, start * attr.itemSize);
       geometry.setAttribute(name, new T.BufferAttribute(data, attr.itemSize));
     }
-    const order = indexCorners(geometry, count);
+    const order = indexCorners(geometry, count, compact);
     geometry.setAttribute("position", geometry.attributes.skin);
     const indices = order.slice();
     geometry.setIndex(

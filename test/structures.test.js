@@ -165,8 +165,10 @@ test("Each course keeps static batches and moving loads within their bounds and 
     scene.updateMatrixWorld(true);
     assert.ok(chunks.length >= 1);
     for (const { group } of chunks) {
+      assert.equal(group.name, "track-landmark");
       assert.ok(group.children.length <= 2);
       for (const mesh of group.children) {
+        assert.equal(mesh.userData.launchDraw, true);
         const g = mesh.geometry;
         checkGeometry(g);
         const p = new T.Vector3();

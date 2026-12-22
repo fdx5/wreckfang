@@ -749,15 +749,22 @@ export function vehicle(
  vec2 sampleCell=floor(vMapUv*761.);
  float flake=fract(52.982*fract(dot(sampleCell,vec2(.06711,.00584))));
  float detailFade=1.-smoothstep(.00068,.0024,length(fwidth(vMapUv)));
- float patina=texture2D(map,vMapUv*1.65).r;
- float stain=texture2D(map,vMapUv*.68+.22).g;
- float chips=1.-smoothstep(.02,.165,patina-.115*damage);
- float exposed=.21*chips*smoothstep(.35,.97,damage);
  diffuseColor.rgb*=.966+(.11*flake-.053)*detailFade;
- float ash=damage*smoothstep(.31,.91,1.-patina)*.16;
- diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.023,.014,.011),ash);
- diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.092,.073,.063)*stain,exposed*.92);
- diffuseColor.rgb+=vec3(.27,.21,.16)*smoothstep(.785,.88,stain)*exposed*damage;
+ // Damage is uniform for each car, so intact paint skips both reads
+ // without introducing a derivative discontinuity at the chip edges.
+ float exposed=0.,ash=0.;
+ if(damage>0.){
+   float patina=texture2D(map,vMapUv*1.65).r;
+   ash=damage*smoothstep(.31,.91,1.-patina)*.16;
+   diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.023,.014,.011),ash);
+   if(damage>.35){
+     float stain=texture2D(map,vMapUv*.68+.22).g;
+     float chips=1.-smoothstep(.02,.165,patina-.115*damage);
+     exposed=.21*chips*smoothstep(.35,.97,damage);
+     diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.092,.073,.063)*stain,exposed*.92);
+     diffuseColor.rgb+=vec3(.27,.21,.16)*smoothstep(.785,.88,stain)*exposed*damage;
+   }
+ }
  `,
         );
       shader.fragmentShader = shader.fragmentShader
@@ -800,7 +807,7 @@ export function vehicle(
         float flop=smoothstep(.06,.81,grazingCoat)*intactCoat*polishBand;
         diffuseColor.rgb*=1.-.32*flop;
         diffuseColor.rgb+=sqrt(diffuseColor.rgb)*vec3(.059,.081,.095)*flop;
-        float coverage=1.-smoothstep(.33,1.62,length(fwidth(vMapUv*339.)));
+        float coverage=1.-smoothstep(.33,1.62,339.*length(abs(ux)+abs(uy)));
         vec2 grainId=floor(vMapUv*339.);
         vec2 scatter=fract(vec2(.75487766,.56984029)*dot(grainId,vec2(31.73,17.39)))-.5;
         float sparkle=coverage*intactCoat*smoothstep(.015,.18,dot(scatter,scatter));

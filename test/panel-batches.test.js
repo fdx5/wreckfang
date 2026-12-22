@@ -4,6 +4,47 @@ import * as T from "three";
 import { batchPanels } from "../src/panel-batches.js";
 import { impactPoint } from "../src/salvage.js";
 import { debrisCopy } from "../src/wreck.js";
+import { casterShape } from "../src/chassis-shadow.js";
+
+test("Tablet panels retain surface precision and leave a single removable shadow", () => {
+  const shell = new T.Group(),
+    parts = {},
+    car = new T.Group();
+  const paint = new T.MeshStandardMaterial();
+  car.userData = { shell, parts, mats: { paint }, wheels: [] };
+  car.add(shell);
+  for (const x of [-1, 1]) {
+    const pivot = new T.Group();
+    pivot.position.x = x;
+    const g = new T.PlaneGeometry(1, 1).toNonIndexed().rotateY(-0.537);
+    const skin = g.attributes.position.clone();
+    skin.applyMatrix4(new T.Matrix4().makeTranslation(x, 0, 0));
+    g.setAttribute("skin", skin);
+    pivot.add(new T.Mesh(g, paint));
+    shell.add(pivot);
+    parts[x] = pivot;
+  }
+  const sync = batchPanels(car, true);
+  sync();
+  const geometry = shell.getObjectByName("factory-panels").children[0].geometry;
+  const { normal, position, skin, uv } = geometry.attributes;
+  assert.ok(normal.array instanceof Int16Array && normal.normalized);
+  assert.equal(position, skin);
+  assert.ok(uv.array instanceof Float32Array);
+  assert.ok(Math.abs(normal.getX(0) - Math.sin(-0.537)) < 0.00002);
+  assert.ok(Math.abs(normal.getZ(0) - Math.cos(-0.537)) < 0.00002);
+  const shadow = casterShape(car);
+  assert.equal(shadow.drawRange.count, 12);
+  parts[1].visible = false;
+  sync();
+  shadow.userData.syncPanels();
+  assert.equal(shadow.drawRange.count, 6);
+  assert.equal(geometry.drawRange.count, 6);
+  parts[1].visible = true;
+  sync(true);
+  shadow.userData.syncPanels();
+  assert.equal(shadow.drawRange.count, 12);
+});
 
 test("Intact panels share a draw but still dent, pivot, detach and rejoin independently", () => {
   const shell = new T.Group(),

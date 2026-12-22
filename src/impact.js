@@ -249,12 +249,18 @@ export function bodyFinish(mats, noiseMap, player = false) {
         s.fragmentShader.replace(
           "#include <opaque_fragment>",
           `
-       vec2 proj=vec2(panel.x+panel.z*.72,panel.y+.19*panel.x);
-       vec2 dirtSample=texture2D(bodyMap,proj*vec2(.51,.7)).rg;
-       float noise=texture2D(bodyMap,proj*2.32).r;
-       float spray=1.-smoothstep(.26,1.03,panel.y+.32*(dirtSample.r-.39)-.155*abs(panel.x));
-       float speckle=1.-smoothstep(.17,.53,dirtSample.r*.53+noise*.47);
-       float mud=grime*(spray*(.24+.61*speckle)+.18*speckle);
+       // The weather and accumulated dirt are uniform per vehicle.
+       // A dry, clean car needs neither of the two spray samples.
+       float mud=0.,flecks=0.,noise=0.;
+       if(grime>0.||rain>.01){
+         vec2 proj=vec2(panel.x+panel.z*.72,panel.y+.19*panel.x);
+         float filmNoise=texture2D(bodyMap,proj*vec2(.51,.7)).r;
+         noise=texture2D(bodyMap,proj*2.32).r;
+         float spray=1.-smoothstep(.26,1.03,panel.y+.32*(filmNoise-.39)-.155*abs(panel.x));
+         float speckle=1.-smoothstep(.17,.53,filmNoise*.53+noise*.47);
+         mud=grime*(spray*(.24+.61*speckle)+.18*speckle);
+         flecks=smoothstep(.62,.94,filmNoise+.22*noise);
+       }
        ${
          part === "trim" || part === "paint"
            ? `
@@ -263,7 +269,6 @@ export function bodyFinish(mats, noiseMap, player = false) {
        float skyAccess=smoothstep(.09,.98,panel.y);
        float horizon=dot(normal,mat3(viewMatrix)*vec3(0.,1.,0.));
        outgoingLight*=mix(.49,1.,skyAccess)*(.85+.19*smoothstep(-.65,.62,horizon));
-       float flecks=smoothstep(.62,.94,dirtSample.r+.22*noise);
        if(rain>.01){
           outgoingLight*=1.-rain*(.09+.08*flecks);
           ${coat ? "outgoingLight=outgoingLight*(1.-dropShade)+vec3(.81,.92,1.)*dropGlint;" : ""}

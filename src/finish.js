@@ -579,17 +579,26 @@ export function finishPass(gl) {
       // The first concrete barrier can be more than a kilometre from
       // the grid. Compiling its shader leaves both shared maps on the
       // CPU until that first bend. Upload once, including on low quality.
+      // High-quality tablets also use the offscreen target. Warm their
+      // projectile and damage layouts even when sun shadows are enabled.
+      const prime = tablet || gl.shadowMap.enabled;
       const block = world.getObjectByName("site-block0")?.material;
-      if (block?.map) gl.initTexture(block.map);
-      if (block?.normalMap) gl.initTexture(block.normalMap);
-      if (tablet || gl.shadowMap.enabled) {
+      // All sites on one track share the same pair of maps. Presets
+      // without a warm-up draw still need these resident at launch.
+      const steel =
+        !prime &&
+        world.getObjectByName("track-landmark")?.children[0]?.material;
+      for (const mat of [block, steel]) {
+        if (mat?.map) gl.initTexture(mat.map);
+        if (mat?.normalMap) gl.initTexture(mat.normalMap);
+      }
+      if (prime) {
         resize(gl.domElement.width, gl.domElement.height);
         gl.setRenderTarget(target);
       }
       const ready = gl.compileAsync(world, camera);
       // A compiled program still needs its first texture uploads and vertex
       // bindings. Prime the racing layouts before the countdown on desktop.
-      const prime = tablet ? !gl.shadowMap.enabled : gl.shadowMap.enabled;
       return prime
         ? ready.then(() => primeDraws(gl, world, camera, target, !tablet))
         : ready;
