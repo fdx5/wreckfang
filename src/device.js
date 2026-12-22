@@ -1,6 +1,9 @@
 // iPadOS can advertise a desktop user agent and a fine pointer when paired
 // with a trackpad. Screen size stays stable when the browser UI collapses.
-export function isTablet({ width, height, coarse, touches, userAgent }) {
+export function isTablet({ width, height, coarse, touches, userAgent, fine }) {
+  // A Windows laptop can expose both a touchscreen and a primary mouse.
+  // Keep the desktop vehicle pipeline while the mouse is primary.
+  if (fine && /Windows NT/.test(userAgent)) return false;
   const touchMac = touches > 0 && /Macintosh|iPad/.test(userAgent);
   return Math.min(width, height) >= 600 && (coarse || touchMac);
 }
@@ -11,6 +14,7 @@ export const tablet =
     width: screen.width,
     height: screen.height,
     coarse: matchMedia("(any-pointer: coarse)").matches,
+    fine: matchMedia("(pointer: fine)").matches,
     touches: navigator.maxTouchPoints,
     userAgent: navigator.userAgent,
   });

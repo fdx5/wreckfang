@@ -116,7 +116,9 @@ export function coatGlass(material, kit, wear) {
   material.roughness = 0.091;
   material.onBeforeCompile = (shader) => {
     shader.uniforms.wearGlass = wear;
-    shader.uniforms.glassLimits = { value: new T.Vector2(belt, top) };
+    shader.uniforms.glassLimits = {
+      value: material.userData.paneLimits ?? new T.Vector2(belt, top),
+    };
     shader.vertexShader =
       "varying vec3 pane,glassCurve;\n" +
       shader.vertexShader.replace(

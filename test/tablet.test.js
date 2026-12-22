@@ -127,6 +127,7 @@ test("A fine pointer desktop can report touch support without being an iPad", ()
     userAgent: "Windows NT",
   };
   assert.equal(isTablet(pc), false);
+  assert.equal(isTablet({ ...pc, coarse: true, fine: true }), false);
   assert.equal(isTablet({ ...pc, userAgent: "Macintosh", touches: 5 }), true);
   assert.equal(isTablet({ ...pc, userAgent: "Macintosh", touches: 0 }), false);
   assert.equal(isTablet({ ...pc, coarse: true, width: 820 }), true);

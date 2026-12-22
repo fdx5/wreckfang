@@ -19,7 +19,11 @@ import {
   reflectionBudget,
 } from "./device.js";
 import { sunlight } from "./range-layout.js";
-import { bakeCourseLight, trackProbe } from "./reflections.js";
+import {
+  bakeCourseLight,
+  showroomReflections,
+  trackProbe,
+} from "./reflections.js";
 import { trafficBody } from "./traffic.js";
 import { batchPanels } from "./panel-batches.js";
 import { motorPool } from "./motorpool.js";
@@ -116,11 +120,14 @@ export class World {
     this.transparentCanvas =
       tablet && this.gl.getContext().getContextAttributes()?.alpha;
     if (this.transparentCanvas) this.gl.domElement.dataset.composited = "";
-    await Promise.all([
-      preload(),
-      tablet ? null : scenery(largeSurfaces(this.gl)),
-    ]);
+    // Load the starting cars alongside the scenery on capable desktops.
+    // Phones and tablets keep the compact body and skip the charts.
     const compact = !largeSurfaces(this.gl);
+    await Promise.all([
+      collectBodies([0, 1], compact, 6500),
+      preload(),
+      tablet ? null : scenery(!compact),
+    ]);
     warmBodies(compact).then(() => warmMotors(compact));
     this.gl.shadowMap.enabled = true;
     this.gl.shadowMap.type = T.PCFShadowMap;
@@ -280,17 +287,19 @@ export class World {
       equipped,
       modelled && {
         ...modelled,
-        probe: { texture: null, weight: { value: 0 } },
+        probe: { texture: this.probe.texture, weight: { value: 0.65 } },
       },
     );
-    if (!modelled && !tablet) {
+    if (!modelled && largeSurfaces(this.gl)) {
       const model = this.model;
-      collectBodies([kit], !largeSurfaces(this.gl), 60000).then(() => {
+      collectBodies([kit], false, 60000).then(() => {
         if (this.inGarage && this.model === model && raceBody(kit))
           this.garage(kit, col, equipped);
       });
     }
     this.model.userData.finish.tick({ v: 0 }, 0, false, this.bay === 2);
+    if (modelled)
+      showroomReflections(this.model.userData.mats, this.probe.texture);
     this.scene.add(this.model);
     this.shadow(this.model);
   }
@@ -299,6 +308,8 @@ export class World {
     this.floor = bay ? reflectiveFloor(scene, bay) : pit(scene, this.sun);
     // Capture once per garage visit, excluding the car and the floor mirror.
     this.probe = new T.WebGLCubeRenderTarget(tablet ? 128 : 256, {
+      generateMipmaps: true,
+      minFilter: T.LinearMipmapLinearFilter,
       type: this.gl.extensions.has("EXT_color_buffer_float")
         ? T.HalfFloatType
         : T.UnsignedByteType,
@@ -482,10 +493,13 @@ export class World {
     this.race = race;
     this.dents = dentQueue();
     const track = race.track;
-    const bodywork = collectBodies(
-      race.cars.map((c) => c.kit),
-      !largeSurfaces(this.gl),
-    );
+    const bodywork = Promise.all([
+      collectBodies([race.player.kit], !largeSurfaces(this.gl), 20000),
+      collectBodies(
+        race.cars.map((c) => c.kit),
+        !largeSurfaces(this.gl),
+      ),
+    ]);
     const motors = collectMotors(
       race.traffic.map((c) => c.spec),
       !largeSurfaces(this.gl),
@@ -1645,6 +1659,7 @@ export class World {
         camera,
         allowance < 0,
       );
+    this.models[0].userData.showWheelFaces?.(camera, p.dead);
     if (!captured) this.land.cull(camera, shadows, false);
     // The cube pass has already updated every world matrix in this pose.
     // Culling restores only geometry and draw ranges, never transforms.

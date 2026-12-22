@@ -91,10 +91,12 @@ export function vehicle(
     g.rotateY(ry);
     g.rotateZ(rz);
     g.translate(x, y, z);
-    const a = new Float32Array(g.attributes.position.count * 3),
-      rgb = new T.Color(col);
-    for (let i = 0; i < a.length; i += 3) rgb.toArray(a, i);
-    g.setAttribute("color", new T.BufferAttribute(a, 3));
+    if (col != null || !g.attributes.color) {
+      const a = new Float32Array(g.attributes.position.count * 3),
+        rgb = new T.Color(col);
+      for (let i = 0; i < a.length; i += 3) rgb.toArray(a, i);
+      g.setAttribute("color", new T.BufferAttribute(a, 3));
+    }
     if (type === "paint") {
       const pos = g.attributes.position,
         uv = [];
@@ -222,8 +224,8 @@ export function vehicle(
     add(g, col, ...center.toArray());
   }
   const number = String([27, 16, 88, 31, 7, 44, 63, 92][id]).padStart(2, "0");
-  function decal(parent, text, w, h, x, y, z, angle = 0) {
-    const map = texture(256, 112, (c) => {
+  function plateMap(text) {
+    return texture(256, 112, (c) => {
       const badge = text.length > 2;
       c.fillStyle = badge ? "#101722" : "#ede4c7";
       c.fillRect(0, 0, 256, 112);
@@ -246,6 +248,9 @@ export function vehicle(
         c.fillRect(237, 21, 19, 91);
       }
     });
+  }
+  function decal(parent, text, w, h, x, y, z, angle = 0) {
+    const map = plateMap(text);
     const m = new T.Mesh(
       new T.PlaneGeometry(w, h),
       new T.MeshStandardMaterial({
@@ -274,17 +279,22 @@ export function vehicle(
     part,
     shell,
     number,
+    plateMap,
     decal,
     face,
   };
-  if ([0, 1, 7].includes(kit)) coachwork(kit, id, tools);
+  // Imported bodies already have a shell, glass and a cockpit. Do not
+  // build a second complete car only to discard it at the end of assembly.
+  if (modelled) {
+    if (!id && kit <= 1) coachwork(kit, id, tools, true);
+  } else if ([0, 1, 7].includes(kit)) coachwork(kit, id, tools);
   else {
     if (kit === 2) phantom(tools);
     else special(kit, tools, !id);
     competition(kit, id, tools);
     optics(kit, tools);
   }
-  cockpit(kit, { box, beam, add, finish, shell });
+  if (!modelled) cockpit(kit, { box, beam, add, finish, shell });
   const guns = {};
   for (const s of [-1, 1]) {
     const x = s * spec.mount[0];
@@ -326,6 +336,13 @@ export function vehicle(
   for (let x of [-0.945, 0.945])
     for (const z of axleStations(kit, spec)) {
       const s = Math.sign(x);
+      if (modelled && id) {
+        const pivot = new T.Group();
+        pivot.position.set(x, spec.rim, z);
+        root.add(pivot);
+        wheels.push(pivot);
+        continue;
+      }
       const profile = [
         [0.276, -0.164],
         [0.366, -0.181],
@@ -354,6 +371,18 @@ export function vehicle(
         "tire",
       );
       // The tyre shader already cuts the longitudinal tread channels.
+      if (modelled && !id)
+        add(
+          new T.CircleGeometry(0.297, 28),
+          0x181b21,
+          -0.147 * s,
+          0,
+          0,
+          0,
+          -s * half,
+          0,
+          "tire",
+        );
       // Keep concentric rotor wear and drill marks flush with the visible
       // disc face. No hidden side walls or back caps behind the spokes.
       cyl(0x434346, 0.181 * s, 0, 0, 0.334, 0.019);
@@ -724,21 +753,26 @@ export function vehicle(
       `,
         );
   };
-  if (kit === 6) sculptCab(shell);
+  if (!modelled && kit === 6) sculptCab(shell);
   // Keep the load-bearing frame attached when the outer bumper and hatch tear away.
   // Merge it with the existing trim mesh so it costs no extra draw calls.
-  const nozzle = underframe(kit, id, spec, tools);
-  const trim = shell.children.find((m) => m.material === mats.trim);
-  if (trim) {
-    const prev = trim.geometry;
-    const frame = mergeGeometries(arrays.trim);
-    frame.setAttribute("skin", frame.attributes.position.clone());
-    trim.geometry = mergeGeometries([prev, frame]);
-    prev.dispose();
-    frame.dispose();
-    arrays = {};
-  } else finish(shell);
+  let nozzle;
+  if (!modelled) {
+    nozzle = underframe(kit, id, spec, tools);
+    const trim = shell.children.find((m) => m.material === mats.trim);
+    if (trim) {
+      const prev = trim.geometry;
+      const frame = mergeGeometries(arrays.trim);
+      frame.setAttribute("skin", frame.attributes.position.clone());
+      trim.geometry = mergeGeometries([prev, frame]);
+      prev.dispose();
+      frame.dispose();
+      arrays = {};
+    } else finish(shell);
+  }
   const damage = { value: 0 };
+  if (modelled && !id && !equipped.decal && [0, 1, 3, 7].includes(kit))
+    mats.paint.userData.worksStripe = stripe;
   coatGlass(mats.glass, kit, damage);
   // Project the trim pattern from the undeformed chassis position. Skip
   // sub-pixel weave on distant rivals and use the same paint pass in the pit.
@@ -781,6 +815,9 @@ export function vehicle(
   if (wear)
     mats.paint.onBeforeCompile = (shader) => {
       shader.uniforms.damage = damage;
+      shader.uniforms.worksStripe = {
+        value: new T.Color(mats.paint.userData.worksStripe ?? 0),
+      };
       shader.vertexShader =
         "varying vec3 vWorldCurve;\n" +
         shader.vertexShader.replace(
@@ -808,7 +845,7 @@ export function vehicle(
       shader.fragmentShader =
         "varying vec3 vWorldCurve;\n" + shader.fragmentShader;
       shader.fragmentShader =
-        "uniform float damage;\n" +
+        "uniform float damage; uniform vec3 worksStripe;\n" +
         shader.fragmentShader.replace(
           "#include <color_fragment>",
           `
@@ -817,6 +854,16 @@ export function vehicle(
  // show its scuffs only as the shell takes damage.
  vec3 scuffed=max(vec3(.05),texture2D(map,vMapUv).rgb);
  diffuseColor.rgb*=mix(vec3(.8)/scuffed,vec3(1.),smoothstep(0.,.5,damage));
+ // The original twin bands follow the sprung body, even on the new
+ // individual panels. An equipped decal replaces the factory graphic.
+ if(worksStripe.r>0.){
+   float lateralBand=abs(panel.x);
+   float aa=max(.001,fwidth(lateralBand));
+   float coverageBand=1.-smoothstep(.082-aa,.082+aa,abs(lateralBand-.145));
+   float pin=1.-smoothstep(.004-aa,.004+aa,abs(lateralBand-.246));
+   float paintMask=smoothstep(.45,.59,panel.y);
+   diffuseColor.rgb=mix(diffuseColor.rgb,worksStripe,paintMask*max(coverageBand,.71*pin));
+ }
  // Keep the automotive colour underneath a distinct, much smoother clear layer.
  vec2 sampleCell=floor(vMapUv*761.);
  float flake=fract(52.982*fract(dot(sampleCell,vec2(.06711,.00584))));
@@ -943,14 +990,16 @@ export function vehicle(
   lamps(root, kit, id === 0);
   if (!id && wear) livery(mats.paint, colorIndex, equipped);
   root.userData.finish = bodyFinish(mats, wear, !id);
-  tint(shell, mats, contacts[kit]?.[(fine ? 2 : 0) + (id ? 1 : 0)]);
+  if (!modelled)
+    tint(shell, mats, contacts[kit]?.[(fine ? 2 : 0) + (id ? 1 : 0)]);
   equip(spec.weapon);
   if (modelled)
     dress(root, modelled, {
       kit,
       player: !id,
       coat: body,
-      colorIndex,
+      tools,
+      spec,
       equipped,
       wear,
       probe: modelled.probe,

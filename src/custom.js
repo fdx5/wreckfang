@@ -74,7 +74,7 @@ function performanceParts(
   level,
   { box, cylinder, piece, bake, detailed },
 ) {
-  const { wheels, shell } = root.userData;
+  const { wheels, shell, fit } = root.userData;
   const spring = level("spring"),
     engine = level("engine"),
     armor = level("armor"),
@@ -92,19 +92,21 @@ function performanceParts(
     for (const wheel of wheels) {
       const { x, y, z } = wheel.position,
         side = Math.sign(x);
-      const middle = kit === 6 && z === 0.56;
+      const middle = kit === 6 && z > 0 && z < 1;
       const edge =
         side *
-        Math.max(
-          Math.abs(x) + 0.115,
-          [1.083, 1.11, 1.09, 0.94, 0.93, 0.93, 1.04, 1.09][kit],
-        );
+        (fit
+          ? Math.max(fit.side + 0.068, Math.abs(x) + 0.082)
+          : Math.max(
+              Math.abs(x) + 0.115,
+              [1.083, 1.11, 1.09, 0.94, 0.93, 0.93, 1.04, 1.09][kit],
+            ));
       const inward = middle ? -1 : -Math.sign(z);
       const reach = kit === 6 && z > 1 ? 0.58 : y + 0.1;
       const foot = new T.Vector3(edge, y * 0.64, z + inward * reach);
       const head = new T.Vector3(
         edge - 0.076 * side,
-        y * 1.8 + 0.086,
+        fit ? Math.min(fit.sill + 0.136, y * 1.8 + 0.086) : y * 1.8 + 0.086,
         z + inward * (reach + 0.17),
       );
       const length = head.distanceTo(foot);
@@ -248,7 +250,8 @@ function performanceParts(
         side *
         (root.userData.fit?.side ??
           [1, 1.034, 1, 0.755, 0.731, 0.811, 0.884, 0.981][kit]);
-      const y = [0.6, 0.765, 0.546, 0.464, 0.52, 0.611, 0.714, 0.62][kit];
+      const y =
+        fit?.sill ?? [0.6, 0.765, 0.546, 0.464, 0.52, 0.611, 0.714, 0.62][kit];
       const d =
         kit === 6 ? 1.16 : Math.min(1.48, 2 * (spec.axle - spec.rim - 0.38));
       const z = kit === 6 ? -0.54 : 0;
@@ -338,19 +341,25 @@ function performanceParts(
       const [offset, y] = spec.exhaust,
         x = side * offset;
       const r = Math.min(offset * 0.94, 0.119 + 0.016 * turbo),
-        z = 2.5 + 0.055 * turbo;
+        socket = fit ? fit.exhaustZ - 0.144 : 2.19,
+        z = fit
+          ? Math.max(
+              fit.exhaustZ + 0.142 + 0.033 * turbo,
+              level("bumper") ? fit.tail + 0.269 : 0,
+            )
+          : 2.5 + 0.055 * turbo;
       root.userData.nozzle = z + 0.012;
       const color = [0, 0xff8816, 0x2dbeff, 0x8f58ff][turbo];
       if (detailed) {
         // A hollow, heat-stained lip with the emitter deep inside the pipe.
         piece(rolledOutlet(r), x, y, z, null);
-        const length = z - 0.148 - 2.19;
-        cylinder(x, y, 2.19 + length / 2, r * 0.97, length, black);
+        const length = z - 0.148 - socket;
+        cylinder(x, y, socket + length / 2, r * 0.97, length, black);
         cylinder(x, y, z - 0.128, r * 0.84, 0.014, color, true);
         cylinder(x, y, z - 0.115, r * 0.61, 0.021, 0x090b0f);
         continue;
       }
-      cylinder(x, y, (2.19 + z) / 2, r, z - 2.19, black);
+      cylinder(x, y, (socket + z) / 2, r, z - socket, black);
       for (let i = 0; i <= turbo; i++)
         cylinder(
           x,
@@ -368,7 +377,7 @@ function performanceParts(
 }
 
 export function accessories(root, spec, equip, kit, detailed = true) {
-  const { shell, wheels } = root.userData;
+  const { shell, wheels, fit } = root.userData;
   const level = (slot) => byId[equip[slot]]?.level || 0;
   let fittings, emitters;
   const batch = new Map(),
@@ -462,7 +471,12 @@ export function accessories(root, spec, equip, kit, detailed = true) {
     neon = level("neon");
   if (bumper) {
     for (const side of [-1, 1]) {
-      const z = side * 2.38;
+      const z = fit
+        ? side < 0
+          ? fit.nose - 0.062
+          : fit.tail + 0.062
+        : side * 2.38;
+      const batchStart = batch.get(false)?.length ?? 0;
       box(0, 0.44, z, 2.12, 0.12 + 0.012 * bumper, 0.18, coal);
       box(
         0,
@@ -542,16 +556,23 @@ export function accessories(root, spec, equip, kit, detailed = true) {
         }
       }
       if (bumper >= 4) box(0, 0.74, z, 1.68, 0.063, 0.097, metal);
+      if (fit)
+        for (const g of batch.get(false).slice(batchStart)) {
+          g.scale(Math.max(0.79, fit.side), 1, 1);
+          g.translate(0, fit.bumperY - 0.44, 0);
+        }
     }
   }
   if (wing) {
     const mount = root.userData.parts.wing;
     const replace = mount && [0, 1, 2, 3, 7].includes(kit);
-    const h = Math.max(
-      spec.height * 0.8 + 0.24 + wing * 0.058,
-      replace ? mount.position.y + 0.04 : 0,
-    );
-    const z = replace ? mount.position.z : 1.76;
+    const h = fit
+      ? fit.deck + 0.23 + wing * 0.059
+      : Math.max(
+          spec.height * 0.8 + 0.24 + wing * 0.058,
+          replace ? mount.position.y + 0.04 : 0,
+        );
+    const z = fit?.wingZ ?? (replace ? mount.position.z : 1.76);
     const span = 1.9 + wing * 0.09;
     if (!detailed && replace) {
       // Keep the factory silhouette in the opponent's reduced mesh.
@@ -562,9 +583,10 @@ export function accessories(root, spec, equip, kit, detailed = true) {
         for (const m of mount.children) m.geometry?.dispose();
         mount.clear();
         mount.position.set(0, h, z);
+        mount.scale.setScalar(1);
       }
       for (const s of [-1, 1]) {
-        const reach = kit === 7 ? 0.29 : h * 0.51;
+        const reach = fit ? h - fit.deck + 0.105 : kit === 7 ? 0.29 : h * 0.51;
         piece(
           casting(0.058, reach, 0.164).rotateX(0.18),
           s * 0.614,
@@ -643,8 +665,8 @@ export function accessories(root, spec, equip, kit, detailed = true) {
     for (const side of [-1, 1])
       piece(
         new T.BoxGeometry(0.053, 0.045, 2.75),
-        side * 0.946,
-        0.245,
+        side * (fit ? fit.side - 0.012 : 0.946),
+        fit ? Math.max(0.128, fit.sill - 0.286) : 0.245,
         0,
         color,
         true,
@@ -672,8 +694,30 @@ export function accessories(root, spec, equip, kit, detailed = true) {
     rig = new T.Group(),
     rotor = new T.Group(),
     h = spec.height + 0.32;
-  rig.scale.x = 1 / spec.breadth;
+  rig.scale.x = fit ? 1 : 1 / spec.breadth;
   root.add(rig);
+  // Keep projectile sockets at their original height and bridge the
+  // remaining gap to the fitted roof with a load-bearing rack.
+  if (fit) {
+    const foot = fit.roof - 0.065,
+      top = h - 0.232;
+    if (top > foot)
+      for (const s of [-1, 1]) {
+        box(s * 0.455, foot, 0.01, 0.218, 0.143, 0.908, coal);
+        for (const z of [-0.31, 0.31]) {
+          box(
+            s * 0.455,
+            (top + foot) * 0.5,
+            z,
+            0.108,
+            top - foot,
+            0.128,
+            metal,
+          );
+          box(s * 0.455, foot + 0.061, z, 0.169, 0.067, 0.188, amber);
+        }
+      }
+  }
   if (detailed) rackMount(h, id, { box, piece, cylinder });
   box(0, h - 0.23, 0, 1.53, 0.105, 1.02, coal);
   for (const s of [-1, 1]) {

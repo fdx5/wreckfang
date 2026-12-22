@@ -61,7 +61,14 @@ export function batchPanels(car, compact = false) {
   const groups = new Map();
   for (const part of Object.values(parts)) {
     for (const mesh of part.children) {
-      if (!mesh.isMesh || !mesh.geometry.attributes.skin || mesh.geometry.index)
+      if (
+        !mesh.isMesh ||
+        !mesh.geometry.attributes.skin ||
+        (mesh.geometry.index && !mesh.geometry.attributes.motor) ||
+        part.scale.x !== 1 ||
+        part.scale.y !== 1 ||
+        part.scale.z !== 1
+      )
         continue;
       const key = mesh.material;
       if (!groups.has(key)) groups.set(key, []);
@@ -74,15 +81,21 @@ export function batchPanels(car, compact = false) {
   const updates = [];
   for (const [material, meshes] of groups) {
     if (meshes.length < 2) continue;
-    let count = 0;
+    const indexed = !!meshes[0].geometry.index;
+    if (meshes.some((m) => !!m.geometry.index !== indexed)) continue;
+    let count = 0,
+      corners = 0;
     const spans = meshes.map((mesh) => {
-      const start = count;
+      const start = corners,
+        vertex = count;
       const position = mesh.geometry.attributes.position;
       count += position.count;
+      corners += mesh.geometry.index?.count ?? position.count;
       return {
         mesh,
+        vertex,
         start,
-        end: count,
+        end: corners,
         mask: mesh.layers.mask,
         position,
         version: position.version,
@@ -92,18 +105,32 @@ export function batchPanels(car, compact = false) {
     const geometry = new T.BufferGeometry();
     for (const [name, attr] of Object.entries(meshes[0].geometry.attributes)) {
       if (name === "position") continue;
-      const data = new Float32Array(count * attr.itemSize);
-      for (const { mesh, start } of spans)
-        data.set(mesh.geometry.attributes[name].array, start * attr.itemSize);
-      geometry.setAttribute(name, new T.BufferAttribute(data, attr.itemSize));
+      const data = new attr.array.constructor(count * attr.itemSize);
+      for (const { mesh, vertex } of spans)
+        data.set(mesh.geometry.attributes[name].array, vertex * attr.itemSize);
+      geometry.setAttribute(
+        name,
+        new T.BufferAttribute(data, attr.itemSize, attr.normalized),
+      );
     }
-    const order = indexCorners(geometry, count, compact);
+    // The imported panels already share corners. Offset their indices,
+    // keeping packed chart UVs and baked occlusion in the source format.
+    let order;
+    if (indexed) {
+      order =
+        count < 65535 ? new Uint16Array(corners) : new Uint32Array(corners);
+      for (const { mesh, vertex, start } of spans) {
+        const src = mesh.geometry.index.array;
+        for (let i = 0; i < src.length; i++) order[start + i] = vertex + src[i];
+      }
+    } else order = indexCorners(geometry, count, compact);
     geometry.setAttribute("position", geometry.attributes.skin);
     const indices = order.slice();
     geometry.setIndex(
       new T.BufferAttribute(indices, 1).setUsage(T.DynamicDrawUsage),
     );
     const merged = new T.Mesh(geometry, material);
+    merged.userData.impactProxy = false;
     merged.castShadow = meshes[0].castShadow;
     merged.receiveShadow = meshes[0].receiveShadow;
     batches.add(merged);

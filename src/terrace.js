@@ -65,8 +65,8 @@ export function terrace(scene, sun, bay, ready) {
     wall,
     new T.MeshBasicMaterial({ side: T.BackSide, color: scene.background }),
   );
+  lightBank(scene);
   if (night) {
-    lightBank(scene);
     sky.material.onBeforeCompile = (shader) => {
       shader.fragmentShader = shader.fragmentShader.replace(
         "#include <map_fragment>",

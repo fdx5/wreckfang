@@ -1,6 +1,48 @@
 import { tablet } from "./device.js";
 import * as T from "three";
 
+// The workshop has a stationary capture. Sample its sharp highlights on
+// the original clear coat and laminate without rendering another camera.
+export function showroomReflections({ paint, glass }, texture) {
+  for (const material of [paint, glass]) {
+    const enamel = material === paint;
+    const before = material.onBeforeCompile;
+    const key = material.customProgramCacheKey();
+    material.customProgramCacheKey = () => key + "-workshop";
+    material.onBeforeCompile = (s, gl) => {
+      before(s, gl);
+      s.uniforms.workshopLight = { value: texture };
+      s.fragmentShader =
+        "uniform samplerCube workshopLight;\n" +
+        s.fragmentShader.replace(
+          "#include <opaque_fragment>",
+          `
+        {
+          vec3 n=${enamel ? "clearcoatNormal" : "normal"};
+          vec3 eye=normalize(vViewPosition);
+          vec3 dir=inverseTransformDirection(reflect(-eye,n),viewMatrix);
+          float edge=pow(1.-clamp(dot(eye,n),0.,1.),5.);
+          float pixel=.5*float(textureSize(workshopLight,0).x)*max(length(dFdx(dir)),length(dFdy(dir)));
+          float spread=max(.28,log2(max(1.,pixel)));
+          vec3 mirror=min(textureLod(workshopLight,dir,spread).rgb,vec3(6.));
+          ${
+            enamel
+              ? `
+          // Retain bright narrow luminaires above the coloured base.
+          vec3 accent=max(mirror-textureLod(workshopLight,dir,spread+2.).rgb,vec3(0.));
+          outgoingLight+=(mirror*(.047+.22*edge)+accent*.14)*material.clearcoat*polishBand*(1.-mud);
+          `
+              : `
+          outgoingLight+=mirror*vec3(.82,.92,1.)*(.095+.42*edge)*(1.-seal)*(1.-splinters);
+          `
+          }
+        }
+        #include <opaque_fragment>`,
+        );
+    };
+  }
+}
+
 // Convolve the actual race sky once, including a tinted lower hemisphere.
 // The dome, solar axis and textures belong to the circuit and remain shared.
 export function bakeCourseLight(gl, sky, id, size = 256) {

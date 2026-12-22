@@ -1,8 +1,14 @@
 import * as T from "three";
 import { tablet } from "./device.js";
 import { bodyFinish } from "./impact.js";
-import { livery } from "./custom.js";
 import { glazing, lacquer, parkMotor } from "./showroom.js";
+import {
+  fitPlayerHardware,
+  fitPlayerLights,
+  fitWheel,
+  factoryGraphics,
+  wheelVisibility,
+} from "./player-trim.js";
 
 // Modelled bodies for the eight race cars. They keep the hierarchy built by
 // vehicle(): a sprung shell, detachable panels, steered wheels and weapons,
@@ -35,7 +41,7 @@ const fittings = [
     tail: [[0.72, 0.62, 2.16, 0.055]],
   },
   { key: "armored", scale: 0.8, gun: [0.62, -1.75] },
-  { key: "placeholder", scale: 1.1, gun: [0.5, -1.2], wing: 1.12 },
+  { key: "placeholder", scale: 1.1, gun: [0.5, -1.2], wing: 1.505 },
 ];
 
 const ready = new Map();
@@ -52,7 +58,8 @@ export async function collectBodies(kits, compact = false, patience = 9000) {
         const { key } = fittings[kit];
         if (ready.has(key)) return;
         const motor = await parkMotor(key);
-        if (motor) ready.set(key, { ...motor, pieces: divide(motor.geo, kit) });
+        if (motor && !ready.has(key))
+          ready.set(key, { ...motor, pieces: divide(motor.geo, kit) });
       }),
     ),
   ]);
@@ -246,6 +253,70 @@ function centre({ position }) {
   return box.getCenter(new T.Vector3());
 }
 
+// The player retains the race paint pipeline (body-space flakes, local
+// parallax, wet coat, wear and livery). Do not tint the grille, leather,
+// rubber or lamps with the workshop swatch. Split only the player's mesh.
+const separated = new WeakMap();
+function paintGroups(piece, door) {
+  if (separated.has(piece)) return separated.get(piece);
+  const shell = [],
+    trim = [];
+  for (let j = 0; j < piece.index.length; j += 3) {
+    const id = piece.motor[2 * piece.index[j]];
+    const list = id === 0 || id === 10 || (door && id === 9) ? shell : trim;
+    list.push(piece.index[j], piece.index[j + 1], piece.index[j + 2]);
+  }
+  // Remap once. Sharing the full vertex buffer between both materials
+  // would also double the number of points visited by every dent.
+  const surface = (indices) => {
+    if (!indices.length) return null;
+    if (indices.length === piece.index.length) return piece;
+    const used = [...new Set(indices)].sort((a, b) => a - b);
+    const remap = new Uint32Array(piece.position.length / 3);
+    used.forEach((v, i) => {
+      remap[v] = i;
+    });
+    const copy = (a, size) => {
+      const b = new a.constructor(used.length * size);
+      for (let j = 0; j < used.length; j++)
+        for (let k = 0; k < size; k++) b[j * size + k] = a[used[j] * size + k];
+      return b;
+    };
+    return {
+      position: copy(piece.position, 3),
+      normal: copy(piece.normal, 3),
+      motor: copy(piece.motor, 2),
+      uv: copy(piece.uv, 2),
+      index: Uint32Array.from(indices, (i) => remap[i]),
+    };
+  };
+  const groups = [surface(shell), surface(trim)];
+  separated.set(piece, groups);
+  return groups;
+}
+
+function playerPanel(piece, pivot, coat, door) {
+  const [base, trim] = paintGroups(piece, door);
+  const enamel = base && build(base, pivot);
+  if (enamel) {
+    const { skin, color, motor } = enamel.attributes;
+    if (motor.getX(0) === 10)
+      enamel.setAttribute("chartUV", enamel.attributes.uv);
+    const uv = new T.BufferAttribute(new Float32Array(2 * skin.count), 2);
+    const paint = new T.Color(coat);
+    for (let i = 0; i < skin.count; i++) {
+      const x = skin.getX(i),
+        y = skin.getY(i),
+        z = skin.getZ(i);
+      const ao = 0.24 + (0.76 * motor.getY(i)) / 255;
+      color.setXYZ(i, paint.r * ao, paint.g * ao, paint.b * ao);
+      uv.setXY(i, (x + 0.62 * z) * 0.26 + 0.5, (y + 0.19 * z) * 0.55);
+    }
+    enamel.setAttribute("uv", uv);
+  }
+  return { enamel, hardware: trim && build(trim, pivot) };
+}
+
 // Height of the outer skin below a point, from the light silhouette mesh.
 function surface(far, x, z) {
   const mesh = new T.Mesh(far, new T.MeshBasicMaterial({ side: 2 }));
@@ -262,35 +333,36 @@ function surface(far, x, z) {
 export function dress(
   root,
   body,
-  { kit, player, coat, colorIndex, equipped, wear, probe, rim, stripe },
+  { kit, player, coat, equipped, wear, probe, rim, stripe, tools, spec },
 ) {
   const { pieces } = body;
   const { gun: gunSpot, head, tail } = fittings[kit];
   const data = root.userData;
   const { shell, parts, wheels, guns, mats, finish } = data;
-  const old = new Set([mats.paint, mats.trim, mats.glass, mats.light]);
-  for (const group of [shell, ...Object.values(parts)])
-    for (const mesh of [...group.children]) {
-      if (!mesh.isMesh) continue;
-      const plate =
-        mesh.geometry.type === "PlaneGeometry" && mesh.material.emissiveMap;
-      if (!old.has(mesh.material) && !plate) continue;
-      mesh.removeFromParent();
-      mesh.geometry.dispose();
-    }
-
+  const factoryWing = player && (kit === 0 || kit === 1) ? parts.wing : null;
   const state = new T.Vector4(0, 0, 1, 1.49);
+  if (player && wear)
+    factoryGraphics(
+      mats.paint,
+      kit,
+      body.map,
+      kit === 4 || kit === 5 ? null : tools.plateMap(tools.number),
+    );
   const paint = lacquer({ ...body, coat }, probe, state, true);
-  const glass = glazing(probe, state);
-  if (player) livery(paint, colorIndex, equipped);
-  const surfaceFinish = bodyFinish({ paint, glass }, wear, player);
-  mats.paint.dispose();
-  mats.glass.dispose();
-  mats.paint = paint;
-  mats.glass = glass;
+  const glass = player ? mats.glass : glazing(probe, state);
+  const surfaceFinish = bodyFinish(
+    player ? { trim: paint } : { paint, glass },
+    wear,
+  );
+  if (!player) {
+    mats.paint.dispose();
+    mats.glass.dispose();
+    mats.paint = paint;
+    mats.glass = glass;
+  }
   // Guns, brackets and lamps keep the original damage uniforms.
   data.finish = {
-    ...surfaceFinish,
+    ...(player ? finish : surfaceFinish),
     hit(...args) {
       finish.hit(...args);
       surfaceFinish.hit(...args);
@@ -320,34 +392,76 @@ export function dress(
     return m;
   };
   for (const [name, piece] of Object.entries(pieces.cut)) {
-    if (name === "body") {
-      const chassis = mesh(build(piece), paint);
-      chassis.userData.impactProxy = far;
-      shell.add(chassis);
-      continue;
+    const fixed = name === "body";
+    const pivot = fixed ? new T.Vector3() : centre(piece);
+    const panel = fixed ? shell : (parts[name] ??= new T.Group());
+    if (!fixed) {
+      panel.name = name;
+      panel.position.copy(pivot);
+      shell.add(panel);
     }
-    const pivot = centre(piece);
-    const panel = (parts[name] ??= new T.Group());
-    panel.name = name;
-    panel.position.copy(pivot);
-    panel.add(mesh(build(piece, pivot), paint));
-    shell.add(panel);
+    const { enamel, hardware } = player
+      ? playerPanel(
+          piece,
+          pivot,
+          coat,
+          kit === 7 && (name === "left" || name === "right"),
+        )
+      : { hardware: build(piece, pivot) };
+    const chassis = mesh(hardware ?? enamel, hardware ? paint : mats.paint);
+    if (fixed) chassis.userData.impactProxy = far;
+    panel.add(chassis);
+    if (hardware && enamel) panel.add(mesh(enamel, mats.paint));
   }
   for (const name of Object.keys(parts))
-    if (!pieces.cut[name]) {
+    if (!pieces.cut[name] && parts[name] !== factoryWing) {
       parts[name].removeFromParent();
       delete parts[name];
     }
-  if (pieces.glass) shell.add(mesh(build(pieces.glass), glass, false));
+  if (pieces.glass) {
+    const window = build(pieces.glass);
+    if (player) {
+      window.computeBoundingBox();
+      const { min, max } = window.boundingBox;
+      glass.userData.paneLimits = new T.Vector2(
+        min.y,
+        Math.max(min.y + 0.01, max.y),
+      );
+      const { color } = window.attributes;
+      for (let i = 0; i < color.count; i++)
+        color.setXYZ(i, 0.035, 0.062, 0.087);
+    }
+    shell.add(mesh(window, glass, false));
+  }
 
   // Refill the steering pivots with the modelled wheels.
   const sorted = [...pieces.wheels].sort(
     (a, b) => a.side - b.side || a.z - b.z,
   );
+  wheels.sort(
+    (a, b) =>
+      Math.sign(a.position.x) - Math.sign(b.position.x) ||
+      a.position.z - b.position.z,
+  );
+  if (player && kit === 6 && sorted.length === 4) {
+    // The armoured donor has two axles. The Goliath has a tandem bogie.
+    for (const side of [-1, 1]) {
+      const rear = sorted.find((h) => h.side === side && h.z > 0);
+      sorted.push({ ...rear, x: side * 0.953, z: 0.49 });
+    }
+    sorted.sort((a, b) => a.side - b.side || a.z - b.z);
+  }
+  if (wheels.length === 6 && sorted.length === 4) {
+    for (const i of [4, 1]) wheels.splice(i, 1)[0].removeFromParent();
+  }
   while (wheels.length > sorted.length) wheels.pop().removeFromParent();
   const tint = rim == null ? null : new T.Color(rim).multiplyScalar(1.6);
   sorted.forEach((wheel, i) => {
     const w = wheels[i];
+    if (player) {
+      fitWheel(w, wheel);
+      return;
+    }
     for (const child of [...w.children]) {
       child.removeFromParent();
       child.geometry?.dispose();
@@ -371,11 +485,12 @@ export function dress(
     }
   });
 
+  if (player) data.showWheelFaces = wheelVisibility(root);
   // Seat each weapon on the bodywork below it.
   const bracket = [];
   for (const side of [-1, 1]) {
     const gun = guns[side];
-    gun.scale.multiplyScalar(0.82);
+    gun.scale.multiplyScalar(player ? 1 : 0.82);
     gun.updateMatrixWorld(true);
     gun.position.set(0, 0, 0);
     gun.updateMatrixWorld(true);
@@ -399,13 +514,20 @@ export function dress(
     data.guns[side].userData.home = gun.position.z;
     bracket.push([x, y, z]);
   }
-  const steel = new T.MeshStandardMaterial({
-    color: 0x1b1d20,
-    metalness: 0.7,
-    roughness: 0.42,
-  });
+  const steel =
+    !player &&
+    new T.MeshStandardMaterial({
+      color: 0x1b1d20,
+      metalness: 0.7,
+      roughness: 0.42,
+    });
   for (const [x, y, z] of bracket)
     for (const dz of [-0.14, 0.14]) {
+      if (player) {
+        tools.box(0x1b1d20, x, y + 0.03, z + dz, 0.07, 0.2, 0.05);
+        tools.box(0x49505a, x, y + 0.108, z + dz, 0.098, 0.042, 0.081, 0.009);
+        continue;
+      }
       const post = new T.Mesh(new T.BoxGeometry(0.07, 0.2, 0.05), steel);
       post.position.set(x, y + 0.03, z + dz);
       post.castShadow = true;
@@ -414,11 +536,14 @@ export function dress(
 
   // Move the lamp glare onto the modelled lenses.
   const spots = {
-    head: pieces.lens.head ?? new T.Vector3(...(head?.[0] ?? [0.4, 0.4, 9])),
+    head:
+      pieces.lens.head?.clone() ??
+      new T.Vector3(...(head?.[0] ?? [0.4, 0.4, 9])),
     tail:
-      pieces.lens.tail ??
+      pieces.lens.tail?.clone() ??
       new T.Vector3(...(tail?.[0].slice(0, 3) ?? [0.6, 0.7, 2.2])),
   };
+  if (player) fitPlayerLights(root, kit, spots, tools);
   const flare = shell.children.find((o) => o.geometry?.attributes.corner);
   if (flare) {
     const anchors = flare.geometry.attributes.position;
@@ -435,7 +560,7 @@ export function dress(
       );
     }
   }
-  if (!pieces.lens.tail && tail) {
+  if (!player && !pieces.lens.tail && tail) {
     const lens = [];
     for (const [x, y, z, r] of tail)
       for (const side of x ? [-1, 1] : [1]) {
@@ -458,18 +583,46 @@ export function dress(
   if (spill) spill.position.z = pieces.tail + 0.55;
   data.setLamps = (c, fade) => {
     setLamps(c, fade);
-    if (spill) spill.intensity *= 0.4;
     state.z = c.dead ? 0 : 1;
     state.w = c.braking ? 6.4 : 1.49;
   };
 
   // Upgrades are bolted on in shell coordinates; give them real surfaces.
+  // Mounting coordinates are measured on the painted panels. Mirrors and
+  // mudguards extend beyond the sills; the original race hitboxes stay fixed.
+  const [side, sill, wingZ, deck, exhaustZ, bumperY] = [
+    [0.97, 0.55, 1.83, 0.86, 2.16, 0.344],
+    [0.83, 0.74, 1.92, 1.08, 2.12, 0.57],
+    [0.85, 0.46, 1.73, 0.725, 2.03, 0.335],
+    [0.62, 0.414, 2, 0.658, 2.11, 0.293],
+    [0.64, 0.435, 1.72, 0.81, 1.77, 0.294],
+    [0.72, 0.58, 1.82, 0.87, 2.025, 0.42],
+    [0.947, 0.785, 2.08, 2.136, 2.51, 0.53],
+    [0.858, 0.61, 1.39, 1.44, 1.89, 0.41],
+  ][kit];
   data.fit = {
     hood: surface(far, 0, -1.6) ?? undefined,
-    side: pieces.half,
+    roof: Math.max(
+      surface(far, 0, 0) ?? 0,
+      surface(far, 0.48, 0.22) ?? 0,
+      pieces.height * 0.66,
+    ),
+    wingZ,
+    deck,
+    exhaustZ,
+    bumperY,
+    sill,
+    height: pieces.height,
+    side,
     nose: pieces.nose,
     tail: pieces.tail,
   };
+  if (factoryWing) {
+    factoryWing.position.set(0, deck + 0.356, wingZ);
+    factoryWing.scale.set(0.93, 0.85, 0.94);
+  }
+  data.nozzle = exhaustZ + 0.113;
+  if (player) fitPlayerHardware(root, kit, tools, spec, equipped);
   if (!player) data.detail = distantBody(root, far, paint, coat);
   data.dressed = true;
 }

@@ -61,7 +61,7 @@ export function surfaces({ add, body }, id) {
   return { patch, line };
 }
 
-export function coachwork(kit, id, tools) {
+export function coachwork(kit, id, tools, wingOnly = false) {
   const {
     body,
     stripe,
@@ -109,6 +109,7 @@ export function coachwork(kit, id, tools) {
       ? 0.071 * hill(abs(u) - 0.87, 0.129) * hill(z - 1.7, 0.626) -
         0.044 * hill(z - 1.86, 0.4) * hill(u, 0.61)
       : 0);
+  if (wingOnly) return assembleWing();
   const deck = (u, z, h = 0) => [width(z) * u, crown(u, z) + h, z];
   const base = (z) =>
     abs(abs(z) - axle) < radius - 1e-6
@@ -1065,198 +1066,222 @@ export function coachwork(kit, id, tools) {
     const panel = part(back ? "rear" : "front", 0, H, z);
     if (back) decal(panel, "WF " + number, 0.555, 0.151, 0, -0.036, 0.121);
   }
-  const z = hatch ? 1.253 : 2.088,
-    h = hatch ? 1.697 : truck ? 1.422 : 1.456;
-  for (const s of sides) {
-    if (!truck)
-      beam(
-        [s * 0.657, hatch ? top - 0.052 : crown(0.57, z), z - 0.073],
-        [s * 0.672, h, z + 0.086],
-        0.031,
-        carbon,
-      );
-    // Swept end plates, undercut behind the wing mounts.
-    const plate = (u, v, k) => [
-      s * (1.002 + 0.019 * v + 0.012 * k),
-      h +
-        0.098 * (v * 2 - 1) +
-        0.047 * (u - 0.5) +
-        0.028 * (1 - v) * sin(PI * u),
-      z - 0.208 + 0.385 * u + 0.051 * v,
-    ];
-    for (const k of sides)
-      patch(8, 3, (u, v) => plate(u, v, k), carbon, "trim");
-    for (const edge of [0, 1]) {
-      patch(
-        8,
-        1,
-        (u, v) => plate(u, edge, v * 2 - 1),
-        edge ? body : carbon,
-        edge ? "paint" : "trim",
-      );
-      patch(3, 1, (u, v) => plate(edge, u, v * 2 - 1), 0x53575b, "trim");
-    }
-  }
-  if (!id && !truck) {
-    // A turned-up carbon trailing lip with real thickness at the ends.
+  assembleWing();
+  function assembleWing() {
+    const z = hatch ? 1.253 : 2.088,
+      h = hatch ? 1.697 : truck ? 1.422 : 1.456;
     for (const s of sides) {
-      const lip = (u, v) => {
-        const x = 0.253 + 0.734 * u;
-        return [
-          s * x,
-          h + 0.038 + 0.034 * x * x + 0.029 * v,
-          z + 0.15 + 0.009 * v,
-        ];
-      };
-      patch(18, 2, lip, carbon, "trim");
-      line((t) => lip(t, 1), 0.0047, 0x888e93, "trim", 16);
-      for (let i = 0; i < 4; i++) {
-        const [x, y, back] = lip(0.11 + 0.26 * i, 0.48);
-        cyl(0xc5bab0, x, y, back + 0.006, 0.007, 0.01, "z", "trim", 6);
+      if (!truck)
+        beam(
+          [s * 0.657, hatch ? top - 0.052 : crown(0.57, z), z - 0.073],
+          [s * 0.672, h, z + 0.086],
+          0.031,
+          carbon,
+        );
+      // Swept end plates, undercut behind the wing mounts.
+      const plate = (u, v, k) => [
+        s * (1.002 + 0.019 * v + 0.012 * k),
+        h +
+          0.098 * (v * 2 - 1) +
+          0.047 * (u - 0.5) +
+          0.028 * (1 - v) * sin(PI * u),
+        z - 0.208 + 0.385 * u + 0.051 * v,
+      ];
+      for (const k of sides)
+        patch(8, 3, (u, v) => plate(u, v, k), carbon, "trim");
+      for (const edge of [0, 1]) {
+        patch(
+          8,
+          1,
+          (u, v) => plate(u, edge, v * 2 - 1),
+          edge ? body : carbon,
+          edge ? "paint" : "trim",
+        );
+        patch(3, 1, (u, v) => plate(edge, u, v * 2 - 1), 0x53575b, "trim");
       }
     }
-  }
-  // Closed wing profile with a round leading edge and a thin trailing edge.
-  const foil = (t, v, side) => {
-    const x = t * 2 - 1;
-    const chord = 0.293 - 0.039 * x * x * (1 - v);
-    const thickness = 0.054 * sqrt(v) * (1 - v);
-    return [
-      x * 1.006,
-      h + 0.038 * v - 0.019 * sin(PI * v) + 0.034 * x * x + side * thickness,
-      z + 0.146 - chord * (1 - v),
-    ];
-  };
-  for (const side of sides)
-    patch(
-      22,
-      10,
-      (t, v) => foil(t, v * v, side),
-      truck ? body : carbon,
-      truck ? "paint" : "trim",
-    );
-  if (!truck)
-    for (const side of sides) {
-      const foot = crown(0.57, z);
-      patch(
-        7,
-        3,
-        (u, v) => [
-          side * (0.655 + 0.019 * v),
-          mix(foot, h, v),
-          z - 0.126 + 0.212 * v + u * (0.155 - 0.061 * v) - 0.042 * sin(v * PI),
-        ],
-        carbon,
-        "trim",
-      );
-      box(
-        carbon,
-        side * 0.657,
-        foot + 0.012,
-        z - 0.045,
-        0.122,
-        0.033,
-        0.227,
-        0.012,
-      );
-      if (!id)
-        for (const dz of [-0.113, 0.021])
-          cyl(
-            alloy,
-            side * 0.657,
-            foot + 0.034,
-            z + dz,
-            0.013,
-            0.012,
-            "y",
-            "trim",
-            6,
-          );
+    if (!id && !truck) {
+      // A turned-up carbon trailing lip with real thickness at the ends.
+      for (const s of sides) {
+        const lip = (u, v) => {
+          const x = 0.253 + 0.734 * u;
+          return [
+            s * x,
+            h + 0.038 + 0.034 * x * x + 0.029 * v,
+            z + 0.15 + 0.009 * v,
+          ];
+        };
+        patch(18, 2, lip, carbon, "trim");
+        line((t) => lip(t, 1), 0.0047, 0x888e93, "trim", 16);
+        for (let i = 0; i < 4; i++) {
+          const [x, y, back] = lip(0.11 + 0.26 * i, 0.48);
+          cyl(0xc5bab0, x, y, back + 0.006, 0.007, 0.01, "z", "trim", 6);
+        }
+      }
     }
-  line(
-    (t) => [2.012 * (t - 0.5), h + 0.038 + 0.034 * (2 * t - 1) ** 2, z + 0.146],
-    0.016,
-    truck ? carbon : body,
-    "paint",
-  );
-  if (!truck) {
-    box(black, 0, h + 0.023, z + 0.147, 0.464, 0.044, 0.029, 0.009);
-    for (let i = -7; i <= 7; i++)
-      box(
-        0x940307,
-        0.028 * i,
-        h + 0.024,
-        z + 0.164,
-        0.024,
-        0.018,
-        0.008,
-        0,
-        "light",
-      );
-    for (const s of sides) {
-      box(0x343940, s * 0.665, h - 0.046, z + 0.064, 0.071, 0.078, 0.15, 0.012);
-      if (!id)
-        for (const dz of [-0.074, 0.078])
-          cyl(
-            alloy,
-            s * 1.026,
-            h + 0.018,
-            z + dz,
-            0.011,
-            0.012,
-            "x",
-            "trim",
-            6,
-          );
-    }
-  }
-  if (kit === 0) {
-    // Auxiliary flap separated from the main aerofoil by a narrow slot.
-    for (const side of sides) {
+    // Closed wing profile with a round leading edge and a thin trailing edge.
+    const foil = (t, v, side) => {
+      const x = t * 2 - 1;
+      const chord = 0.293 - 0.039 * x * x * (1 - v);
+      const thickness = 0.054 * sqrt(v) * (1 - v);
+      return [
+        x * 1.006,
+        h + 0.038 * v - 0.019 * sin(PI * v) + 0.034 * x * x + side * thickness,
+        z + 0.146 - chord * (1 - v),
+      ];
+    };
+    for (const side of sides)
       patch(
         22,
-        6,
-        (u, v) => {
-          const x = u * 2 - 1;
-          return [
-            x * 1.014,
-            h + 0.077 + 0.043 * v + 0.034 * x * x + side * 0.009 * sin(PI * v),
-            z + 0.084 + 0.119 * v,
-          ];
-        },
-        carbon,
-        "trim",
+        10,
+        (t, v) => foil(t, v * v, side),
+        truck ? body : carbon,
+        truck ? "paint" : "trim",
       );
-      beam(
-        [side * 0.653, crown(0.57, z), z + 0.046],
-        [side * 0.677, h - 0.02, z - 0.092],
-        0.017,
-        alloy,
-      );
-      box(
-        0x434850,
-        side * 0.665,
-        h + 0.055,
-        z + 0.106,
-        0.028,
-        0.112,
-        0.067,
-        0,
-        "trim",
-        0.33,
-      );
-    }
+    if (!truck)
+      for (const side of sides) {
+        const foot = crown(0.57, z);
+        patch(
+          7,
+          3,
+          (u, v) => [
+            side * (0.655 + 0.019 * v),
+            mix(foot, h, v),
+            z -
+              0.126 +
+              0.212 * v +
+              u * (0.155 - 0.061 * v) -
+              0.042 * sin(v * PI),
+          ],
+          carbon,
+          "trim",
+        );
+        box(
+          carbon,
+          side * 0.657,
+          foot + 0.012,
+          z - 0.045,
+          0.122,
+          0.033,
+          0.227,
+          0.012,
+        );
+        if (!id)
+          for (const dz of [-0.113, 0.021])
+            cyl(
+              alloy,
+              side * 0.657,
+              foot + 0.034,
+              z + dz,
+              0.013,
+              0.012,
+              "y",
+              "trim",
+              6,
+            );
+      }
     line(
       (t) => [
-        (2 * t - 1) * 1.014,
-        h + 0.12 + 0.034 * (2 * t - 1) ** 2,
-        z + 0.203,
+        2.012 * (t - 0.5),
+        h + 0.038 + 0.034 * (2 * t - 1) ** 2,
+        z + 0.146,
       ],
-      0.009,
-      alloy,
+      0.016,
+      truck ? carbon : body,
+      "paint",
     );
+    if (!truck) {
+      box(black, 0, h + 0.023, z + 0.147, 0.464, 0.044, 0.029, 0.009);
+      for (let i = -7; i <= 7; i++)
+        box(
+          0x940307,
+          0.028 * i,
+          h + 0.024,
+          z + 0.164,
+          0.024,
+          0.018,
+          0.008,
+          0,
+          "light",
+        );
+      for (const s of sides) {
+        box(
+          0x343940,
+          s * 0.665,
+          h - 0.046,
+          z + 0.064,
+          0.071,
+          0.078,
+          0.15,
+          0.012,
+        );
+        if (!id)
+          for (const dz of [-0.074, 0.078])
+            cyl(
+              alloy,
+              s * 1.026,
+              h + 0.018,
+              z + dz,
+              0.011,
+              0.012,
+              "x",
+              "trim",
+              6,
+            );
+      }
+    }
+    if (kit === 0) {
+      // Auxiliary flap separated from the main aerofoil by a narrow slot.
+      for (const side of sides) {
+        patch(
+          22,
+          6,
+          (u, v) => {
+            const x = u * 2 - 1;
+            return [
+              x * 1.014,
+              h +
+                0.077 +
+                0.043 * v +
+                0.034 * x * x +
+                side * 0.009 * sin(PI * v),
+              z + 0.084 + 0.119 * v,
+            ];
+          },
+          carbon,
+          "trim",
+        );
+        beam(
+          [side * 0.653, crown(0.57, z), z + 0.046],
+          [side * 0.677, h - 0.02, z - 0.092],
+          0.017,
+          alloy,
+        );
+        box(
+          0x434850,
+          side * 0.665,
+          h + 0.055,
+          z + 0.106,
+          0.028,
+          0.112,
+          0.067,
+          0,
+          "trim",
+          0.33,
+        );
+      }
+      line(
+        (t) => [
+          (2 * t - 1) * 1.014,
+          h + 0.12 + 0.034 * (2 * t - 1) ** 2,
+          z + 0.203,
+        ],
+        0.009,
+        alloy,
+      );
+    }
+    part("wing", 0, h, z);
   }
-  part("wing", 0, h, z);
   // Roll the front and rear corners around the lamps. Transform normals with
   // the inverse transpose so the clear coat follows the continuously bent skin.
   const amount = truck ? 0.077 : hatch ? 0.134 : 0.186;
