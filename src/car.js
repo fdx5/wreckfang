@@ -11,6 +11,7 @@ import { special } from "./fleet.js";
 import { builds } from "./race.js";
 import { phantom } from "./phantom.js";
 import { dress } from "./bodyshell.js";
+import { machined } from "./machined.js";
 import * as T from "three";
 import { RoundedBoxGeometry } from "three/addons/geometries/RoundedBoxGeometry.js";
 import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
@@ -84,6 +85,9 @@ export function vehicle(
     }),
     light: new T.MeshBasicMaterial({ vertexColors: true }),
   };
+  const heat = { value: 0 };
+  if (modelled && !id)
+    mats.weapon = machined(mats.trim.clone(), modelled.probe, heat);
   let arrays = {};
   function add(geo, col, x, y, z, rx = 0, ry = 0, rz = 0, type = "trim") {
     let g = geo.index ? geo.toNonIndexed() : geo;
@@ -298,7 +302,7 @@ export function vehicle(
   const guns = {};
   for (const s of [-1, 1]) {
     const x = s * spec.mount[0];
-    receiver(s, !id, { add, box, cyl });
+    receiver(s, !id, { add, box, cyl, fitted: !!modelled });
     const gun = (guns[s] = finish(new T.Group()));
     gun.position.x = x;
     gun.name = "barrel";
@@ -815,6 +819,7 @@ export function vehicle(
   if (wear)
     mats.paint.onBeforeCompile = (shader) => {
       shader.uniforms.damage = damage;
+      shader.uniforms.gtPanels = { value: modelled && !id && kit === 0 };
       shader.uniforms.worksStripe = {
         value: new T.Color(mats.paint.userData.worksStripe ?? 0),
       };
@@ -845,7 +850,7 @@ export function vehicle(
       shader.fragmentShader =
         "varying vec3 vWorldCurve;\n" + shader.fragmentShader;
       shader.fragmentShader =
-        "uniform float damage; uniform vec3 worksStripe;\n" +
+        "uniform float damage; uniform vec3 worksStripe; uniform bool gtPanels;\n" +
         shader.fragmentShader.replace(
           "#include <color_fragment>",
           `
@@ -869,6 +874,16 @@ export function vehicle(
  float flake=fract(52.982*fract(dot(sampleCell,vec2(.06711,.00584))));
  float detailFade=1.-smoothstep(.00068,.0024,length(fwidth(vMapUv)));
  diffuseColor.rgb*=.966+(.11*flake-.053)*detailFade;
+ if(gtPanels){
+   // The bonnet shuts just inboard of the two swept fender peaks.
+   float fender=abs(panel.x)-(.492+.138*(panel.z+1.51));
+   float aa=max(.0012,.68*fwidth(fender));
+   float closure=(1.-smoothstep(.002-aa,.003+aa,abs(fender)))*min(1.,.004/aa);
+   float line=smoothstep(.505,.65,panel.y)*smoothstep(-2.12,-1.99,panel.z)*(1.-smoothstep(-1.03,-.814,panel.z));
+   diffuseColor.rgb*=1.-.91*line*closure;
+   float mount=length((abs(panel.xz)-vec2(.739,1.09))*vec2(5.1,3.5));
+   diffuseColor.rgb*=.56+.44*smoothstep(.16,1.,mount);
+ }
  // Damage is uniform for each car, so intact paint skips both reads
  // without introducing a derivative discontinuity at the chip edges.
  float exposed=0.,ash=0.;
@@ -911,7 +926,7 @@ export function vehicle(
         float invSpan=inversesqrt(max(1.e-21,max(dot(tu,tu),dot(tv,tv))));
         vec3 orangePeel=(tu*peel.x+tv*peel.y)*invSpan;
         vec3 bent=mat3(viewMatrix)*vWorldCurve;
-        clearcoatNormal=normalize(clearcoatNormal+orangePeel*.017+bent);
+        clearcoatNormal=normalize(clearcoatNormal+orangePeel*.011+bent*.75);
         normal=normalize(normal+bent*.74);
         // Angle-dependent pigment under the clear coat. Break up highlights
         // at flake scale only inside the camera's sampling limit.
@@ -930,7 +945,7 @@ export function vehicle(
         vec2 grainId=floor(vMapUv*339.);
         vec2 scatter=fract(vec2(.75487766,.56984029)*dot(grainId,vec2(31.73,17.39)))-.5;
         float sparkle=coverage*intactCoat*smoothstep(.015,.18,dot(scatter,scatter));
-        normal=normalize(normal+invSpan*(tu*scatter.x+tv*scatter.y)*(.18*sparkle));
+        normal=normalize(normal+invSpan*(tu*scatter.x+tv*scatter.y)*(.088*sparkle));
         roughnessFactor=clamp(roughnessFactor+.024*(1.-coverage)-.024*sparkle,.105,.96);
         // Saturated colour under a transparent top coat. Preserve white
         // decals and bare metal even on the edge facing away from the sun.
@@ -949,6 +964,8 @@ export function vehicle(
   function anchorWear(group, gun) {
     gun.updateMatrix();
     for (const mesh of group.children) {
+      if (mats.weapon && mesh.material === mats.trim)
+        mesh.material = mats.weapon;
       mesh.geometry.attributes.skin.applyMatrix4(gun.matrix);
     }
   }
@@ -977,6 +994,7 @@ export function vehicle(
     current = weapon;
   }
   root.userData = {
+    heat,
     nozzle,
     knuckle,
     guns,
@@ -1007,7 +1025,7 @@ export function vehicle(
       stripe: tire ? tireColor : 0,
     });
   if (!id || Object.keys(equipped).length)
-    accessories(root, spec, equipped, kit, !id);
+    accessories(root, spec, equipped, kit, !id, modelled?.probe);
   return root;
 }
 // Roll the roof edges and tuck the nose and tail inward. Apply in common

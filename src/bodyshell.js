@@ -16,9 +16,9 @@ import {
 //   key, scale, gun x and z, height above which the tail counts as a wing,
 //   lamp positions for bodies whose chart has no lens surfaces
 const fittings = [
-  { key: "goblin", scale: 1, gun: [0.7, -0.62] },
+  { key: "goblin", scale: 1, gun: [0.739, -1.09] },
   { key: "lightbody", scale: 0.95, gun: [0.55, -1.1] },
-  { key: "racer", scale: 1.02, gun: [0.7, -0.75], wing: 0.92 },
+  { key: "racer", scale: 1.02, gun: [0.72, -1.25], wing: 0.92 },
   {
     key: "formula",
     scale: 1,
@@ -29,14 +29,14 @@ const fittings = [
   {
     key: "buggy",
     scale: 1,
-    gun: [0.4, -0.1],
+    gun: [0.45, -0.22],
     head: [[0.38, 0.62, -1.9]],
     tail: [[0.7, 0.27, 2.1, 0.04]],
   },
   {
     key: "hotrod",
     scale: 1.03,
-    gun: [0.4, 0.05],
+    gun: [0.49, -0.366],
     head: [[0.42, 0.72, -1.72]],
     tail: [[0.72, 0.62, 2.16, 0.055]],
   },
@@ -490,7 +490,9 @@ export function dress(
   const bracket = [];
   for (const side of [-1, 1]) {
     const gun = guns[side];
-    gun.scale.multiplyScalar(player ? 1 : 0.82);
+    gun.scale.multiplyScalar(
+      player ? [0.76, 0.87, 0.83, 0.69, 0.72, 0.73, 0.91, 0.74][kit] : 0.82,
+    );
     gun.updateMatrixWorld(true);
     gun.position.set(0, 0, 0);
     gun.updateMatrixWorld(true);
@@ -505,13 +507,24 @@ export function dress(
     box.max.multiply(gun.scale);
     const x = side * gunSpot[0],
       z = gunSpot[1];
-    const y = surface(far, x, z) ?? pieces.height * 0.7;
+    const y = [0.794, 1.136, 0.702, 0.647, 1.5, 1.664, 1.446, 1.02][kit];
     gun.position.set(
       x - (box.min.x + box.max.x) / 2,
-      y + 0.075 - box.min.y,
+      y + (player ? 0.053 : 0.075) - box.min.y,
       z - (box.min.z + box.max.z) / 2,
     );
     data.guns[side].userData.home = gun.position.z;
+    if (player && side === 1)
+      data.primaryTip = [x, gun.position.y, gun.position.z - gun.scale.z];
+    if (player) {
+      gun.updateMatrix();
+      gun.traverse((m) => {
+        if (!m.geometry?.attributes.skin) return;
+        m.geometry.attributes.skin
+          .copy(m.geometry.attributes.position)
+          .applyMatrix4(gun.matrix);
+      });
+    }
     bracket.push([x, y, z]);
   }
   const steel =
@@ -524,8 +537,44 @@ export function dress(
   for (const [x, y, z] of bracket)
     for (const dz of [-0.14, 0.14]) {
       if (player) {
-        tools.box(0x1b1d20, x, y + 0.03, z + dz, 0.07, 0.2, 0.05);
-        tools.box(0x49505a, x, y + 0.108, z + dz, 0.098, 0.042, 0.081, 0.009);
+        const station = z + dz * 0.83;
+        const measured = surface(far, x, station);
+        const foot =
+          measured && Math.abs(y - measured) < 0.19
+            ? Math.min(measured, y)
+            : y - 0.042;
+        tools.box(
+          0x11161d,
+          x,
+          foot - 0.019,
+          station,
+          0.173,
+          0.072,
+          0.154,
+          0.013,
+        );
+        tools.box(
+          0x46505a,
+          x,
+          (foot + y) * 0.5 + 0.027,
+          station,
+          0.12,
+          y - foot + 0.102,
+          0.097,
+          0.012,
+        );
+        tools.box(0x181c22, x, y + 0.056, station, 0.17, 0.021, 0.125);
+        tools.cyl(
+          0xa2a6aa,
+          x,
+          y + 0.041,
+          station,
+          0.016,
+          0.151,
+          "x",
+          "trim",
+          6,
+        );
         continue;
       }
       const post = new T.Mesh(new T.BoxGeometry(0.07, 0.2, 0.05), steel);
@@ -601,6 +650,7 @@ export function dress(
     [0.858, 0.61, 1.39, 1.44, 1.89, 0.41],
   ][kit];
   data.fit = {
+    coat,
     hood: surface(far, 0, -1.6) ?? undefined,
     roof: Math.max(
       surface(far, 0, 0) ?? 0,

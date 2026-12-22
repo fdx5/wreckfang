@@ -3,6 +3,9 @@ import * as T from "three";
 import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
 import { byId, finishAt } from "./catalog.js";
 import { sockets } from "./special.js";
+import { roadKit } from "./road-kit.js";
+import { roofModule } from "./roof-module.js";
+import { machined } from "./machined.js";
 import {
   casting,
   hardwareMaterial,
@@ -96,13 +99,13 @@ function performanceParts(
       const edge =
         side *
         (fit
-          ? Math.max(fit.side + 0.068, Math.abs(x) + 0.082)
+          ? Math.max(fit.side + 0.007, Math.abs(x) + 0.026)
           : Math.max(
               Math.abs(x) + 0.115,
               [1.083, 1.11, 1.09, 0.94, 0.93, 0.93, 1.04, 1.09][kit],
             ));
       const inward = middle ? -1 : -Math.sign(z);
-      const reach = kit === 6 && z > 1 ? 0.58 : y + 0.1;
+      const reach = kit === 6 && z > 1 ? 0.58 : y + (fit ? 0.035 : 0.1);
       const foot = new T.Vector3(edge, y * 0.64, z + inward * reach);
       const head = new T.Vector3(
         edge - 0.076 * side,
@@ -114,6 +117,7 @@ function performanceParts(
       anchors.push({ edge, side, head });
       const unit = new T.Group();
       unit.name = "coilover";
+      if (fit && detailed) unit.scale.x = unit.scale.z = 0.625;
       box(-0.16 * side, 0.032, 0, 0.39, 0.072, 0.11, steel);
       box(-0.32 * side, 0.036, -inward * 0.115, 0.082, 0.075, 0.32, black);
       const tube = (r, h, y, color) =>
@@ -376,7 +380,14 @@ function performanceParts(
   }
 }
 
-export function accessories(root, spec, equip, kit, detailed = true) {
+export function accessories(
+  root,
+  spec,
+  equip,
+  kit,
+  detailed = true,
+  probe = null,
+) {
   const { shell, wheels, fit } = root.userData;
   const level = (slot) => byId[equip[slot]]?.level || 0;
   let fittings, emitters;
@@ -430,7 +441,9 @@ export function accessories(root, spec, equip, kit, detailed = true) {
               ? lensMaterial()
               : new T.MeshBasicMaterial({ vertexColors: true }))
           : detailed
-            ? (fittings ??= hardwareMaterial(workshopSheet()))
+            ? (fittings ??= probe
+                ? machined(hardwareMaterial(workshopSheet()), probe)
+                : hardwareMaterial(workshopSheet()))
             : new T.MeshStandardMaterial({
                 vertexColors: true,
                 metalness: 0.61,
@@ -458,6 +471,19 @@ export function accessories(root, spec, equip, kit, detailed = true) {
         0xb8c3c7,
       );
     }
+  }
+  if (fit && detailed) {
+    const tools = { box, cylinder, piece, bake, detailed };
+    performanceParts(
+      root,
+      spec,
+      kit,
+      (k) => (k === "spring" ? level(k) : 0),
+      tools,
+    );
+    roadKit(root, spec, kit, level, tools);
+    if (equip.special) roofModule(root, kit, equip.special, tools);
+    return;
   }
   performanceParts(root, spec, kit, level, {
     box,

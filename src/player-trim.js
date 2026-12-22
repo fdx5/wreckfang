@@ -1,5 +1,6 @@
 import * as T from "three";
 import { rolledOutlet } from "./fitments.js";
+import { gtNose } from "./road-kit.js";
 
 // Project the original race number in undeformed body coordinates. It
 // bends with the door and stays under the same dirt, chips and clear coat.
@@ -99,7 +100,7 @@ const inverse = new T.Quaternion();
 // fender, with a separate recessed high-intensity brake element.
 const clusters = [
   [
-    [0.632, 0.48, -2.043, 0.272, 0.7],
+    [0.695, 0.496, -2.119, 0.272, 0.7],
     [0.68, 0.717, 2.082, 0.397, 0.54],
   ],
   [
@@ -136,6 +137,7 @@ export function fitPlayerLights(root, kit, spots, tools) {
   const { shell } = root.userData;
   const { add, box, decal, number } = tools;
   const [head, tail] = clusters[kit];
+  if (kit === 0) gtNose(tools);
   spots.head.set(...head.slice(0, 3));
   spots.tail.set(...tail.slice(0, 3));
   for (const lamp of root.children) {
@@ -148,6 +150,7 @@ export function fitPlayerLights(root, kit, spots, tools) {
   }
   for (const s of [-1, 1]) {
     for (const [rear, [x, y, z, span, sweep]] of [head, tail].entries()) {
+      if (kit === 0 && !rear) continue;
       const dir = rear ? 1 : -1;
       const at = (a, h, d) =>
         new T.Vector3(
@@ -303,7 +306,7 @@ export function fitPlayerHardware(root, kit, tools, spec, equipped) {
   }
   if (!equipped.turbo) {
     const [offset, y] = spec.exhaust;
-    const z = equipped.bumper ? fit.tail + 0.19 : fit.exhaustZ + 0.104;
+    const z = fit.exhaustZ + 0.104;
     const bore = Math.min(offset * 0.84, kit === 3 ? 0.067 : 0.085);
     for (const side of [-1, 1]) {
       add(rolledOutlet(bore), null, offset * side, y, z);

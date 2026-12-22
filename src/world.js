@@ -307,13 +307,16 @@ export class World {
     const scene = this.scene;
     this.floor = bay ? reflectiveFloor(scene, bay) : pit(scene, this.sun);
     // Capture once per garage visit, excluding the car and the floor mirror.
-    this.probe = new T.WebGLCubeRenderTarget(tablet ? 128 : 256, {
-      generateMipmaps: true,
-      minFilter: T.LinearMipmapLinearFilter,
-      type: this.gl.extensions.has("EXT_color_buffer_float")
-        ? T.HalfFloatType
-        : T.UnsignedByteType,
-    });
+    this.probe = new T.WebGLCubeRenderTarget(
+      tablet ? 128 : largeSurfaces(this.gl) ? 512 : 256,
+      {
+        generateMipmaps: true,
+        minFilter: T.LinearMipmapLinearFilter,
+        type: this.gl.extensions.has("EXT_color_buffer_float")
+          ? T.HalfFloatType
+          : T.UnsignedByteType,
+      },
+    );
     const probeCamera = new T.CubeCamera(0.1, 40, this.probe);
     probeCamera.position.set(0, 1, 0);
     probeCamera.layers.enable(panelLayer);
@@ -614,6 +617,9 @@ export class World {
         c.id ? c.equipped : race.equipped,
         fitted(c.kit),
       );
+      if (c.special && car.userData.roofTips)
+        c.special.tips = car.userData.roofTips;
+      if (!c.id) c.primaryTip = car.userData.primaryTip;
       // Fade only the car blocking the chase camera. One discard pattern across
       // all its surfaces avoids stacking translucent windows, doors and body panels.
       if (c.id) {
@@ -1214,6 +1220,7 @@ export class World {
       shell.rotation.x = body.pitch;
       shell.position.y = body.lift;
       obj.userData.accessories?.(c, dt);
+      if (!c.id) obj.userData.heat.value = c.dead ? 0 : c.heat;
       if (c.id) {
         // Use the eye distance, not the gap to the player's bumper. The
         // chase camera adds several metres at the crowded start and flips

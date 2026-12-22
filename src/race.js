@@ -967,10 +967,18 @@ export class Race {
   muzzle(c, side) {
     const frame = this.track.at(c.s);
     const [lateral, h] = builds[c.kit].mount;
-    const offset = lateral * builds[c.kit].breadth;
-    return this.pos(c, side ? h : 1.12)
-      .addScaledVector(frame.f, 2.35 * cos(c.yaw) - side * offset * sin(c.yaw))
-      .addScaledVector(frame.r, side * offset * cos(c.yaw) + 2.35 * sin(c.yaw));
+    const tip = side ? c.primaryTip : null;
+    const offset = tip ? tip[0] : lateral * builds[c.kit].breadth;
+    const forward = tip ? -tip[2] : 2.35;
+    return this.pos(c, side ? (tip?.[1] ?? h) : 1.12)
+      .addScaledVector(
+        frame.f,
+        forward * cos(c.yaw) - side * offset * sin(c.yaw),
+      )
+      .addScaledVector(
+        frame.r,
+        side * offset * cos(c.yaw) + forward * sin(c.yaw),
+      );
   }
   socket(c, n) {
     return muzzle(this, c, n);

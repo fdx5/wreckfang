@@ -23,14 +23,15 @@ export function showroomReflections({ paint, glass }, texture) {
           vec3 dir=inverseTransformDirection(reflect(-eye,n),viewMatrix);
           float edge=pow(1.-clamp(dot(eye,n),0.,1.),5.);
           float pixel=.5*float(textureSize(workshopLight,0).x)*max(length(dFdx(dir)),length(dFdy(dir)));
-          float spread=max(.28,log2(max(1.,pixel)));
+          float spread=max(1.05,log2(max(1.,pixel))+.45);
           vec3 mirror=min(textureLod(workshopLight,dir,spread).rgb,vec3(6.));
           ${
             enamel
               ? `
           // Retain bright narrow luminaires above the coloured base.
           vec3 accent=max(mirror-textureLod(workshopLight,dir,spread+2.).rgb,vec3(0.));
-          outgoingLight+=(mirror*(.047+.22*edge)+accent*.14)*material.clearcoat*polishBand*(1.-mud);
+          vec3 detailSpec=(mirror*(.069+.34*edge)+accent*.17)*material.clearcoat;
+          outgoingLight+=detailSpec*mix(.18,1.,polishBand)*(1.-mud);
           `
               : `
           outgoingLight+=mirror*vec3(.82,.92,1.)*(.095+.42*edge)*(1.-seal)*(1.-splinters);

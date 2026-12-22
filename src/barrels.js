@@ -6,7 +6,7 @@ const dark = 0x0c1218,
   bronze = 0xb97638;
 
 // Coordinates of the whole assembly are relative to the recoil pivot.
-export function receiver(side, detail, { add, box, cyl }) {
+export function receiver(side, detail, { add, box, cyl, fitted }) {
   box(dark, 0, -0.132, -0.035, 0.19, 0.169, 0.47, detail ? 0.022 : 0);
   for (const z of [-0.194, 0.106]) {
     box(carbon, 0, -0.123, z, 0.247, 0.058, 0.091, detail ? 0.012 : 0);
@@ -24,6 +24,78 @@ export function receiver(side, detail, { add, box, cyl }) {
   cyl(dark, 0, 0, 0.284, 0.058, 0.016, "z", "trim", 12);
   box(0xff4914, 0, 0, 0.295, 0.056, 0.012, 0.008, 0, "light");
   if (!detail) return;
+  if (fitted) {
+    // Captive end cap, ribbed thermal shield and two recessed service latches.
+    for (const [r, z, d, c] of [
+      [0.123, 0.212, 0.023, steel],
+      [0.116, 0.238, 0.011, bronze],
+      [0.077, 0.282, 0.008, carbon],
+    ]) {
+      cyl(c, 0, 0, z, r, d, "z", "trim", 24);
+    }
+    for (let k = 0; k < 8; k++) {
+      const a = (Math.PI * k) / 4;
+      cyl(
+        titanium,
+        0.074 * Math.cos(a),
+        0.074 * Math.sin(a),
+        0.288,
+        0.008,
+        0.008,
+        "z",
+        "trim",
+        6,
+      );
+    }
+    for (const z of [-0.298, 0.161]) {
+      cyl(steel, 0, 0, z, 0.132, 0.021, "z", "trim", 18);
+      box(
+        0x272d36,
+        0.094 * side,
+        0.086,
+        z,
+        0.043,
+        0.057,
+        0.068,
+        0.006,
+        "trim",
+        0,
+        0,
+        -side * 0.63,
+      );
+    }
+    box(
+      carbon,
+      side * 0.092,
+      0.102,
+      -0.066,
+      0.057,
+      0.024,
+      0.389,
+      0,
+      "trim",
+      0,
+      0,
+      -side * 0.66,
+    );
+    for (let i = 0; i < 6; i++)
+      box(
+        i < 2 ? bronze : steel,
+        side * 0.105,
+        0.117,
+        -0.184 + i * 0.044,
+        0.023,
+        0.011,
+        0.027,
+        0,
+        "trim",
+        0,
+        0,
+        -side * 0.66,
+      );
+    for (const z of [-0.334, -0.321])
+      cyl(0x414a54, 0, 0, z, 0.119, 0.007, "z", "trim", 20);
+  }
   // Inboard inspection hatch is visible across the hood in a three-quarter view.
   box(dark, -side * 0.119, 0.001, -0.034, 0.015, 0.089, 0.37);
   box(steel, -side * 0.129, 0.005, -0.037, 0.008, 0.041, 0.308);

@@ -49,7 +49,12 @@ test("Modelled player vehicles keep working optics, paint, rolling hardware and 
         map: new T.Texture(),
         finishMap: new T.Texture(),
       };
-      for (const setup of [{}, equipped]) {
+      for (const setup of [
+        {},
+        equipped,
+        { ...equipped, special: "prism" },
+        { special: "swarm" },
+      ]) {
         const car = vehicle(kit, 0, 0, new T.Texture(), setup, model);
         const {
           dressed,
@@ -93,6 +98,38 @@ test("Modelled player vehicles keep working optics, paint, rolling hardware and 
         setLamps({ dead: true, steer: 0, tail: 0 }, 0);
         assert.equal(spill.intensity, 0);
         assert.ok(nozzle > fit.exhaustZ);
+        const { primaryTip, guns, heat, roofTips, accessories } = car.userData;
+        const gun = guns[1];
+        assert.ok(Math.abs(primaryTip[0] - gun.position.x) < 0.03);
+        assert.equal(primaryTip[1], gun.position.y);
+        assert.equal(primaryTip[2], gun.userData.home - gun.scale.z);
+        const metal = { ...T.ShaderLib.standard, uniforms: {} };
+        mats.weapon.onBeforeCompile(metal);
+        assert.equal(metal.uniforms.barrelHeat, heat);
+        if (setup.special) {
+          const rig = car.getObjectByName("roof-" + setup.special);
+          const bounds = new T.Box3().setFromObject(rig, true);
+          const size = bounds.getSize(new T.Vector3());
+          assert.ok(
+            size.x > 0 && size.x < 1.45 && size.y > 0 && size.y < 0.68,
+            key + " " + setup.special + " " + size.toArray(),
+          );
+          assert.equal(
+            roofTips.length,
+            { avenger: 1, prism: 2, swarm: 4 }[setup.special],
+          );
+          for (const tip of roofTips) {
+            assert.ok(tip.every(Number.isFinite));
+            assert.ok(
+              Math.abs(bounds.min.z - tip[2]) < 0.04,
+              key + " " + setup.special + " " + (bounds.min.z - tip[2]),
+            );
+          }
+          accessories({ dead: true }, 0.1);
+          assert.equal(rig.visible, false);
+          accessories({ special: { active: 1 } }, 0.1);
+          assert.equal(rig.visible, true);
+        }
         showroomReflections(mats, probe.texture);
         const shader = { ...T.ShaderLib.physical, uniforms: {} };
         mats.paint.onBeforeCompile(shader);
