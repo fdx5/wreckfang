@@ -1,4 +1,5 @@
 import { raceLine } from "./rivals.js";
+import { createFlair, fangDamage, readyLaunch, stepFlair } from "./flair.js";
 import { gearbox, traction } from "./drivetrain.js";
 import { tr, labelFields } from "./language.js";
 import {
@@ -653,6 +654,7 @@ export class Race {
     this.chain = 0;
     this.chainUntil = 0;
     this.bestChain = 0;
+    this.flair = createFlair(course.id * 11 + kit * 5 + difficulty);
     this.pads = Array.from({ length: 8 }, (_, i) =>
       [-1, 1].map((side, j) => ({
         s: Math.round(course.length * (0.067 + i * 0.12)),
@@ -860,6 +862,7 @@ export class Race {
   }
   hit(c, amount, part, source, impact = null, kind = "contact") {
     if (c.dead || c.ghost || c.finish) return;
+    if (source?.fang) amount = Math.round(amount * fangDamage);
     if (c.spec) return trafficHit(this, c, amount, part, source, impact, kind);
     if (c.shield) amount = this.absorb(c, amount, source, impact);
     if (!amount) return false;
@@ -2032,7 +2035,10 @@ export class Race {
     this.t += dt;
     if (last < 0 && Math.floor(last) !== Math.floor(this.t))
       this.emit("count", max(0, Math.ceil(-this.t)));
-    if (this.t < 0) return;
+    if (this.t < 0) {
+      readyLaunch(this, input);
+      return;
+    }
     this.toast = max(0, this.toast - dt);
     this.touched = false;
     const p = this.player,
@@ -2045,6 +2051,7 @@ export class Race {
     this.projectiles(dt);
     this.pursuit(dt);
     this.cleanSequence(p.clean + p.passes - skills, p.wallHits !== walls);
+    stepFlair(this, dt);
     this.results.sort((a, b) => a.finish - b.finish);
   }
 }

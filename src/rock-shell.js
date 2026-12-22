@@ -40,7 +40,8 @@ export function openEdges(positions, indices) {
 // the lip away from the road, roll it into a weathered shoulder and close
 // under the foot. Near and far have DIFFERENT rims; each uses its own
 // triangle indices but the complete vertex buffers are shared.
-export function closeRock(near, far) {
+export function closeRock(near, far = null) {
+  const levels = far ? [near, far] : [near];
   const { position, normal, uv } = near.attributes;
   const dims = new T.Box3()
     .setFromBufferAttribute(position)
@@ -62,7 +63,7 @@ export function closeRock(near, far) {
     tex.push(0.5, 0.5);
     return pos.length / 3 - 1;
   }
-  for (const g of [near, far]) {
+  for (const g of levels) {
     const original = g.index.array;
     const rim = openEdges(position, original);
     if (!rim.length) continue;
@@ -133,7 +134,7 @@ export function closeRock(near, far) {
     n.normalize();
     attributes.normal.setXYZ(i, n.x, n.y, n.z);
   }
-  for (const g of [near, far]) {
+  for (const g of levels) {
     for (const [name, attr] of Object.entries(attributes))
       g.setAttribute(name, attr);
     g.computeBoundingBox();

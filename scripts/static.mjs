@@ -134,8 +134,8 @@ if (publishing) {
   const textures = publish("static-textures", {
     assets: files("dist/assets").filter(isTexture),
   });
-  // Captured skies and scanned trees form their own package.
-  const isNature = (path) => /\/(sky|tree)-[^/]*\.(avif|bin)$/.test(path);
+  // Captured skies, scanned trees and dense rocks form their own package.
+  const isNature = (path) => /\/(sky|tree|rock)-[^/]*\.(avif|bin)$/.test(path);
   const nature = publish("static-nature", {
     assets: files("dist/assets").filter(isNature),
   });

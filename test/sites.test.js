@@ -61,7 +61,7 @@ test("Baked visibility matches the body panels on both levels of detail", () => 
         const { shell, mats, parts } = vehicle(kit, id).userData;
         for (const part of ["front", "rear", "hood", "left", "right", "wing"])
           assert.ok(parts[part]?.children.length, kit + " " + part);
-        const [expected, data] = contacts[kit][id];
+        const [expected, data] = contacts[kit][2 + id];
         let total = 0;
         const hash = vertices(shell, mats, (index) => {
           if (index === total) total++;

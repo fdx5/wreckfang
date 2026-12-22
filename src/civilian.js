@@ -145,6 +145,7 @@ export function trafficHit(race, c, amount, part, source, impact, kind) {
       race.cars[source.id] === source &&
       !source.dead &&
       !source.finish;
+    if (rewarded && source === race.player && race.flair) race.flair.traffic++;
     if (rewarded)
       source.wreckBoost = min(
         2 * wreckSeconds,

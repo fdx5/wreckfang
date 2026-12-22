@@ -1,3 +1,4 @@
+import { tessellation } from "../src/device.js";
 import test from "node:test";
 import assert from "node:assert/strict";
 import { Circuit, Race } from "../src/race.js";
@@ -173,37 +174,53 @@ test("Bus and saloon use different contact lengths and gunfire sees oncoming tra
 });
 
 test("All civilian meshes have finite indexed geometry, separate fine detail, tyres and animated parts", () => {
-  let bytes = 0;
-  let near = 0;
-  let distant = 0;
-  for (const spec of fleet) {
-    const geo = civilianBody(spec);
-    const { position, surfaceKind, axle } = geo.attributes;
-    for (const a of Object.values(geo.attributes)) {
-      assert.equal(a.count, position.count);
-      assert.ok(a.array.every(Number.isFinite), spec.name);
+  try {
+    // Tablets keep the compact sections and their original memory budget.
+    for (const fine of [false, true]) {
+      tessellation.fine = fine;
+      let bytes = 0;
+      let near = 0;
+      let distant = 0;
+      for (const spec of fleet) {
+        const geo = civilianBody(spec);
+        const { position, surfaceKind, axle } = geo.attributes;
+        for (const a of Object.values(geo.attributes)) {
+          assert.equal(a.count, position.count);
+          assert.ok(a.array.every(Number.isFinite), spec.name);
+        }
+        assert.ok(geo.index.array.every((i) => i < position.count));
+        // The damage shader shares the position buffer under the "skin" name.
+        for (const a of new Set([...Object.values(geo.attributes), geo.index]))
+          bytes += a.array.byteLength;
+        assert.equal(geo.userData.near + geo.userData.distant, geo.index.count);
+        near += geo.userData.near;
+        distant += geo.userData.distant;
+        assert.ok(
+          geo.userData.distant > 0 && geo.userData.distant < geo.index.count,
+        );
+        for (const kind of [0, 1, 2, 3, 4, 5, 6, 8])
+          assert.ok(surfaceKind.array.includes(kind), spec.name + " " + kind);
+        assert.ok(axle.array.some((v, i) => i % 3 === 0 && v === 1));
+        if (spec.style === "mixer")
+          assert.ok(axle.array.some((v, i) => i % 3 === 0 && v === 2));
+        geo.computeBoundingBox();
+        assert.ok(
+          geo.boundingBox.min.y > -0.01 && geo.boundingBox.min.y < 0.01,
+        );
+        assert.ok(geo.boundingBox.max.y >= spec.height - 0.12);
+        geo.dispose();
+      }
+      assert.ok(
+        bytes < (fine ? 34 : 24) * 1024 * 1024,
+        `Fleet geometry uses ${bytes} bytes`,
+      );
+      assert.ok(
+        distant / 3 < 90000,
+        `Distant fleet uses ${distant / 3} triangles`,
+      );
+      assert.ok(distant < near * 0.35);
     }
-    assert.ok(geo.index.array.every((i) => i < position.count));
-    // The damage shader shares the position buffer under the "skin" name.
-    for (const a of new Set([...Object.values(geo.attributes), geo.index]))
-      bytes += a.array.byteLength;
-    assert.equal(geo.userData.near + geo.userData.distant, geo.index.count);
-    near += geo.userData.near;
-    distant += geo.userData.distant;
-    assert.ok(
-      geo.userData.distant > 0 && geo.userData.distant < geo.index.count,
-    );
-    for (const kind of [0, 1, 2, 3, 4, 5, 6, 8])
-      assert.ok(surfaceKind.array.includes(kind), spec.name + " " + kind);
-    assert.ok(axle.array.some((v, i) => i % 3 === 0 && v === 1));
-    if (spec.style === "mixer")
-      assert.ok(axle.array.some((v, i) => i % 3 === 0 && v === 2));
-    geo.computeBoundingBox();
-    assert.ok(geo.boundingBox.min.y > -0.01 && geo.boundingBox.min.y < 0.01);
-    assert.ok(geo.boundingBox.max.y >= spec.height - 0.12);
-    geo.dispose();
+  } finally {
+    tessellation.fine = true;
   }
-  assert.ok(bytes < 24 * 1024 * 1024, `Fleet geometry uses ${bytes} bytes`);
-  assert.ok(distant / 3 < 90000, `Distant fleet uses ${distant / 3} triangles`);
-  assert.ok(distant < near * 0.35);
 });

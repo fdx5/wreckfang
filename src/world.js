@@ -1506,7 +1506,13 @@ export class World {
                   }
                 }
               }
-              setSceneryDetail(child, near, shadows);
+              setSceneryDetail(
+                child,
+                near,
+                shadows,
+                range < (child.geometry === lod.dense ? 70 : 62) &&
+                  !this.leanGraphics,
+              );
               child.visible = this.leanGraphics
                 ? range < rangeLimit - 22
                 : cliff || range < (tablet ? 172 : 313);

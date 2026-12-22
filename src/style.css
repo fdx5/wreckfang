@@ -413,6 +413,70 @@ kbd {
   transform: scaleX(var(--remaining));
   transform-origin: left;
 }
+#goals {
+  left: 3.6%;
+  top: 21%;
+  font: 700 1.75rem KR;
+  min-width: 23rem;
+}
+#goals div {
+  display: flex;
+  align-items: center;
+  gap: 0.8rem;
+  margin-top: 0.7rem;
+  color: #f4eee2;
+}
+#goals i {
+  width: 0.95rem;
+  height: 0.95rem;
+  border: 2px solid #ffc373;
+  transform: rotate(45deg);
+}
+#hud #goals b {
+  margin-left: auto;
+  padding-left: 1.6rem;
+  font: 700 1.9rem var(--digit);
+  letter-spacing: 0;
+}
+#goals .done {
+  color: #a9ff56;
+}
+#goals .done i {
+  background: #a9ff56;
+  border-color: #a9ff56;
+}
+.touch #goals {
+  display: none;
+}
+.touch.briefing #goals {
+  display: block;
+  left: var(--l);
+  top: calc(var(--top) + 84px);
+  font-size: 12px;
+}
+#hud.touch.briefing #goals b {
+  font-size: 13px;
+}
+.touch.briefing #map {
+  visibility: hidden;
+}
+#status .fangBar div {
+  background: #ff5b1f;
+}
+#hud.fang .fangBar div {
+  background: #ffd23e;
+}
+#hud.fang::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background: radial-gradient(
+    ellipse at 50% 55%,
+    transparent 58%,
+    #ff5a1433 100%
+  );
+}
 #status {
   left: 3.6%;
   bottom: 5%;
@@ -2023,7 +2087,10 @@ body.staging #shade {
   }
   .touch #start,
   .touch #note {
-    top: calc(var(--top) + 172px);
+    top: calc(var(--top) + 200px);
+  }
+  .touch.briefing #goals {
+    top: calc(var(--top) + 304px);
   }
   .touch #map {
     bottom: calc(var(--edge) + 56px);
@@ -2031,7 +2098,7 @@ body.staging #shade {
   .touch #warning {
     bottom: auto;
     left: var(--l);
-    top: calc(var(--top) + 136px);
+    top: calc(var(--top) + 166px);
     transform: skew(-8deg);
   }
 }

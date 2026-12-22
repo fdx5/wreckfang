@@ -5,6 +5,7 @@ import { coachwork, competition } from "./coachwork.js";
 import { muzzleKit, receiver } from "./barrels.js";
 import { bodyFinish } from "./impact.js";
 import { lamps, optics } from "./lamps.js";
+import { tessellation } from "./device.js";
 import { cockpit, coatGlass, glazingPatch } from "./glazing.js";
 import { special } from "./fleet.js";
 import { builds } from "./race.js";
@@ -40,6 +41,7 @@ export function vehicle(
   wear = null,
   equipped = {},
 ) {
+  const { fine } = tessellation;
   const root = new T.Group(),
     shell = new T.Group(),
     parts = {},
@@ -120,7 +122,13 @@ export function vehicle(
   ) {
     add(
       rad
-        ? new RoundedBoxGeometry(w, h, d, type === "paint" && !id ? 3 : 1, rad)
+        ? new RoundedBoxGeometry(
+            w,
+            h,
+            d,
+            type === "paint" && !id ? (fine ? 5 : 3) : fine && !id ? 2 : 1,
+            rad,
+          )
         : new T.BoxGeometry(w, h, d),
       col,
       x,
@@ -134,7 +142,18 @@ export function vehicle(
   }
   function cyl(col, x, y, z, r, d, axis = "x", type = "trim", sides = 24) {
     add(
-      new T.CylinderGeometry(r, r, d, id ? Math.min(14, sides) : sides),
+      new T.CylinderGeometry(
+        r,
+        r,
+        d,
+        fine
+          ? sides < 10
+            ? sides
+            : Math.ceil(sides * (id ? 1 : r > 0.12 ? 2.4 : 1.4))
+          : id
+            ? Math.min(14, sides)
+            : sides,
+      ),
       col,
       x,
       y,
@@ -186,7 +205,12 @@ export function vehicle(
     const v = new T.Vector3(...a),
       dir = new T.Vector3(...b).sub(v),
       center = v.clone().addScaledVector(dir, 0.5);
-    const g = new T.CylinderGeometry(r, r, dir.length(), 8);
+    const g = new T.CylinderGeometry(
+      r,
+      r,
+      dir.length(),
+      fine ? (id ? 10 : 16) : 8,
+    );
     g.applyQuaternion(
       new T.Quaternion().setFromUnitVectors(
         new T.Vector3(0, 1, 0),
@@ -289,8 +313,14 @@ export function vehicle(
   // Independent wheels, drilled rotors, recessed rims and spoke faces.
   // Keep the full wheel profile on the player. Match distant bead and rim
   // loops to the opponent tyre's 22 radial segments.
+  const ring = fine ? 40 : 22;
   const rimLoop = (radius, tube, segments) =>
-    new T.TorusGeometry(radius, tube, id ? 4 : 5, id ? 22 : segments);
+    new T.TorusGeometry(
+      radius,
+      tube,
+      fine ? (id ? 5 : 8) : id ? 4 : 5,
+      id ? ring : fine ? 80 : segments,
+    );
   for (let x of [-0.945, 0.945])
     for (const z of axleStations(kit, spec)) {
       const s = Math.sign(x);
@@ -310,7 +340,7 @@ export function vehicle(
       add(
         new T.LatheGeometry(
           profile.map((p) => new T.Vector2(...p)),
-          id ? 22 : 44,
+          id ? ring : fine ? 88 : 44,
         ),
         0x202023,
         0,
@@ -495,7 +525,43 @@ export function vehicle(
             );
           }
       }
-      if (offroad && !tire)
+      if (offroad && !tire && fine) {
+        // Moulded mud terrain blocks: staggered chevrons over the crown and
+        // alternating biters wrapped onto the shoulder.
+        const rows = id ? 22 : 34;
+        for (let i = 0; i < rows * 2; i++) {
+          const side = i % 2 ? 1 : -1,
+            a = (i * Math.PI) / rows,
+            long = i % 4 < 2;
+          box(
+            0x17181a,
+            side * 0.066,
+            0.439 * Math.cos(a),
+            0.439 * Math.sin(a),
+            0.118,
+            0.03,
+            0.041,
+            id ? 0 : 0.006,
+            "tire",
+            a,
+            side * 0.42,
+          );
+          box(
+            0x151619,
+            side * 0.158,
+            (long ? 0.428 : 0.433) * Math.cos(a),
+            (long ? 0.428 : 0.433) * Math.sin(a),
+            0.062,
+            long ? 0.052 : 0.036,
+            0.047,
+            id ? 0 : 0.006,
+            "tire",
+            a,
+            side * -0.12,
+            side * -0.34,
+          );
+        }
+      } else if (offroad && !tire)
         for (let i = 0; i < 24; i++) {
           const a = (i * Math.PI) / 12;
           box(
@@ -745,6 +811,10 @@ export function vehicle(
           "#include <color_fragment>",
           `
  #include <color_fragment>
+ // The scratched plate belongs to worn panels. Factory enamel is even, so
+ // show its scuffs only as the shell takes damage.
+ vec3 scuffed=max(vec3(.05),texture2D(map,vMapUv).rgb);
+ diffuseColor.rgb*=mix(vec3(.8)/scuffed,vec3(1.),smoothstep(0.,.5,damage));
  // Keep the automotive colour underneath a distinct, much smoother clear layer.
  vec2 sampleCell=floor(vMapUv*761.);
  float flake=fract(52.982*fract(dot(sampleCell,vec2(.06711,.00584))));
@@ -871,7 +941,7 @@ export function vehicle(
   lamps(root, kit, id === 0);
   if (!id && wear) livery(mats.paint, colorIndex, equipped);
   root.userData.finish = bodyFinish(mats, wear, !id);
-  tint(shell, mats, contacts[kit]?.[id ? 1 : 0]);
+  tint(shell, mats, contacts[kit]?.[(fine ? 2 : 0) + (id ? 1 : 0)]);
   equip(spec.weapon);
   if (!id || Object.keys(equipped).length)
     accessories(root, spec, equipped, kit, !id);

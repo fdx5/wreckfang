@@ -15,6 +15,10 @@ export const tablet =
     userAgent: navigator.userAgent,
   });
 
+// Curved coachwork, wheels and turned parts use denser sections on desktop.
+// The offline contact baker switches this to cover both sets.
+export const tessellation = { fine: !tablet };
+
 // Keep the player's car and the road legible even under sustained load.
 // The first fallback sheds reflection captures and distant detail at the
 // same resolution. Only the last two steps reduce the number of pixels.

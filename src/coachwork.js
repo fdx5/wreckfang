@@ -1,5 +1,6 @@
 import * as T from "three";
 import { builds } from "./race.js";
+import { tessellation } from "./device.js";
 
 const { sin, cos, PI, abs, sqrt, max } = Math;
 const mix = T.MathUtils.lerp,
@@ -14,11 +15,11 @@ const black = 0x090c11,
 // Shared, sampled boundary curves let the doors, glass and wings fit together
 // even when using fewer longitudinal stations on opponents.
 export function surfaces({ add, body }, id) {
+  const { fine } = tessellation;
   function patch(nx, ny, point, col = body, mat = "paint") {
-    if (id) {
-      nx = Math.ceil(nx * 0.58);
-      ny = Math.ceil(ny * 0.58);
-    }
+    const density = fine ? (id ? 1 : 1.8) : id ? 0.58 : 1;
+    if (nx > 1) nx = Math.ceil(nx * density);
+    if (ny > 1) ny = Math.ceil(ny * density);
     const geo = new T.BufferGeometry(),
       coords = [],
       index = [];
@@ -35,12 +36,18 @@ export function surfaces({ add, body }, id) {
     add(geo, col, 0, 0, 0, 0, 0, 0, mat);
   }
   function line(fn, r, col = black, mat = "trim", n = 16) {
-    if (id) n = Math.max(3, Math.ceil(n * 0.5));
+    n = Math.max(3, Math.ceil(n * (fine ? (id ? 0.9 : 2) : id ? 0.5 : 1)));
     const path = new T.CatmullRomCurve3(
       Array.from({ length: n + 1 }, (_, i) => new T.Vector3(...fn(i / n))),
     );
     add(
-      new T.TubeGeometry(path, n, r, id ? 4 : 7, false),
+      new T.TubeGeometry(
+        path,
+        n,
+        r,
+        id ? (fine ? 6 : 4) : fine ? 10 : 7,
+        false,
+      ),
       col,
       0,
       0,

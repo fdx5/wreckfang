@@ -1,7 +1,8 @@
 import { tablet } from "./device.js";
 import { streamSite } from "./sites.js";
 import * as T from "three";
-import { largeSurfaces, textures } from "./scenery.js";
+import { largeCharts } from "./rocks.js";
+import { denseScenery, largeSurfaces, textures } from "./scenery.js";
 import { readRange } from "./ranges.js";
 import { loadGrove, loadCrowns } from "./arbor.js";
 
@@ -99,7 +100,7 @@ export async function loadDetail(id, renderer) {
     );
     return map;
   }
-  const stream = streamSite(id, large, tablet);
+  const stream = streamSite(id, large, tablet, large && largeCharts(renderer));
   const region = zones[id - 3];
   const loader = new T.TextureLoader();
   const anisotropy = Math.min(
@@ -351,6 +352,7 @@ export async function loadDetail(id, renderer) {
   await Promise.all([
     common,
     stream,
+    large ? denseScenery(renderer) : null,
     large ? loadGrove(id, 6) : null,
     large ? loadCrowns(id) : null,
   ]);

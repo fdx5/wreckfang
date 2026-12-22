@@ -2,6 +2,7 @@ import { escarpment } from "./escarpment.js";
 import { valleyFog } from "./valley-fog.js";
 import { textureAsset, binaryAsset } from "./assets.js";
 import { closeRock, rockMaterial } from "./rock-shell.js";
+import { dense, denseRock, largeCharts, rockCharts } from "./rocks.js";
 import { tablet } from "./device.js";
 import indices from "./rock-indices.js";
 import * as T from "three";
@@ -13,9 +14,9 @@ const distant = {};
 // The sun sees layer 0 plus this layer. Keep the full surface in the
 // main view and reuse the reduced indices for the depth-only pass.
 export const shadowLayer = 3;
-export function setSceneryDetail(mesh, near, shadows) {
+export function setSceneryDetail(mesh, near, shadows, close = false) {
   const { lod } = mesh.userData;
-  mesh.geometry = near ? lod.near : lod.far;
+  mesh.geometry = near ? (close && lod.dense) || lod.near : lod.far;
   mesh.castShadow = false;
   let caster = mesh.userData.caster;
   if (near && shadows && !caster) {
@@ -51,6 +52,27 @@ export function largeSurfaces(renderer) {
     renderer.capabilities.maxTextureSize >= 8192 &&
     !matchMedia("(pointer:coarse)").matches
   );
+}
+
+// Runs beside the course downloads. A failure keeps the compact mesh or the
+// 2K charts of that rock, never a mixed colour and normal pair.
+let upgrade;
+export function denseScenery(renderer) {
+  return (upgrade ??= Promise.all([
+    ...["crag", "bluff", "granite"].map((key) =>
+      denseRock(key, scans[key].userData.origin),
+    ),
+    ...(largeCharts(renderer) ? ["crag", "bluff"] : []).map(async (key) => {
+      try {
+        const charts = await rockCharts(key);
+        textures[key].map.dispose();
+        textures[key].normalMap.dispose();
+        Object.assign(textures[key], charts);
+      } catch (error) {
+        console.warn("Using 2K rock charts", key, error);
+      }
+    }),
+  ]));
 }
 
 export async function scenery(large) {
@@ -133,6 +155,7 @@ export async function scenery(large) {
         geo.computeBoundingBox();
         const b = geo.boundingBox,
           center = b.getCenter(new T.Vector3());
+        geo.userData.origin = new T.Vector3(center.x, b.min.y, center.z);
         geo.translate(-center.x, -b.min.y, -center.z);
         scans[key] = geo;
         distant[key] = reducedRock(key, geo);
@@ -583,6 +606,7 @@ export function terrainBatch(track) {
         mesh.name = "outcrop";
         mesh.userData.center = center;
         mesh.userData.lod = { near: scans[key], far: distant[key] };
+        if (dense[key]) mesh.userData.lod.dense = dense[key];
         list.forEach((matrix, i) => mesh.setMatrixAt(i, matrix));
         mesh.receiveShadow = true;
         mesh.castShadow = true;

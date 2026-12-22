@@ -1,4 +1,5 @@
 import * as T from "three";
+import { tessellation } from "./device.js";
 
 export const trim = 0x171920,
   rubber = 0x101014,
@@ -16,6 +17,31 @@ function unit(key, build) {
   if (!parts.has(key)) parts.set(key, build());
   return parts.get(key);
 }
+// Insert one interpolated section between each pair of stations. The original
+// stations stay in place, so neighbouring panels still share their seams.
+export function refine(rows) {
+  const at = (j) => rows[Math.max(0, Math.min(rows.length - 1, j))];
+  const result = [];
+  for (let j = 0; j < rows.length; j++) {
+    result.push(rows[j]);
+    if (j === rows.length - 1) break;
+    result.push(
+      rows[j].map((b, i) =>
+        b.map((v, k) => {
+          const c = at(j + 1)[i][k],
+            a = at(j - 1)[i][k],
+            d = at(j + 2)[i][k];
+          // Limit the overshoot beside a crease such as a bumper return.
+          const bulge = (v + c - a - d) / 16,
+            limit = Math.abs(c - v) * 0.12 + 0.004;
+          return (v + c) / 2 + Math.max(-limit, Math.min(limit, bulge));
+        }),
+      ),
+    );
+  }
+  return result;
+}
+
 export function builder(spec) {
   const positions = [],
     normals = [],
@@ -178,6 +204,8 @@ export function builder(spec) {
       );
   }
   function rod(col, a, b, r, kind = 3, count = 8, end = r) {
+    if (tessellation.fine && count > 6)
+      count = Math.ceil(count * (r > 0.16 ? 1.75 : 1.5));
     axis.set(b[0] - a[0], b[1] - a[1], b[2] - a[2]);
     const h = axis.length();
     if (h < 0.00001) return;
@@ -201,6 +229,10 @@ export function builder(spec) {
   }
   // A grid of connected sections, with continuous normals along the body.
   function grid(col, rows, kind = 0, decal = 0, farStride = 1) {
+    if (tessellation.fine && kind === 0 && !decal && rows.length > 4) {
+      rows = refine(rows);
+      farStride *= 2;
+    }
     const width = rows[0].length,
       base = positions.length / 3;
     const a = new T.Vector3(),
@@ -298,8 +330,9 @@ export function wheels(b, spec, axles, r, sport) {
         [rim * 0.9, 0.009, steel],
       ]) {
         const band = [];
-        for (let k = 0; k <= 32; k++) {
-          const a = (k * Math.PI) / 16;
+        const steps = tessellation.fine ? 56 : 32;
+        for (let k = 0; k <= steps; k++) {
+          const a = (k * 2 * Math.PI) / steps;
           band.push(
             [rad - 0.009, rad].map((v) => [
               x + depth * side,

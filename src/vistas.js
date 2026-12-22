@@ -409,7 +409,12 @@ export function districts(scene, track, clock, stacks, noise, compact = false) {
       shapes[j]?.dispose();
       return;
     }
-    if (j === 3) shapes[j] = reducedRock("granite", scans.granite);
+    // The stacks stand in open water, where a hundred triangles read as a cone.
+    if (j === 3)
+      shapes[j] = compact
+        ? reducedRock("granite", scans.granite)
+        : scans.granite.clone();
+    const seaCliff = !compact && textures.vault;
     const surface =
       j === 3 ? stoneMaterial("granite", 0xc2a788, 0.82, 1.35) : material;
     if (j === 3)
@@ -420,6 +425,43 @@ export function districts(scene, track, clock, stacks, noise, compact = false) {
             "#include <begin_vertex>",
             "#include <begin_vertex>\nrockPos=(instanceMatrix*vec4(position,1.)).xyz;",
           );
+        if (seaCliff) {
+          s.uniforms.cliff = { value: seaCliff.map };
+          s.uniforms.cliffBump = { value: seaCliff.normalMap };
+          s.fragmentShader =
+            "varying vec3 rockPos;uniform sampler2D cliff,cliffBump;\n" +
+            s.fragmentShader
+              .replace(
+                "#include <map_fragment>",
+                `
+       // Weathered limestone in metres, bedded towards the water, with scrub
+       // rooted on the shelves and a dark, wet tide line.
+       vec3 facing=inverseTransformDirection(normalize(vNormal),viewMatrix);
+       vec3 w=facing*facing;w*=w;w/=max(.001,w.x+w.y+w.z);
+       vec3 q=rockPos*vec3(.071,.054,.071);
+       vec3 face=w.x*texture2D(cliff,q.zy).rgb+w.y*texture2D(cliff,q.xz).rgb+w.z*texture2D(cliff,q.xy).rgb;
+       float broad=texture2D(cliff,rockPos.xz*.013+rockPos.y*.009).g;
+       float grit=dot(face,vec3(.3,.59,.11));
+       float bed=rockPos.y*.55+2.4*broad+1.2*grit;
+       float joint=1.-smoothstep(.03,.16+fwidth(bed),abs(fract(bed)-.5));
+       vec3 lime=mix(vec3(grit),face,.45)*vec3(1.12,1.04,.92);
+       lime*=(.62+1.2*broad)*(1.-.35*joint);
+       float shelf=smoothstep(.3,.62,facing.y+.9*(broad-.2)+.5*(grit-.2));
+       vec3 scrub=mix(vec3(.022,.041,.012),vec3(.082,.098,.03),smoothstep(.1,.4,grit+.4*broad))*(.55+1.7*grit);
+       diffuseColor.rgb=mix(lime,scrub,shelf*smoothstep(-1.,3.5,rockPos.y+2.*broad)*.92);
+       diffuseColor.rgb*=mix(vec3(.3,.33,.31),vec3(1.),smoothstep(-3.4,-.6,rockPos.y+grit*2.));
+     `,
+              )
+              .replace(
+                "#include <normal_fragment_maps>",
+                `
+       vec2 bx=texture2D(cliffBump,q.zy).rg*2.-1.,by=texture2D(cliffBump,q.xz).rg*2.-1.,bz=texture2D(cliffBump,q.xy).rg*2.-1.;
+       vec3 relief=w.x*vec3(0.,bx.y,bx.x)+w.y*vec3(by.x,0.,by.y)+w.z*vec3(bz,0.);
+       normal=normalize(normal+mat3(viewMatrix)*relief*(1.1-.5*shelf));
+     `,
+              );
+          return;
+        }
         s.fragmentShader =
           "varying vec3 rockPos;\n" +
           s.fragmentShader.replace(

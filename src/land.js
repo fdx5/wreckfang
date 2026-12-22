@@ -383,6 +383,8 @@ export async function buildCircuit(
             outgoingLight*=mix(1.,weather*(1.-edge*.35),shine);
             outgoingLight=mix(outgoingLight,vec3(.081,.044,.021),salt*shine*(.16+.4*lap));
             outgoingLight=mix(outgoingLight,vec3(.035+.39*smoothstep(.004,.017,nut)),bolts*shine);
+            // Brushed zinc spreads the sun. Keep it below a lamp's radiance.
+            outgoingLight/=max(1.,dot(outgoingLight,vec3(.33))/1.35);
           }
           #include <opaque_fragment>
         `,

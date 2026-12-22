@@ -209,7 +209,7 @@ export function finishPass(gl) {
    float blend=smoothstep(.34,.88,edge);
    vec2 slope=vec2(dot(c-e,luma),dot(b-a,luma));
    // Bound sharpening by the neighbourhood to avoid light rims on dark trim.
-   vec3 detail=clamp((center-avg)*(accumulated?.2:.24),min(lo-center,vec3(0.)),max(hi-center,vec3(0.)));
+   vec3 detail=clamp((center-avg)*(accumulated?.34:.24),min(lo-center,vec3(0.)),max(hi-center,vec3(0.)));
    if(blend<.01) return center+detail;
    vec2 along=slope*stepUV/max(.001,max(abs(slope.x),abs(slope.y)));
    vec3 aa=.5*(textureLod(screen,v+.72*along,0.).rgb+textureLod(screen,v-.72*along,0.).rgb);

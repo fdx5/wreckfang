@@ -1,5 +1,6 @@
 import * as T from "three";
 import { closeRock, rockMaterial } from "./rock-shell.js";
+import { dense, denseRock, rockCharts } from "./rocks.js";
 import { spans } from "./regions.js";
 import { textures } from "./scenery.js";
 import { steelwork } from "./steel.js";
@@ -152,6 +153,7 @@ export function unpackSite(data) {
     if (/\d$/.test(key)) {
       const box = geometry.boundingBox,
         mid = box.getCenter(new T.Vector3());
+      geometry.userData.origin = new T.Vector3(mid.x, box.min.y, mid.z);
       geometry.translate(-mid.x, -box.min.y, -mid.z);
     }
     let far;
@@ -178,7 +180,7 @@ const fallback = (url) =>
     "https://fastly.jsdelivr.net/gh/",
   );
 let active;
-export async function streamSite(id, large, compact = false) {
+export async function streamSite(id, large, compact = false, charts = false) {
   const loader = new T.TextureLoader();
   const maps = new Map();
   const pack = regional[id];
@@ -275,8 +277,24 @@ export async function streamSite(id, large, compact = false) {
   }
   if ([block, forms, addition, ...results].some((r) => r.status === "rejected"))
     console.warn("Some roadside assets unavailable");
+  const rich =
+    large && !compact && ["mesa", "headland"].includes(pack) && !!forms.value;
+  if (rich)
+    await Promise.all([
+      denseRock(pack, forms.value[0].geometry.userData.origin),
+      charts && pack === "headland"
+        ? rockCharts(pack)
+            .then((set) => {
+              for (const map of Object.values(maps.get(pack) || {}))
+                map.dispose();
+              maps.set(pack, set);
+            })
+            .catch((error) => console.warn("Using 2K rock charts", error))
+        : null,
+    ]);
   active = {
     id,
+    dense: rich,
     compact,
     maps,
     addition: addition.value,
@@ -384,6 +402,9 @@ export function roadworks(track) {
           diffuseColor.rgb=mix(mix(diffuseColor.rgb,blue,.68),vec3(.74,.84,.94)*(.46+grit),cap);
         }else if(district==0.){
           diffuseColor.rgb=mix(diffuseColor.rgb,sampleRock*vec3(1.11,.84,.67),.53)*(.55+.68*mineral);
+          // Match the dusty iron oxide of the neighbouring cliff scans.
+          float rust=dot(diffuseColor.rgb,vec3(.2126,.7152,.0722));
+          diffuseColor.rgb=mix(vec3(rust)*vec3(1.16,.98,.82),diffuseColor.rgb,.5);
         }else if(district==5.){
           diffuseColor.rgb=mix(diffuseColor.rgb,sampleRock*vec3(.74,.81,.89),.56);
           float tide=1.-smoothstep(-2.8,-.34,formation.y+deposit);
@@ -608,6 +629,8 @@ export function roadworks(track) {
       mesh.name = "site-" + batch.key;
       if (batch.far) {
         mesh.userData.lod = { near: batch.geometry, far: batch.far };
+        const rock = active.dense && dense[batch.key.slice(0, -1)];
+        if (rock) mesh.userData.lod.dense = rock;
         mesh.userData.skipProbe = /^(block|mesa|moss)/.test(batch.key);
       }
       mesh.receiveShadow = mesh.castShadow = true;

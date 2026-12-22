@@ -55,6 +55,7 @@ import "./entry.css";
 import "./shop.css";
 import "./language.css";
 import "./tablet.css";
+import { assignGoals, goalLabel } from "./flair.js";
 import { desktopGovernor, tabletGovernor, tablet } from "./device.js";
 if (tablet) document.documentElement.dataset.tablet = "";
 import { store } from "./storefront.js";
@@ -543,7 +544,7 @@ function menu(next) {
       "RACE SCHOOL",
       tr("조작법"),
       `<div class="guideBody"><div class="tabs"><button data-go="pcGuide" aria-pressed="${!touchGuide}">${tr("PC 키 설정")}</button><button data-go="touchGuide" aria-pressed="${touchGuide}">${tr("터치 설정")}</button></div>
-      ${hints}<p>${tr("로켓은 최대 3발까지 장전됩니다. 누를 때마다 한 발씩 발사하고, 5.5초마다 한 발씩 자동 충전됩니다.")}</p><p>${tr("노면 화살표가 주황색이면 감속을 준비하고 빨간색에서 제동하세요. 8초 안에 클린 코너나 추월을 이어 가면 두 번째부터 니트로가 8씩 추가됩니다. 충돌하거나 코스를 벗어나면 연속 기록이 끊깁니다.")}</p><p>${tr("앞차 뒤에서 ‘추월 준비’가 뜨면 2.5초 안에 부딪히지 않고 앞질러 보세요. 니트로가 25 충전되고 3초 동안 니트로 가속이 강해집니다.")}</p><p>${tr("주황색 보급품으로 다른 차의 무기를 얻으세요.")} ${touchGuide ? tr("무기 이름을 눌러") : language === "en" ? "Press " + keyName("weapon") : keyName("weapon") + " 키로"} ${tr("고유 무기, 상점에서 장착한 특수 무기, 보급 무기 순으로 전환합니다. 특수 무기는 발사 종료 후 30초 동안 충전됩니다. 파괴되면 보급 무기를 잃습니다.")}</p><p>${tr("레드록 패스와 아주르 코스트에서 경사로를 밟아 점프하세요. 교량은 시속 140km 이상을 권장합니다. 착지하면 니트로 15를 받습니다. 아이언 밸리의 360° 루프에서는 가속을 유지하세요.")}</p></div>`,
+      ${hints}<p>${tr("신호가 켜지기 직전 0.5초 안에 가속이나 니트로를 새로 누르면 퍼펙트 스타트로 튀어 나갑니다. 일반 차량을 닿을 듯 비켜 가면 니트로를 받고, 마주 오는 차는 두 배입니다. 묘기로 FANG 게이지를 채우면 6초 동안 니트로가 무제한이고 공격력이 25% 오릅니다. 경기마다 주어지는 미션 3개를 달성하면 니트로가 가득 찹니다.")}</p><p>${tr("로켓은 최대 3발까지 장전됩니다. 누를 때마다 한 발씩 발사하고, 5.5초마다 한 발씩 자동 충전됩니다.")}</p><p>${tr("노면 화살표가 주황색이면 감속을 준비하고 빨간색에서 제동하세요. 8초 안에 클린 코너나 추월을 이어 가면 두 번째부터 니트로가 8씩 추가됩니다. 충돌하거나 코스를 벗어나면 연속 기록이 끊깁니다.")}</p><p>${tr("앞차 뒤에서 ‘추월 준비’가 뜨면 2.5초 안에 부딪히지 않고 앞질러 보세요. 니트로가 25 충전되고 3초 동안 니트로 가속이 강해집니다.")}</p><p>${tr("주황색 보급품으로 다른 차의 무기를 얻으세요.")} ${touchGuide ? tr("무기 이름을 눌러") : language === "en" ? "Press " + keyName("weapon") : keyName("weapon") + " 키로"} ${tr("고유 무기, 상점에서 장착한 특수 무기, 보급 무기 순으로 전환합니다. 특수 무기는 발사 종료 후 30초 동안 충전됩니다. 파괴되면 보급 무기를 잃습니다.")}</p><p>${tr("레드록 패스와 아주르 코스트에서 경사로를 밟아 점프하세요. 교량은 시속 140km 이상을 권장합니다. 착지하면 니트로 15를 받습니다. 아이언 밸리의 360° 루프에서는 가속을 유지하세요.")}</p></div>`,
     );
   } else if (mode === "options")
     main.innerHTML = page(
@@ -606,7 +607,7 @@ function menu(next) {
         ? "CHAMPIONSHIP　 /　 ROUND 0" + (round + 1)
         : "FINISH　 /　 " + tracks[round][1],
       title,
-      `<p>${difficulties[game.difficulty]} · ${rateLabel(game.difficulty)}　${tr("/　클린 코너")} ${game.player.clean}　${tr("·　추월")} ${game.player.passes}　${tr("·　격파")} ${game.player.destroyed}${game.bestChain > 1 ? "　·　BEST ×" + game.bestChain : ""}<br>${placeLabel(place)}　·　${driver.guest ? tr("골드 보상은 회원 전용입니다") : `<b id="prize">+${rewardFor(place, game.difficulty)} ${tr("G 정산 중")}</b>`}　·　${time(game.player.finish)}　·　BEST LAP　${time(Math.min(...game.player.splits))} ${personBest || lapBest ? " ★" : ""}</p>
+      `<p>${difficulties[game.difficulty]} · ${rateLabel(game.difficulty)}　${tr("/　클린 코너")} ${game.player.clean}　${tr("·　추월")} ${game.player.passes}　${tr("·　격파")} ${game.player.destroyed}　${tr("·　아찔한 통과")} ${game.flair.near}　${tr("·　미션")} ${game.flair.goals.filter((g) => g.done).length}/3${game.bestChain > 1 ? "　·　BEST ×" + game.bestChain : ""}<br>${placeLabel(place)}　·　${driver.guest ? tr("골드 보상은 회원 전용입니다") : `<b id="prize">+${rewardFor(place, game.difficulty)} ${tr("G 정산 중")}</b>`}　·　${time(game.player.finish)}　·　BEST LAP　${time(Math.min(...game.player.splits))} ${personBest || lapBest ? " ★" : ""}</p>
  <div class="standings">${leaderboard.map((c, i) => '<div class="' + (c.id ? "" : "mine") + '"><strong>' + (i + 1) + "</strong><span>" + c.name + "</span>" + time(c.finish) + (cupMode ? "　 " + c.points + " PTS" : "") + "</div>").join("")}</div>` +
         (cupMode && round < tracks.length - 1
           ? button("cup", "flag", tr("다음 경기"), true)
@@ -641,6 +642,14 @@ function resize() {
 function event(name, e) {
   if (name === "count") {
     audio.ping(e ? 440 : 990, 0.4, 0, e ? 0.14 : 0.54);
+    return;
+  }
+  if (name === "near" || name === "goal" || name === "fang") {
+    audio.event(name === "near" ? "overtake" : "clean", {
+      ...e,
+      side: e.side ?? 0,
+    });
+    if (name === "goal" && e.all) feedback(tr("모든 미션 완료"), "#ffd23e");
     return;
   }
   if (name === "overtake") {
@@ -838,6 +847,7 @@ async function prepareGrid(id, cup) {
     driver.equipped,
     opts.difficulty,
   );
+  assignGoals(game.flair, Math.floor(Math.random() * 512));
   burst = null;
   hitAnimation?.cancel();
   $("#feedback").textContent = "";
@@ -1419,15 +1429,23 @@ const route = { element: $("#route") };
 // The reserve and countdown change while the player holds boost. Keep
 // the SVGs and key labels mounted and update only the changing values.
 const statusPanel = $("#status");
-statusPanel.innerHTML = `<div>${icon("shield")} HP <b></b></div><div class="bar"><div></div></div><div>${icon("bolt")}<span></span><kbd></kbd></div><div class="bar"><div></div></div>`;
+statusPanel.innerHTML = `<div>${icon("shield")} HP <b></b></div><div class="bar"><div></div></div><div>${icon("bolt")}<span></span><kbd></kbd></div><div class="bar"><div></div></div><div class="fangRow">${icon("bolt")}<span></span></div><div class="bar fangBar"><div></div></div>`;
 const hpText = statusPanel.querySelector("b"),
   boostText = statusPanel.querySelector("span"),
   boostKey = statusPanel.querySelector("kbd"),
-  [hpBar, boostBar] = statusPanel.querySelectorAll(".bar div");
-function updateStatus(c, tow) {
+  fangText = statusPanel.querySelector(".fangRow span"),
+  [hpBar, boostBar, fangBar] = statusPanel.querySelectorAll(".bar div");
+function updateStatus(c, tow, flair) {
+  const fang = flair.active
+    ? tr("팽 모드") + " " + flair.active.toFixed(1) + "s"
+    : "FANG " + Math.floor(flair.meter) + "%";
+  if (fangText.textContent !== fang) fangText.textContent = fang;
+  fangBar.style.transform = "scaleX(" + clamp(flair.meter / 100) + ")";
+  hud.classList.toggle("fang", flair.active > 0);
   const hp = c.hp + " / " + c.maxHP;
-  const boost =
-    c.wreckBoost > 0
+  const boost = flair.active
+    ? "NITRO ∞"
+    : c.wreckBoost > 0
       ? tr("격파 부스트") + " " + c.wreckBoost.toFixed(1) + "s"
       : c.surge > 0
         ? "SURGE " + c.surge.toFixed(1)
@@ -1482,7 +1500,18 @@ function updateHud() {
   }
   route.clock.textContent = time(g.t);
   route.fill.style.transform = "scaleX(" + clamp(c.s / g.goal) + ")";
-  updateStatus(c, g.tow);
+  updateStatus(c, g.tow, g.flair);
+  hud.classList.toggle("briefing", g.t < 4);
+  set(
+    "#goals",
+    `<small>${tr("레이스 미션")}</small>` +
+      g.flair.goals
+        .map(
+          (goal) =>
+            `<div class="${goal.done ? "done" : ""}"><i></i>${goalLabel(goal)}<b>${Math.floor(goal.value)}/${goal.target}${goal.unit || ""}</b></div>`,
+        )
+        .join(""),
+  );
   updateInstruments(c, g.speed);
   const rounds = c.rockets + "/" + rocketCapacity;
   const reload = c.rocket

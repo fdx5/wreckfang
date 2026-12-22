@@ -294,7 +294,7 @@ float footprint=max(max(spread.x,spread.y),spread.z)*float(textureSize(localMap,
           mesh.geometry === mesh.userData.lod.far
         )
           continue;
-        restore.push(mesh);
+        restore.push([mesh, mesh.geometry]);
         mesh.geometry = mesh.userData.lod.far;
       }
       // One face per frame. Refresh the mip chain after each sweep.
@@ -307,7 +307,7 @@ float footprint=max(max(spread.x,spread.y),spread.z)*float(textureSize(localMap,
       weight.value = Math.min(1, Math.max(0, frame - 5) * 0.17);
     } finally {
       restoreRanges?.();
-      for (const mesh of restore) mesh.geometry = mesh.userData.lod.near;
+      for (const [mesh, geometry] of restore) mesh.geometry = geometry;
       restore.length = 0;
       gl.setRenderTarget(null);
       gl.shadowMap.autoUpdate = update;

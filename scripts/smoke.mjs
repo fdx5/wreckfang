@@ -164,6 +164,15 @@ try {
         !matchMedia("(pointer:coarse)").matches
       );
     });
+    // The 4K cliff charts need a large GPU texture limit and enough memory.
+    const largeCharts = await page.evaluate(
+      () =>
+        (navigator.deviceMemory ?? 8) >= 8 &&
+        document
+          .createElement("canvas")
+          .getContext("webgl2")
+          .getParameter(WebGL2RenderingContext.MAX_TEXTURE_SIZE) >= 16384,
+    );
     const expectedScans =
       mobile || !largeSurfaces
         ? []
@@ -183,6 +192,14 @@ try {
             "tree-karee-n",
             "tree-lucida",
             "tree-lucida-n",
+            ...(largeCharts
+              ? [
+                  "rock-crag-diff",
+                  "rock-crag-nor_gl",
+                  "rock-bluff-diff",
+                  "rock-bluff-nor_gl",
+                ]
+              : []),
           ];
     assert.equal(
       scans.length,
