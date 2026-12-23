@@ -241,7 +241,12 @@ export function mountainRange(
     float nearby=0.;vec3 facing=normalize(lie);
     if(dot(facing,delta)>0.)facing=-facing;
     #if CLOSE_RANGE
+    // Snow is blank without its relief, so carry it further out.
+    #if REGION == 3
+    nearby=1.-smoothstep(800.,2300.,dist);
+    #else
     nearby=1.-smoothstep(430.,1150.,dist);
+    #endif
     if(nearby>0.){
       vec3 w=facing*facing;w*=w;w/=w.x+w.y+w.z;
       vec3 p=terrain*.041,dx=dFdx(p),dy=dFdy(p);
