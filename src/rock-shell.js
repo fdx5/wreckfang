@@ -41,6 +41,7 @@ export function openEdges(positions, indices) {
 // the lip away from the road, roll it into a weathered shoulder and close
 // under the foot. Near and far have DIFFERENT rims; each uses its own
 // triangle indices but the complete vertex buffers are shared.
+const courses = tablet ? 2 : 6;
 export function closeRock(near, far = null) {
   const levels = far ? [near, far] : [near];
   const { position, normal, uv } = near.attributes;
@@ -74,32 +75,50 @@ export function closeRock(near, far = null) {
     function path(i) {
       if (rail.has(i)) return rail.get(i);
       const v = new T.Vector3().fromBufferAttribute(position, i);
-      const lip = vertex(v);
       const fold =
         Math.sin(v.x * 1.69 + v.y * 0.67) +
         0.45 * Math.sin(v.y * 3.41 - v.z * 2.36);
       const y = v.y / dims.y;
-      const apron = vertex(
-        new T.Vector3(
-          v.x * (0.97 + 0.036 * fold),
-          v.y - dims.y * (0.14 - 0.095 * y + 0.034 * fold),
-          v.z * 0.29 - dims.z * (0.59 + 0.046 * fold),
-        ),
+      const apron = new T.Vector3(
+        v.x * (0.97 + 0.036 * fold),
+        v.y - dims.y * (0.14 - 0.095 * y + 0.034 * fold),
+        v.z * 0.29 - dims.z * (0.59 + 0.046 * fold),
       );
-      const root = vertex(
-        new T.Vector3(
-          v.x * (0.78 + 0.061 * fold),
-          v.y * 0.94 - dims.y * (0.43 - 0.21 * y + 0.074 * fold),
-          -dims.z * (0.88 + 0.06 * fold),
-        ),
+      const root = new T.Vector3(
+        v.x * (0.78 + 0.061 * fold),
+        v.y * 0.94 - dims.y * (0.43 - 0.21 * y + 0.074 * fold),
+        -dims.z * (0.88 + 0.06 * fold),
       );
-      rail.set(i, [lip, apron, root]);
+      // Round the shoulder over several courses. Knuckles of differing size
+      // break the outline that three straight planks used to leave.
+      const ring = [vertex(v)];
+      const size = Math.min(dims.x, dims.y, dims.z);
+      for (let k = 1; k <= courses; k++) {
+        const t = k / courses;
+        const p =
+          t < 0.5
+            ? v.clone().lerp(apron, 2 * t)
+            : apron.clone().lerp(root, 2 * t - 1);
+        const crown = Math.sin(Math.PI * t);
+        const lump =
+          Math.sin(p.x * 2.3 + p.z * 1.7 + 4 * t) *
+            Math.sin(p.y * 2.9 - p.z * 1.1) +
+          0.5 * Math.sin(p.x * 5.1 - p.y * 4.3 + p.z * 3.7);
+        const swell = size * crown * (0.055 + 0.045 * lump);
+        p.x += swell * Math.sign(v.x) * Math.min(1, Math.abs(v.x) / dims.x);
+        p.y += swell * (y - 0.25);
+        p.z -= 0.35 * size * crown * 0.09 * lump;
+        ring.push(vertex(p));
+      }
+      rail.set(i, ring);
       return rail.get(i);
     }
     for (const [i, j] of rim) {
-      const [a, b, c] = path(i),
-        [d, e, f] = path(j);
-      triangles.push(d, a, b, d, b, e, e, b, c, e, c, f, f, c, rear);
+      const a = path(i),
+        b = path(j);
+      for (let k = 0; k < courses; k++)
+        triangles.push(b[k], a[k], a[k + 1], b[k], a[k + 1], b[k + 1]);
+      triangles.push(b[courses], a[courses], rear);
     }
     const a = new T.Vector3(),
       b = new T.Vector3(),

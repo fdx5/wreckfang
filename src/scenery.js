@@ -509,7 +509,7 @@ export function terrainBatch(track) {
            // and refrozen meltwater down the wet gullies.
            float stoneTone=dot(texture2D(map,vMapUv).rgb,vec3(.3333));
            float rough=noise.g*.95+grain*.55+fractured.g*.5;
-           vec3 bare=stoneTone*vec3(.66,.69,.74)*(.55+1.5*noise.g)*(.72+.5*cavities);
+           vec3 bare=stoneTone*vec3(.4,.41,.43)*(.4+1.7*noise.g)*(.5+.72*cavities);
            float run=dot(rockCoord.xz,vec2(.71,.69));
            float flute=texture2D(cliffMap,vec2(run*.62+.09*noise.r,h*.045)).g;
            float gully=texture2D(cliffMap,vec2(run*.047,h*.013)).g;
@@ -518,7 +518,7 @@ export function terrainBatch(track) {
            diffuseColor.rgb=mix(bare,clearIce,melt*.86);
            float settle=rockAxis.y+.62*(rough-.42);
            float rime=smoothstep(-.1,.42,settle)*(.35+.65*smoothstep(.16,.4,grain+noise.b));
-           diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.74,.78,.84),.46*rime);
+           diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.74,.78,.84),.27*rime);
            float packed=smoothstep(.27,.43,settle);
            diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.83,.86,.9)*(.9+.24*noise.g),packed);
            polarSnow=packed;polarIce=melt*(1.-packed);
@@ -557,7 +557,7 @@ export function terrainBatch(track) {
          #if !COMPACT_ROCK
          float mineralGrey=dot(diffuseColor.rgb,vec3(.2126,.7152,.0722));
          const float chroma=TRACK_ID==0?.62:TRACK_ID==1?.45:.7;
-         diffuseColor.rgb=mix(vec3(mineralGrey)*vec3(1.05,1.,.91),diffuseColor.rgb,chroma);
+         diffuseColor.rgb=mix(vec3(mineralGrey)*vec3(1.05,1.,.91),diffuseColor.rgb,max(chroma,max(polarSnow,polarIce)));
          #endif
        `,
         );

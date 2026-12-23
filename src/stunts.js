@@ -157,7 +157,7 @@ export function stuntDrive(g, c, dt, input) {
   const t = g.track,
     st = t.stunt;
   c.impactTime = Math.max(0, c.impactTime - dt);
-  if (!st) return false;
+  if (!st || t.at(c.s).sky) return false;
   if (c.flight) {
     fly(g, c, dt, input);
     return true;
@@ -186,7 +186,7 @@ export function stuntDrive(g, c, dt, input) {
 }
 export function stuntHint(track, c) {
   const st = track.stunt;
-  if (!st || c.dead || c.flight?.miss) return "";
+  if (!st || c.dead || c.flight?.miss || track.at(c.s).sky) return "";
   const d = local(track, c.s) - st.start;
   if (c.flight)
     return "AIR　" + Math.max(0, Math.floor(c.s - c.flight.lip)) + " m";

@@ -1,0 +1,245 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { Object3D, Scene, Texture, Vector3 } from "three";
+import { jetStations, spectacle } from "../src/spectacle.js";
+import { Circuit, Race } from "../src/race.js";
+import { groundView, skySection } from "../src/skyway.js";
+import { rangeNames } from "../src/range-layout.js";
+import { decodePeaks } from "../src/peak-mesh.js";
+
+const courses = Array.from({ length: 6 }, (_, id) => new Circuit(id));
+const degrees = 180 / Math.PI;
+
+for (const [id, track] of courses.entries())
+  test(
+    "Skyway " + id + " climbs, jumps, dives and turns over as designed",
+    () => {
+      const { sky, ground } = track;
+      const { frames, jump } = sky;
+      assert.ok(track.length > 2 * ground.length);
+      // About a kilometre uphill, more than 600 m through the air.
+      assert.ok(jump.start > 1000 && jump.start < 1400);
+      const top = frames[jump.start].p,
+        end = frames[jump.end].p;
+      assert.ok(top.y - frames[0].p.y > 165);
+      assert.ok(top.distanceTo(end) > 600);
+      const dive = sky.sections.find((a) => a.type === "dive");
+      const steepest = Math.min(
+        ...frames.slice(dive.start, dive.end).map((f) => f.f.y),
+      );
+      assert.ok(Math.asin(-steepest) * degrees > 40);
+      // Each lap turns the car over at least twice, or once in a corkscrew
+      // between two wall rides.
+      const turns =
+        sky.loops.reduce((sum, l) => sum + l.turns, 0) + sky.rolls.length;
+      const walls = sky.sections.filter((a) => a.type === "wall").length;
+      assert.ok(turns >= 2 || (turns === 1 && walls >= 2));
+      for (const a of [...sky.loops, ...sky.rolls])
+        assert.ok(
+          frames.slice(a.start, a.end).some((f) => f.u.y < -0.97),
+          "never inverted",
+        );
+    },
+  );
+
+test("The road surface is continuous through every junction and stunt", () => {
+  for (const track of courses)
+    for (let i = 0; i < track.length; i++) {
+      const a = track.at(i),
+        b = track.at(i + 1);
+      const step = a.p.distanceTo(b.p);
+      assert.ok(step > 0.75 && step < 1.4, `${track.id} at ${i}: ${step}`);
+      assert.ok(a.u.dot(b.u) > 0.995, `${track.id} twists at ${i}`);
+      assert.ok(a.f.dot(b.f) > 0.985, `${track.id} kinks at ${i}`);
+      if (a.sky) assert.ok(Math.abs(a.r.dot(a.f)) < 1e-6);
+    }
+});
+
+test("Stacked decks and the ground road leave headroom for a car", () => {
+  for (const { sky, ground, id } of courses) {
+    const { frames: F, jump } = sky;
+    const solid = (i) => i < jump.start || i > jump.end;
+    const turning = (f) => f.loop || f.roll;
+    for (let i = 0; i < F.length; i += 6) {
+      if (!solid(i)) continue;
+      const a = F[i];
+      for (let j = i + 80; j < F.length; j += 6) {
+        const b = F[j];
+        // The feet of a loop pass beside each other by design.
+        if (!solid(j) || turning(a) || turning(b)) continue;
+        if (Math.hypot(a.p.x - b.p.x, a.p.z - b.p.z) < 14)
+          assert.ok(Math.abs(a.p.y - b.p.y) > 8, `${id}: ${i} meets ${j}`);
+      }
+      if (i < 170 || i > F.length - 150) continue;
+      for (let k = 0; k < ground.length; k += 6) {
+        const g = ground.frames[k].p;
+        if (Math.hypot(a.p.x - g.x, a.p.z - g.z) < 14)
+          assert.ok(a.p.y - g.y > 7, `${id}: deck ${i} over road ${k}`);
+      }
+    }
+  }
+});
+
+test("The distant ranges stay clear of the suspended course", () => {
+  for (const { id, sky } of courses) {
+    const bytes = Uint8Array.from(
+      readFileSync(
+        new URL("../src/peaks/" + rangeNames[id] + "_hi.bin", import.meta.url),
+      ),
+    );
+    const cells = new Map();
+    const key = (x, z) => Math.floor(x / 16) + "," + Math.floor(z / 16);
+    for (const f of sky.frames.filter((_, i) => i % 5 === 0)) {
+      const k = key(f.p.x, f.p.z);
+      cells.set(k, Math.min(cells.get(k) ?? Infinity, f.p.y));
+    }
+    for (const { geometry } of decodePeaks(bytes.buffer)) {
+      const p = geometry.attributes.position;
+      for (let i = 0; i < p.count; i++) {
+        const deck = cells.get(key(p.getX(i), p.getZ(i)));
+        if (deck !== undefined)
+          assert.ok(p.getY(i) < deck - 4, rangeNames[id] + " touches the deck");
+      }
+    }
+  }
+});
+
+test("Ground metres and race metres convert both ways", () => {
+  for (const track of courses) {
+    const { leave, join, start, end } = track.sky;
+    for (let g = 0; g < track.ground.length; g += 7) {
+      const s = track.raceAt(g);
+      if (g >= leave && g < join) assert.equal(s, null);
+      else {
+        assert.equal(track.groundAt(s), g);
+        assert.ok(track.at(s).p.distanceTo(track.ground.at(g).p) < 1e-9);
+      }
+    }
+    assert.equal(track.groundAt(start), null);
+    assert.equal(track.groundAt(end - 1), null);
+    assert.equal(skySection(track, start - 200), null);
+  }
+});
+
+test("Every driver finishes a lap on every skyway at any frame rate", () => {
+  for (const track of courses)
+    for (const dt of [1 / 30, 1 / 120]) {
+      const r = new Race(track, 0, undefined, () => 0.5);
+      const acts = new Set(),
+        landings = new Set();
+      r.emit = (name, e) => {
+        if (name === "act") acts.add(e.type);
+        if (name === "land" && e.mega) landings.add(e.c.id);
+      };
+      const p = r.player;
+      let air = 0;
+      while (p.lap < 2 && r.t < 160) {
+        const b = r.brain(p, dt);
+        r.step(dt, { gas: true, steer: b.steer, brake: b.brake });
+        if (p.flight?.guided) air += dt;
+        assert.ok(Number.isFinite(p.s + p.x + p.v + p.air));
+      }
+      assert.equal(p.lap, 2, `track ${track.id} at ${dt}`);
+      assert.ok(air > 4 && air < 9, "flight lasts " + air);
+      assert.ok(r.t > 55 && r.t < 130, "lap takes " + r.t);
+      assert.equal(landings.size, 8);
+      for (const type of ["climb", "dive"]) assert.ok(acts.has(type));
+    }
+});
+
+test("Steering and the handbrake roll the car in the air and always land it", () => {
+  const track = courses[0];
+  const r = new Race(track, 0, undefined, () => 0.5);
+  r.cars.slice(1).forEach((c) => (c.finish = 500));
+  const p = r.player;
+  r.t = 5;
+  p.s = track.sky.start + track.sky.jump.start - 60;
+  p.v = 95;
+  p.boost = 0;
+  let tricks = 0,
+    turned = 0;
+  r.emit = (name) => (tricks += name === "trick");
+  for (let i = 0; i < 1200 && !(tricks && !p.flight); i++) {
+    r.step(0.01, { gas: true, steer: -1, drift: !!p.flight });
+    turned = Math.max(turned, Math.abs(p.spinAir));
+  }
+  assert.ok(tricks >= 2);
+  assert.ok(turned > 6);
+  assert.equal(p.flight, null);
+  assert.equal(p.spinAir, 0);
+  assert.ok(Math.abs(p.x) <= 6.4 && p.air === 0);
+});
+
+test("Traffic never appears on the suspended course", () => {
+  for (const track of courses) {
+    const r = new Race(track, 0, undefined, () => 0.31);
+    r.t = 5;
+    for (let i = 0; i < 6000; i++) {
+      r.step(0.02, {});
+      for (const c of r.traffic)
+        if (c.alpha > 0) assert.notEqual(track.groundAt(c.s), null);
+    }
+  }
+});
+
+test("The road shader sees only cars that touch the ground circuit", () => {
+  const track = courses[2];
+  const r = new Race(track, 0, undefined, () => 0.5);
+  const view = groundView(r);
+  r.player.s = track.sky.start + 500;
+  r.cars[1].s = track.sky.end + 12;
+  const g = view();
+  assert.equal(g.player.dead, 1);
+  assert.equal(r.player.dead, 0);
+  assert.equal(g.cars[1].s, track.sky.join + 12);
+  assert.equal(g.track.length, track.ground.length);
+  assert.equal(g.gap(g.cars[1], { s: track.sky.join + 40 }), 28);
+});
+
+test("Flame jets line the ramp, the landing and loop exits clear of the road", () => {
+  for (const track of courses) {
+    const jets = jetStations(track);
+    const { sky } = track;
+    assert.ok(jets.length >= 16 && jets.length <= 48, "jets " + jets.length);
+    const ramp = jets.filter(
+      (j) => j.s > sky.start && j.s < sky.start + sky.jump.start,
+    );
+    assert.ok(ramp.length >= 10);
+    for (const jet of jets) {
+      const f = track.at(jet.s);
+      assert.ok(!f.gap && !f.loop && !f.roll && f.u.y > 0.35);
+    }
+  }
+});
+
+test("Effect events write finite particles and retire on their own", () => {
+  const track = courses[0];
+  const scene = new Scene();
+  const fx = spectacle(scene, track, new Texture());
+  const r = new Race(track, 0, undefined, () => 0.5);
+  const models = r.cars.map(() => new Object3D());
+  const p = r.player;
+  p.s = track.sky.start + track.sky.jump.end + 4;
+  p.v = 90;
+  r.t = 5;
+  const sun = new Vector3(0, 1, 0);
+  for (const name of ["booster", "launch", "land", "loopExit", "trick"])
+    fx.stunt(name, { c: p, mega: true }, true);
+  fx.finish(p);
+  p.launcher = 0.5;
+  fx.update(r, models, sun, 1 / 60);
+  const parts = Object.fromEntries(
+    scene.getObjectByName("spectacle").children.map((m) => [m.name, m]),
+  );
+  for (const mesh of Object.values(parts)) {
+    assert.ok(mesh.visible, mesh.name);
+    for (const a of Object.values(mesh.geometry.attributes))
+      assert.ok(a.array.every(Number.isFinite), mesh.name);
+  }
+  p.launcher = p.v = 0;
+  p.s = 200;
+  r.cars.forEach((c) => (c.v = 0));
+  for (let i = 0; i < 400; i++) fx.update(r, models, sun, 1 / 60);
+  for (const mesh of Object.values(parts)) assert.ok(!mesh.visible, mesh.name);
+});

@@ -20,7 +20,7 @@ const tiles = 8,
   pad = 8,
   density = 6;
 function bake(id) {
-  const track = new Circuit(id);
+  const track = new Circuit(id, true);
   const sun = new T.Vector3(...sunlight[id]).normalize();
   const right = new T.Vector3(sun.z, 0, -sun.x).normalize();
   const up = new T.Vector3().crossVectors(sun, right);

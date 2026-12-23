@@ -100,6 +100,14 @@ function laneX(c, frame) {
 // The simulation continues along the hidden section so spacing is preserved.
 function visibility(track, s) {
   const st = track.stunt;
+  if (track.sky) {
+    // Slow traffic stays on the ground: it leaves before the ramp and joins
+    // again well past the point where the suspended course touches down.
+    const { start, end } = track.sky;
+    const near = min(abs(s - start), abs(s - end));
+    if (s > start && s < end) return 0;
+    if (near < 230) return bound((near - 130) / 60, 0, 1);
+  }
   if (!st) return 1;
   return bound(
     max(st.start - 78 - s, s - st.start - (st.span || st.gap) - 77) / 36,
@@ -107,6 +115,15 @@ function visibility(track, s) {
     1,
   );
 }
+
+// Lanes are circular queues around the ground circuit alone.
+const lapOf = (track) => track.length - (track.sky?.length ?? 0);
+const toLane = (track, s) =>
+  track.sky && s >= track.sky.end ? s - track.sky.length : s;
+const fromLane = (track, s) => {
+  s = (s + lapOf(track)) % lapOf(track);
+  return track.sky && s >= track.sky.start ? s + track.sky.length : s;
+};
 
 export function createTraffic(race, unreinforcedHP) {
   const { track, player } = race;
@@ -116,11 +133,13 @@ export function createTraffic(race, unreinforcedHP) {
     const spec = fleet[(offset + i * 7) % fleet.length];
     const dir = i % 2 ? -1 : 1;
     const outer = !!(i & 2);
-    const s =
+    const s = fromLane(
+      track,
       119 +
-      ((track.length - 270) *
-        (i + 0.5 + 0.29 * Math.sin(i * 83 + track.id + seed * 6.28))) /
-        trafficCount;
+        ((lapOf(track) - 270) *
+          (i + 0.5 + 0.29 * Math.sin(i * 83 + track.id + seed * 6.28))) /
+          trafficCount,
+    );
     const top = player.top * 0.5,
       maxHP = unreinforcedHP * 0.175;
     const cruise = top * (outer ? 0.67 : 0.89);
@@ -165,7 +184,7 @@ export function createTraffic(race, unreinforcedHP) {
     car.ahead =
       lane[(lane.indexOf(car) + car.dir + lane.length) % lane.length].id -
       race.cars.length;
-    car.spacing = track.length / lane.length;
+    car.spacing = lapOf(track) / lane.length;
   }
   return cars;
 }
@@ -209,7 +228,9 @@ function move(race, c, dt) {
       c.side = c.roll = c.jam = 0;
     }
   } else {
-    const gap = (c.dir * (ahead.s - c.s) + track.length) % track.length;
+    const lap = lapOf(track);
+    const gap =
+      (c.dir * (toLane(track, ahead.s) - toLane(track, c.s)) + lap) % lap;
     const curve = abs(track.at(c.s + 21 * c.dir).k);
     const target =
       min(
@@ -227,7 +248,7 @@ function move(race, c, dt) {
     const lane = laneX(c, track.at(c.s + c.v * 0.21));
     c.side += ((lane - c.x) * 31 - 10 * c.side) * dt;
   }
-  c.s = (c.s + c.v * dt + track.length) % track.length;
+  c.s = fromLane(track, toLane(track, c.s) + c.v * dt);
   const frame = track.at(c.s);
   c.x = bound(
     c.x + c.side * dt,

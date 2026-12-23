@@ -52,6 +52,8 @@ import { ridges } from "./ridges.js";
 import { mountainRange } from "./ranges.js";
 import { districts } from "./vistas.js";
 import { foothills, steam } from "./landscape.js";
+import { layBasin } from "./valley.js";
+import { groundView } from "./skyway.js";
 import { gallery } from "./gallery.js";
 import { vegetation, verge, bankCover } from "./verge.js";
 import { roadSurface, roadMesh } from "./road.js";
@@ -101,10 +103,16 @@ export async function preload(garageOnly = false) {
     c.fillRect(0, 0, 128, 128);
   });
   assets.shadow = texture(256, 256, (c) => {
-    c.shadowBlur = 17;
+    // Occlusion under a body falls off over half a metre. Draw only the blur,
+    // offset from a shape outside the canvas, so no outline is left behind.
+    c.shadowBlur = 46;
     c.shadowColor = "#000";
-    c.fillStyle = "#000";
-    for (let i = 0; i < 3; i++) c.fillRect(45, 37, 166, 182);
+    c.shadowOffsetX = 400;
+    for (let i = 0; i < 2; i++) {
+      c.beginPath();
+      c.roundRect(62 - 400, 48, 132, 160, 34);
+      c.fill();
+    }
   });
 }
 function skyBox(map, haze, id, sun, clock, clouds, weather) {
@@ -279,6 +287,7 @@ export async function buildCircuit(
   else ridges(scene, id, sun);
   const hills = foothills(track, assets.flora);
   scene.add(hills);
+  layBasin(scene, track, hills, clock, assets.flora);
   districts(scene, track, clock, stacks, assets.tar, tablet);
   const trees = canopy(track, clock);
   const grass = groundCover(track, clock, tablet, textures.understory?.map);
@@ -974,16 +983,22 @@ export async function buildCircuit(
     scene.add(mesh);
     marks.push({ turn, mesh });
   }
-  function line(race) {
+  let onGround;
+  function line(full) {
+    onGround ??= groundView(full);
+    const race = onGround();
+    const aloft = full.track.groundAt(full.player.s) === null;
     clock.value = race.t;
     signals.value = startPhase(race.t);
     animateSites(race.t);
-    clock.updateWeather?.(race.player);
+    clock.updateWeather?.(race.player, full.track.at(full.player.s), aloft);
     road.userData.lightRoad(race);
     rotors.forEach((r, j) => {
       r.rotation.z = j + race.t * (0.66 + 0.039 * j);
     });
-    const a = !race.player.finish && race.corner(race.player);
+    const next = !aloft && !race.player.finish && race.corner(race.player);
+    const [leave, join] = track.bypass ?? [0, 0];
+    const a = next && (next.s < leave - 20 || next.s > join) ? next : null;
     for (const { turn, mesh } of marks)
       mesh.visible =
         !!a && turn.s === a.s && a.distance < 139 && a.distance > -18;

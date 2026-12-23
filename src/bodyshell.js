@@ -1,6 +1,7 @@
 import * as T from "three";
 import { tablet } from "./device.js";
 import { bodyFinish } from "./impact.js";
+import { seatDriver } from "./driver.js";
 import { refinePhantom, wingChart } from "./refine.js";
 import { glazing, lacquer, parkMotor } from "./showroom.js";
 import {
@@ -734,7 +735,9 @@ export function dress(
     factoryWing.scale.set(0.93, 0.85, 0.94);
   }
   data.nozzle = exhaustZ + 0.113;
+  seatDriver(kit, tools, player);
   if (player) fitPlayerHardware(root, kit, tools, spec, equipped);
+  else tools.finish(shell);
   if (!player) data.detail = distantBody(root, far, paint, coat);
   data.dressed = true;
 }

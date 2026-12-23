@@ -26,7 +26,7 @@ test("Racers gain 50% base HP while all 18 traffic vehicles lose 30% of their pr
     assert.equal(new Set(r.traffic.map((c) => c.name)).size, 18);
     assert.equal(r.traffic.filter((c) => c.dir === 1).length, 9);
     assert.equal(r.traffic.filter((c) => c.dir === -1).length, 9);
-    assert.ok(r.traffic.at(-1).s > course.length * 0.85);
+    assert.ok(course.groundAt(r.traffic.at(-1).s) > course.sky.leave * 0.85);
     for (const c of r.traffic) {
       seen.add(c.spec);
       assert.equal(c.top * 2, r.player.top);

@@ -163,7 +163,7 @@ test("static light capture restores the circuit and renderer on success and fail
       assert.equal(atlas.shadow.compareFunction, T.LessEqualCompare);
       assert.ok(atlas.height.generateMipmaps);
       for (let id = 0; id < 6; id++) {
-        for (const frame of new Circuit(id).frames) {
+        for (const frame of new Circuit(id, true).frames) {
           const p = frame.p.clone().applyMatrix4(atlas.matrix);
           assert.ok(Math.max(Math.abs(p.x), Math.abs(p.y), Math.abs(p.z)) < 1);
         }
@@ -196,8 +196,8 @@ test("grass has finite geometry, repeatable placements and no underwater or cave
     assert.ok(geo.attributes[name].array.every(Number.isFinite));
   assert.ok(geo.index.array.every((i) => i < geo.attributes.position.count));
   const clock = { value: 0 };
-  assert.equal(groundCover(new Circuit(3), clock), null);
-  const make = groundCover(new Circuit(4), clock);
+  assert.equal(groundCover(new Circuit(3, true), clock), null);
+  const make = groundCover(new Circuit(4, true), clock);
   const group = new T.Group();
   make(group, 410, 480);
   assert.equal(group.children.length, 0);
@@ -211,7 +211,7 @@ test("grass has finite geometry, repeatable placements and no underwater or cave
 });
 
 test("road light coordinates wrap before the grid, brighten on braking and shut off on a wreck", () => {
-  const course = new Circuit(2),
+  const course = new Circuit(2, true),
     race = new Race(course);
   const p = race.player;
   const shader = {
@@ -261,7 +261,7 @@ test("Sun masking uses the same shader pass and releases its texture with the tr
   const mask = new T.Texture();
   let released = 0;
   mask.addEventListener("dispose", () => released++);
-  const course = new Circuit(0);
+  const course = new Circuit(0, true);
   for (const source of [null, mask]) {
     const road = roadSurface(
       course,

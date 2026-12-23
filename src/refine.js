@@ -236,7 +236,13 @@ export function refinePhantom(geo) {
         : faces.length > 16 && faces.length < 200
           ? small
           : kept;
-    for (const f of faces) list.push(f);
+    for (const f of faces) {
+      // The rounded deck rises through the middle of the donor lamp strip.
+      const c = 9 * f;
+      const x = (corners[c] + corners[c + 3] + corners[c + 6]) / 3;
+      if (motor.getX(index[3 * f]) === 6 && Math.abs(x) < 0.35) continue;
+      list.push(f);
+    }
   }
   // Corner attributes: uv, surface id, baked shade.
   const size = 4;

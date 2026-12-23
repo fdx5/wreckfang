@@ -8,6 +8,7 @@ import {
   bindStaticLabels,
 } from "./language.js";
 import { stuntHint } from "./stunts.js";
+import { skyHint } from "./skyway.js";
 import { recoilPercent } from "./special.js";
 import { loadDetail, loadSunlight } from "./detail.js";
 import {
@@ -261,7 +262,8 @@ let personBest = false,
   round,
   champion;
 function mini(track, cars = []) {
-  const pts = track.frames.filter((_, i) => i % 6 === 0).map((a) => a.p);
+  const line = track.frames.filter((_, i) => i % 6 === 0),
+    pts = line.map((a) => a.p);
   const minX = Math.min(...pts.map((p) => p.x)),
     maxX = Math.max(...pts.map((p) => p.x)),
     minZ = Math.min(...pts.map((p) => p.z)),
@@ -273,8 +275,13 @@ function mini(track, cars = []) {
   ];
   track.mapCoord = coord;
   const points = pts.map((p) => coord(p).join(",")).join(" ");
+  // The suspended course, with the open jump left dark.
+  const deck = [[], []];
+  for (const f of line)
+    if (f.sky)
+      (f.gap ? deck[1] : (deck[+!!deck[1].length * 2] ??= [])).push(f.p);
   const [x, y] = coord(pts[0]);
-  return `<svg class="mini" viewBox="0 0 200 200"><polygon points="${points}" stroke="#060a0e" stroke-width="13"/><polygon points="${points}" stroke="#e4ded2" stroke-width="6"/><rect x="${x - 5}" y="${y - 5}" width="10" height="10" fill="#fa600b" stroke="#111"/>${cars
+  return `<svg class="mini" viewBox="0 0 200 200"><polygon points="${points}" stroke="#060a0e" stroke-width="13"/><polygon points="${points}" stroke="#e4ded2" stroke-width="6"/>${deck.map((part, i) => `<polyline points="${part.map((p) => coord(p).join(",")).join(" ")}" fill="none" stroke="${i === 1 ? "#48c9ff" : "#ff6a14"}" stroke-width="6" ${i === 1 ? 'stroke-dasharray="3 5"' : ""}/>`).join("")}<rect x="${x - 5}" y="${y - 5}" width="10" height="10" fill="#fa600b" stroke="#111"/>${cars
     .slice()
     .reverse()
     .map((c) => {
@@ -661,21 +668,36 @@ function event(name, e) {
     return;
   }
   if (
-    ["land", "loop", "inverted", "loopExit", "recover", "launch"].includes(name)
+    [
+      "land",
+      "loop",
+      "inverted",
+      "loopExit",
+      "recover",
+      "launch",
+      "booster",
+      "trick",
+      "act",
+    ].includes(name)
   ) {
     if (
       name === "land" &&
       (!e.c.id || Math.abs(game.gap(game.player, e.c)) < 55)
     )
       view.touchdown(e);
+    if (name !== "act" && Math.abs(game.gap(game.player, e.c)) < 90)
+      view.stunt(name, e);
     if (!e.c.id) {
       if (name === "recover") audio.event("repair");
-      else audio.stunt(name, e);
+      else if (name !== "act") audio.stunt(name, e);
     }
     return;
   }
   if (name === "finish") {
-    if (!e.c.id) audio.event("pit");
+    if (!e.c.id) {
+      audio.event("pit");
+      view.spectacle.finish(e.c);
+    }
     return;
   }
   if (name === "hit" && e.kind === "burn") return;
@@ -1609,7 +1631,7 @@ function updateHud() {
     );
   }
   if (c.v < 2 && !c.dead) note = gasHint;
-  else note = stuntHint(g.track, c) || note;
+  else note = skyHint(g.track, c) || stuntHint(g.track, c) || note;
   const streak =
     g.chain && !g.toast && !c.dead && !c.ghost && !note
       ? "CLEAN ×" +

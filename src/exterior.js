@@ -190,8 +190,14 @@ export function exterior(kit, { box, cyl, add, body }, equipped) {
         );
       }
     }
-    rib(-0.691, 0.691, 0.211, 1.961, 0.024, 0.31, -0.08, graphite);
-    box(red, 0, 0.733, 2.034, 0.376, 0.016, 0.024, 0, "light");
+    // The diffuser climbs in three plates, with a turned-up trailing lip.
+    for (const [y, z, d, rise] of [
+      [0.134, 1.79, 0.2, 0.06],
+      [0.156, 1.955, 0.19, 0.18],
+      [0.19, 2.085, 0.12, 0.36],
+    ])
+      box(graphite, 0, y, z, 1.38, 0.018, d, 0.006, "trim", -rise);
+    box(steel, 0, 0.213, 2.14, 1.36, 0.009, 0.012);
   }
   if (kit === 6) {
     // Recessed twin service doors, keep both rear windows clear.

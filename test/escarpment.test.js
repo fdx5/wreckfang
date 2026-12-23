@@ -8,7 +8,7 @@ import { escarpment } from "../src/escarpment.js";
 const bounds = new T.Box3(new T.Vector3(-10, 0, -3), new T.Vector3(10, 7, 3));
 test("Cliffs have closed rims, a buried foot and clearance even beside another leg", () => {
   for (const id of [0, 3]) {
-    const track = new Circuit(id);
+    const track = new Circuit(id, true);
     let sampled = 0;
     for (let s = 128; s < track.length - 100; s += 131) {
       const origin = track.roadside(s, sampled % 2 ? 35 : -35, -4);
@@ -53,7 +53,7 @@ test("Cliffs have closed rims, a buried foot and clearance even beside another l
   }
 });
 test("Small scans and placements with no room for a cliff keep the original geometry", () => {
-  const track = new Circuit(0);
+  const track = new Circuit(0, true);
   const small = new T.Matrix4().setPosition(track.roadside(238, 45, 0));
   assert.equal(escarpment(track, small, bounds, assert.fail), false);
   const close = new T.Matrix4()

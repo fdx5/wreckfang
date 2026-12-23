@@ -209,7 +209,7 @@ for (let id = 0; id < 6; id++)
       const r = new Race(track, 0, undefined, () => 0.5);
       const p = r.player;
       r.cars.slice(1).forEach((c) => (c.finish = 500));
-      for (let n = 0; n < 20000 && !p.finish; n++) {
+      for (let n = 0; n < 40000 && !p.finish; n++) {
         const a = r.corner(p),
           b = track.at(p.s + 6);
         const steer = clamp(

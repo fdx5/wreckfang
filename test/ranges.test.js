@@ -21,7 +21,7 @@ test("Each terrain field fits its lighting atlas and stays outside the driving s
     );
     const offset = 2 * columns * rings;
     assert.equal(data.length, offset + 2 * lightWidth * lightHeight);
-    const track = new Circuit(id);
+    const track = new Circuit(id, true);
     const roadRadius =
       Math.max(
         ...track.frames.map(({ p }) => Math.hypot(p.x - 298, p.z + 123)),

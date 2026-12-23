@@ -142,7 +142,7 @@ test("Cliff, crag and headland are closed volumes at both distances with the ori
 });
 test("New rock shelves are solid and clear of the drivable envelope on every course", () => {
   for (const id of [0, 2, 3, 4, 5]) {
-    const t = new Circuit(id);
+    const t = new Circuit(id, true);
     let total = 0;
     for (let s = 0; s < t.length; s++)
       for (const side of [-1, 1]) {

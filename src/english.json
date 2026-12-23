@@ -358,5 +358,16 @@
   "모든 미션 완료": "ALL GOALS COMPLETE",
   "·　아찔한 통과": "· Near misses",
   "·　미션": "· Goals",
-  "신호가 켜지기 직전 0.5초 안에 가속이나 니트로를 새로 누르면 퍼펙트 스타트로 튀어 나갑니다. 일반 차량을 닿을 듯 비켜 가면 니트로를 받고, 마주 오는 차는 두 배입니다. 묘기로 FANG 게이지를 채우면 6초 동안 니트로가 무제한이고 공격력이 25% 오릅니다. 경기마다 주어지는 미션 3개를 달성하면 니트로가 가득 찹니다.": "Press throttle or nitro afresh within half a second before the lights for a perfect launch. Skim past traffic for nitro, with double for oncoming cars. Stunts fill the FANG meter, which grants 6 seconds of unlimited nitro and 25% more damage. Each of the three race goals refills your nitro."
+  "신호가 켜지기 직전 0.5초 안에 가속이나 니트로를 새로 누르면 퍼펙트 스타트로 튀어 나갑니다. 일반 차량을 닿을 듯 비켜 가면 니트로를 받고, 마주 오는 차는 두 배입니다. 묘기로 FANG 게이지를 채우면 6초 동안 니트로가 무제한이고 공격력이 25% 오릅니다. 경기마다 주어지는 미션 3개를 달성하면 니트로가 가득 찹니다.": "Press throttle or nitro afresh within half a second before the lights for a perfect launch. Skim past traffic for nitro, with double for oncoming cars. Stunts fill the FANG meter, which grants 6 seconds of unlimited nitro and 25% more damage. Each of the three race goals refills your nitro.",
+  "스카이웨이 진입": "Skyway Ahead",
+  "메가 점프": "Mega Jump",
+  "메가 점프 ": "Mega Jump ",
+  "급강하": "Dive",
+  "360° 연속 루프": "Double 360° Loop",
+  "코르크스크루": "Corkscrew",
+  "횡벽 선회": "Wall Ride",
+  " 통과": " cleared",
+  "배럴 롤": "Barrel Roll",
+  "드리프트 + 방향: 배럴 롤": "Drift + Steer: Barrel Roll",
+  "고도": "Altitude"
 }

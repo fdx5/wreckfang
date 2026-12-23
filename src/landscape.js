@@ -44,8 +44,25 @@ function industrialFloor() {
   float lane=smoothstep(.406,.474,max(parcel.x,parcel.y));
   float dust=texture2D(yardMap,yardUV*.061).g;
   float stain=texture2D(yardMap,yardUV*.012).r;
-  diffuseColor.rgb*=vec3(.114,.091,.072)+dust*.85+stain*.41;
-  diffuseColor.rgb*=mix(vec3(.67,.66,.65),vec3(1.1,1.15,1.22),lane);
+  float wide=texture2D(yardMap,yardUV*.0031+.17).g;
+  // Each lot has its own surface: slab, ballast, scrub or oily earth.
+  vec2 lot=floor(yardUV/vec2(74.,53.));
+  float draw=fract(sin(dot(lot,vec2(12.9898,78.233)))*43758.5453);
+  vec3 ground=draw<.3?vec3(1.02,1.,.96):draw<.55?vec3(.62,.56,.5):draw<.8?vec3(.52,.58,.36):vec3(.44,.38,.34);
+  vec3 soil=vec3(.114,.091,.072)+dust*.85+stain*.41;
+  diffuseColor.rgb*=soil*mix(ground*(.7+.6*wide),vec3(.82,.85,.9),lane);
+  // Rails and storage rows cross the freight lots.
+  vec2 inside=fract(yardUV/vec2(74.,53.))*vec2(74.,53.);
+  float seen=1.-smoothstep(.15,1.6,fwidth(inside.y));
+  float track=abs(mod(inside.y,9.)-4.5);
+  float rail=(1.-smoothstep(.06,.16,abs(track-.72)))*(1.-lane)*step(.3,draw)*step(draw,.55)*seen;
+  float tie=step(.5,fract(inside.x*1.4))*step(track,1.25)*(1.-lane)*step(.3,draw)*step(draw,.55)*seen;
+  diffuseColor.rgb*=1.-.38*tie;
+  diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.23,.2,.18),rail);
+  // The plant ends where the slopes of the basin begin.
+  float edge=length(yard.xz-vec2(298.,-123.))+130.*(wide-.4)+40.*(stain-.4);
+  float open=smoothstep(395.,520.,edge);
+  diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.3,.205,.16)*(.45+1.1*dust+.7*wide),open);
   `,
       );
   };

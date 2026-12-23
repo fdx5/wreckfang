@@ -10,7 +10,7 @@ import { landscapeVisibility } from "../src/sightlines.js";
 
 test("The continuous launch shot clears the wall and settles before launch on every grid", () => {
   for (let i = 0; i < 6; i++) {
-    const track = new Circuit(i);
+    const track = new Circuit(i, true);
     for (const { height } of builds) {
       const player = { height, s: -32.75, x: 2.35 };
       const rest = track.point(player.s - 8.04, player.x, 3.53);
@@ -45,7 +45,7 @@ test("The continuous launch shot clears the wall and settles before launch on ev
 
 test("Every pavement transition is watertight with consistent winding, including mixed row strides", () => {
   for (let id = 0; id < 6; id++) {
-    const track = new Circuit(id);
+    const track = new Circuit(id, true);
     const g = roadMesh(track, null, 0, track.length).geometry;
     const uv = g.attributes.uv,
       indices = g.index.array;

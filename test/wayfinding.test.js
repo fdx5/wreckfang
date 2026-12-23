@@ -11,7 +11,7 @@ import {
 
 test("Distance boards refer to an actual apex and stay outside stunt and repair zones", () => {
   for (let id = 0; id < 6; id++) {
-    const track = new Circuit(id);
+    const track = new Circuit(id, true);
     const boards = brakingBoards(track);
     assert.ok(boards.size >= 4);
     for (const [s, { side, distance }] of boards) {

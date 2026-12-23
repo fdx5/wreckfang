@@ -64,6 +64,8 @@ export function region(scene, track, sun, horizon, detailed = false) {
         // normals gradually as the underlying texels become subpixel.
         vec2 capillary=texture2D(ripple,q*vec2(.27,.43)+n*.13+vec2(.063,-.029)*t).rg-.5;
         n+=capillary*(1.-smoothstep(32.,135.,dist))*.53;
+        // Seen from high above, whole wave trains merge into a calm sheet.
+        n*=1.-.9*smoothstep(70.,230.,dist);
         vec3 normal=normalize(vec3((n.x*.32+.049*wave)*detail+.024*swell,1.,(n.y*.27+.045*chop)*detail+.026*swell));
         normal=normalize(mix(normal,vec3(n.x*.095,1.,n.y*.085),polar));
         ${ocean ? surf : ""}
@@ -83,6 +85,7 @@ export function region(scene, track, sun, horizon, detailed = false) {
         color=mix(color,vec3(.008,.17,.28),far*.51);
         color=mix(color,vec3(.023,.16,.26),polar);
         float caustic=texture2D(ripple,q*.008+n*.023+t*.002).r;
+        caustic=mix(caustic,.5,.9*smoothstep(70.,230.,dist));
         color*=.65+.63*caustic+.41*n.y+.089*wave+.086*chop;
         float foam=smoothstep(1.97,2.41,wave+.73*chop+swell*.63+n.x*1.81);
         float wash=smoothstep(-6.,-2.6,bed+.64*wave)*(1.-smoothstep(-1.8,.8,bed));

@@ -182,6 +182,10 @@ function reportGrant(rows) {
     );
 }
 
+// The skyway courses are more than twice as long as the original circuits.
+// Runs before their release stay stored and still count as wins, but they
+// are not comparable, so rankings and best times start from this moment.
+const season = 1798001304;
 async function records(db, driver, data) {
   requireValid(driver, 401);
   requireValid(
@@ -203,7 +207,7 @@ async function records(db, driver, data) {
     SELECT rowid AS seq,driver_id,course,kit,place,finish_ms,finished_at,
       min(lap1_ms,lap2_ms,lap3_ms) AS best_lap,
       row_number() OVER (PARTITION BY course,driver_id ORDER BY finish_ms,finished_at,rowid) AS personal
-    FROM wf_races WHERE (?=-1 OR course=?)
+    FROM wf_races WHERE finished_at>=? AND (?=-1 OR course=?)
   ), podium AS (
     SELECT seq,rank() OVER (PARTITION BY course ORDER BY finish_ms) AS position
     FROM attempts WHERE personal=1
@@ -213,6 +217,7 @@ async function records(db, driver, data) {
   LEFT JOIN podium p ON p.seq=a.seq
   WHERE (?=0 OR a.driver_id=?)
   ORDER BY ${order} LIMIT ? OFFSET ?`,
+      season,
       data.course,
       data.course,
       +data.mine,
@@ -234,8 +239,11 @@ async function profile(db, d) {
   const [best, ...wallet] = await db.batch(
     [
       stmt(
-        `SELECT course,min(finish_ms) AS race,min(min(lap1_ms,lap2_ms,lap3_ms)) AS lap,
+        `SELECT course,min(CASE WHEN finished_at>=? THEN finish_ms END) AS race,
+    min(CASE WHEN finished_at>=? THEN min(lap1_ms,lap2_ms,lap3_ms) END) AS lap,
     sum(place=1) AS wins FROM wf_races WHERE driver_id=? GROUP BY course`,
+        season,
+        season,
         d.id,
       ),
       ...walletQueries(d.id),
@@ -245,7 +253,8 @@ async function profile(db, d) {
   const records = {};
   let wins = 0;
   for (const row of best.rows) {
-    records[row.course] = { race: row.race / 1000, lap: row.lap / 1000 };
+    if (row.race !== null)
+      records[row.course] = { race: row.race / 1000, lap: row.lap / 1000 };
     wins += row.wins;
   }
   const state = JSON.parse(d.settings);

@@ -15,9 +15,9 @@ const pooling = `
    vec2 runoff=vec2(.211*road.x+.039*road.y,.073*road.y);
    float drainage=textureLod(macro,runoff+depth*.34,3.3).g;
    float head=depth*.91+drainage*.64+.008*shoulder+.009*rut*dirt;
-   float rim=.005+.024*smoothstep(16.,48.,distanceZ);
+   float rim=(TRACK_ID==2?.019:.005)+.024*smoothstep(16.,48.,distanceZ);
    float level=TRACK_ID==2?.137:TRACK_ID==4?.153:.158;
-   return smoothstep(level-rim,level+rim,head+.052*(grit-.08));
+   return smoothstep(level-rim,level+rim,head+(TRACK_ID==2?.007:.052)*(grit-.08));
  }
  #endif
 `;
@@ -678,7 +678,9 @@ export function roadSurface(
  }
  #if TRACK_ID==2 || TRACK_ID==4 || TRACK_ID==1
  float standing=impound(road,grit,rut,dirt,shoulder,vViewPosition.z);
- puddle=mix(puddle*(zone==2.?.68:.8),.98,standing);
+ // Steady rain keeps one film over the whole lane. Depth only changes how
+ // smooth it is, so the waterline has no bright, flaking edge.
+ puddle=zone==2.?mix(.4+.2*puddle,.95,standing):mix(puddle*.8,.98,standing);
  #endif
  // Filled longitudinal saw-cuts follow the paving lanes. Small pools collect at the seam.
  float joint=abs(abs(x+.013*sin(s*2.4)+.04*(field-.5))-3.29);
@@ -700,6 +702,10 @@ export function roadSurface(
  float rolled=exposed*(.32+.68*tarWear);
  tar*=1.+aggregateHeight*exposed*.47-.22*rolled;
  float sandRipple=sin(road.y*17.+x*4.21+2.9*field+sin(x*1.14+.47*s));
+ #if TRACK_ID==5
+ // Wind ripples fork, fade and disappear where cars have packed the sand.
+ sandRipple=sin(s*13.+1.7*sin(x*.83+.21*s)+1.3*sin(x*2.1-.37*s)+9.*cloud+5.*stones)*smoothstep(.1,.26,drainage+.4*cloud)*(1.-.8*trackWeight);
+ #endif
  // Paired herringbone blocks, longitudinal land and displaced lips.
  // Fade the pattern before its pitch falls below a pixel on the horizon.
  float printAA=1.-smoothstep(.038,.115,fwidth(s)+bandWidth*.54);
@@ -730,6 +736,19 @@ export function roadSurface(
  #endif
  float tarBase=zone==3.?.24:zone==2.?.066:zone==5.?.135:.115;
  float evenTar=tarBase*pow(max(tarGrey,.002)/tarBase,.3)*mix(1.,clamp(chipTone,.45,1.9),.72*closeUp);
+ #if TRACK_ID!=3
+ // Service life in lane coordinates: oil dripped between the wheels, rubber
+ // pressed into the wheel paths, resurfaced lengths and a pale, dusty edge.
+ float laneMid=abs(abs(centerX)-2.25);
+ laneMid=min(laneMid,abs(abs(centerX)-6.3));
+ float oil=exp(-laneMid*laneMid*5.2)*(.5+1.7*cloud+.9*stones);
+ float bay=fract(sin(floor((s+31.)/83.)*17.31+step(0.,centerX)*4.7)*953.7);
+ float bayEdge=smoothstep(0.,.05+fwidth(s),abs(mod(s+31.,83.)-41.5)-41.4);
+ evenTar*=(1.-.27*clamp(oil,0.,1.))*(1.-.15*trackWeight)*(.87+.25*bay)*(.8+1.5*cloud);
+ evenTar*=1.-.42*bayEdge*closeUp;
+ evenTar*=1.+.2*smoothstep(7.2,9.1,abs(x)+.7*field);
+ evenTar*=1.-.42*seal*(1.-dirt)*closeUp;
+ #endif
  tar*=mix(evenTar/max(tarGrey,.002),1.,markings);
  tarGrey=mix(evenTar,tarGrey,markings);
  tar=mix(vec3(tarGrey)*(zone==3.?vec3(1.,1.,1.):vec3(1.03,1.,.955)),tar,(zone==3.?.3:.14)+(zone==3.?.7:.86)*markings);
@@ -882,6 +901,7 @@ export function roadSurface(
    float skyLight=dot(outgoingLight,vec3(.2126,.7152,.0722));
    vec3 cold=vec3(.88,.98,1.08)*skyLight+vec3(.07,.082,.094)*frost;
    outgoingLight=mix(outgoingLight,cold,dirt*.72);
+   outgoingLight*=vec3(.97,1.,1.03);
  }
  outgoingLight=mix(outgoingLight,outgoingLight*.51+vec3(.17,.124,.071)*reflection*(.32+field*1.41),shade);
  // Cloud fronts and dappled light in metres, anchored to the circuit.

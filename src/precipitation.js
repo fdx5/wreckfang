@@ -100,14 +100,16 @@ export function precipitation(scene, track, clock) {
   mesh.frustumCulled = false;
   mesh.userData.skipProbe = true;
   scene.add(mesh);
-  clock.updateWeather = (car) => {
-    const frame = track.at(car.s);
+  clock.updateWeather = (car, frame = track.at(car.s), aloft = false) => {
     direction.value.copy(frame.f);
     velocity.value
       .copy(frame.f)
       .multiplyScalar(car.v)
       .addScaledVector(frame.r, car.side || 0);
-    const s = ((car.s % track.length) + track.length) % track.length;
+    // No tunnel mouths up on the suspended course.
+    const s = aloft
+      ? 0
+      : ((car.s % track.length) + track.length) % track.length;
     anchor.value.set(frame.p.x, frame.p.y, frame.p.z, s);
   };
   return clock;

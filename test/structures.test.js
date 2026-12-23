@@ -24,7 +24,7 @@ test("the suspension spans use one textured batch with normalized cable and plat
     delete textures.bridgeSteel;
   });
   for (const id of [0, 5]) {
-    const track = new Circuit(id);
+    const track = new Circuit(id, true);
     for (const [start, end] of spans[id]) {
       const group = new T.Group();
       viaduct(group, track, start, end, 0xcc4422);
@@ -85,7 +85,7 @@ test("Compact roadside stands use two instanced batches and omit the fern scan",
   const pack = { bark: new T.Texture(), sprays: new T.Texture() };
   for (const id of [2, 4]) {
     const scene = new T.Group();
-    const stand = woodland(new Circuit(id), pack, { value: 0 });
+    const stand = woodland(new Circuit(id, true), pack, { value: 0 });
     stand(scene, 95, 137);
     assert.deepEqual(
       scene.children.map((m) => m.name),
@@ -105,7 +105,7 @@ test("Compact roadside stands use two instanced batches and omit the fern scan",
 });
 
 test("Tablet industrial skyline keeps the beacons while reducing submitted triangles", () => {
-  const track = new Circuit(1);
+  const track = new Circuit(1, true);
   function count(compact) {
     const scene = new T.Scene(),
       stacks = [];
@@ -129,7 +129,7 @@ test("Rail beds and moving loads stay level on banked track and stop updating of
     delete textures.bridgeSteel;
   });
   for (const [id, s] of crossings.entries()) {
-    const track = new Circuit(id),
+    const track = new Circuit(id, true),
       scene = new T.Scene(),
       chunks = [];
     const { basis, point } = levelFrame(track, s);
@@ -158,7 +158,7 @@ test("Each course keeps static batches and moving loads within their bounds and 
     delete textures.bridgeSteel;
   });
   for (let id = 0; id < 6; id++) {
-    const track = new Circuit(id),
+    const track = new Circuit(id, true),
       scene = new T.Scene(),
       chunks = [];
     const update = landmarks(scene, track, chunks);

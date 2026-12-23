@@ -212,5 +212,5 @@ export function steelwork() {
     mesh.castShadow = mesh.receiveShadow = true;
     return mesh;
   }
-  return { bar, tube, finish };
+  return { bar, tube, finish, count: () => indices.length };
 }

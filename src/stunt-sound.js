@@ -83,6 +83,35 @@ export function stuntBuffers(ac) {
       true,
       true,
     ),
+    // Launch coils winding up under the deck: a rising tone in thirds with
+    // the hum of the mains frequency, then the shove of displaced air.
+    coil: voice(
+      0.92,
+      (t, b, l, m, h, ch) => {
+        const rise = 1 - exp(-5.2 * t);
+        const phase = tau * (150 * t + 390 * (t - (1 - exp(-5.2 * t)) / 5.2));
+        return (
+          (1 - exp(-60 * t)) *
+          exp(-3.4 * t) *
+          (0.62 * sin(phase) +
+            0.36 * sin(phase * 1.26 + ch) +
+            0.2 * sin(phase * 2.01) +
+            (3.6 * b + 1.3 * l + 0.5 * m) * rise)
+        );
+      },
+      true,
+    ),
+    // The span rings after nearly two tonnes land on it.
+    slab: voice(1.35, (t, b, l, m) => {
+      const phase = drop(t, 31, 92, 16);
+      return (
+        1.7 * sin(phase) * exp(-4.4 * t) +
+        0.5 * sin(tau * 61 * t) * exp(-3.1 * t) +
+        0.24 * sin(tau * 173 * t) * exp(-5.2 * t) +
+        (6.2 * b + 2.1 * l) * exp(-7 * t) +
+        2.4 * m * exp(-44 * t)
+      );
+    }),
     // Wheel passage across the six-metre steel diaphragms. Two axles
     // excite the same modes a few milliseconds apart.
     girder: voice(0.39, (t, b, l, m) => {
@@ -114,13 +143,23 @@ export function stuntBuffers(ac) {
   };
 }
 
-export function stuntCue(audio, name, { c, impact, dirt }) {
+export function stuntCue(audio, name, { c, impact, dirt, mega }) {
   const now = audio.ac.currentTime;
   const mass = max(0.68, min(1.9, c.mass));
   const speed = unit(c.v / 87);
   const rate = (0.93 + 0.13 * speed) / Math.pow(mass, 0.23);
   const hit = (key, level, pitch, lag = 0, pan = 0) =>
     audio.play(key, level, pitch, false, now + lag, audio.fx, pan);
+  if (name === "booster") {
+    hit("coil", 0.62, 0.82 + 0.42 * speed);
+    hit("unload", 0.3, 0.7 * rate, 0.05);
+    return;
+  }
+  if (name === "trick") {
+    hit("overTop", 0.7, 1.22);
+    return;
+  }
+  if (name === "land" && mega) hit("slab", 0.95, 1.04 / Math.pow(mass, 0.2));
   if (name === "land") {
     const load = 0.27 + 0.73 * impact;
     hit("strut", 0.93 * load, rate);
@@ -129,6 +168,10 @@ export function stuntCue(audio, name, { c, impact, dirt }) {
     hit(dirt ? "grit" : "bite", load * 0.4, 0.81 * rate, 0.084, 0.51);
   } else if (name === "launch") {
     hit("unload", 0.51 + 0.28 * speed, rate);
+    if (mega) {
+      hit("overTop", 0.9, 0.72, 0.03);
+      hit("coil", 0.5, 1.3);
+    }
   } else if (name === "loop") {
     hit("girder", 0.77, rate);
     hit("unload", 0.44, rate * 0.78, 0.056);
@@ -146,7 +189,10 @@ export function stuntCue(audio, name, { c, impact, dirt }) {
 export function mixStunt(audio, g, rolling, now) {
   const p = g?.player,
     airborne = rolling && p.flight && !p.flight.miss;
-  const rail = rolling && p.inLoop && g.track.stunt?.span;
+  // Steel under the tyres: the ground loop, or any acrobatics on the deck.
+  const act = p?.act?.type;
+  const aloft = act === "loop" || act === "roll";
+  const rail = rolling && p.inLoop && (aloft || g.track.stunt?.span);
   if (!airborne && !rail) {
     if (audio.rushBed) {
       audio.rushBed.gain.setTargetAtTime(0, now, 0.025);
@@ -161,9 +207,15 @@ export function mixStunt(audio, g, rolling, now) {
   const bed = audio.rushBed;
   let volume, pitch;
   if (rail) {
-    const st = g.track.stunt;
+    const st = aloft
+      ? {
+          start: g.track.sky.start + p.act.start,
+          span: p.act.end - p.act.start,
+        }
+      : g.track.stunt;
     const distance = max(0, min(st.span, (p.s % g.track.length) - st.start));
-    const angle = (tau * distance) / st.span;
+    const turns = p.act?.turns ?? 1;
+    const angle = (tau * turns * distance) / st.span;
     const beam = Math.floor(distance / 12);
     const force = 0.5 + 0.5 * cos(angle);
     const descent = 0.5 - 0.5 * sin(angle);

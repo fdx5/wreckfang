@@ -73,6 +73,25 @@ export function primeDraws(gl, world, camera, target, selective = false) {
 }
 
 // Resolve the HDR frame once, keeping depth and the road reflection mask.
+// Cliffs, trees and boards first seen halfway round the lap used to upload
+// their maps in that frame, up to a quarter of a second for a 4K normal map.
+function residentTextures(gl, world) {
+  const seen = new Set();
+  const keep = (t) => {
+    if (!t?.isTexture || t.isRenderTargetTexture || seen.has(t)) return;
+    seen.add(t);
+    const image = Array.isArray(t.image) ? t.image[0] : t.image;
+    if (image?.width && image.complete !== false) gl.initTexture(t);
+  };
+  world.traverse((o) => {
+    if (!o.material) return;
+    for (const m of [o.material].flat()) {
+      Object.values(m).forEach(keep);
+      const { uniforms } = gl.properties.get(m);
+      for (const u of Object.values(uniforms ?? {})) keep(u?.value);
+    }
+  });
+}
 export function finishPass(gl) {
   // Both HDR paths now rasterize a single sample. Float MSAA support
   // is independent of the ability to render to the temporal buffers.
@@ -616,7 +635,10 @@ export function finishPass(gl) {
       // A compiled program still needs its first texture uploads and vertex
       // bindings. Prime the racing layouts before the countdown on desktop.
       return prime
-        ? ready.then(() => primeDraws(gl, world, camera, target, !tablet))
+        ? ready.then(() => {
+            if (!tablet) residentTextures(gl, world);
+            return primeDraws(gl, world, camera, target, !tablet);
+          })
         : ready;
     } finally {
       gl.setRenderTarget(previousTarget);

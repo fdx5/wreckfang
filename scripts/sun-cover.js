@@ -11,7 +11,7 @@ import { sunlight } from "../src/range-layout.js";
 export async function castCover(id, rows) {
   const gl = new T.WebGLRenderer({ antialias: false });
   const scene = new T.Scene(),
-    track = new Circuit(id),
+    track = new Circuit(id, true),
     sun = new T.Vector3(...sunlight[id]).normalize();
   await Promise.all([
     preload(),

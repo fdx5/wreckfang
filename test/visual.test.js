@@ -152,7 +152,7 @@ test("Every mesh stays inside its chassis envelope, including after swapping all
 });
 test("Road segments meet at the same height and with the same normal on every course", () => {
   for (let i = 0; i < 6; i++) {
-    const course = new Circuit(i);
+    const course = new Circuit(i, true);
     const segment = (s, t) => roadMesh(course, null, s, t).geometry;
     for (let j = 84; j < course.length; j += 84) {
       const left = segment(j - 1, j),
@@ -179,7 +179,7 @@ test("Road segments meet at the same height and with the same normal on every co
 
 test("Banked sun masks align through all eight folds and the lap seam", () => {
   for (let id = 0; id < 6; id++) {
-    const track = new Circuit(id);
+    const track = new Circuit(id, true);
     const { width, height, data } = PNG.sync.read(
       readFileSync(new URL("../src/sun-" + id + ".png", import.meta.url)),
     );

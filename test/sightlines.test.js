@@ -234,9 +234,10 @@ test("Skyline culling ignores far depth, keeps all reflection faces, and covers 
 
 test("Distant foothills reuse the full crest, position and normal buffers with fewer faces", () => {
   for (const id of [0, 2, 3, 4, 5]) {
-    const sectors = foothills(new Circuit(id), new T.Texture()).children.filter(
-      (p) => p.userData.lod,
-    );
+    const sectors = foothills(
+      new Circuit(id, true),
+      new T.Texture(),
+    ).children.filter((p) => p.userData.lod);
     assert.ok(sectors.length);
     for (const sector of sectors) {
       const { near, far } = sector.userData.lod;

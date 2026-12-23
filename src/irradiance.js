@@ -130,7 +130,8 @@ const shadeBalance = [
   [1.26, 1, 0.7],
   [1.12, 1, 0.88],
   [1.06, 1, 0.92],
-  [1.3, 1, 0.72],
+  // Snow in the shade stays blue. Correcting it further turns drifts to sand.
+  [1.1, 1, 0.91],
   [1.08, 1, 0.9],
   [1.12, 1, 0.84],
 ];

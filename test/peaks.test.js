@@ -16,7 +16,7 @@ test("Adaptive ridges are watertight at cell boundaries and clear every road", (
         new URL("../src/peaks/" + name + "_hi.bin", import.meta.url),
       ),
     );
-    const track = new Circuit(id);
+    const track = new Circuit(id, true);
     const radius =
       Math.max(
         ...track.frames.map(({ p }) => Math.hypot(p.x - 298, p.z + 123)),
@@ -64,7 +64,7 @@ test("Adaptive ridges are watertight at cell boundaries and clear every road", (
 });
 
 test("Extra verge plants share one instanced layer anchored to each shoulder", () => {
-  const track = new Circuit(4);
+  const track = new Circuit(4, true);
   const shoulders = [-1, 1].map((s) =>
     makeShoulder(track, s, new Float32Array(track.length + 1), () => 0.43),
   );

@@ -2,6 +2,11 @@ import { cloudDeck } from "./cloud-deck.js";
 import { chassisShadow } from "./chassis-shadow.js";
 import { bakeIrradiance, lightCircuit } from "./irradiance.js";
 import { stuntCamera } from "./stunt-camera.js";
+import { skyCamera } from "./sky-camera.js";
+import { buildSkyway, clearDeck, liveries } from "./skyway-mesh.js";
+import { skywayClouds } from "./valley.js";
+import { slipstream } from "./slipstream.js";
+import { spectacle } from "./spectacle.js";
 import { gridCamera } from "./grid-camera.js";
 import { landscapeVisibility } from "./sightlines.js";
 import { panelFailure, debrisCopy, buckleAxle } from "./wreck.js";
@@ -106,6 +111,17 @@ function glowSprite(color) {
   c.fillStyle = gradient;
   c.fillRect(0, 0, 96, 96);
   return canvas;
+}
+// How firmly the camera is tied to the deck through a loop or a corkscrew.
+function stuntHold(track, frame) {
+  if (!frame.sky) return 0;
+  let hold = 0;
+  for (const a of track.sky.loops.concat(track.sky.rolls))
+    hold = max(
+      hold,
+      clamp(min(frame.station - a.start + 24, a.end + 24 - frame.station) / 26),
+    );
+  return hold;
 }
 export class World {
   async init(kit = 0) {
@@ -374,6 +390,8 @@ export class World {
         transparent: true,
         opacity: 0.82,
         depthWrite: false,
+        polygonOffsetFactor: -3,
+        polygonOffsetUnits: -3,
       }),
     );
     // Combine the contact patch of each wheel and the underbody shadow
@@ -440,6 +458,13 @@ export class World {
         vec2 shellGap=max(abs(local)-vec2(.78,1.86),vec2(0.));
         float underbody=exp(-dot(shellGap*vec2(3.9,2.55),shellGap*vec2(3.9,2.55)));
         diffuseColor.a=max(max(.91*diffuseColor.a,underbody*.83),contactShade*.985);
+        ${
+          project
+            ? ""
+            : `// Let the penumbra reach zero inside the card, or its corners show.
+        vec2 border=abs(vMapUv-.5);
+        diffuseColor.a*=(1.-smoothstep(.31,.49,border.x))*(1.-smoothstep(.36,.49,border.y));`
+        }
       `,
         );
     };
@@ -520,13 +545,22 @@ export class World {
       weather.value = cloudDeck(this.post.vapour, this.sunVector, track.id);
     this.land = await buildCircuit(
       this.scene,
-      track,
+      track.ground,
       this.sunVector,
       this.gl.capabilities.maxTextureSize,
       this.post.vapour,
       weather,
       sunlightMap,
     );
+    this.skyway = buildSkyway(track, assets.tar);
+    clearDeck(this.scene, track, this.land.road);
+    this.scene.add(this.skyway.group);
+    this.haze = this.scene.fog.density;
+    this.clouds = skywayClouds(track, this.sunVector);
+    this.scene.add(this.clouds);
+    this.stream = slipstream(this.scene, track, tablet);
+    this.spectacle = spectacle(this.scene, track, assets.tar, tablet);
+    this.altitude = 0;
     if (uploads) await uploads;
     this.land.cull = landscapeVisibility(this.scene, this.sun);
     this.courseLight = bakeCourseLight(
@@ -1067,6 +1101,70 @@ export class World {
         : this.race.muzzle(c, rocket ? 0 : c.barrel);
     return new V().subVectors(point, muzzle).normalize();
   }
+  // Light, sparks and displaced air for the acts of the suspended course.
+  stunt(name, { c, mega }) {
+    const g = this.race,
+      own = c === g.player,
+      frame = g.track.at(c.s);
+    this.spectacle.stunt(name, { c, mega }, own);
+    if (name === "booster") {
+      this.light.color.set(liveries[g.track.id].lamp);
+      this.light.position.copy(g.pos(c, 2.4)).addScaledVector(frame.f, 2);
+      this.light.intensity = own ? 74 : 34;
+      if (!own) return;
+      this.ignition = Math.max(this.ignition, 0.85);
+      this.kickRate = 9;
+      this.shake = Math.max(this.shake, 0.075);
+      this.shock = {
+        pos: g.pos(c, 0.7).addScaledVector(frame.f, 7),
+        age: 0,
+        life: 0.3,
+        strength: 0.62,
+      };
+    } else if (name === "launch" && mega) {
+      if (own) {
+        this.kickRate = 14;
+        this.shake = Math.max(this.shake, 0.12);
+        this.light.color.set(0xff8a34);
+        this.light.position.copy(g.pos(c, 2)).addScaledVector(frame.f, -2);
+        this.light.intensity = 90;
+      }
+      this.scatter(c, 26, 3);
+    } else if (name === "land" && mega) {
+      this.scatter(c, own ? 90 : 34, 8);
+      if (!own) return;
+      this.shake = Math.max(this.shake, 0.46);
+      this.kickRate = -6;
+      this.shock = {
+        pos: g.pos(c, 0.2),
+        age: 0,
+        life: 0.46,
+        strength: 1.5,
+      };
+      this.light.color.set(0xffa45c);
+      this.light.position.copy(g.pos(c, 0.7));
+      this.light.intensity = 96;
+    } else if (name === "loopExit") this.scatter(c, 18, 3);
+  }
+  // Grinding sparks from the underbody, thrown back along the deck.
+  scatter(c, count, spread) {
+    const g = this.race,
+      frame = g.track.at(c.s);
+    for (let i = 0; i < count; i++) {
+      const side = (rand() * 2 - 1) * 0.92;
+      this.ordnance.chip(
+        g.track.point(c.s - 1.6 + rand() * 3, c.x + side, 0.12),
+        frame.f
+          .clone()
+          .multiplyScalar(c.v * (0.45 + 0.42 * rand()))
+          .addScaledVector(frame.r, side * spread + (rand() - 0.5) * 3)
+          .addScaledVector(frame.u, 1 + rand() * spread * 0.9),
+        c.s,
+        "spark",
+        0.22 + rand() * 0.62,
+      );
+    }
+  }
   touchdown({ c, impact, dirt }) {
     const body = this.bodies[c.id];
     // Wheels stay in contact. The sprung mass absorbs vertical speed.
@@ -1134,7 +1232,18 @@ export class World {
         .copy(a.q)
         .slerp(track.at(bodyPose.s + 1).q, bodyPose.s - Math.floor(bodyPose.s));
       if (c.flight) obj.rotateX(c.flight.angle - Math.asin(a.f.y));
-      obj.userData.contactShadow.visible = !c.flight;
+      const contact = obj.userData.contactShadow;
+      contact.visible = !c.flight && !(obj.userData.fade > 0.45);
+      // The deck is pulled forward to cover the road at both junctions.
+      // Pull the shadow by as much, or the deck hides it at a low angle.
+      contact.material.polygonOffset = !!a.sky;
+      if (c.spinAir) {
+        // Barrel rolls turn about the centre of mass, not the tyres.
+        const centre = c.height * 0.46;
+        obj.translateY(centre);
+        obj.rotateZ(-c.spinAir);
+        obj.translateY(-centre);
+      }
       obj.rotateY(-bodyPose.yaw);
       const sunCast = obj.userData.sunCast;
       if (sunCast) {
@@ -1319,6 +1428,9 @@ export class World {
     this.traffic.draw(dt, look);
     this.items.update(dt);
     this.land.line(g);
+    this.skyway.update(g.t);
+    this.stream.update(p, f, dt, !!(look || p.dead || p.finish));
+    this.spectacle.update(g, this.models, this.sunVector, dt);
     if (track.id === 4) {
       this.darkness += (Number(f.cave) - this.darkness) * clamp(dt * 5);
       this.sun.intensity = T.MathUtils.lerp(
@@ -1368,22 +1480,22 @@ export class World {
     const arc = look ? 0 : this.corner * min(1, camera.aspect * 1.2);
     const back = look ? -1 : 1;
     this.follow =
-      8.04 +
+      6.72 +
       0.29 * abs(arc) +
       abs(this.lean) * 0.91 +
       (shake ? this.kickback : 0) +
       (p.dead ? 2.5 : 0) +
       max(0, p.height - 1.6) * 0.93 -
-      1.18 * this.rush +
+      0.62 * this.rush +
       0.56 * this.pull +
       p.thrust * 0.25 +
       burst * 0.94 +
       clamp(1.32 - camera.aspect) * 4;
     const head =
-      3.53 +
+      2.74 +
       0.37 * abs(arc) +
       max(0, p.height - 1.48) * 1.37 -
-      0.55 * this.rush -
+      0.42 * this.rush -
       0.21 * this.pull +
       0.26 * speed +
       (p.dead ? 1.35 : 0);
@@ -1405,10 +1517,10 @@ export class World {
     const target = track.point(
       p.s + back * (11 + 5 * speed + 3.7 * preview),
       p.x * 0.965 + p.side * 0.044 - arc * 0.33,
-      0.39 - 0.21 * speed,
+      0.52 - 0.16 * speed,
     );
     // Shorten lookahead on the inside of the loop to keep the car in frame.
-    const loop = track.stunt?.span
+    const ground = track.stunt?.span
       ? clamp(
           Math.min(
             (wrap(p.s, track.length) - track.stunt.start + 21) / 23,
@@ -1420,6 +1532,7 @@ export class World {
           ),
         )
       : 0;
+    const loop = max(ground, stuntHold(track, f));
     if (loop) {
       const followTarget = pos
         .clone()
@@ -1427,7 +1540,11 @@ export class World {
         .addScaledVector(f.u, 0.84);
       target.lerp(followTarget, loop);
     }
-    if (p.flight) {
+    if (p.flight?.guided) {
+      // The centreline of the gap is the ballistic arc itself.
+      origin.addScaledVector(f.u, p.air);
+      target.addScaledVector(f.u, p.air);
+    } else if (p.flight) {
       const t = clamp((p.s - p.flight.lip) / 8);
       const lift = clamp(p.air / 2.6);
       origin.y += (pos.y + head + 0.7 - origin.y) * t * lift;
@@ -1438,7 +1555,9 @@ export class World {
       }
     }
     const stunt = cinematic
-      ? stuntCamera(track, p, f, pos, origin, target, camera.aspect)
+      ? f.sky
+        ? skyCamera(track, p, f, pos, origin, target, camera.aspect, dt)
+        : stuntCamera(track, p, f, pos, origin, target, camera.aspect)
       : null;
     const shot = opening
       ? gridCamera(track, p, g.t, camera.aspect, origin, target)
@@ -1473,7 +1592,7 @@ export class World {
           : 0),
     );
     const chaseFov =
-      51 +
+      48.5 +
       (stunt?.zoom ?? 0) +
       19.5 * this.rush +
       3.4 * this.pull +
@@ -1488,6 +1607,10 @@ export class World {
     camera.updateProjectionMatrix();
     camera.updateMatrixWorld();
     this.land.sky.position.copy(camera.position);
+    // The haze lies in the valley. Up on the deck the view opens out.
+    this.scene.fog.density =
+      this.haze *
+      (1 - 0.6 * T.MathUtils.smoothstep(camera.position.y, 45, 190));
     if (p.lap === g.laps && !this.land.final) {
       this.land.final = true;
       this.land.panels[1].map.dispose();
@@ -1516,21 +1639,35 @@ export class World {
           ? lod.near
           : lod.far;
     }
-    for (const { group, first, span = 0 } of this.land.chunks) {
-      const d =
-        wrap(first - p.s + track.length / 2, track.length) - track.length / 2;
+    const station = track.groundAt(p.s);
+    const lap = track.ground.length;
+    for (const chunk of this.land.chunks) {
+      const { group, first, span = 0 } = chunk;
+      // Metres along the road, or the distance on the plan from the deck.
+      let d;
+      if (station === null) {
+        const middle = track.ground.at(first + 42 + span / 2).p;
+        d = Math.hypot(
+          middle.x - camera.position.x,
+          middle.z - camera.position.z,
+        );
+        d = look ? -d - 42 : d - 42;
+      } else d = wrap(first - station + lap / 2, lap) - lap / 2;
       const rangeLimit = this.profile?.reach ?? 324;
+      const compact = tablet || this.leanGraphics;
       group.visible =
-        tablet || this.leanGraphics
-          ? look
-            ? d > -rangeLimit - 53 - span && d < 75
-            : d > -111 - span && d < rangeLimit
-          : look
-            ? d > -520 - span && d < 90
-            : d > -156 - span && d < 490;
+        station === null
+          ? abs(d + 42) - span < (compact ? 470 : 940)
+          : compact
+            ? look
+              ? d > -rangeLimit - 53 - span && d < 75
+              : d > -111 - span && d < rangeLimit
+            : look
+              ? d > -520 - span && d < 90
+              : d > -156 - span && d < 490;
       if (
         track.stunt?.span &&
-        (track.at(first).deck || track.at(first + 83).deck) &&
+        (track.ground.at(first).deck || track.ground.at(first + 83).deck) &&
         abs(d) < 510
       )
         group.visible = true;

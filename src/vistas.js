@@ -548,7 +548,7 @@ export function districts(scene, track, clock, stacks, noise, compact = false) {
 
 // Scatter foliage in triangle coordinates, so the trunks stay planted even
 // where the crest breaks into small spurs. One cutout draw for the entire valley.
-export function canopy(group, track, positions, indices, map) {
+export function canopy(group, track, positions, indices, map, floor = -5) {
   const snowy = track.id === 3,
     coast = track.id === 5;
   if (track.id < 2) return;
@@ -570,7 +570,7 @@ export function canopy(group, track, positions, indices, map) {
       .lerp(b, seed(i + 1))
       .lerp(c, seed(i + 9) * 0.75);
     if (
-      point.y < (coast ? 0.4 : -5) ||
+      point.y < (coast ? 0.4 : floor) ||
       point.y > (snowy ? 42 : coast ? 84 : 106)
     )
       continue;
@@ -594,7 +594,7 @@ export function canopy(group, track, positions, indices, map) {
           .copy(a)
           .addScaledVector(b, u * (1 - v))
           .addScaledVector(c, u * v);
-        if (point.y < (coast ? 0.4 : -5)) continue;
+        if (point.y < (coast ? 0.4 : floor)) continue;
       }
       const h =
         (coast ? 4.1 : 6) *

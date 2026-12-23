@@ -398,8 +398,9 @@ export const time = (t) =>
     : "--:--.--";
 const up = new V(0, 1, 0);
 import { stuntPath, stuntFrame, stuntDrive, launch } from "./stunts.js";
+import { skyDrive, skyFrames } from "./skyway.js";
 export class Circuit {
-  constructor(id) {
+  constructor(id, groundOnly = false) {
     this.id = id;
     const line = new CatmullRomCurve3(
       tracks[id][2].map((p) => new V(...p)),
@@ -467,9 +468,23 @@ export class Circuit {
           .normalize(),
       };
     });
+    if (!groundOnly) {
+      // Scenery, traffic and the baked maps keep the metres of the ground
+      // circuit. The race lap adds the suspended course to it.
+      this.ground = new Circuit(id, true);
+      this.sky = skyFrames(id, this.frames);
+      const { leave, join } = this.sky;
+      this.ground.bypass = [leave, join];
+      this.frames = [
+        ...this.frames.slice(0, leave),
+        ...this.sky.frames,
+        ...this.frames.slice(join),
+      ];
+      this.length = this.frames.length;
+    }
     // Choose separated curvature maxima, shared by signs, racing line and AI braking.
     this.turns = [];
-    for (let j = 0; j < n; j++) {
+    for (let j = 0; j < this.length; j++) {
       const k = this.frames[j].k;
       if (abs(k) < 0.0085) continue;
       if (
@@ -488,6 +503,19 @@ export class Circuit {
   }
   at(s) {
     return this.frames[wrap(Math.floor(s), this.length)];
+  }
+  // Station on the ground circuit, or null up on the suspended course.
+  groundAt(s) {
+    if (!this.sky) return wrap(s, this.length);
+    const m = wrap(s, this.length);
+    const { start, end, leave, join } = this.sky;
+    return m < start ? m : m < end ? null : m - end + join;
+  }
+  // Race distance of a ground station. The bypassed road has none.
+  raceAt(g) {
+    if (!this.sky) return g;
+    const { end, leave, join } = this.sky;
+    return g < leave ? g : g < join ? null : g - join + end;
   }
   // Only the static road cross-section stretches. Vehicles and shots use world metres.
   roadside(s, x = 0, h = 0) {
@@ -513,6 +541,13 @@ export class Circuit {
       .addScaledVector(a.u, h * (1 - fraction))
       .addScaledVector(b.u, h * fraction);
   }
+}
+function levelStation(course, s) {
+  while (
+    ["gap", "ramp", "loop", "roll", "booster"].some((k) => course.at(s)[k])
+  )
+    s -= 13;
+  return s;
 }
 function driver(i, kit, random) {
   const [, , top, accel, grip, maxHP] = kits[kit];
@@ -552,6 +587,9 @@ function driver(i, kit, random) {
     flight: null,
     impactTime: 0,
     inLoop: false,
+    launcher: 0,
+    spinAir: 0,
+    act: null,
     pastCrest: false,
     landingLoad: 0,
     wounds: {},
@@ -665,13 +703,12 @@ export class Race {
         ready: 0,
       })),
     ).flat();
-    for (const pad of this.pads)
-      if (course.at(pad.s).gap || course.at(pad.s).ramp)
-        pad.s = course.stunt.start - 52;
+    // Pads sit on level road: before a jump, and clear of the acrobatics.
+    for (const pad of this.pads) pad.s = levelStation(course, pad.s);
     // Separate lines from utility pickups. Each driver can take a crate once per lap.
     for (let i = 0; i < 3; i++) {
       this.pads.push({
-        s: Math.round(course.length * (0.104 + i * 0.36)),
+        s: levelStation(course, Math.round(course.length * (0.104 + i * 0.36))),
         x: [0, -3, 3][i],
         type: "weapon",
         weapon: i + course.id * 3,
@@ -1478,12 +1515,13 @@ export class Race {
     );
     return {
       chase,
-      gas: c.v < goal + 1,
-      brake: c.v > goal + 4,
+      gas: frame.sky || c.v < goal + 1,
+      brake: !frame.sky && c.v > goal + 4,
       steer,
       boost:
         curve < 0.007 &&
         !turn?.brake &&
+        !frame.sky &&
         this.t > 3 + c.id * 0.65 &&
         c.boost > (c.turbo ? 5 : chase > 0.2 ? 30 : 68 - level * 11) &&
         (!frame.dirt || chase > 0.45),
@@ -1580,6 +1618,7 @@ export class Race {
           c.flight = null;
           c.v = 36;
         }
+        c.spinAir = 0;
         c.x = clamp(c.x, -5, 5);
         c.tail = c.tailRate = c.scrub = c.yaw = c.side = c.steer = 0;
         this.placeRecovery(c);
@@ -1628,6 +1667,8 @@ export class Race {
     const control = c.id ? this.brain(c, dt) : input;
     if (c.flight) applyRecoil(c, dt);
     if (stuntDrive(this, c, dt, control)) return;
+    const lift = skyDrive(this, c, dt, control);
+    if (lift === true) return;
     const steer = control.steer ?? +!!control.right - +!!control.left;
     const dirt = frame.dirt;
     const grip =
@@ -1719,7 +1760,8 @@ export class Race {
     const top =
       pace * c.top * (dirt ? builds[c.kit].pace : 1) +
       (draft ? 4.5 : 0) +
-      (boost ? (surge ? 23 : 19) * c.thrust * (c.boostScale || 1) : 0);
+      (boost ? (surge ? 23 : 19) * c.thrust * (c.boostScale || 1) : 0) +
+      lift;
     const accel = c.braking
       ? -34 * grip * (0.82 + 0.18 * c.brakePressure)
       : boost
@@ -1733,7 +1775,8 @@ export class Race {
     c.v = clamp(
       c.v +
         dt *
-          (accel -
+          (accel +
+            (c.launcher > 0 && !c.braking ? 46 : 0) -
             8 * frame.f.y -
             abs(c.steer) * 1.4 -
             (c.drift ? 2 : 0) -

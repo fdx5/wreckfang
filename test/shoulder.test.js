@@ -48,7 +48,7 @@ test("A single linear sun atlas contains separate road and bank lighting with gu
 });
 
 test("Glacial stones rest in the current cambered snowbank, including steep drop-offs", () => {
-  const t = new Circuit(3),
+  const t = new Circuit(3, true),
     { profiles } = cutProfile(t, spans[3]);
   let samples = 0;
   for (const side of [-1, 1]) {
@@ -114,7 +114,7 @@ test("Index windows keep the camera, reflection face and every offscreen sun cas
 
 test("Apron cross sections are closed, charted and outside the road", () => {
   for (const id of [0, 2, 3, 4, 5]) {
-    const t = new Circuit(id),
+    const t = new Circuit(id, true),
       { profiles } = cutProfile(t, spans[id]);
     let made = 0;
     for (const side of [-1, 1]) {
