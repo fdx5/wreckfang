@@ -7,6 +7,7 @@ import {
   setLanguage,
   bindStaticLabels,
 } from "./language.js";
+import { loadBar, countLoads } from "./loading.js";
 import { stuntHint } from "./stunts.js";
 import { skyHint } from "./skyway.js";
 import { recoilPercent } from "./special.js";
@@ -336,7 +337,15 @@ function menu(next) {
   }
   if (mode === "login") {
     view.garage(opts.kit, opts.color);
-    main.innerHTML = `<section class="signin">
+    main.innerHTML = `<div class="tongues" role="group" aria-label="한국어 / English">${[
+      ["ko", "한국어"],
+      ["en", "English"],
+    ]
+      .map(
+        ([id, name]) =>
+          `<button type="button" lang="${id}" data-tongue="${id}" aria-pressed="${language === id}">${name}</button>`,
+      )
+      .join("")}</div><section class="signin">
     <div class="entryStrip"><i></i> MOTORSPORT　 /　 COMBAT SERIES</div><h1>WRECK<span>FANG</span></h1>
     <form><label for="handle">${tr("드라이버 ID")} <span>DRIVER　/　01</span></label><div class="idField"><b>27</b>
     <input id="handle" name="handle" autocomplete="username" placeholder="${tr("아이디 입력 · 4자 이상")}" maxlength="24" spellcheck="false" autocapitalize="off"><i></i></div>
@@ -584,7 +593,7 @@ function menu(next) {
      "auto",
      tr("자동") + (preference === "auto" ? " · " + language.toUpperCase() : ""),
    ],
-   ["ko", tr("한국어")],
+   ["ko", "한국어"],
    ["en", "English"],
  ]
    .map(
@@ -831,7 +840,7 @@ function start(id, cup) {
   document.body.className = "staging";
   hud.hidden = true;
   main.hidden = false;
-  main.innerHTML = `<section class="gridLoad"><small>0${id + 1}　/　${tracks[id][1]}</small><strong>${tracks[id][0]}</strong><i></i><span>${difficulties[opts.difficulty]}　·　${rateLabel(opts.difficulty)}　${tr("/　출발 준비 중")}</span></section>`;
+  main.innerHTML = `<section class="gridLoad"><small>0${id + 1}　/　${tracks[id][1]}</small><strong>${tracks[id][0]}</strong><i class="loadBar" role="progressbar" aria-label="${tr("불러오는 중")}"><b></b></i><span>${difficulties[opts.difficulty]}　·　${rateLabel(opts.difficulty)}　${tr("/　출발 준비 중")}</span></section>`;
   if (gridArt[id]) {
     const art = new Image();
     art.className = "courseArtwork";
@@ -849,9 +858,10 @@ function start(id, cup) {
 }
 async function prepareGrid(id, cup) {
   markLoading();
+  const progress = loadBar($(".gridLoad .loadBar"));
   const sunlightMap = loadSunlight(id);
   const circuit = view.loadCircuit();
-  const [detail] = await Promise.all([
+  const [detail] = await countLoads(progress, 0.04, 0.6, [
     loadDetail(id, view.gl, circuit),
     circuit,
   ]);
@@ -864,6 +874,8 @@ async function prepareGrid(id, cup) {
   raceId = Array.from(crypto.getRandomValues(new Uint8Array(16)), (n) =>
     n.toString(16).padStart(2, "0"),
   ).join("");
+  // Set the last stretch moving before the scene is built in one go.
+  progress(0.6, 0.97, 5);
   try {
     if (!(await flush())) throw new Error("sync");
     await startRun(driver.handle, raceId, id, opts.kit, opts.difficulty);
@@ -1055,6 +1067,17 @@ document.addEventListener("click", (e) => {
     $(".bindingHelp span").textContent = editing
       ? tr("원하는 키를 누르세요 · ESC 취소")
       : tr("키를 눌러 변경 · 중복 시 서로 교환");
+    return;
+  }
+  // Before signing in there is no settings page, so the entry offers both.
+  const tongue = e.target.closest("[data-tongue]")?.dataset.tongue;
+  if (tongue && mode === "login") {
+    if (tongue === language) return;
+    const typed = $("#handle").value;
+    setLanguage(tongue);
+    menu("login");
+    $("#handle").value = typed;
+    $(`[data-tongue="${tongue}"]`).focus({ preventScroll: true });
     return;
   }
   const a = e.target.closest("[data-go]")?.dataset.go;
@@ -1942,11 +1965,12 @@ function watchContext(canvas) {
 }
 bindStaticLabels();
 const init = async () => {
+  const progress = loadBar($(".loading .loadBar"));
   try {
     view = new World();
     bindSync();
     watchContext($("#ground"));
-    const [account] = await Promise.all([
+    const [account] = await countLoads(progress, 0.35, 1, [
       session().catch(() => {
         loginMessage = tr("서버 연결을 확인하고 다시 시도해 주세요.");
         return {};

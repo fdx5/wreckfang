@@ -295,3 +295,28 @@
     padding: 6px 3px;
   }
 }
+.tongues {
+  position: fixed;
+  top: max(14px, env(safe-area-inset-top));
+  right: max(16px, env(safe-area-inset-right));
+  z-index: 3;
+  display: flex;
+  background: #0b1117d9;
+}
+.tongues button {
+  min-width: 78px;
+  min-height: 44px;
+  padding: 0 12px;
+  color: #d7dde2;
+  background: none;
+  border: 1px solid #ffffff2e;
+  font:
+    700 14px KR,
+    sans-serif;
+  cursor: pointer;
+}
+.tongues button[aria-pressed="true"] {
+  color: #14100d;
+  background: #ff9f59;
+  border-color: #ff9f59;
+}

@@ -1,6 +1,7 @@
 import { createServer } from "node:http";
 import { accessSync, readFileSync } from "node:fs";
 import { regionLanguage } from "../server/region.js";
+import words from "../src/english.json" with { type: "json" };
 import { api, openStore } from "../server/api.js";
 import sirv from "sirv";
 
@@ -24,7 +25,15 @@ const files = sirv("dist", { etag: true });
 const entry = readFileSync("dist/index.html", "utf8");
 const pages = {
   ko: entry,
-  en: entry.replace('<html lang="ko">', '<html lang="en">'),
+  // Link previews never run the game, so translate the head here as well.
+  en: entry
+    .replace('<html lang="ko">', '<html lang="en">')
+    .replace('content="ko_KR"', 'content="en_US"')
+    .replace(
+      /(content=")([^"]*[가-힣][^"]*)(")/g,
+      (all, before, text, after) =>
+        words[text] ? before + words[text] + after : all,
+    ),
 };
 createServer((req, res) => {
   const path = req.url.split("?")[0];
