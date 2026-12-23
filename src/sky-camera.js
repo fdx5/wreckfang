@@ -122,8 +122,28 @@ export function skyCamera(track, p, frame, point, origin, target, aspect, dt) {
       const w = smoothstep(t, 0, 0.14) * (1 - smoothstep(t, 0.84, 1));
       shot(w * 0.7, 6.1, 0, 1.75, 9, 0.8);
       zoom += 11 * w;
-      // Let the horizon turn a little later than the car.
-      roll += 0.32 * sin(2 * PI * t) * w * sign(sky.rolls[0]?.side || 1);
+      // Let the horizon turn a little later than the car. Over several turns
+      // it swings only once, or the picture would never settle.
+      roll += (a.turns > 1 ? 0.16 : 0.32) * sin(2 * PI * t) * w * sign(a.side);
+    } else if (a.type === "invert") {
+      // Low behind the car, so the valley hangs overhead.
+      const w = smoothstep(t, 0.06, 0.3) * (1 - smoothstep(t, 0.7, 0.96));
+      shot(w * 0.75, 6.3, p.x > 0 ? -1.3 : 1.3, 1.55, 14, 1.5);
+      zoom += 9 * w;
+    } else if (a.type === "sweep") {
+      // Drift from the outer rail to the inner one around the tower.
+      const w =
+        smoothstep(m, a.start - 6, a.start + 50) *
+        (1 - smoothstep(m, a.end - 60, a.end + 6));
+      shot(w * 0.66, 6.4, a.dir * -2.1 * cos(PI * t), 2.15, 11, 0.9);
+      zoom += 9 * w;
+    } else if (a.type === "funnel") {
+      // High on the outside: the far wall and the coils below stay in view.
+      const w =
+        smoothstep(m, a.start + 10, a.start + 90) *
+        (1 - smoothstep(m, a.end - 90, a.end - 10));
+      shot(w * 0.7, 7.6, a.dir * -1.9, 3.1, 12, a.down ? -0.4 : 1.6);
+      zoom += 8 * w;
     } else if (a.type === "wall") {
       const w =
         smoothstep(m, a.start - 6, a.start + 40) *

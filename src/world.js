@@ -896,7 +896,11 @@ export class World {
       if (!item || !item.visible) return;
       if (!e.wheel) {
         const data = obj.userData;
-        if (item.userData.buckled && c.hp > 0 && (c.wounds[e.part] || 0) < 70)
+        if (
+          item.userData.buckled &&
+          c.hp > 0 &&
+          (e.part === "hood" || (c.wounds[e.part] || 0) < 70)
+        )
           return;
         if (
           !panelFailure(
@@ -905,7 +909,10 @@ export class World {
             data.lastKind,
             c.wounds[e.part] || 0,
             !c.hp,
-          )
+          ) ||
+          // A bare engine bay reads as a missing nose. The bonnet stays on
+          // its hinges, bent, until the car is wrecked.
+          (e.part === "hood" && c.hp > 0)
         ) {
           item.userData.buckled = !!c.hp;
           return;

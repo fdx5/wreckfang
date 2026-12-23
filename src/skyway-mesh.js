@@ -77,6 +77,15 @@ export function clearDeck(scene, track, road) {
       o.getMatrixAt(i, m);
       p.setFromMatrixPosition(m).applyMatrix4(o.matrixWorld);
       const scale = m.getMaxScaleOnAxis();
+      // Nothing grows through the wall of a funnel.
+      if (
+        track.sky.bowls.some(
+          (w) =>
+            w.radii &&
+            hypot(p.x - w.centre[0], p.z - w.centre[1]) < max(...w.radii) + 8,
+        )
+      )
+        continue;
       // Banked decks lean into a crown well beside its trunk.
       const tall = box.max.y * scale;
       if (inside(p, -1.2 * tall - 1, 9, min(12, reach * scale + 0.2 * tall), 0))
@@ -402,6 +411,82 @@ function lampMaterial(clock) {
       float run=.5+.5*sin(beat.x*.21-seconds*9.);
       diffuseColor.rgb*=mix(.75+1.7*run*run*run,2.4+.9*sin(seconds*11.+beat.x),beat.y);`,
       );
+  };
+  return mat;
+}
+
+// The wall of a vortex. Water or storm cloud turns with the traffic.
+function vortexMaterial(id, noise, clock) {
+  const wet = id === 5;
+  const mat = new T.MeshPhysicalMaterial({
+    color: wet ? 0x0d6f86 : 0x39405a,
+    roughness: wet ? 0.22 : 0.8,
+    clearcoat: wet && !tablet ? 0.6 : 0,
+    clearcoatRoughness: 0.12,
+    side: T.DoubleSide,
+  });
+  mat.defines = { ...mat.defines, WET: wet ? 1 : 0 };
+  mat.customProgramCacheKey = () => "skyway-vortex-" + (wet ? "sea" : "storm");
+  mat.onBeforeCompile = (s) => {
+    s.uniforms.grain = { value: noise };
+    s.uniforms.seconds = clock;
+    s.uniforms.lampTint = { value: new T.Color(liveries[id].lamp) };
+    s.vertexShader =
+      "attribute vec3 swirl;varying vec3 wind;\n" +
+      s.vertexShader.replace(
+        "#include <begin_vertex>",
+        "#include <begin_vertex>\nwind=swirl;",
+      );
+    s.fragmentShader =
+      "varying vec3 wind;uniform sampler2D grain;uniform float seconds;uniform vec3 lampTint;\n" +
+      "vec3 film(vec2 p){return clamp((sqrt(texture2D(grain,p).rgb)-.21)*6.2,0.,1.);}\n" +
+      s.fragmentShader
+        .replace(
+          "#include <color_fragment>",
+          `
+      #include <color_fragment>
+      // wind: turns around the axis, metres down the wall, share of the drop.
+      // Whole repeats around the axis keep the texture free of a seam.
+      float lean=wind.y*.011;
+      float t=seconds*(.05+.09*wind.z);
+      vec3 far=film(vec2(wind.x*3.+lean-t,wind.y*.006));
+      vec3 mid=film(vec2(wind.x*8.+lean*2.6-t*2.1,wind.y*.021+.3));
+      vec3 fine=film(vec2(wind.x*31.+lean*9.-t*5.,wind.y*.09));
+      // Long arms wind down into the throat, torn up by the noise.
+      float arm=.5+.5*sin(6.28318*(5.*wind.x+wind.y*.019-t*3.)+3.4*far.g+1.8*mid.r);
+      float strand=.5+.5*sin(6.28318*(13.*wind.x+wind.y*.06-t*7.)+5.*mid.g+2.*fine.r);
+      float crest=smoothstep(.62,.98,arm*.72+.42*mid.g)*(.45+.55*fine.g);
+      crest=max(crest,smoothstep(.86,1.,strand)*(.25+.5*mid.b));
+      float body=.45+.75*far.g+.35*mid.r;
+      #if WET==1
+        diffuseColor.rgb*=body;
+        diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.09,.5,.47),smoothstep(.2,.8,arm)*.5);
+        diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.88,.94,.94),clamp(crest*(.55+.35*wind.z),0.,.8));
+      #else
+        diffuseColor.rgb*=body*1.5;
+        diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.5,.55,.66),crest*.72);
+      #endif
+      diffuseColor.rgb*=1.-.45*wind.z*wind.z;`,
+        )
+        .replace(
+          "#include <roughnessmap_fragment>",
+          `
+      #include <roughnessmap_fragment>
+      roughnessFactor=mix(roughnessFactor,.85,crest);`,
+        )
+        .replace(
+          "#include <emissivemap_fragment>",
+          `
+      #include <emissivemap_fragment>
+      #if WET==0
+        // Lightning travels inside the cloud, never as a full flash.
+        float cell=floor(seconds*1.7);
+        float spot=fract(sin(cell*43.7)*917.3),beat=fract(seconds*1.7);
+        float strike=step(.45,fract(sin(cell*17.1)*431.7))*exp(-beat*5.)*(.6+.4*sin(beat*46.));
+        float around=abs(fract(wind.x-spot+.5)-.5);
+        totalEmissiveRadiance+=lampTint*strike*exp(-around*around*90.)*(.1+1.5*mid.g*mid.g)*1.5;
+      #endif`,
+        );
   };
   return mat;
 }
@@ -898,7 +983,11 @@ export function buildSkyway(track, noise) {
     }
     // Corkscrew hoops around the axis of rotation.
     for (const r of sky.rolls)
-      for (let s = r.start; s <= r.end; s += (r.end - r.start) / 7) {
+      for (
+        let s = r.start, hoops = max(7, round((r.end - r.start) / 36));
+        s <= r.end;
+        s += (r.end - r.start) / hoops
+      ) {
         if (s < first || s >= last) continue;
         const f = at(s);
         const axis = f.p.clone().addScaledVector(f.u, 8.4);
@@ -942,6 +1031,30 @@ export function buildSkyway(track, noise) {
           bar(edge, axis.clone().addScaledVector(way, 15.1), 0.5, 0.5, mid);
         }
       }
+    // A sweep hangs from masts on its outside. Its own deck is too steep to
+    // stand on.
+    for (const w of sky.bowls) {
+      if (w.type !== "sweep") continue;
+      for (let s = max(first, w.start + 12); s < min(last, w.end - 12); s++) {
+        if ((s - w.start) % 44 !== 12) continue;
+        const f = at(s);
+        const out = f.u.clone().setY(0).normalize().negate();
+        const head = f.p.clone().addScaledVector(out, 11);
+        if (blocked(head, s, f.p.y - 14)) continue;
+        head.y += 9;
+        lattice(new V(head.x, floor, head.z), head, 6.4, 3.2);
+        for (const x of [-7, 0, 7])
+          for (const d of [-6, 6])
+            bar(
+              new V(head.x, min(head.y, point(s, x, 0).y), head.z),
+              point(s + d, x, -1.6),
+              0.5,
+              0.5,
+              mid,
+              "column",
+            );
+      }
+    }
     // One gantry carries each ring, or both turns of a helix.
     for (const l of sky.loops) {
       if (l.start < first || l.start >= last) continue;
@@ -1033,6 +1146,128 @@ export function buildSkyway(track, noise) {
     const mesh = add(new T.Mesh(g, lamp), false);
     mesh.layers.enable(2);
     mesh.name = "sky-lamps";
+  }
+
+  // The wall of a funnel lies just under the road and closes the space
+  // between its coils. It opens wherever another stretch passes through.
+  for (const w of sky.bowls) {
+    if (w.type !== "funnel") continue;
+    const [r0, r1] = w.radii,
+      [y0, y1] = w.levels;
+    const narrow = min(r0, r1),
+      wide = max(r0, r1),
+      low = min(y0, y1),
+      steep = abs(y1 - y0) / (wide - narrow);
+    const drop = 1.5 / cos(Math.atan(steep));
+    // From the rim down the cone, then into the throat.
+    const curve = [];
+    const rows = 22;
+    for (let k = 0; k <= rows; k++) {
+      const rho = wide - 3 - ((wide - narrow + 5) * k) / rows;
+      curve.push([rho, low + (rho - narrow) * steep - drop]);
+    }
+    const [r2, y2] = curve.at(-1);
+    for (let k = 1; k <= 9; k++) {
+      const t = k / 9;
+      curve.push([
+        r2 * (1 - 0.62 * (1 - (1 - t) ** 2)),
+        y2 - t * (y2 - floor - 1),
+      ]);
+    }
+    const around = 144;
+    const pos = [],
+      swirl = [],
+      index = [];
+    let fall = 0;
+    curve.forEach(([rho, y], k) => {
+      if (k) fall += hypot(rho - curve[k - 1][0], y - curve[k - 1][1]);
+      for (let j = 0; j <= around; j++) {
+        const a = (j / around) * 2 * PI;
+        pos.push(w.centre[0] + rho * cos(a), y, w.centre[1] + rho * sin(a));
+        swirl.push((w.dir * j) / around, fall, k / (curve.length - 1));
+      }
+    });
+    const corner = new V();
+    const open = curve.flatMap((_, k) =>
+      Array.from({ length: around + 1 }, (_, j) => {
+        corner.fromArray(pos, 3 * (k * (around + 1) + j));
+        return inside(corner, -0.6, 7.5, 0.8, 0);
+      }),
+    );
+    for (let k = 0; k < curve.length - 1; k++)
+      for (let j = 0; j < around; j++) {
+        const a = k * (around + 1) + j,
+          c = a + around + 1;
+        if (open[a] || open[a + 1] || open[c] || open[c + 1]) continue;
+        index.push(a, a + 1, c, c, a + 1, c + 1);
+      }
+    const g = new T.BufferGeometry();
+    g.setAttribute("position", new T.Float32BufferAttribute(pos, 3));
+    g.setAttribute("swirl", new T.Float32BufferAttribute(swirl, 3));
+    g.setIndex(index);
+    g.computeVertexNormals();
+    const wall = add(new T.Mesh(g, vortexMaterial(id, noise, clock)), false);
+    wall.receiveShadow = true;
+    wall.layers.enable(2);
+    wall.name = "sky-vortex";
+  }
+
+  // A sweep turns around a lit tower.
+  for (const w of sky.bowls) {
+    if (w.type !== "sweep") continue;
+    const a = at(w.start + 30),
+      b = at(round((w.start + w.end) / 2));
+    const ahead = (f) => f.u.clone().setY(0).normalize();
+    // The deck faces the axis, so two surface normals meet there.
+    const ua = ahead(a),
+      ub = ahead(b);
+    const cross = ua.x * ub.z - ua.z * ub.x;
+    const dx = b.p.x - a.p.x,
+      dz = b.p.z - a.p.z;
+    const reach = (dx * ub.z - dz * ub.x) / cross;
+    const axis = new V(a.p.x + ua.x * reach, floor, a.p.z + ua.z * reach);
+    const top = at(w.end).p.y + 34;
+    if (blocked(axis, -99, top, 19)) continue;
+    const tower = steelwork(),
+      halo = lampGeo();
+    const sides = 12;
+    const radius = (y) => 9.4 - 3.6 * clamp((y - floor) / (top - floor)) ** 0.7;
+    const rim = (k, y, r = radius(y)) =>
+      new V(
+        axis.x + r * cos((k * 2 * PI) / sides),
+        y,
+        axis.z + r * sin((k * 2 * PI) / sides),
+      );
+    const floors = round((top - floor) / 13);
+    for (let q = 0; q < floors; q++) {
+      const y = floor + ((top - floor) * q) / floors,
+        z = floor + ((top - floor) * (q + 1)) / floors;
+      for (let k = 0; k < sides; k++) {
+        tower.bar(rim(k, y), rim(k, z), 0.7, 0.7, paint.steel, "column");
+        tower.bar(
+          rim(k, z),
+          rim(k + 1, z),
+          0.6,
+          0.8,
+          q % 3 ? paint.steel : paint.joint,
+          "girder",
+        );
+        if ((k + q) % 2)
+          tower.bar(rim(k, y), rim(k + 1, z), 0.3, 0.3, 0x787d80);
+        if (q % 2)
+          strip(
+            halo,
+            rim(k, z + 0.5, radius(z) + 0.7),
+            rim(k + 1, z + 0.5, radius(z) + 0.7),
+            rim(k + 1, z + 1.3, radius(z) + 0.7),
+            rim(k, z + 1.3, radius(z) + 0.7),
+            k * 2 + q * 5,
+            1,
+          );
+      }
+    }
+    add(tower.finish()).name = "sky-tower";
+    addGlow(halo);
   }
 
   // Flying rings across the open gap, each on its own guyed mast.
@@ -1189,11 +1424,18 @@ export function buildSkyway(track, noise) {
       "SKYWAY",
       round(frames[jump.start].p.y - frames[0].p.y) + " M CLIMB",
     ],
+    sweep: (a) => ["CAROUSEL", round(a.turns * 360) + "° WALL SWEEP"],
+    funnel: (a) =>
+      a.down ? ["WHIRLPOOL", "DOWN THE FUNNEL"] : ["TORNADO", "UP THE FUNNEL"],
+    invert: () => ["UPSIDE DOWN", "KEEP YOUR SPEED"],
     tower: (a) => [a.angle + "° WALL", a.height + " M STRAIGHT UP"],
     jump: () => ["MEGA JUMP", "SPEED = DISTANCE"],
     dive: (a) => ["FREEFALL", a.angle + "° · " + a.height + " M DROP"],
     loop: (a) => [a.turns + "× 360°", "LOOP · FULL THROTTLE"],
-    roll: () => ["CORKSCREW", "BARREL ROLL AHEAD"],
+    roll: (a) => [
+      a.turns > 1 ? a.turns + "× CORKSCREW" : "CORKSCREW",
+      a.turns > 1 ? a.turns * 360 + "° WITHOUT A BREAK" : "BARREL ROLL AHEAD",
+    ],
   };
   const boards = framing();
   for (const section of sky.sections) {

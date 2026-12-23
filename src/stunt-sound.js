@@ -240,7 +240,7 @@ export function mixStunt(audio, g, rolling, now) {
     airborne = rolling && p.flight && !p.flight.miss;
   // Steel under the tyres: the ground loop, or any acrobatics on the deck.
   const act = p?.act?.type;
-  const aloft = act === "loop" || act === "roll";
+  const aloft = act === "loop" || act === "roll" || act === "invert";
   const rail = rolling && p.inLoop && (aloft || g.track.stunt?.span);
   if (!airborne && !rail) {
     if (audio.rushBed) {

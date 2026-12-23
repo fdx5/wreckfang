@@ -142,6 +142,10 @@ const radiatorBar = (kit, p, uv, v) =>
   uv.getY(v) > 0.29 &&
   uv.getY(v) < 0.41;
 
+// Only the bumper breaks away at the front, never the bonnet above it. The
+// height of the cut is a share of the body. The single-seater sheds its wing.
+const noseCut = [0.4, 0.4, 0.4, 0.72, 0.4, 0.4, 0.4, 0.4];
+
 // Sort a body into chassis, panels, glass and wheels once per model.
 export function divide(geo, kit) {
   const { scale, wing } = fittings[kit];
@@ -224,7 +228,8 @@ export function divide(geo, kit) {
         (kind === 12 && Math.abs(uv.getY(first) - wingChart) < 0.01))
     )
       name = "wing";
-    else if (a.z < front - radius * 1.02 && a.y < height * 0.72) name = "front";
+    else if (a.z < front - radius * 1.02 && a.y < height * noseCut[kit])
+      name = "front";
     else if (a.z > rear + radius * 1.05 && a.y < height * 0.82) name = "rear";
     else if (
       a.z < front + radius * 1.15 &&

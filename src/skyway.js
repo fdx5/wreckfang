@@ -1,5 +1,5 @@
 import { Matrix4, Quaternion, Vector3 } from "three";
-import { skyPath } from "./skyway-path.js";
+import { skyPath, twist } from "./skyway-path.js";
 import { tr } from "./language.js";
 
 const { abs, max, min, sin, cos, PI, exp, sign, floor } = Math;
@@ -14,6 +14,9 @@ export const acts = {
   loop: ["360° 연속 루프", "DOUBLE LOOP"],
   roll: ["코르크스크루", "CORKSCREW"],
   wall: ["횡벽 선회", "WALL RIDE"],
+  sweep: ["횡 대회전", "GRAND CAROUSEL"],
+  funnel: ["깔때기 소용돌이", "VORTEX"],
+  invert: ["배면 주행", "UPSIDE DOWN"],
 };
 
 // The gap itself follows the arc of the slowest permitted launch. More speed
@@ -57,6 +60,9 @@ export function skyFrames(id, ground) {
         : pts[i];
   const loops = features.filter((f) => f.type === "loop"),
     rolls = features.filter((f) => f.type === "roll");
+  const bowls = features.filter(
+    (f) => f.type === "sweep" || f.type === "funnel",
+  );
   const inside = (list, i, pad = 0) =>
     list.some((f) => i >= f.start - pad && i <= f.end + pad);
   const boosters = [];
@@ -69,13 +75,21 @@ export function skyFrames(id, ground) {
   // The drive throws the car at every steep face.
   for (const f of rises) if (f.start > 150) gate(f.start - 74, 100);
   for (let s = 330; s < jump.start - 330; s += 330)
-    if (!faces.some((f) => s > f.start - 210 && s < f.end + 60)) gate(s, 88);
+    if (
+      !faces.some((f) => s > f.start - 210 && s < f.end + 60) &&
+      !loops.concat(rolls).some((f) => s > f.start - 210 && s < f.end + 30)
+    )
+      gate(s, 88);
   // Only a floor: what the driver brings to the lip decides the flight.
   gate(jump.start - 118, 82);
   for (const f of loops.concat(rolls)) {
     if (f === loops[1] && loops.length > 1) continue;
     gate(f.start - 84, 92);
   }
+  // Nothing else feeds a long spiral once the height of the jump is spent.
+  for (const f of bowls)
+    if (f.start > jump.end)
+      for (let s = f.start + 40; s < f.end - 200; s += 380) gate(s, 92);
   const lead = 130;
   const frames = pts.map((p, i) => {
     const f = new Vector3()
@@ -118,7 +132,7 @@ export function skyFrames(id, ground) {
       u,
       f,
       // The banking carries most of the cornering load.
-      k: loop || roll || gap ? 0 : bend[i] * 0.3,
+      k: loop || roll || gap ? 0 : clamp(bend[i] * 0.3, -0.0036, 0.0036),
       bend: bend[i],
       dirt: false,
       gap,
@@ -165,7 +179,6 @@ export function skyFrames(id, ground) {
   sections.push({ type: "climb", start: from, end: jump.start - 40 });
   const lip = frames[jump.start].p,
     foot = frames[jump.end].p;
-  jump.slope = 0.42;
   const reach = Math.hypot(foot.x - lip.x, foot.z - lip.z);
   jump.drop = (jump.slope * reach - (foot.y - lip.y)) / (reach * reach);
   if (loops.length)
@@ -182,15 +195,45 @@ export function skyFrames(id, ground) {
       })),
     });
   for (const f of rolls)
-    sections.push({ type: "roll", start: f.start, end: f.end });
+    sections.push({
+      type: f.hold ? "invert" : "roll",
+      start: f.start,
+      end: f.end,
+      side: f.side,
+      turns: f.turns,
+    });
+  for (const f of bowls)
+    sections.push({
+      type: f.type,
+      start: f.start,
+      end: f.end,
+      dir: f.dir,
+      turns: f.turns,
+      down: f.type === "funnel" && f.levels[1] < f.levels[0],
+    });
   let wall = null;
   for (let i = 0; i < n; i++) {
-    const steep = !axes[i] && abs(lean[i]) > 0.8;
+    const steep = !axes[i] && abs(lean[i]) > 0.8 && !inside(bowls, i, 40);
     if (steep && !wall) wall = { type: "wall", start: i, dir: sign(lean[i]) };
     if ((!steep || sign(lean[i]) !== wall?.dir) && wall) {
       wall.end = i;
       if (wall.end - wall.start > 40) sections.push(wall);
       wall = null;
+    }
+  }
+  // A climb only names the stretches between the stunts along its way.
+  for (const climb of sections.filter((a) => a.type === "climb")) {
+    sections.splice(sections.indexOf(climb), 1);
+    const stunts = sections
+      .filter(
+        (a) => a.type !== "climb" && a.end > climb.start && a.start < climb.end,
+      )
+      .sort((a, b) => a.start - b.start);
+    let from = climb.start;
+    for (const a of [...stunts, { start: climb.end, end: climb.end }]) {
+      if (a.start - from > 30)
+        sections.push({ type: "climb", start: from, end: a.start });
+      from = max(from, a.end);
     }
   }
   sections.sort((a, b) => a.start - b.start);
@@ -214,6 +257,7 @@ export function skyFrames(id, ground) {
     boosters,
     loops,
     rolls,
+    bowls,
     jump,
     leave,
     join: join + 1,
@@ -234,12 +278,14 @@ export function skySection(track, s, ahead = 0) {
   );
 }
 
+// Acts which carry the car upside down.
+const turning = new Set(["loop", "roll", "invert"]);
 const flightTime = 0.9;
 function enter(g, c, section) {
   if (c.act === section) return;
   const last = c.act;
   c.act = section;
-  if (last?.type === "loop" || last?.type === "roll") {
+  if (turning.has(last?.type)) {
     c.inLoop = false;
     if (c.v > 20) {
       c.boost = min(100, c.boost + 18);
@@ -249,7 +295,7 @@ function enter(g, c, section) {
     }
   }
   if (!section) return;
-  if (section.type === "loop" || section.type === "roll") g.emit("loop", { c });
+  if (turning.has(section.type)) g.emit("loop", { c });
   if (!c.id) {
     g.emit("act", { c, type: section.type });
     if (
@@ -292,7 +338,7 @@ export function skyDrive(g, c, dt, input) {
   }
   enter(g, c, sky.sections.find((a) => m >= a.start && m < a.end) ?? null);
   const stunt = c.act?.type;
-  if (stunt === "loop" || stunt === "roll") {
+  if (turning.has(stunt)) {
     if (!c.inLoop) {
       c.inLoop = true;
       c.pastCrest = false;
@@ -518,6 +564,18 @@ export function skyHint(track, c) {
         "°"
       );
   }
+  if (c.act?.type === "roll")
+    return (
+      "SCREW　" +
+      floor(
+        360 *
+          c.act.turns *
+          twist(c.act, (m - c.act.start) / (c.act.end - c.act.start)),
+      ) +
+      "° / " +
+      360 * c.act.turns +
+      "°"
+    );
   if (next)
     return tr(acts[next.type][0]) + "　" + Math.ceil(next.start - m) + " m";
   if (c.act?.type === "climb" || c.act?.type === "tower")

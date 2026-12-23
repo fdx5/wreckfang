@@ -18,27 +18,35 @@ for (const [id, track] of courses.entries())
       const { sky, ground } = track;
       const { frames, jump } = sky;
       assert.ok(track.length > 2 * ground.length);
-      // More than a kilometre uphill, then a gap no car can fall short of.
-      assert.ok(jump.start > 1000 && jump.start < 1500);
+      // More than a kilometre of approach, then a gap no car can fall short of.
+      assert.ok(jump.start > 1000 && jump.start < 2600);
       const top = frames[jump.start].p,
         end = frames[jump.end].p;
       assert.ok(top.y - frames[0].p.y > 165);
-      assert.ok(top.distanceTo(end) > 400);
+      assert.ok(top.distanceTo(end) > 330);
       const angle = (a, b, pick) =>
         Math.asin(pick(...frames.slice(a, b).map((f) => f.f.y))) * degrees;
       const dive = sky.sections.find((a) => a.type === "dive");
-      assert.ok(angle(dive.start, dive.end, Math.min) < -45);
-      // Red Rock, the glacier and the coast climb a face of 70° or more.
+      if (dive) assert.ok(angle(dive.start, dive.end, Math.min) < -45);
+      // The canyon and the glacier climb a face of 70° or more.
       const walls70 = frames.filter(
         (f, i) => i < jump.start && Math.asin(f.f.y) * degrees > 70,
       ).length;
-      assert.ok(walls70 >= [250, 0, 0, 120, 0, 90][id], "face " + walls70);
-      // Each lap turns the car over at least twice, or once in a corkscrew
-      // between two wall rides.
-      const turns =
-        sky.loops.reduce((sum, l) => sum + l.turns, 0) + sky.rolls.length;
-      const walls = sky.sections.filter((a) => a.type === "wall").length;
-      assert.ok(turns >= 2 || (turns === 1 && walls >= 2));
+      assert.ok(walls70 >= [250, 0, 0, 120, 0, 0][id], "face " + walls70);
+      // The signature of the circuit.
+      const count = (type) =>
+        sky.sections
+          .filter((a) => a.type === type)
+          .reduce((sum, a) => sum + (a.turns ?? 1), 0);
+      const signature = {
+        roll: [3, 0, 0, 0, 4, 0],
+        loop: [0, 2, 0, 2, 0, 0],
+        sweep: [0, 1.25, 0, 0, 0, 0],
+        funnel: [0, 0, 2, 0, 0, 2.25],
+        invert: [0, 0, 0, 1, 0, 1],
+      };
+      for (const type in signature)
+        assert.equal(count(type), signature[type][id], type);
       for (const a of [...sky.loops, ...sky.rolls])
         assert.ok(
           frames.slice(a.start, a.end).some((f) => f.u.y < -0.97),
@@ -46,6 +54,34 @@ for (const [id, track] of courses.entries())
         );
     },
   );
+
+test("No two skyways share a running order", () => {
+  const orders = courses.map(({ sky }) =>
+    sky.sections
+      .map((a) => a.type)
+      .filter((type) => type !== "climb")
+      .join(" "),
+  );
+  assert.equal(new Set(orders).size, courses.length);
+  const spans = courses.map(({ sky }) => sky.jump.end - sky.jump.start);
+  assert.ok(Math.max(...spans) - Math.min(...spans) > 90);
+});
+
+test("The road through a funnel lies flush on its cone", () => {
+  for (const { sky } of courses)
+    for (const w of sky.bowls.filter((b) => b.type === "funnel")) {
+      const [r0, r1] = w.radii,
+        [y0, y1] = w.levels;
+      for (let i = w.start + 120; i < w.end - 120; i += 10) {
+        const { p, u } = sky.frames[i];
+        const rho = Math.hypot(p.x - w.centre[0], p.z - w.centre[1]);
+        const y = y0 + ((y1 - y0) * (rho - r0)) / (r1 - r0);
+        // Smoothing draws the narrow end in a little, never through the wall.
+        assert.ok(p.y - y > -0.6 && p.y - y < 2.6, i + ": " + (p.y - y));
+        assert.ok(Math.abs(Math.acos(u.y) - w.lean) < 0.12);
+      }
+    }
+});
 
 test("The road surface is continuous through every junction and stunt", () => {
   for (const track of courses)
@@ -148,7 +184,9 @@ test("Every driver finishes a lap on every skyway at any frame rate", () => {
       assert.ok(air > 5 && air < 9, "flight lasts " + air);
       assert.ok(r.t > 55 && r.t < 130, "lap takes " + r.t);
       assert.equal(landings.size, 8);
-      for (const type of ["climb", "dive"]) assert.ok(acts.has(type));
+      // Every section announces itself, except the flight.
+      for (const { type } of track.sky.sections)
+        assert.ok(type === "jump" || acts.has(type), track.id + " " + type);
     }
 });
 
@@ -263,7 +301,7 @@ test("Launch speed decides height, distance and landing point", () => {
       const f = sky.frames[sky.jump.start + plan.span];
       assert.ok(!f.gap && Math.abs(f.bend) < 0.004);
     }
-    assert.ok(flightPlan(sky, 140).distance < 790);
+    assert.ok(flightPlan(sky, 140).distance < 840);
   }
 });
 
