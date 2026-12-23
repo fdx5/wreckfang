@@ -624,10 +624,10 @@ export function finishPass(gl) {
         Math.min(1, keyLight.intensity / 1.5)
       : 0;
     if (tablet && enabled) mat.uniforms.terrainStrength.value *= 0.56;
-    mat.uniforms.hazeStrength.value = [0.147, 0.123, 0.122, 0.12, 0.131, 0.08][
+    mat.uniforms.hazeStrength.value = [0.112, 0.112, 0.11, 0.098, 0.116, 0.07][
       course
     ];
-    const aloft = T.MathUtils.smoothstep(cam.matrixWorld.elements[13], 40, 150);
+    const aloft = T.MathUtils.smoothstep(cam.matrixWorld.elements[13], 26, 110);
     mat.uniforms.clearAir.value =
       [0.66, 0.88, 0.72, 0.8, 0.86, 0.9][course] * aloft;
     mat.uniforms.hazeStrength.value *= 1 - 0.8 * aloft;

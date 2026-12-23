@@ -124,6 +124,7 @@ export function bakeSkylight(gl, scene, sun, compact = false) {
     gl.render(scene, light);
     return {
       height: height.texture,
+      capture: height,
       shadow: depth,
       matrix: new T.Matrix4().multiplyMatrices(
         light.projectionMatrix,

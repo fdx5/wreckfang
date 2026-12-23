@@ -4,7 +4,8 @@ import { bakeIrradiance, lightCircuit } from "./irradiance.js";
 import { stuntCamera } from "./stunt-camera.js";
 import { skyCamera } from "./sky-camera.js";
 import { buildSkyway, clearDeck, liveries } from "./skyway-mesh.js";
-import { skywayClouds } from "./valley.js";
+import { skywayClouds, waterLevel } from "./valley.js";
+import { shoreline } from "./water.js";
 import cumulusUrl from "./cumulus.webp?url";
 import { slipstream } from "./slipstream.js";
 import { spectacle } from "./spectacle.js";
@@ -268,6 +269,8 @@ export class World {
     this.releaseLight?.();
     this.releaseLight = null;
     this.skylight?.dispose();
+    this.shore?.dispose();
+    this.shore = null;
     this.skylight = null;
     this.post?.weather.value?.dispose();
     if (this.post) this.post.weather.value = null;
@@ -642,8 +645,15 @@ export class World {
     if (this.courseLight) this.scene.environment = this.courseLight.texture;
     if (tablet || (this.gl.shadowMap.enabled && largeSurfaces(this.gl)))
       this.skylight = bakeSkylight(this.gl, this.scene, this.sunVector, tablet);
-    if (this.land.coastline && this.skylight)
-      this.land.coastline.value = this.skylight.height;
+    if (this.land.shore && this.skylight)
+      this.land.shore.value = this.shore = shoreline(
+        this.gl,
+        this.skylight.capture,
+        waterLevel[track.id] ?? (track.id === 3 ? -8 : -3),
+        track.ground.frames
+          .filter((_, i) => i % 6 === 0 && track.ground.at(i).deck)
+          .map((f) => [f.p.x, f.p.z]),
+      );
     // Keep fine guardrail shadows on bright tracks and diffuse them under cloud.
     this.sun.shadow.radius = [1.28, 1.52, 2.45, 1.86, 1.74, 1.29][track.id];
     this.sun.shadow.normalBias = 0.019;

@@ -406,7 +406,8 @@ export function districts(scene, track, clock, stacks, noise, compact = false) {
     }
   }
   if (!coast) {
-    deck(298, -27, -120, 1970, 2, 1970, 0x6b4b36);
+    // A backstop under the yards. Keep it below the lowest hollow.
+    deck(298, -33, -120, 1970, 2, 1970, 0x6b4b36);
     if (!compact) {
       // The mill feeder crosses the basin north of the loop. Reuse the
       // district's instanced steel and its existing beacon shader.
@@ -575,7 +576,12 @@ export function canopy(group, track, positions, indices, map, floor = -5) {
     )
       continue;
     const area = new T.Vector3().crossVectors(b.sub(a), c.sub(a));
-    if (area.y < (coast ? 0.28 : 0.36) * area.length() || area.y < 6) continue;
+    if (
+      area.y < (coast ? 0.28 : 0.36) * area.length() ||
+      // Small facets around a summit carry a tree now and then.
+      area.y < 6 * seed(i + 83)
+    )
+      continue;
     const density =
       0.5 +
       0.3 * sin(0.071 * point.x + 0.035 * point.z) +

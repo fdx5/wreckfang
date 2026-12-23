@@ -362,6 +362,14 @@ export function cutting(id, steep, mask = null, lap = 1) {
       base*=mix(vec3(1.09,1.06,1.02),vec3(.58,.62,.64),drainage);
       base*=1.+rangeFade*(clamp(.81*grit+.51*eroded,.0,.47)-.16-.29*toe*runoff);
       base*=mix(vec3(.71,.67,.61),vec3(1.19,1.14,1.07),scar);
+      ${
+        (id === 2 || id === 4) && !tablet
+          ? `// From the air the cuttings close over with undergrowth.
+      float growth=smoothstep(55.,150.,length(vViewPosition))*smoothstep(.5,.8,abs(upN.y)+.5*(deposit-.2));
+      vec3 brush=mix(vec3(.022,.041,.014),vec3(.085,.098,.034),smoothstep(.1,.4,deposit+.4*soil.g))*(.3+2.6*soil.g);
+      base=mix(base,brush,growth*(.72+.28*wash));`
+          : ""
+      }
       diffuseColor.rgb*=base*mix(vec3(1.07,1.045,1.015),vec3(.41,.49,.63),shade);
       diffuseColor.rgb*=1.-.25*shade*silt;
       ${

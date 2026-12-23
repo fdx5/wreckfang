@@ -1,4 +1,4 @@
-import { oceanVertex, surf, waveColour } from "./swell.js";
+import { openWater } from "./water.js";
 import { precipitation } from "./precipitation.js";
 import * as T from "three";
 import { textures } from "./scenery.js";
@@ -25,135 +25,28 @@ export function region(scene, track, sun, horizon, detailed = false) {
   const clock = { value: 0 };
   // A separate sea level lets the road rise over the water at the bridges.
   if (ice || sea) {
-    clock.coastline = { value: null };
-    clock.traceWater = { value: false };
+    const trace = { value: false };
     const ocean = detailed && sea;
-    const n = ice ? 1 : ocean ? 96 : 64;
+    const n = ocean ? 96 : 1;
     const water = new T.Mesh(
       new T.PlaneGeometry(2200, 2200, n, n),
-      new T.ShaderMaterial({
-        uniforms: {
-          t: clock,
-          ripple: { value: textures.gravel.normalMap },
-          coastline: clock.coastline,
-          traceWater: clock.traceWater,
-          polar: { value: ice ? 1 : 0 },
-          sunDir: { value: sun },
-          panorama: { value: horizon },
-          useSky: { value: !!horizon },
-        },
-        vertexShader: ocean
-          ? oceanVertex
-          : `varying vec3 pos;uniform float polar,t;
-        void main(){pos=(modelMatrix*vec4(position,1.)).xyz;
-        pos.y+=(1.-polar)*(.28*sin(dot(pos.xz,vec2(.063,.041))-t)+.14*sin(dot(pos.xz,vec2(.086,-.07))-t*.74));
-        gl_Position=projectionMatrix*viewMatrix*vec4(pos,1.);}`,
-        fragmentShader: `${ocean ? "varying vec2 surfaceSlope;varying float waveTop;" : ""}
-        varying vec3 pos;uniform float t,polar;uniform sampler2D ripple;
-      uniform sampler2D panorama,coastline; uniform bool useSky,traceWater;uniform vec3 sunDir;
-      void main(){
-        vec2 q=pos.xz;
-        vec3 eye=normalize(cameraPosition-pos);
-        vec2 n=texture2D(ripple,q*vec2(.037,.12)+t*.013).rg+texture2D(ripple,q*vec2(.08,.023)-t*.008).gr-1.;
-        float swell=sin(.186*q.x+.072*q.y-t*1.29+1.2*sin(q.y*.12+t*.43));
-        float wave=sin(.59*q.x+.37*q.y+t*1.73+1.46*swell+4.*n.x);
-        float chop=cos(.39*q.x-1.25*q.y-t*2.04+3.7*n.y+wave);
-        float dist=length(pos-cameraPosition);
-        float detail=1.-smoothstep(62.,287.,dist);
-        // Cross-wind ripples break up reflection bands. Attenuate their
-        // normals gradually as the underlying texels become subpixel.
-        vec2 capillary=texture2D(ripple,q*vec2(.27,.43)+n*.13+vec2(.063,-.029)*t).rg-.5;
-        n+=capillary*(1.-smoothstep(32.,135.,dist))*.53;
-        // Seen from high above, whole wave trains merge into a calm sheet.
-        n*=1.-.9*smoothstep(70.,230.,dist);
-        vec3 normal=normalize(vec3((n.x*.32+.049*wave)*detail+.024*swell,1.,(n.y*.27+.045*chop)*detail+.026*swell));
-        normal=normalize(mix(normal,vec3(n.x*.095,1.,n.y*.085),polar));
-        ${ocean ? surf : ""}
-        vec3 ray=reflect(-eye,normal);
-        float cosine=max(0.,dot(ray,sunDir));
-        float glint=.17*pow(cosine,58.)+(1.42*detail+.28)*pow(cosine,145.+525.*detail);
-        float far=smoothstep(32.,296.,dist);
-        // The filtered height field locates reefs and the foot of the cliffs
-        // independently of the viewer. Keep the deep channel under bridges.
-        vec2 coastUV=(q-vec2(298.,-123.))*vec2(1.,-1.)/1024.+.5;
-        float bed=textureLod(coastline,coastUV+n*.001,1.).r*191.25-48.;
-        float shallows=smoothstep(-32.,-4.,bed)*(1.-smoothstep(.4,4.,bed));
-        float reef=textureLod(coastline,coastUV,4.).r*191.25-48.;
-        float lagoon=textureSize(coastline,0).x>1 ?
-          max(shallows,.62*smoothstep(-46.,-9.,reef)) : .68*(1.-far);
-        vec3 color=mix(vec3(.003,.057,.107),vec3(.009,.46,.329),lagoon*lagoon);
-        color=mix(color,vec3(.008,.17,.28),far*.51);
-        color=mix(color,vec3(.023,.16,.26),polar);
-        float caustic=texture2D(ripple,q*.008+n*.023+t*.002).r;
-        caustic=mix(caustic,.5,.9*smoothstep(70.,230.,dist));
-        color*=.65+.63*caustic+.41*n.y+.089*wave+.086*chop;
-        float foam=smoothstep(1.97,2.41,wave+.73*chop+swell*.63+n.x*1.81);
-        float wash=smoothstep(-6.,-2.6,bed+.64*wave)*(1.-smoothstep(-1.8,.8,bed));
-        foam=max(foam,wash*smoothstep(.21,.8,caustic+.3*chop+.21*wave));
-        // Narrow breaking fronts follow the edge of the reef, rather than
-        // the camera. Wind tears the retreating foam into smaller streaks.
-        float breaker=1.-smoothstep(.09,.44,abs(sin(bed*.84-.97*t+1.7*caustic+.8*wave)));
-        float shelf=smoothstep(-9.,-3.,bed)*(1.-smoothstep(-2.1,1.4,bed));
-        float lace=smoothstep(-.19,.56,n.y+caustic*.53+.38*chop);
-        foam=max(foam,shelf*breaker*(.31+.69*lace)*(1.-polar));
-        float bubbles=smoothstep(-.22,.29,capillary.r+.56*capillary.g+.19*wave);
-        foam*=.42+.58*bubbles;
-        color*=mix(vec3(1.),vec3(.45,.84,.91),.69*shelf*(1.-polar));
-        // Wind drives broken crests across the channel. Attenuate
-        // unresolved wave fronts before they shimmer in the distance.
-        float phase=.34*q.x+.24*q.y-1.5*t+.66*swell+.56*caustic;
-        float front=1.-smoothstep(.018,.095,abs(fract(phase*.15915)-.5));
-        float spray=front*smoothstep(.43,.91,caustic+.36*wave+.17*chop);
-        foam=max(foam,spray*(1.-polar)*(1.-smoothstep(.27,1.9,fwidth(phase))));
-        ${ocean ? waveColour : ""}
-        vec3 sky=vec3(.53,.79,.91);
-        if(useSky){
-          vec2 uv=vec2((atan(ray.x,-ray.z)-atan(sunDir.x,-sunDir.z))*.15915494+mix(.596,.639,polar),
-           clamp(.228+.035*polar+asin(max(0.,ray.y))*.63662,.002,.998));
-          sky=mix(sky,textureLod(panorama,uv,2.+2.*far).rgb,.72);
-        }
-        // At grazing angles the opposite shore hides the reflected sky.
-        // Reuse the real height field with larger footprints downrange.
-        float shore=0.;
-        if(polar<.5 && dist<310. && textureSize(coastline,0).x>1){
-          float span=6.;
-          for(int i=0;i<6;i++){
-            vec2 tap=coastUV+ray.xz*vec2(1.,-1.)*span/1024.;
-            if(max(abs(tap.x-.5),abs(tap.y-.5))>.49) break;
-            float h=textureLod(coastline,tap,1.25+float(i)*.49).r*191.25-48.;
-            float cliff=h-pos.y-max(ray.y,0.)*span;
-            shore=max(shore,smoothstep(.2,2.+span*.077,cliff)*(1.-span*.004));
-            span*=1.93;
-          }
-          shore*=1.-smoothstep(170.,310.,dist);
-        }
-        sky=mix(sky,vec3(.026,.072,.066)*(.84+.46*caustic),shore);
-        glint*=1.-shore;
-        float fresnel=.022+.978*pow(1.-clamp(dot(normal,eye),0.,1.),5.);
-        color=mix(color,sky,(.72-.05*polar)*fresnel+.067*far);
-        color=mix(color,vec3(.8,.91,.98),foam*(1.-far)*.82);
-        color+=vec3(1.,.93,.76)*glint*3.;
-        color=mix(color,vec3(.32,.58,.71),smoothstep(235.,805.,dist));
-        gl_FragColor=vec4(color,1.);
-        // The HDR frame has signed coverage. Reserve the negative range
-        // for ocean slopes, leaving positive wet-road coverage unchanged.
-        ${
-          !tablet && sea
-            ? `
-          if(traceWater){
-            vec2 tilt=clamp(floor(normal.xz*78.+16.),vec2(0.),vec2(31.));
-            gl_FragColor.a=-(1.+tilt.x+32.*tilt.y)/1024.;
-          }`
-            : ""
-        }
-        #include <colorspace_fragment>
-      }`,
+      openWater({
+        kind: ice ? "ice" : "sea",
+        sun,
+        horizon,
+        fog: scene.fog,
+        clock,
+        bottom: (textures.local || textures.rocks_ground_05).map,
+        key: ice ? [1.16, 1.2, 1.24] : [1.42, 1.36, 1.2],
+        sky: ice ? [0.3, 0.37, 0.46] : [0.24, 0.33, 0.45],
+        swell: ocean,
+        trace: !tablet && sea ? trace : null,
       }),
     );
     if (ocean) water.frustumCulled = false;
     water.onBeforeRender = (renderer) => {
       const surface = renderer.getRenderTarget();
-      clock.traceWater.value =
+      trace.value =
         surface?.texture.type === T.HalfFloatType &&
         !surface.isWebGLCubeRenderTarget;
     };
@@ -161,6 +54,7 @@ export function region(scene, track, sun, horizon, detailed = false) {
     water.renderOrder = 5;
     water.position.set(270, ice ? -8 : -3, -120);
     water.layers.enable(2);
+    water.name = "open-water";
     scene.add(water);
   }
   if (detailed && (ice || track.id === 2))

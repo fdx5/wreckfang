@@ -3,6 +3,7 @@ import { textures } from "./scenery.js";
 import { tablet } from "./device.js";
 import { erodedRidge } from "./landscape.js";
 import { canopy } from "./vistas.js";
+import { openWater } from "./water.js";
 
 // The floor of the basin under the suspended course. It fills the open
 // ground between the road embankments, the foothills and the distant range,
@@ -132,38 +133,33 @@ export function valleyFloor(track, ridge) {
   return { geometry: g, pos, wood };
 }
 
-// Still reaches between the gravel bars mirror the sky and the structure.
-export function riverWater(track, clock) {
+// Reaches between the gravel bars mirror the sky and the structure.
+export function riverWater(track, clock, light) {
   const level = waterLevel[track.id];
   if (level === undefined) return null;
-  const mat = new T.MeshStandardMaterial({
-    color: [0x5d6a50, 0, 0x3c4f52, 0, 0x3a5143][track.id],
-    roughness: 0.07,
-    metalness: 0,
-    envMapIntensity: 2.6,
+  const mat = openWater({
+    kind: "river",
+    clock,
+    ...light,
+    bottom: textures.rocks_ground_05.map,
+    ...{
+      0: {
+        key: [1.45, 1.05, 0.72],
+        sky: [0.3, 0.29, 0.31],
+        tint: [1.5, 1, 0.8],
+      },
+      2: {
+        key: [0.42, 0.47, 0.54],
+        sky: [0.3, 0.34, 0.38],
+        tint: [0.7, 1, 1.2],
+      },
+      4: {
+        key: [1.15, 1.02, 0.8],
+        sky: [0.28, 0.33, 0.36],
+        tint: [0.8, 1.1, 0.9],
+      },
+    }[track.id],
   });
-  mat.customProgramCacheKey = () => "valley-river";
-  mat.onBeforeCompile = (s) => {
-    s.uniforms.seconds = clock;
-    s.uniforms.ripple = { value: textures.gravel.normalMap };
-    s.vertexShader =
-      "varying vec3 place;\n" +
-      s.vertexShader.replace(
-        "#include <begin_vertex>",
-        "#include <begin_vertex>\nplace=(modelMatrix*vec4(position,1.)).xyz;",
-      );
-    s.fragmentShader =
-      "varying vec3 place;uniform sampler2D ripple;uniform float seconds;\n" +
-      s.fragmentShader.replace(
-        "#include <normal_fragment_maps>",
-        `
-      vec2 wave=texture2D(ripple,place.xz*.021+vec2(.013,.009)*seconds).rg
-        +texture2D(ripple,place.zx*.067-vec2(.021,.012)*seconds).rg-1.;
-      normal=normalize(mat3(viewMatrix)*vec3(wave.x*.16,1.,wave.y*.16));
-      float foam=smoothstep(.46,.72,wave.x+wave.y+.35*texture2D(ripple,place.xz*.005).b);
-      diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.55,.6,.58),foam*.35);`,
-      );
-  };
   const mesh = new T.Mesh(new T.PlaneGeometry(1240, 1240), mat);
   mesh.rotation.x = -PI / 2;
   mesh.position.set(centre[0], level, centre[1]);
@@ -321,7 +317,7 @@ export function skywayClouds(track, sun, atlas) {
   mesh.userData.sort(sky.frames[0].p);
   return mesh;
 }
-export function layBasin(scene, track, hills, clock, flora) {
+export function layBasin(scene, track, hills, clock, flora, sun, horizon) {
   const floor = valleyFloor(track, erodedRidge);
   if (!floor) return;
   const slope = hills.children.find((o) => o.userData.hillside);
@@ -331,7 +327,11 @@ export function layBasin(scene, track, hills, clock, flora) {
   ground.renderOrder = 4;
   ground.layers.enable(2);
   scene.add(ground);
-  const water = riverWater(track, clock);
+  const water = riverWater(track, clock, {
+    sun,
+    horizon,
+    fog: scene.fog,
+  });
   if (water) scene.add(water);
   if (track.id !== 0)
     canopy(hills, track, floor.pos, floor.wood, flora, waterLevel[track.id]);

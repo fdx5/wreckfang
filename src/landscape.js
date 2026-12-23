@@ -1,5 +1,6 @@
 import * as T from "three";
 import { valleyFog } from "./valley-fog.js";
+import { crownCover } from "./crown-cover.js";
 import { canopy } from "./vistas.js";
 import { textures } from "./scenery.js";
 import { tablet } from "./device.js";
@@ -382,6 +383,7 @@ export function foothills(track, flora) {
     vertexColors: true,
     roughness: 0.91,
   });
+  const wooded = !snow && !desert;
   mat.customProgramCacheKey = () => "foothills-" + track.id;
   mat.onBeforeCompile = (s) => {
     s.uniforms.stone = {
@@ -403,6 +405,7 @@ export function foothills(track, flora) {
       );
     s.fragmentShader =
       "uniform sampler2D stone,cliff,reliefMap; varying vec3 place;\n" +
+      (wooded ? crownCover : "") +
       s.fragmentShader.replace(
         "#include <color_fragment>",
         `
@@ -449,8 +452,24 @@ export function foothills(track, flora) {
         float headland=smoothstep(.02,.48,w.y+.38*relief+.28*face-.18*vein);
         vec3 scrub=mix(vec3(.008,.033,.017),vec3(.078,.136,.038),relief)*(.46+1.5*stoneValue);
         diffuseColor.rgb=mix(diffuseColor.rgb,scrub,headland*smoothstep(-.5,3.,place.y));
-        float surf=smoothstep(-3.,-.31,place.y+1.4*stoneValue);
-        diffuseColor.rgb=mix(vec3(.054,.051,.044)*(.52+2.*vein),diffuseColor.rgb,surf);`
+        // Dry sand above the tide, darker where the last wave ran out.
+        float dune=place.y+1.7*(face-.3)+1.1*(relief-.5);
+        vec3 grains=texture2D(cliff,place.xz*.093).rgb;
+        vec3 shoreSand=grains*mix(vec3(.52,.47,.4),vec3(1.12,1.04,.9),smoothstep(-2.9,-1.7,dune));
+        diffuseColor.rgb=mix(shoreSand,diffuseColor.rgb,smoothstep(-.7,1.1,dune));`
+          : ""
+      }
+      ${
+        wooded
+          ? `vec2 stand=place.xz/${coast ? "4.7" : "5.4"}+(strata.rg-.3)*1.5+(vec2(face,relief)-.4)*.9;
+        float clump=texture2D(stone,place.xz*.31+face*.2).g;
+        float pixel=max(length(dFdx(place.xz)),length(dFdy(place.xz)))*.2;
+        float leafy=smoothstep(.5,.78,w.y+.3*(face-.3)${coast ? ")*smoothstep(1.2,3.4,place.y+2.*(face-.3))" : ")"};
+        vec4 crown=leafy>0.?crownsAt(stand):vec4(0.);
+        crown=mix(vec4(0.,0.,.5,.5),crown,1.-smoothstep(.28,.8,pixel));
+        vec3 leaf=mix(vec3(.019,.041,.013),vec3(.086,.112,.03),crown.w*.7+.3*relief);
+        leaf*=mix(.2,1.05,crown.z)*(.32+2.1*clump)*(.7+.8*face);
+        diffuseColor.rgb=mix(diffuseColor.rgb,leaf*${track.id === 2 ? "vec3(.8,.86,.84)" : "vec3(1.)"},leafy);`
           : ""
       }
     `,
@@ -463,6 +482,7 @@ export function foothills(track, flora) {
       vec2 b=texture2D(reliefMap,p.xz).rg*2.-1.;
       vec2 c=texture2D(reliefMap,p.xy).rg*2.-1.;
       vec3 crags=w.x*vec3(0.,a.y,a.x)+w.y*vec3(b.x,0.,b.y)+w.z*vec3(c,0.);
+      ${wooded ? "crags=mix(crags,vec3(crown.x,0.,crown.y)*.62+crags*.8,leafy);" : ""}
       normal=normalize(normal+mat3(viewMatrix)*crags*1.28);
       diffuseColor.rgb*=.63+.54*smoothstep(.036,.24,erosion.r+stoneValue*.24);
     `,

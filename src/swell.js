@@ -38,27 +38,3 @@ void main(){
  pos=vec3(q.x,modelMatrix[3].y,q.y)+shift;
  gl_Position=projectionMatrix*viewMatrix*vec4(pos,1.);
 }`;
-
-export const surf = `
- // Advect short ripples with the swell, leaving less fine structure
- // at long range. Blend an unresolved rough sea towards its mean normal.
- float seaReach=1.-smoothstep(31.,231.,dist);
- vec2 wrinkles=vec2(.033*wave+.025*chop,-.039*chop+.021*wave);
- normal=normalize(vec3(-surfaceSlope.x,1.,-surfaceSlope.y)
-     +vec3(n.x*.217+wrinkles.x,0.,n.y*.207+wrinkles.y)*seaReach);
-`;
-export const waveColour = `
- // Forward light through an unbroken crest. A water column under the
- // trough absorbs more light and turns towards deeper blue.
- float crest=smoothstep(.02,.48,waveTop);
- float forwardLight=pow(max(0.,dot(-eye,sunDir)),3.);
- color*=.84+.24*crest+.19*surfaceSlope.x;
- color+=vec3(.008,.124,.092)*crest*(.28+.72*forwardLight);
- float churn=smoothstep(.019,.092,capillary.y*.41+.048*wave+.062*chop);
- float shoal=smoothstep(-12.,-4.,bed)*(1.-smoothstep(-2.8,.2,bed));
- float curl=smoothstep(.17,.43,waveTop+.11*wave-.09*chop);
- foam=max(foam*(.42+.58*crest),curl*churn*(.063+.93*shoal));
- foam=mix(foam,.043,smoothstep(49.,174.,dist));
- // A wider highlight integrates subpixel ripples towards the horizon.
- glint+=.094*pow(cosine,49.)*(1.-seaReach);
-`;

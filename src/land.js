@@ -287,7 +287,7 @@ export async function buildCircuit(
   else ridges(scene, id, sun);
   const hills = foothills(track, assets.flora);
   scene.add(hills);
-  layBasin(scene, track, hills, clock, assets.flora);
+  layBasin(scene, track, hills, clock, assets.flora, sun, horizon);
   districts(scene, track, clock, stacks, assets.tar, tablet);
   const trees = canopy(track, clock);
   const grass = groundCover(track, clock, tablet, textures.understory?.map);
@@ -2907,5 +2907,5 @@ export async function buildCircuit(
     });
   }
   steam(scene, stacks, clock, assets.tar);
-  return { road, sky, hills, chunks, panels, line, coastline: clock.coastline };
+  return { road, sky, hills, chunks, panels, line, shore: clock.shore };
 }

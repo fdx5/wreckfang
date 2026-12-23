@@ -452,6 +452,9 @@ function vortexMaterial(id, noise, clock) {
       vec3 far=film(vec2(wind.x*3.+lean-t,wind.y*.006));
       vec3 mid=film(vec2(wind.x*8.+lean*2.6-t*2.1,wind.y*.021+.3));
       vec3 fine=film(vec2(wind.x*31.+lean*9.-t*5.,wind.y*.09));
+      // Spray finer than a pixel would only glitter. Let it blur into mist.
+      float blur=smoothstep(.08,.5,fwidth(wind.y));
+      fine=mix(fine,vec3(.45),blur);mid=mix(mid,vec3(.45),.45*blur);
       // Long arms wind down into the throat, torn up by the noise.
       float arm=.5+.5*sin(6.28318*(5.*wind.x+wind.y*.019-t*3.)+3.4*far.g+1.8*mid.r);
       float strand=.5+.5*sin(6.28318*(13.*wind.x+wind.y*.06-t*7.)+5.*mid.g+2.*fine.r);
@@ -464,7 +467,7 @@ function vortexMaterial(id, noise, clock) {
         diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.88,.94,.94),clamp(crest*(.55+.35*wind.z),0.,.8));
       #else
         diffuseColor.rgb*=body*1.5;
-        diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.5,.55,.66),crest*.72);
+        diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.42,.46,.55),crest*.55);
       #endif
       diffuseColor.rgb*=1.-.45*wind.z*wind.z;`,
         )

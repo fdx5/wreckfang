@@ -12,6 +12,7 @@ import {
   reliefRows,
 } from "./range-layout.js";
 import { textures } from "./scenery.js";
+import { crownCover } from "./crown-cover.js";
 
 async function loadPeaks(id) {
   const url = new URL(`./peaks/${rangeNames[id]}_hi.bin`, import.meta.url).href;
@@ -62,6 +63,35 @@ export async function readRange(id, large = false) {
   };
 }
 
+// Smooth normals across the seams between wedges and their radial cells, so
+// close slopes can be lit by the sun instead of by the coarse light chart.
+export function rangeNormals(geometries) {
+  const seams = new Map();
+  for (const g of geometries) {
+    g.computeVertexNormals();
+    const { position, normal } = g.attributes;
+    for (let i = 0; i < position.count; i++) {
+      const key =
+        Math.round(position.getX(i) * 4) * 1e6 +
+        Math.round(position.getZ(i) * 4);
+      const seen = seams.get(key);
+      if (seen) seen.push(normal, i);
+      else seams.set(key, [normal, i]);
+    }
+  }
+  const sum = new T.Vector3(),
+    v = new T.Vector3();
+  for (const list of seams.values()) {
+    if (list.length < 4) continue;
+    sum.set(0, 0, 0);
+    for (let i = 0; i < list.length; i += 2)
+      sum.add(v.fromBufferAttribute(list[i], list[i + 1]));
+    sum.normalize();
+    for (let i = 0; i < list.length; i += 2)
+      list[i].setXYZ(list[i + 1], sum.x, sum.y, sum.z);
+  }
+}
+
 // True world-space parallax. The extended terrain uses the back of the
 // existing depth range to retain the near precision needed on body panels.
 export function mountainRange(
@@ -81,21 +111,29 @@ export function mountainRange(
       seconds: clock,
       ...(deck ? { skyVolume: deck } : {}),
       rock: { value: (textures.vault || textures.rocks_ground_05).map },
+      rockBump: {
+        value: (textures.vault || textures.rocks_ground_05).normalMap,
+      },
+      soil: {
+        value: (textures.local || textures.vault || textures.rocks_ground_05)
+          .map,
+      },
       air: { value: scene.fog.color },
       sun: { value: sun },
     },
     defines: {
       REGION: id,
       FINE_RANGE: peaks ? 1 : 0,
+      CLOSE_RANGE: tablet ? 0 : 1,
       MOVING_CLOUDS: clouds ? 1 : 0,
     },
     vertexShader: `
  #if FINE_RANGE
  attribute vec2 skyAccess;varying vec2 accessLight;
  #endif
-   varying vec2 chart;varying vec3 terrain;
+   varying vec2 chart;varying vec3 terrain,lie;
    void main(){
-    chart=uv;terrain=position;
+    chart=uv;terrain=position;lie=normal;
     #if FINE_RANGE
     accessLight=skyAccess;
     #endif
@@ -115,8 +153,9 @@ export function mountainRange(
  #if FINE_RANGE
  varying vec2 accessLight;
  #endif
-   varying vec2 chart;varying vec3 terrain;
-   uniform sampler2D lighting,rock,weather;
+   varying vec2 chart;varying vec3 terrain,lie;
+   uniform sampler2D lighting,rock,weather,rockBump,soil;
+   ${crownCover}
    uniform float seconds;
    ${deck ? skyField : ""}
    uniform vec3 sun,air;
@@ -178,7 +217,7 @@ export function mountainRange(
      albedo=mix(green,basalt*(.41+.96*fracture.g),rockFace);
      light=mix(light,bake.r,.27);
      skylight+=.085;
-     albedo=mix(vec3(.66,.57,.32),albedo,smoothstep(-3.,4.,y+grain*3.));
+     albedo=mix(vec3(.5,.43,.29),albedo,smoothstep(-3.,.5,y+grain*3.));
     #elif REGION == 1
      albedo=mix(vec3(.13,.092,.064),vec3(.32,.188,.106),face)*(.69+grain*1.33);
     #else
@@ -195,7 +234,63 @@ export function mountainRange(
       greenSlope*=mix(vec3(.44,.55,.63),vec3(1.22,1.25,1.08),grove);
       albedo=mix(albedo,greenSlope,timber*.86);
       light*=.89+.28*grove;
+      timber*=smoothstep(1.,4.,y);
     #endif
+    // The suspended course passes within two hundred metres of the first
+    // slopes. Give them scanned stone, soil and tree crowns at true scale.
+    float nearby=0.;vec3 facing=normalize(lie);
+    if(dot(facing,delta)>0.)facing=-facing;
+    #if CLOSE_RANGE
+    nearby=1.-smoothstep(430.,1150.,dist);
+    if(nearby>0.){
+      vec3 w=facing*facing;w*=w;w/=w.x+w.y+w.z;
+      vec3 p=terrain*.041,dx=dFdx(p),dy=dFdy(p);
+      vec3 grit=vec3(0.),bump=vec3(0.);
+      if(w.x>.04){grit+=w.x*(textureGrad(rock,p.zy,dx.zy,dy.zy).rgb+textureGrad(rock,p.zy*3.7+.3,dx.zy*3.7,dy.zy*3.7).rgb);
+        vec2 b=textureGrad(rockBump,p.zy,dx.zy,dy.zy).rg*2.-1.;bump+=w.x*vec3(0.,b.yx);}
+      if(w.z>.04){grit+=w.z*(textureGrad(rock,p.xy,dx.xy,dy.xy).rgb+textureGrad(rock,p.xy*3.7+.3,dx.xy*3.7,dy.xy*3.7).rgb);
+        vec2 b=textureGrad(rockBump,p.xy,dx.xy,dy.xy).rg*2.-1.;bump+=w.z*vec3(b,0.);}
+      if(w.y>.04){grit+=w.y*(textureGrad(rock,p.xz,dx.xz,dy.xz).rgb+textureGrad(rock,p.xz*3.7+.3,dx.xz*3.7,dy.xz*3.7).rgb);
+        vec2 b=textureGrad(rockBump,p.xz,dx.xz,dy.xz).rg*2.-1.;bump+=w.y*vec3(b.x,0.,b.y);}
+      vec3 mean=max(textureLod(rock,vec2(.5),12.).rgb,vec3(.01));
+      vec3 turf=textureGrad(soil,p.xz*1.7,dx.xz*1.7,dy.xz*1.7).rgb/max(textureLod(soil,vec2(.5),12.).rgb,vec3(.01));
+      vec3 stoneDetail=clamp(grit*.5/mean,vec3(.25),vec3(2.4));
+      float flatland=smoothstep(.72,.9,facing.y);
+      vec3 texel=mix(stoneDetail,clamp(turf,vec3(.35),vec3(1.9)),flatland*.75);
+      #if REGION == 3
+       texel=mix(texel,vec3(1.),.45);bump*=.7;
+      #endif
+      float leafy=0.;
+      #if REGION==2 || REGION==4 || REGION==5
+       // Crowns merge into a soft cover once they shrink below a few pixels.
+       vec2 stand=terrain.xz/6.8+vec2(.23,.17)*terrain.y*.06+(texel.rg-1.)*.5;
+       float pixel=max(length(dx.xz),length(dy.xz))*3.6;
+       float distinct=1.-smoothstep(.28,.8,pixel);
+       leafy=smoothstep(.34,.62,timber+.34*(grove-.4))*smoothstep(.45,.68,facing.y);
+       if(leafy>0.){
+         vec4 crown=crownsAt(stand);
+         crown=mix(vec4(0.,0.,.52,.5),crown,distinct);
+         vec3 leaf=mix(vec3(.021,.044,.014),vec3(.082,.112,.031),crown.w*.65+.35*grove);
+         leaf*=mix(.22,1.2,crown.z)*clamp(.25+.75*stoneDetail.g,.3,1.7);
+         albedo=mix(albedo,leaf,leafy*nearby);
+         bump=mix(bump,vec3(crown.x,0.,crown.y)*.8+bump*.7,leafy);
+       }
+      #endif
+      #if REGION < 2
+       // Bedding planes, desert varnish and rubble on a bare wall.
+       texel=pow(texel,vec3(1.9));
+       float bedY=y+2.4*fold+1.1*texel.g;
+       vec3 seam=texture2D(rock,vec2(dot(terrain.xz,vec2(.0041,.0037)),bedY*.043)).rgb/mean;
+       texel*=mix(vec3(1.),clamp(seam*seam,vec3(.35),vec3(1.7)),.75*(1.-w.y));
+       float varnish=smoothstep(.75,1.25,texture2D(rock,vec2(dot(terrain.xz,vec2(.019,.023)),y*.0037)).g/mean.g);
+       texel*=mix(vec3(.62,.58,.6),vec3(1.12,1.08,1.02),varnish);
+       bump*=1.35;
+      #endif
+      albedo*=mix(vec3(1.),texel,nearby*(1.-leafy*.85));
+      facing=normalize(facing+bump*nearby*mix(1.1,.9,leafy));
+    }
+    #endif
+    vec3 skin=albedo;
     albedo*=mix(.52,1.,1.-ravine);
     vec3 key=vec3(1.,.956,.851);
     vec3 bounce=vec3(.58,.74,1.);
@@ -227,6 +322,17 @@ export function mountainRange(
        albedo*=mix(vec3(.79,.87,.82),vec3(1.24,1.33,1.07),skyView);
       #endif
     #endif
+    // Close by, the sun strikes the actual surface.
+    float struck=max(0.,dot(facing,sun));
+    #if FINE_RANGE
+      float exposed=smoothstep(.04,.62,accessLight.y);
+    #else
+      float exposed=smoothstep(.24,.5,bake.r);
+    #endif
+    light=mix(light,struck*1.32*exposed,nearby*.86);
+    // Shaded walls still see the bright sky opposite the sun.
+    float open=.5+.5*dot(facing,normalize(vec3(-sun.x*.6,1.,-sun.z*.6)));
+    skylight=mix(skylight,(.12+.62*open*open)*(.68+.5*bake.r),nearby*.85);
     // Broad cloud shadows use a world-space projection, independent
     // of camera angle. Preserve blue skylight in shaded ravines.
     #if MOVING_CLOUDS
@@ -246,6 +352,11 @@ export function mountainRange(
     albedo*=.8+.31*apron+.4*fracture.g;
     vec3 lit=albedo*(bounce*skylight+key*light*1.29);
     lit*=clamp(.59+1.33*fracture.g+.58*stone.g,.62,1.41);
+    // The terms above paint relief onto a distant chart. A close slope has
+    // real relief, and only needs its own colour, the sky and the sun.
+    float hollow=mix(.72,1.,1.-ravine);
+    vec3 honest=skin*hollow*(mix(bounce,vec3(.8,.86,.95),.5)*skylight*(REGION==2||REGION==4||REGION==5?2.0:1.55)+key*light*1.42);
+    lit=mix(lit,honest,nearby*.92);
     float base=1.-smoothstep(0.,225.,y+grain*24.);
     // Optical depth through the low valley layer drops as the camera
     // climbs. Preserve the face lighting of ridges that rise above it.
@@ -266,7 +377,7 @@ export function mountainRange(
     float gully=1.-smoothstep(.16,.51,bake.r);
     float drift=smoothstep(.09,.36,grain+.41*fracture.g);
     float belt=valley*gully*(.27+.73*drift)*smoothstep(250.,1380.,dist);
-    lit*=mix(vec3(.68,.74,.83),vec3(1.12,1.06,.98),smoothstep(.16,.62,bake.r));
+    lit*=mix(mix(vec3(.68,.74,.83),vec3(1.12,1.06,.98),smoothstep(.16,.62,bake.r)),vec3(1.),nearby);
     float clearAir=1.-smoothstep(540.,1870.,dist);
     float path=mist*(.82-clearAir*(.38-.16*valley));
     #if FINE_RANGE
@@ -277,11 +388,13 @@ export function mountainRange(
       float sheltered=(1.-skyView)*basin;
       path=path*(.77+.25*smoothstep(930.,2180.,dist));
       path+=.105*smoothstep(920.,2420.,dist)*basin+.16*sheltered;
-      lit*=mix(vec3(.82,.9,1.),vec3(1.17,1.1,1.02),clamp(litFace*ledge+.19*skyView,0.,1.));
+      lit*=mix(mix(vec3(.82,.9,1.),vec3(1.17,1.1,1.02),clamp(litFace*ledge+.19*skyView,0.,1.)),vec3(1.),nearby);
       lit*=1.+nearRidge*clamp(.87*relief,-.21,.18);
     #endif
-    vec3 rgb=mix(lit,haze,clamp(path+.12*belt,0.,.94))+key*ray;
-    rgb+=key*(.072*belt+.037*sunward)*drift;
+    // The frame adds its own air later. Only distance may veil a slope.
+    path*=1.-.92*nearby;
+    vec3 rgb=mix(lit,haze,clamp(path+.12*belt*(1.-nearby),0.,.94))+key*ray*(1.-.93*nearby);
+    rgb+=key*(.072*belt+.037*sunward)*drift*(1.-nearby*.95);
     #if REGION >= 2
       float cloudHeight=REGION==3 ? 542. : REGION==5 ? 175. : 207.;
       float vapour=abs(y-cloudHeight+68.*grain-56.*fracture.g);
@@ -291,12 +404,15 @@ export function mountainRange(
     vec3 fogBank=mix(haze,air,.42)+key*sunward*.16;
     float stratus=abs(y-49.-79.*fold-24.*grain);
     float settled=valley*(1.-smoothstep(2.,68.,stratus))*smoothstep(320.,980.,dist);
+    settled*=1.-nearby;
     rgb=mix(rgb,fogBank,settled*(.14+.35*gully)*(1.-face*.43)*(.46+.54*drift));
     gl_FragColor=vec4(rgb,1.);
     #include <colorspace_fragment>
    }`,
   });
+  if (peaks) rangeNormals(peaks.map((p) => p.geometry));
   const mirror = peaks ? mirrorLighting(peaks) : null;
+  const coarse = [];
   // Each wedge can be culled separately, including when the camera looks back.
   const layout = mirror
     ? Array.from({ length: 33 }, (_, i) => Math.round((i * (rings - 1)) / 32))
@@ -342,6 +458,7 @@ export function mountainRange(
     );
     geometry.setAttribute("uv", new T.Float32BufferAttribute(uv, 2));
     geometry.setIndex(indices);
+    coarse.push(geometry);
     const patch = new T.Mesh(peaks ? peaks[slice].geometry : geometry, mat);
     // An ordinary bounding sphere extends far behind the camera here.
     // Keep tighter radial boxes for the four side planes of the view.
@@ -400,6 +517,7 @@ export function mountainRange(
     patch.renderOrder = 6;
     scene.add(patch);
   }
+  rangeNormals(coarse);
 }
 
 // Reduce only the cubemap. Keep the same eight radial cells and shader,
