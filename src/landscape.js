@@ -64,6 +64,15 @@ function industrialFloor(track) {
         "#include <begin_vertex>",
         "#include <begin_vertex>\nyard=position;lie=normal;",
       );
+    // The skyline packs everything beyond 420 m into the back of the depth
+    // range. Without the same mapping far lots cut through nearer mountains.
+    s.vertexShader = s.vertexShader.replace(
+      "#include <project_vertex>",
+      `#include <project_vertex>
+  float reach=-mvPosition.z;
+  if(projectionMatrix[3][2]/(projectionMatrix[2][2]+1.)>130. && reach>420.)
+    gl_Position=projectionMatrix*vec4(mvPosition.xyz*((420.+469.*(1.-420./reach))/reach),1.);`,
+    );
     s.fragmentShader =
       "varying vec3 yard,lie; uniform sampler2D yardMap,cragMap;\n" +
       s.fragmentShader.replace(

@@ -1,6 +1,31 @@
 import * as T from "three";
+import { tessellation } from "./device.js";
 
 const { sin, cos, abs, min, sqrt, PI } = Math;
+const hash = (x, y, z) => {
+  const v = sin(x * 127.1 + y * 311.7 + z * 74.7) * 43758.5453;
+  return v - Math.floor(v);
+};
+// Trilinear value noise in metres, from -1 to 1.
+function lumps(x, y, z) {
+  const i = Math.floor(x),
+    j = Math.floor(y),
+    k = Math.floor(z);
+  const s = (t) => t * t * (3 - 2 * t);
+  const u = s(x - i),
+    v = s(y - j),
+    w = s(z - k);
+  let sum = 0;
+  for (let a = 0; a < 2; a++)
+    for (let b = 0; b < 2; b++)
+      for (let c = 0; c < 2; c++)
+        sum +=
+          hash(i + a, j + b, k + c) *
+          (a ? u : 1 - u) *
+          (b ? v : 1 - v) *
+          (c ? w : 1 - w);
+  return 2 * sum - 1;
+}
 const edge = (t) => Math.sign(t) * abs(t) ** 0.68;
 
 // Large cliff scans stretched to fill a wall repeat the same overhang.
@@ -29,7 +54,9 @@ export function escarpment(track, matrix, bounds, emit) {
     size.x * scale.x * ((glacier ? 0.87 : 0.62) + 0.12 * sin(phase)),
   );
   const depth = min(radius * 0.83, size.z * scale.z * (glacier ? 0.91 : 0.81));
-  const sides = broad && !glacier ? 48 : 30;
+  // Desktop outcrops carry enough faces for ledges and broken blocks.
+  const fine = tessellation.fine && !glacier;
+  const sides = fine ? (broad ? 80 : 52) : broad && !glacier ? 48 : 30;
   const top =
     height * (glacier ? 0.72 + 0.14 * cos(phase) : 0.92 + 0.085 * sin(phase));
   const strike = 0.18 * sin(phase * 3.1);
@@ -61,6 +88,22 @@ export function escarpment(track, matrix, bounds, emit) {
         [1, 0.29],
         [1.02, 0],
       ];
+  if (fine) {
+    // Beds of uneven thickness: harder ones stand proud of the softer.
+    const beds = [steps[0], steps[1]];
+    for (let k = 2; k < steps.length; k++) {
+      const [f, r] = steps[k - 1],
+        [g, q] = steps[k];
+      const cuts = Math.max(1, Math.round((g - f) / 0.055));
+      for (let n = 1; n < cuts; n++) {
+        const t = (n + 0.3 * (hash(phase, k, n) - 0.5)) / cuts;
+        const proud = (hash(n, phase, k) - 0.5) * 0.075;
+        beds.push([f + (g - f) * t, r + (q - r) * t + proud]);
+      }
+      beds.push(steps[k]);
+    }
+    steps.splice(0, steps.length, ...beds);
+  }
   const columns = [];
   for (let i = 0; i < sides; i++) {
     const a = (2 * PI * i) / sides;
@@ -81,15 +124,34 @@ export function escarpment(track, matrix, bounds, emit) {
     const ring = columns.map(({ u, v, groove, jut, drop }, j) => {
       const erosion = min(1, r * 2.7);
       const fault = groove * (glacier ? 0.34 : 0.23);
-      const spur =
-        r * (0.89 + jut - fault + 0.042 * sin(phase + j * 21 + f * 17));
+      let crest = 0;
+      let rough = 0.042 * sin(phase + j * 21 + f * 17);
+      if (fine) {
+        const px = center.x + width * u,
+          pz = center.z + depth * v,
+          py = top * f;
+        // Terraced noise breaks into blocks rather than soft dunes.
+        const block = lumps(px * 0.21, py * 0.17, pz * 0.21) * 3;
+        const shelf = Math.floor(block) + min(1, (((block % 1) + 1) % 1) * 2.4);
+        rough = 0.066 * shelf + 0.085 * lumps(px * 0.53, py * 0.44, pz * 0.53);
+        // Split the summit into separate heads instead of one dome.
+        const split = Math.floor(lumps(px * 0.16, 3.7, pz * 0.16) * 4) / 4;
+        crest =
+          top *
+          Math.max(0, f - 0.55) *
+          (0.42 * split + 0.16 * lumps(px * 0.47, py * 0.2, pz * 0.47));
+      }
+      const spur = r * (0.89 + jut - fault + rough);
       const x = width * (u * spur + f * strike);
       const z = depth * (v * spur + 0.14 * f * cos(phase));
       const limit = min(1, radius / Math.max(0.001, Math.hypot(x, z)));
       const y =
         f < 0
           ? min(glacier ? -11 : -44, center.y - 5)
-          : center.y + top * f * (1 - erosion * drop) + strike * x * limit;
+          : center.y +
+            top * f * (1 - erosion * drop) +
+            strike * x * limit +
+            crest;
       return new T.Vector3(
         center.x + (x * cos(axis) - z * sin(axis)) * limit,
         y,

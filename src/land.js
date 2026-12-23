@@ -235,6 +235,43 @@ function skyBox(map, haze, id, sun, clock, clouds, weather) {
   sphere.renderOrder = 10;
   return sphere;
 }
+// Rolled plates share one curve. Average the normals of coincident corners
+// unless they meet at a real edge, so a tank shades as a cylinder.
+export function roundShells(geo, limit = 0.72) {
+  const { position, normal } = geo.attributes;
+  const groups = new Map();
+  for (let i = 0; i < position.count; i++) {
+    const key =
+      Math.round(position.getX(i) * 512) +
+      "," +
+      Math.round(position.getY(i) * 512) +
+      "," +
+      Math.round(position.getZ(i) * 512);
+    if (!groups.has(key)) groups.set(key, []);
+    groups.get(key).push(i);
+  }
+  const source = normal.array.slice();
+  for (const group of groups.values())
+    for (const i of group) {
+      const x = source[3 * i],
+        y = source[3 * i + 1],
+        z = source[3 * i + 2];
+      let u = 0,
+        v = 0,
+        w = 0;
+      for (const j of group) {
+        const a = source[3 * j],
+          b = source[3 * j + 1],
+          c = source[3 * j + 2];
+        if (x * a + y * b + z * c < limit) continue;
+        u += a;
+        v += b;
+        w += c;
+      }
+      const n = Math.hypot(u, v, w) || 1;
+      normal.setXYZ(i, u / n, v / n, w / n);
+    }
+}
 export async function buildCircuit(
   scene,
   track,
@@ -2858,6 +2895,7 @@ export async function buildCircuit(
         geo.setAttribute("color", new T.Float32BufferAttribute(data.colors, 3));
       geo.setIndex(data.index);
       geo.computeVertexNormals();
+      if (material === tank && tank !== plain) roundShells(geo);
       if (data.joints)
         weatherEdges(geo.attributes.normal, data.joints, id === 3);
       const mesh = new T.Mesh(geo, material);

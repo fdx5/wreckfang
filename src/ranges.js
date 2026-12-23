@@ -418,8 +418,18 @@ export function mountainRange(
     #elif REGION == 5
      haze=mix(vec3(.124,.26,.39),air,.105+.19*base);
      mist=1.-exp(-dist*(.00033+.00022*base+.00021*valley)-.28*column);
+    #elif REGION == 4
+     // Damp forest air under a bright, veiled sky is pale, not blue.
+     haze=mix(vec3(.43,.49,.53),air,.45+.45*base);
+     mist=1.-exp(-dist*(.0006+.00025*base+.00021*valley)-.6*column);
     #endif
     float ray=sunward*(.035+.078*base);
+    // Towards the sun the air in front of a ridge glows like the sky beside
+    // it. A dark cut-out there reads as a painted backdrop.
+    float lobe=max(dot(sun,delta/dist),0.);
+    float glare=lobe*lobe*lobe*smoothstep(260.,1500.,dist);
+    haze=mix(haze,air*1.12+key*.1,.86*glare);
+    mist=max(mist,.93*glare);
     float gully=1.-smoothstep(.16,.51,bake.r);
     float drift=smoothstep(.09,.36,grain+.41*fracture.g);
     float belt=valley*gully*(.27+.73*drift)*smoothstep(250.,1380.,dist);

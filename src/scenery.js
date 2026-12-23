@@ -252,10 +252,41 @@ export function cutting(id, steep, mask = null, lap = 1) {
       }
       float deposit=texture2D(soilMap,bank.xz*.026+bank.y*.009).g;
       vec3 soil=texture2D(soilMap,dirtUV).rgb;
+      ${
+        tablet
+          ? ""
+          : `// A chart from above collapses to a line on an upright face. Hang a
+      // second one on the wall itself and blend by slope.
+      float upright=1.-smoothstep(.3,.66,abs(upN.y));
+      vec3 hang=bank*.217+vec3(.11,.07,.11)*fold.xyx;
+      vec3 bankDx=dFdx(bank),bankDy=dFdy(bank),hangDx=dFdx(hang),hangDy=dFdy(hang);
+      if(upright>0.){
+        deposit=mix(deposit,mix(textureGrad(soilMap,bank.xy*.027,bankDx.xy*.027,bankDy.xy*.027).g,textureGrad(soilMap,bank.zy*.027,bankDx.zy*.027,bankDy.zy*.027).g,side),upright);
+        soil=mix(soil,mix(textureGrad(soilMap,hang.xy,hangDx.xy,hangDy.xy).rgb,textureGrad(soilMap,hang.zy,hangDx.zy,hangDy.zy).rgb,side),upright);
+      }`
+      }
       vec3 p=bank*${steep ? ".072" : ".147"};
       p.xz+=.103*fold;
       p.y+=.054*fold.x-.09*fold.y;
       vec3 rock=mix(texture2D(bedMap,p.xy).rgb,texture2D(bedMap,p.zy).rgb,side);
+      ${
+        tablet
+          ? ""
+          : `// The side charts smear across a crown in the same way.
+      float crown=smoothstep(.5,.86,abs(upN.y));
+      vec3 bedDx=dFdx(p),bedDy=dFdy(p);
+      if(crown>0.)rock=mix(rock,textureGrad(bedMap,p.xz,bedDx.xz,bedDy.xz).rgb,crown);`
+      }
+      ${
+        steep && !tablet
+          ? `// Clefts and fallen slabs at tens of metres keep a buttress from
+      // turning into one smooth surface once the fine grain has filtered out.
+      vec3 mass=bank*.0193+vec3(.05,.02,.05)*fold.yxy;
+      float bulk=mix(texture2D(bedMap,mass.xy).g,texture2D(bedMap,mass.zy).g,side);
+      float cleft=smoothstep(.05,.3,bulk+.35*(rock.g-.2));
+      rock*=mix(.46,1.3,cleft);`
+          : ""
+      }
       float pockets=smoothstep(.08,.4,deposit+.26*rock.g+.12*soil.r);
       float scar=smoothstep(.04,.24,soil.g+.43*rock.r-.23*deposit);
       float silt=pockets*(1.-scar);
@@ -397,9 +428,24 @@ export function cutting(id, steep, mask = null, lap = 1) {
       vec2 nz=texture2D(bedBump,p.xy).rg*2.-1.;
       vec3 bump=mix(vec3(nz,0.),vec3(0.,nx.yx),side);
       vec2 localN=mat2(.842,.538,-.538,.842)*soilN;
-      bump=mix(bump,vec3(localN.x,0.,localN.y),cover);
+      ${
+        tablet
+          ? ""
+          : `if(crown>0.){
+        vec2 ny=textureGrad(bedBump,p.xz,bedDx.xz,bedDy.xz).rg*2.-1.;
+        bump=mix(bump,vec3(ny.x,0.,ny.y),crown);
+      }`
+      }
+      bump=mix(bump,vec3(localN.x,0.,localN.y),cover${tablet ? "" : "*(1.-.75*upright)"});
       roughnessFactor=clamp(.94-.12*scar-.14*silt,.46,1.);
       ${id === 2 || id === 4 ? "roughnessFactor=mix(roughnessFactor,.37,wetBed);" : ""}
+      ${
+        steep && !tablet
+          ? `// Broken stone keeps its planes. Welded normals alone round it off.
+      vec3 plane=normalize(cross(dFdx(-vViewPosition),dFdy(-vViewPosition)));
+      normal=normalize(mix(normal,plane*(dot(plane,normal)<0.?-1.:1.),.45));`
+          : ""
+      }
       normal=normalize(normal+mat3(viewMatrix)*bump*${id === 3 ? ".51" : "1.18"});
       vec3 bankX=dFdx(-vViewPosition),bankY=dFdy(-vViewPosition);
       vec3 horiz=cross(bankY,normal),vert=cross(normal,bankX);
@@ -471,9 +517,15 @@ export function terrainBatch(track) {
          // The scanned normals already carry the small-scale relief.
          vec3 noise=texture2D(cliffMap,p).rgb;
          #else
-         vec3 noise=texture2D(cliffMap,chart.zy).rgb*weights.x+
-         texture2D(cliffMap,chart.xz).rgb*weights.y+
-         texture2D(cliffMap,chart.xy).rgb*weights.z;
+         // Most faces lean on one axis. Drop charts that would add under
+         // four percent, and their normal maps further down.
+         weights=max(vec3(0.),weights-.04);
+         weights/=weights.x+weights.y+weights.z;
+         vec3 chartX=dFdx(chart),chartY=dFdy(chart);
+         vec3 noise=vec3(0.);
+         if(weights.x>0.)noise+=textureGrad(cliffMap,chart.zy,chartX.zy,chartY.zy).rgb*weights.x;
+         if(weights.y>0.)noise+=textureGrad(cliffMap,chart.xz,chartX.xz,chartY.xz).rgb*weights.y;
+         if(weights.z>0.)noise+=textureGrad(cliffMap,chart.xy,chartX.xy,chartY.xy).rgb*weights.z;
          #endif
          float ridge=smoothstep(.65,1.,sin(h*4.+sin(h*1.6)+noise.g*2.));
          float grain=texture2D(cliffMap,p*2.31).g;
@@ -586,11 +638,11 @@ export function terrainBatch(track) {
         #else
         // Fade unresolved microrelief before the three normal reads
         // disappear altogether. Preserve the original scan at distance.
-        vec3 dx=dFdx(chart),dy=dFdy(chart);
         if(closeRock>0.){
-          vec2 rx=textureGrad(cliffNormal,chart.zy,dx.zy,dy.zy).rg*2.-1.;
-          vec2 ry=textureGrad(cliffNormal,chart.xz,dx.xz,dy.xz).rg*2.-1.;
-          vec2 rz=textureGrad(cliffNormal,chart.xy,dx.xy,dy.xy).rg*2.-1.;
+          vec2 rx=vec2(0.),ry=vec2(0.),rz=vec2(0.);
+          if(weights.x>0.)rx=textureGrad(cliffNormal,chart.zy,chartX.zy,chartY.zy).rg*2.-1.;
+          if(weights.y>0.)ry=textureGrad(cliffNormal,chart.xz,chartX.xz,chartY.xz).rg*2.-1.;
+          if(weights.z>0.)rz=textureGrad(cliffNormal,chart.xy,chartX.xy,chartY.xy).rg*2.-1.;
           vec3 relief=weights.x*vec3(0.,rx.yx)+weights.y*vec3(ry.x,0.,ry.y)+weights.z*vec3(rz,0.);
           normal=normalize(normal-sign(det)*gradient/max(1e-5,abs(det))+mat3(viewMatrix)*relief*(1.08*closeRock));
         }

@@ -29,7 +29,7 @@ test("Cliffs have closed rims, a buried foot and clearance even beside another l
           const u = ids.get(face[j]),
             v = ids.get(face[(j + 1) % 4]);
           assert.notEqual(u, v);
-          const key = Math.min(u, v) * 1000 + Math.max(u, v);
+          const key = Math.min(u, v) * 100000 + Math.max(u, v);
           edges.set(key, [...(edges.get(key) || []), u < v ? 1 : -1]);
         }
       });
