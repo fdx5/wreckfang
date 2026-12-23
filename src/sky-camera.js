@@ -14,42 +14,55 @@ export function skyCamera(track, p, frame, point, origin, target, aspect, dt) {
   let roll = 0,
     zoom = 0,
     weight = 0;
+  let view = frame;
   const shot = (w, back, side, rise, ahead, lift) => {
     if (w < 0.0001) return;
     const eye = point
       .clone()
-      .addScaledVector(frame.f, -back)
-      .addScaledVector(frame.r, side)
-      .addScaledVector(frame.u, rise + tall);
+      .addScaledVector(view.f, -back)
+      .addScaledVector(view.r, side)
+      .addScaledVector(view.u, rise + tall);
     const aim = point
       .clone()
-      .addScaledVector(frame.f, ahead)
-      .addScaledVector(frame.u, lift);
+      .addScaledVector(view.f, ahead)
+      .addScaledVector(view.u, lift);
     origin.lerp(eye, w);
     target.lerp(aim, w);
     weight = max(weight, w);
   };
   if (p.flight?.guided) {
-    const q = clamp((p.s - p.flight.lip) / p.flight.span, 0, 1);
-    // Track out to the side of the car, look down across the valley, and
-    // settle behind it again well before the landing.
-    const orbit =
-      smoothstep(q, 0.05, 0.34) * (1 - smoothstep(q, 0.56, 0.86)) * narrow;
+    const fly = p.flight;
+    const q = clamp(fly.x / fly.distance, 0, 1);
+    // Follow the car on its own arc, not the slope of the deck below.
+    const flat = frame.f.clone().setY(0).normalize();
+    const f = flat.clone().multiplyScalar(cos(fly.angle));
+    f.y = sin(fly.angle);
+    view = { f, r: frame.r, u: frame.r.clone().cross(f).normalize() };
     // Look back across the basin, where the rest of the course lies.
     const inland = (298 - point.x) * frame.r.x + (-123 - point.z) * frame.r.z;
-    const side = (p.flight.lens ??= inland > 0 ? -1 : 1);
-    const a = 1.72 * orbit;
-    const range = lerp(6.3, 8.1, orbit);
+    const side = (fly.lens ??= inland > 0 ? -1 : 1);
+    // Another lens every time: a flank, the nose from below, or a crane high
+    // above. A long flight pulls the camera further away.
+    const style = (fly.style ??= ((p.jumps ?? 1) - 1 + track.id) % 3);
+    const [swing, range, rise, lens] = [
+      [1.72, 8.1, 3.3, -9],
+      [2.55, 8.8, 0.7, -6],
+      [0.62, 12.5, 8.6, -4],
+    ][style];
+    const orbit =
+      smoothstep(q, 0.05, 0.3) * (1 - smoothstep(q, 0.6, 0.86)) * narrow;
+    const a = swing * orbit,
+      wide = lerp(6.3, range + 2.6 * fly.kick, orbit);
     shot(
       1,
-      range * cos(a),
-      side * range * sin(a),
-      lerp(1.9, 3.3, orbit) - 0.7 * smoothstep(q, 0.86, 1),
-      lerp(9, 0.4, orbit),
+      wide * cos(a),
+      side * wide * sin(a),
+      lerp(1.9, rise, orbit) - 0.7 * smoothstep(q, 0.86, 1),
+      lerp(9, style === 2 ? 3.5 : 0.4, orbit),
       lerp(0.2, p.height * 0.42, orbit),
     );
-    roll = side * 0.075 * orbit;
-    zoom = lerp(6, -9, orbit);
+    roll = side * (0.075 + 0.05 * fly.kick) * orbit;
+    zoom = lerp(6 + 5 * fly.kick, lens, orbit);
     return { roll, zoom, fixed: true };
   }
   // Crouch behind the bumper on the launch ramp.
@@ -68,7 +81,20 @@ export function skyCamera(track, p, frame, point, origin, target, aspect, dt) {
   for (const a of sky.sections) {
     if (m < a.start - 40 || m > a.end + 40) continue;
     const t = clamp((m - a.start) / (a.end - a.start), 0, 1);
-    if (a.type === "dive") {
+    if (a.type === "tower") {
+      // Drop low before the foot of the wall so it fills the sky, then hang
+      // under the car on the face and rise over the rim.
+      const foot =
+        smoothstep(m, a.start - 38, a.start + 10) *
+        (1 - smoothstep(m, a.start + 50, a.start + 110));
+      const face =
+        smoothstep(m, a.start + 50, a.start + 120) *
+        (1 - smoothstep(m, a.end - 110, a.end - 30));
+      shot(foot * 0.8, 6.4, 0, 1.15, 15, 3.4);
+      shot(face * 0.8, 6.6, -1.7, 2.3, 11, 0.7);
+      zoom += 9 * foot + 13 * face;
+      roll += 0.05 * face * sin(m * 0.012);
+    } else if (a.type === "dive") {
       // Rise over the crest first, then fall in behind the car.
       const crest =
         smoothstep(m, a.start - 34, a.start + 18) *

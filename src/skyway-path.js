@@ -20,7 +20,7 @@ const to = (x, z, heading, y, r = 120, wall) => ({
 });
 const turn = (deg, r, y, wall) => ({ kind: "turn", deg, r, y, wall });
 const go = (length, y) => ({ kind: "go", length, y });
-const jump = (length, y, slope = 0.34) => ({ kind: "jump", length, y, slope });
+const jump = (length, y, slope = 0.42) => ({ kind: "jump", length, y, slope });
 // One wide double helix, or a pair that steps out and back again.
 const loop = (radius, turns = 1, side = 1) => ({
   kind: "loop",
@@ -28,25 +28,33 @@ const loop = (radius, turns = 1, side = 1) => ({
   turns,
   side,
 });
+// A near-vertical face: two arcs of radius r around a straight pitch. The
+// course climbs or drops dy at the given angle and leaves level.
+const pitch = (angle, dy, r = 70) => ({ kind: "pitch", angle, dy, r });
+// The long slope every flight comes down on. Slow cars land near its crest,
+// fast ones far down.
+const hill = (length, y) => ({ kind: "hill", length, y });
 const roll = (length, y, side = 1) => ({ kind: "roll", length, y, side });
 
 // leave/join: metres before the start line where the ground road hands over.
 export const skyways = [
-  // Canyon crossing: two step-over loops above the south-east wash.
+  // Canyon: straight up a cliff, off the rim, down a second cliff.
   {
     leave: 640,
     glide: [235, 74],
     join: 130,
     lead: [130, 118],
     legs: [
-      to(170, -70, -15, 66, 130),
-      to(-150, -330, 0, 134, 130),
-      to(-20, -500, 90, 184, 120),
-      go(40, 196),
-      jump(640, 146),
-      turn(90, 112, 136, 0.95),
-      go(118, 36),
-      go(130, 32),
+      to(170, -70, -15, 50, 130),
+      to(-150, -290, 0, 66, 130),
+      pitch(78, 350, 62),
+      to(-20, -590, 90, 422, 100),
+      go(40, 432),
+      jump(420, 366),
+      hill(330, 266),
+      turn(90, 104, 258, 0.95),
+      pitch(76, -224, 66),
+      go(96, 32),
       loop(31),
       go(74, 32),
       loop(31, 1, -1),
@@ -61,20 +69,21 @@ export const skyways = [
     join: 126,
     lead: [130, 110],
     legs: [
-      to(60, -240, -10, 86, 125),
-      turn(-250, 128, 176),
-      go(40, 192),
-      jump(630, 146),
-      go(110, 42),
-      turn(80, 104, 38, 1.05),
-      go(40, 36),
+      to(60, -240, -10, 80, 125),
+      turn(-250, 128, 226),
+      go(40, 240),
+      jump(420, 174),
+      hill(330, 84),
+      pitch(60, -40, 32),
+      turn(80, 104, 46, 1.05),
+      go(40, 40),
       turn(90, 104, 33, 1.05),
       go(124, 32),
       loop(33, 2),
       go(124, 36),
     ],
   },
-  // Storm front: corkscrew between two opposed wall rides.
+  // Storm front: two steps up the ridge, corkscrew between wall rides.
   {
     leave: 560,
     glide: [180, 90],
@@ -82,14 +91,17 @@ export const skyways = [
     join: 130,
     lead: [130, 80],
     legs: [
-      to(120, -120, -20, 64, 130),
-      to(-130, -420, 0, 146, 130),
-      to(0, -610, 100, 190, 120),
-      go(40, 200),
-      jump(650, 156),
-      turn(80, 112, 146, 0.95),
-      go(116, 46),
-      go(40, 44),
+      to(130, -60, -35, 52, 120),
+      pitch(62, 74, 60),
+      to(-90, -330, -10, 140, 110),
+      pitch(66, 96, 60),
+      to(0, -640, 100, 244, 110),
+      go(40, 254),
+      jump(420, 188),
+      hill(330, 96),
+      turn(80, 112, 92, 0.95),
+      pitch(58, -42, 36),
+      go(40, 48),
       roll(190, 48),
       go(45, 50),
       turn(180, 98, 70, 1.18),
@@ -97,21 +109,25 @@ export const skyways = [
       go(40, 85),
     ],
   },
-  // Glacier: switchback climb, double helix above the lake.
+  // Glacier: the steepest wall, an ice cliff, and a stepped plunge.
   {
     leave: 690,
     glide: [235, 94],
     join: 120,
     lead: [130, 110],
     legs: [
-      to(150, -40, 0, 64, 125),
-      to(-140, -400, 0, 134, 130),
-      to(0, -560, 80, 184, 125),
-      go(40, 196),
-      jump(650, 140),
-      turn(100, 112, 130, 1.1),
-      go(118, 32),
-      go(124, 30),
+      to(150, -40, 0, 50, 125),
+      to(-140, -330, 0, 62, 130),
+      pitch(80, 236, 80),
+      to(0, -620, 80, 304, 110),
+      go(40, 314),
+      jump(420, 248),
+      hill(330, 152),
+      turn(108, 104, 146, 1.1),
+      pitch(68, -60, 42),
+      go(30, 84),
+      pitch(68, -54, 42),
+      go(110, 30),
       loop(32, 2, -1),
       go(124, 34),
       turn(90, 112, 50),
@@ -125,11 +141,12 @@ export const skyways = [
     join: 120,
     lead: [130, 70],
     legs: [
-      to(80, -230, -10, 104, 115),
-      turn(-255, 124, 186),
-      go(40, 200),
-      jump(620, 156),
-      go(112, 54),
+      to(80, -275, -10, 100, 115),
+      turn(-255, 124, 236),
+      go(40, 250),
+      jump(420, 184),
+      hill(330, 94),
+      pitch(62, -40, 32),
       turn(85, 100, 52, 1.05),
       go(45, 51),
       roll(180, 50, -1),
@@ -140,20 +157,24 @@ export const skyways = [
       go(124, 48),
     ],
   },
-  // Coast: the longest flight, over the bay, then loops off the reef.
+  // Coast: rolling swell, a sea cliff up and a plunge to the reef.
   {
     leave: 620,
     glide: [200, 48],
     join: 130,
     lead: [100, 90],
     legs: [
-      to(180, -40, -10, 66, 130),
-      to(-160, -300, 0, 126, 135),
-      to(-30, -540, 90, 182, 125),
-      go(40, 194),
-      jump(680, 130),
-      turn(90, 112, 120, 0.95),
-      go(116, 24),
+      to(170, 0, -45, 62, 110),
+      pitch(34, 34, 90),
+      pitch(34, -30, 90),
+      to(-140, -300, 0, 84, 110),
+      pitch(74, 196, 66),
+      to(-30, -590, 90, 284, 100),
+      go(40, 294),
+      jump(420, 228),
+      hill(340, 130),
+      turn(90, 104, 122, 0.95),
+      pitch(72, -98, 54),
       go(126, 22),
       loop(32),
       go(76, 22),
@@ -213,6 +234,35 @@ function straightPoints(x, z, h, length, out) {
     out.push([x + d * sin(h), z - d * cos(h)]);
   }
   return [x + length * sin(h), z - length * cos(h), h];
+}
+// Profile of a pitch, one point per metre of road.
+function pitchProfile({ angle, dy, r }) {
+  let a = angle * rad;
+  const height = abs(dy);
+  // A low step never reaches the full angle.
+  if (2 * r * (1 - cos(a)) > height) a = Math.acos(1 - height / (2 * r));
+  const face = (height - 2 * r * (1 - cos(a))) / sin(a);
+  const arc = r * a,
+    total = 2 * arc + face;
+  const steps = round(total),
+    out = [];
+  for (let i = 1; i <= steps; i++) {
+    const q = (total * i) / steps;
+    let x, y;
+    if (q < arc) [x, y] = [r * sin(q / r), r * (1 - cos(q / r))];
+    else if (q < arc + face)
+      [x, y] = [
+        r * sin(a) + (q - arc) * cos(a),
+        r * (1 - cos(a)) + (q - arc) * sin(a),
+      ];
+    else {
+      const b = (total - q) / r;
+      x = 2 * r * sin(a) + face * cos(a) - r * sin(b);
+      y = height - r * (1 - cos(b));
+    }
+    out.push([x, y * Math.sign(dy)]);
+  }
+  return out;
 }
 function smooth(values, sigma, weight = () => 1) {
   const reach = Math.ceil(sigma * 2.6);
@@ -280,6 +330,7 @@ export function skyPath(id, ground) {
   const keys = [];
   const marks = [];
   const walls = [];
+  const faces = [];
   for (let i = leave; i <= leave + out; i++)
     plan.push([road(i).p.x, road(i).p.z]);
   let pose = [...plan.at(-1), headingAt(leave + out)];
@@ -314,6 +365,18 @@ export function skyPath(id, ground) {
     else if (leg.kind === "loop") {
       marks.push({ ...leg, type: "loop", d: from });
       continue;
+    } else if (leg.kind === "pitch") {
+      const start = keys.at(-1);
+      start.slope = 0;
+      const [x, z, h] = pose;
+      const profile = pitchProfile(leg);
+      for (const [d] of profile) plan.push([x + d * sin(h), z - d * cos(h)]);
+      pose = [...plan.at(-1), h];
+      const end = plan.length - 1;
+      faces.push({ from, y: start.y, profile });
+      keys.push({ d: end, y: start.y + leg.dy, slope: 0 });
+      marks.push({ type: "pitch", d: from, end, up: leg.dy > 0 });
+      continue;
     } else pose = straightPoints(...pose, leg.length, plan);
     const end = plan.length - 1;
     if (leg.wall) walls.push([from, end, leg.wall]);
@@ -329,6 +392,22 @@ export function skyPath(id, ground) {
       marks.push({ type: "jump", d: from, end });
     } else {
       keys.push({ d: end, y: leg.y });
+      if (leg.kind === "hill") {
+        // Starts on the glide slope of the slowest car and runs out level.
+        const start = keys.at(-2),
+          n = end - from,
+          power = (start.slope * n) / (leg.y - start.y);
+        faces.push({
+          from,
+          y: start.y,
+          profile: Array.from({ length: n }, (_, i) => [
+            0,
+            (leg.y - start.y) * (1 - (1 - (i + 1) / n) ** power),
+          ]),
+        });
+        keys.at(-1).slope = 0;
+        marks.push({ type: "hill", d: from, end });
+      }
       if (leg.kind === "roll")
         marks.push({ type: "roll", d: from, end, side: leg.side });
     }
@@ -360,7 +439,10 @@ export function skyPath(id, ground) {
     clamp(
       (i < flight.d ? flight.d - i : i > flight.end ? i - flight.end : 0) / 25,
     );
-  const ys = smooth(heights(keys, last + 1), 7, free);
+  const profile = heights(keys, last + 1);
+  for (const f of faces)
+    f.profile.forEach(([, y], i) => (profile[f.from + 1 + i] = f.y + y));
+  const ys = smooth(profile, 7, free);
   let bank = plan.map((_, i) => {
     if (i < 4 || i > last - 4) return 0;
     const a = atan2(xs[i] - xs[i - 4], zs[i] - zs[i - 4]),

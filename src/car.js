@@ -1,3 +1,4 @@
+import { wheelArches } from "./wheel-arch.js";
 import { underframe, axleStations } from "./underframe.js";
 import contacts from "./contact-data.js";
 import { tint } from "./contact.js";
@@ -1055,6 +1056,7 @@ export function vehicle(
     });
   if (!id || Object.keys(equipped).length)
     accessories(root, spec, equipped, kit, !id, modelled?.probe);
+  if (modelled && !id) wheelArches(root, kit, body);
   return root;
 }
 // Roll the roof edges and tuck the nose and tail inward. Apply in common

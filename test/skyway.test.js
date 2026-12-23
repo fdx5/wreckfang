@@ -4,7 +4,7 @@ import { readFileSync } from "node:fs";
 import { Object3D, Scene, Texture, Vector3 } from "three";
 import { jetStations, spectacle } from "../src/spectacle.js";
 import { Circuit, Race } from "../src/race.js";
-import { groundView, skySection } from "../src/skyway.js";
+import { flightPlan, groundView, skySection } from "../src/skyway.js";
 import { rangeNames } from "../src/range-layout.js";
 import { decodePeaks } from "../src/peak-mesh.js";
 
@@ -18,17 +18,21 @@ for (const [id, track] of courses.entries())
       const { sky, ground } = track;
       const { frames, jump } = sky;
       assert.ok(track.length > 2 * ground.length);
-      // About a kilometre uphill, more than 600 m through the air.
-      assert.ok(jump.start > 1000 && jump.start < 1400);
+      // More than a kilometre uphill, then a gap no car can fall short of.
+      assert.ok(jump.start > 1000 && jump.start < 1500);
       const top = frames[jump.start].p,
         end = frames[jump.end].p;
       assert.ok(top.y - frames[0].p.y > 165);
-      assert.ok(top.distanceTo(end) > 600);
+      assert.ok(top.distanceTo(end) > 400);
+      const angle = (a, b, pick) =>
+        Math.asin(pick(...frames.slice(a, b).map((f) => f.f.y))) * degrees;
       const dive = sky.sections.find((a) => a.type === "dive");
-      const steepest = Math.min(
-        ...frames.slice(dive.start, dive.end).map((f) => f.f.y),
-      );
-      assert.ok(Math.asin(-steepest) * degrees > 40);
+      assert.ok(angle(dive.start, dive.end, Math.min) < -45);
+      // Red Rock, the glacier and the coast climb a face of 70° or more.
+      const walls70 = frames.filter(
+        (f, i) => i < jump.start && Math.asin(f.f.y) * degrees > 70,
+      ).length;
+      assert.ok(walls70 >= [250, 0, 0, 120, 0, 90][id], "face " + walls70);
       // Each lap turns the car over at least twice, or once in a corkscrew
       // between two wall rides.
       const turns =
@@ -141,7 +145,7 @@ test("Every driver finishes a lap on every skyway at any frame rate", () => {
         assert.ok(Number.isFinite(p.s + p.x + p.v + p.air));
       }
       assert.equal(p.lap, 2, `track ${track.id} at ${dt}`);
-      assert.ok(air > 4 && air < 9, "flight lasts " + air);
+      assert.ok(air > 5 && air < 9, "flight lasts " + air);
       assert.ok(r.t > 55 && r.t < 130, "lap takes " + r.t);
       assert.equal(landings.size, 8);
       for (const type of ["climb", "dive"]) assert.ok(acts.has(type));
@@ -242,4 +246,49 @@ test("Effect events write finite particles and retire on their own", () => {
   r.cars.forEach((c) => (c.v = 0));
   for (let i = 0; i < 400; i++) fx.update(r, models, sun, 1 / 60);
   for (const mesh of Object.values(parts)) assert.ok(!mesh.visible, mesh.name);
+});
+
+test("Launch speed decides height, distance and landing point", () => {
+  for (const track of courses) {
+    const { sky } = track;
+    let last = null;
+    for (const v of [76, 84, 92, 100, 108]) {
+      const plan = flightPlan(sky, v);
+      if (last) {
+        assert.ok(plan.distance > last.distance + 35);
+        assert.ok(plan.apex > last.apex + 4);
+      }
+      last = plan;
+      // Everyone comes down on the straight hill, before the next bend.
+      const f = sky.frames[sky.jump.start + plan.span];
+      assert.ok(!f.gap && Math.abs(f.bend) < 0.004);
+    }
+    assert.ok(flightPlan(sky, 140).distance < 790);
+  }
+});
+
+test("A flight lands where the launch speed predicts at any frame rate", () => {
+  const track = courses[3];
+  for (const v of [80, 104]) {
+    const landed = [];
+    for (const dt of [1 / 30, 1 / 60, 1 / 144]) {
+      const r = new Race(track, 0, undefined, () => 0.5);
+      r.cars.slice(1).forEach((c) => (c.finish = 500));
+      const p = r.player;
+      r.t = 5;
+      p.s = track.sky.start + track.sky.jump.start - 0.4;
+      p.v = v;
+      let plan, land;
+      r.emit = (name, e) => {
+        if (name === "launch") plan = p.flight;
+        if (name === "land") land = e;
+      };
+      for (let i = 0; i < 2000 && !land; i++) r.step(dt, { gas: true });
+      assert.ok(Math.abs(land.distance - plan.distance) < 0.01);
+      const at = p.s - track.sky.start - track.sky.jump.start;
+      assert.ok(Math.abs(at - plan.span) < 8, `${at} for ${plan.span}`);
+      landed.push(at);
+    }
+    assert.ok(Math.max(...landed) - Math.min(...landed) < 8);
+  }
 });

@@ -14,7 +14,7 @@ class Stream extends EventTarget {
     this.dispatchEvent(new Event("error"));
   }
 }
-test("Each round plays all three tracks once, even across shuffle boundaries", () => {
+test("Each round plays both tracks once, even across shuffle boundaries", () => {
   const first = new Set();
   for (const seed of [0, 0.25, 0.42, 0.97]) {
     const stream = new Stream();
@@ -32,15 +32,15 @@ test("Each round plays all three tracks once, even across shuffle boundaries", (
       volume(false);
       assert.ok(stream.volume >= 0.45 && stream.volume <= 0.5);
       if (n > 0) assert.notEqual(stream.src, stream.played[n - 1]);
-      if (n % 3 === 2)
+      if (n % 2 === 1)
         assert.deepEqual(
-          new Set(stream.played.slice(-3)),
+          new Set(stream.played.slice(-2)),
           new Set(tracks.map((t) => t.url)),
         );
       stream.end();
     }
   }
-  assert.equal(first.size, 3);
+  assert.equal(first.size, 2);
 });
 test("If a song fails, retry its mirror then skip it without an endless request loop", () => {
   const stream = new Stream();
@@ -56,6 +56,6 @@ test("If a song fails, retry its mirror then skip it without an endless request 
   );
   stream.fail();
   assert.equal(stream.src, playlist[1].url);
-  for (let n = 0; n < 4; n++) stream.fail();
-  assert.equal(stream.played.length, 6);
+  for (let n = 0; n < 2; n++) stream.fail();
+  assert.equal(stream.played.length, 4);
 });

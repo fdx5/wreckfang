@@ -5,8 +5,10 @@ import { stuntCamera } from "./stunt-camera.js";
 import { skyCamera } from "./sky-camera.js";
 import { buildSkyway, clearDeck, liveries } from "./skyway-mesh.js";
 import { skywayClouds } from "./valley.js";
+import cumulusUrl from "./cumulus.webp?url";
 import { slipstream } from "./slipstream.js";
 import { spectacle } from "./spectacle.js";
+import { wheelGround } from "./wheel-ground.js";
 import { gridCamera } from "./grid-camera.js";
 import { landscapeVisibility } from "./sightlines.js";
 import { panelFailure, debrisCopy, buckleAxle } from "./wreck.js";
@@ -123,6 +125,7 @@ function stuntHold(track, frame) {
     );
   return hold;
 }
+const chassisUp = new T.Vector3();
 export class World {
   async init(kit = 0) {
     if (!tablet) crispMaps();
@@ -132,6 +135,9 @@ export class World {
       alpha: false,
       powerPreference: "high-performance",
     });
+    // Reading the compile log blocks the frame in which a program is first
+    // used, even when it is empty.
+    this.gl.debug.checkShaderErrors = !!import.meta.env?.DEV;
     // On WebKit ports that ignore alpha:false, the composited WebGL
     // layer can be transparent despite a valid drawing buffer.
     this.transparentCanvas =
@@ -556,7 +562,11 @@ export class World {
     clearDeck(this.scene, track, this.land.road);
     this.scene.add(this.skyway.group);
     this.haze = this.scene.fog.density;
-    this.clouds = skywayClouds(track, this.sunVector);
+    this.clouds = skywayClouds(
+      track,
+      this.sunVector,
+      await new T.TextureLoader().loadAsync(cumulusUrl),
+    );
     this.scene.add(this.clouds);
     this.stream = slipstream(this.scene, track, tablet);
     this.spectacle = spectacle(this.scene, track, assets.tar, tablet);
@@ -1373,6 +1383,34 @@ export class World {
       mats.glass.color.setScalar(c.dead ? 0.58 : 1 - 0.09 * wear);
       obj.userData.setLamps(c, obj.userData.fade || 0);
       mats.paint.emissive.set(c.ghost ? 0x117799 : 0x000000);
+      // The chassis follows the road at its centre. Crests, dips and banking
+      // change along a wheelbase, so every tyre finds its own ground.
+      const planted =
+        obj.visible &&
+        !c.flight &&
+        !c.dead &&
+        !c.air &&
+        obj.position.distanceToSquared(camera.position) < 19600;
+      // Whatever all tyres have in common lifts the body, so in the hollow of
+      // a loop the wheels don't climb into their arches.
+      let heave = 0;
+      if (planted) {
+        for (const w of wheels)
+          heave +=
+            (w.userData.ground = wheelGround(
+              track,
+              obj,
+              a,
+              bodyPose,
+              w.position,
+            )) / wheels.length;
+        obj.position.addScaledVector(
+          chassisUp.set(0, 1, 0).applyQuaternion(obj.quaternion),
+          heave,
+        );
+      }
+      contact.position.y =
+        (contact.userData.rest ??= contact.position.y) - heave;
       for (const w of wheels) {
         w.rotation.order = "YXZ";
         w.rotation.y =
@@ -1389,13 +1427,14 @@ export class World {
         const droop = c.flight
           ? Math.min(1, Math.max(0, c.air) * 1.38) * 0.108 * travel
           : 0;
-        w.position.y =
-          radius -
-          droop +
+        // Loose ground only ever lets the tyre sink; it never lifts it.
+        const sink =
           uneven *
-            min(1, c.v / 17) *
-            sin(0.72 * station + 0.48 * (c.x + w.position.x)) *
-            min(1.2, travel);
+          min(1, c.v / 17) *
+          (0.5 - 0.5 * sin(0.72 * station + 0.48 * (c.x + w.position.x))) *
+          min(1.2, travel);
+        w.position.y =
+          radius - droop - sink + (planted ? w.userData.ground - heave : 0);
         const tyreV = c.v * (1 - a.k * w.position.x);
         const slip = w.position.z > 0 ? c.scrub * 0.13 + c.thrust * 0.024 : 0;
         w.rotation.x =
@@ -1607,10 +1646,11 @@ export class World {
     camera.updateProjectionMatrix();
     camera.updateMatrixWorld();
     this.land.sky.position.copy(camera.position);
+    this.clouds.userData.sort(camera.position, dt);
     // The haze lies in the valley. Up on the deck the view opens out.
     this.scene.fog.density =
       this.haze *
-      (1 - 0.6 * T.MathUtils.smoothstep(camera.position.y, 45, 190));
+      (1 - 0.74 * T.MathUtils.smoothstep(camera.position.y, 40, 150));
     if (p.lap === g.laps && !this.land.final) {
       this.land.final = true;
       this.land.panels[1].map.dispose();

@@ -6,19 +6,40 @@ const { abs, max, min, sin, cos, PI, exp, sign, floor } = Math;
 const clamp = (x, a = 0, b = 1) => max(a, min(b, x));
 const wrap = (s, n) => ((s % n) + n) % n;
 const up = new Vector3(0, 1, 0);
-const contiguous = (list) => {
-  let i = 0;
-  while (list[i + 1] - list[i] < 6) i++;
-  return list[i];
-};
 export const acts = {
   climb: ["스카이웨이 진입", "SKYWAY ASCENT"],
+  tower: ["수직 상승", "VERTICAL CLIMB"],
   jump: ["메가 점프", "MEGA JUMP"],
   dive: ["급강하", "DIVE"],
   loop: ["360° 연속 루프", "DOUBLE LOOP"],
   roll: ["코르크스크루", "CORKSCREW"],
   wall: ["횡벽 선회", "WALL RIDE"],
 };
+
+// The gap itself follows the arc of the slowest permitted launch. More speed
+// kicks the car up harder and flattens the fall, so it rises higher and comes
+// down further along the landing hill.
+export const slowLaunch = 74;
+export function arcOf(jump, v) {
+  const speed = clamp(v, slowLaunch, 110);
+  return {
+    slope: jump.slope + (0.1 * (speed - slowLaunch)) / 44,
+    a: jump.drop * (slowLaunch / speed) ** 0.92,
+  };
+}
+export function flightPlan(sky, v) {
+  const { jump, frames } = sky;
+  const { a, slope } = arcOf(jump, v),
+    lip = frames[jump.start].p;
+  const apex = slope ** 2 / (4 * a);
+  for (let i = jump.end; i < frames.length; i++) {
+    const p = frames[i].p,
+      x = Math.hypot(p.x - lip.x, p.z - lip.z);
+    if (lip.y + slope * x - a * x * x <= p.y)
+      return { a, slope, apex, distance: x, span: i - jump.start };
+  }
+  throw Error("The landing hill is too short");
+}
 
 // Convert the authored path to the frame format of the ground circuit, so
 // cars, weapons and the camera need no second coordinate system.
@@ -42,9 +63,15 @@ export function skyFrames(id, ground) {
   // Launch gates: into the climb, up the hill, before the lip and each stunt.
   const gate = (s, target) =>
     boosters.push({ s: Math.round(s), target, length: 26 });
+  const faces = features.filter((f) => f.type === "pitch"),
+    rises = faces.filter((f) => f.up && f.end - f.start > 90);
   gate(24, 84);
-  for (let s = 330; s < jump.start - 330; s += 330) gate(s, 90);
-  gate(jump.start - 118, 104);
+  // The drive throws the car at every steep face.
+  for (const f of rises) if (f.start > 150) gate(f.start - 74, 100);
+  for (let s = 330; s < jump.start - 330; s += 330)
+    if (!faces.some((f) => s > f.start - 210 && s < f.end + 60)) gate(s, 88);
+  // Only a floor: what the driver brings to the lip decides the flight.
+  gate(jump.start - 118, 82);
   for (const f of loops.concat(rolls)) {
     if (f === loops[1] && loops.length > 1) continue;
     gate(f.start - 84, 92);
@@ -115,14 +142,32 @@ export function skyFrames(id, ground) {
     };
   });
   // Name each section once, with the metres where its shot begins and ends.
-  const dive = [];
-  for (let i = jump.end; i < n; i++)
-    if (!axes[i] && frames[i].f.y < -0.5 && i > jump.end + 30) dive.push(i);
-  const sections = [
-    { type: "climb", start: 6, end: jump.start - 40 },
-    { type: "jump", start: jump.start, end: jump.end },
-    { type: "dive", start: dive[0] - 26, end: contiguous(dive) + 30 },
-  ];
+  const sections = [{ type: "jump", start: jump.start, end: jump.end }];
+  let from = 6;
+  for (const f of faces) {
+    const steepest = max(
+      ...frames.slice(f.start, f.end).map((q) => abs(q.f.y)),
+    );
+    if (steepest < 0.7) continue;
+    if (f.up) {
+      if (f.start - from > 30)
+        sections.push({ type: "climb", start: from, end: f.start });
+      from = f.end;
+    }
+    sections.push({
+      type: f.up ? "tower" : "dive",
+      start: f.start,
+      end: f.end,
+      angle: Math.round((Math.asin(steepest) * 180) / PI),
+      height: Math.round(abs(frames[f.end].p.y - frames[f.start].p.y)),
+    });
+  }
+  sections.push({ type: "climb", start: from, end: jump.start - 40 });
+  const lip = frames[jump.start].p,
+    foot = frames[jump.end].p;
+  jump.slope = 0.42;
+  const reach = Math.hypot(foot.x - lip.x, foot.z - lip.z);
+  jump.drop = (jump.slope * reach - (foot.y - lip.y)) / (reach * reach);
   if (loops.length)
     sections.push({
       type: "loop",
@@ -149,8 +194,22 @@ export function skyFrames(id, ground) {
     }
   }
   sections.sort((a, b) => a.start - b.start);
+  // Rings to thread. Slow arcs meet the low one, fast arcs the high pair.
+  const rings = [
+    [110, 90],
+    [290, 79],
+    [350, 108],
+    [520, 112],
+  ].map(([x, v]) => {
+    const { a, slope } = arcOf(jump, v);
+    let i = jump.start;
+    while (Math.hypot(frames[i].p.x - lip.x, frames[i].p.z - lip.z) < x) i++;
+    const y = lip.y + slope * x - a * x * x + 0.8;
+    return { i, x, y, slope: slope - 2 * a * x, radius: 14.5 };
+  });
   return {
     frames,
+    rings,
     sections,
     boosters,
     loops,
@@ -193,7 +252,11 @@ function enter(g, c, section) {
   if (section.type === "loop" || section.type === "roll") g.emit("loop", { c });
   if (!c.id) {
     g.emit("act", { c, type: section.type });
-    if (section.type !== "jump") g.message(tr(acts[section.type][0]), 1.5);
+    if (
+      section.type !== "jump" &&
+      !(section.type === "climb" && section.start > 60)
+    )
+      g.message(tr(acts[section.type][0]), 1.5);
   }
 }
 
@@ -241,35 +304,45 @@ export function skyDrive(g, c, dt, input) {
     }
   } else c.gate = null;
   // Never crawl off the lip, even with the brakes on.
-  if (m > sky.jump.start - 92 && m < sky.jump.start) c.v = max(78, c.v);
+  if (m > sky.jump.start - 92 && m < sky.jump.start)
+    c.v = max(slowLaunch + 2, c.v);
   else if (m < sky.jump.start) c.v = max(32, c.v);
   if (m + c.v * dt >= sky.jump.start && m < sky.jump.start) {
+    const plan = flightPlan(sky, c.v);
+    c.jumps = (c.jumps ?? 0) + 1;
     c.flight = {
+      ...plan,
       lip: lapStart + sky.start + sky.jump.start,
       elapsed: 0,
       guided: true,
-      span: sky.jump.end - sky.jump.start,
+      x: 0,
+      base: sky.frames[sky.jump.start].p.y,
+      level: c.v / Math.hypot(1, sky.jump.slope),
       y: t.point(c.s, c.x).y,
       vy: c.v * frame.f.y,
       angle: Math.asin(frame.f.y),
-      kick: clamp((c.v - 78) / 45),
+      kick: clamp((c.v - slowLaunch) / 44),
       miss: false,
       spun: 0,
+      ring: 0,
     };
+    // Continue exactly from the lip, whatever the length of the time step.
+    c.s = c.flight.lip;
     c.drift = false;
     c.scrub = c.slide = c.charge = 0;
     c.turbo = false;
     c.spinAir = 0;
     c.launcher = 0;
     g.emit("launch", { c, mega: true });
-    if (!c.id) g.message(tr("메가 점프"), 1.6);
+    if (!c.id)
+      g.message(tr("메가 점프") + "　" + Math.round(c.v * 3.6) + " km/h", 1.6);
   }
   // Steep descents trade height for speed.
   return 15 + 30 * clamp(-frame.f.y * 1.35) - 5 * clamp(frame.f.y * 3);
 }
 
-// The centreline of the gap is the ballistic arc for the launch gate. A car
-// keeps its own height above that arc, a sideways drift and a barrel roll.
+// Free flight on the arc set by the launch speed. Stations still count along
+// the deck below, so rivals, weapons and the camera share one coordinate.
 function glide(g, c, dt, input, origin) {
   const t = g.track,
     f = c.flight;
@@ -286,18 +359,40 @@ function glide(g, c, dt, input, origin) {
   c.yaw += (Math.atan2(c.side, 60) - c.yaw) * min(1, dt * 6);
   c.tail *= exp(-dt * 5);
   c.tailRate = 0;
-  const before = c.s;
-  c.s += c.v * dt;
-  const progress = clamp((c.s - f.lip) / f.span);
-  c.air = (1.2 + 5.6 * f.kick) * sin(PI * progress) ** 1.5;
-  const frame = t.at(c.s);
-  f.vy =
-    c.v * frame.f.y +
-    ((1.2 + 5.6 * f.kick) * PI * cos(PI * progress) * c.v) / f.span;
-  f.y = t.point(c.s, c.x).y + c.air;
-  f.angle = Math.asin(clamp(frame.f.y, -1, 1));
+  const past = f.x;
+  f.x += f.level * dt;
+  let left = f.x - past;
+  while (left > 1e-6) {
+    const { f: d } = t.at(c.s),
+      flat = Math.hypot(d.x, d.z);
+    // Up to the next frame, so both frame rates follow the same stations.
+    const step = min(left / flat, floor(c.s) + 1 - c.s + 1e-7);
+    c.s += step;
+    left -= step * flat;
+  }
+  const height = f.base + f.slope * f.x - f.a * f.x * f.x;
+  const deck = t.point(c.s, 0).y;
+  c.air = max(0, height - deck);
+  const grade = f.slope - 2 * f.a * f.x;
+  f.vy = f.level * grade;
+  f.y = height;
+  // Level out to the slope of the hill in the last metres.
+  const settle = clamp(1 - c.air / 12) * clamp((f.x - 200) / 100);
+  f.angle =
+    Math.atan(grade - 0.1 * f.kick * max(0, 1 - f.x / 45)) * (1 - settle) +
+    Math.asin(clamp(t.at(c.s).f.y, -1, 1)) * settle;
+  const ring = t.sky.rings[f.ring];
+  if (ring && f.x >= ring.x) {
+    f.ring++;
+    if (Math.hypot(height + 0.8 - ring.y, c.x) < ring.radius - 1.5) {
+      f.threaded = (f.threaded ?? 0) + 1;
+      c.boost = min(100, c.boost + 8);
+      g.emit("trick", { c, ring: true });
+      if (!c.id) g.message(tr("링 통과") + "　+8 NITRO", 0.9);
+    }
+  }
   // Handbrake and a direction: a barrel roll that always completes in time.
-  const remaining = (f.lip + f.span - c.s) / max(1, c.v);
+  const remaining = (f.distance - f.x) / f.level;
   if (
     !f.trick &&
     input.drift &&
@@ -318,26 +413,38 @@ function glide(g, c, dt, input, origin) {
       if (!c.id) g.message(tr("배럴 롤") + " ×" + f.spun + "　+15 NITRO", 1.1);
     }
   }
-  if (c.s < f.lip + f.span) return;
+  if (c.air > 0 || f.x < f.distance - 6) return;
   const impact = clamp(0.42 + 0.4 * f.kick - 0.12 * c.mass + 0.16, 0.3, 0.95);
-  c.s = max(c.s, before);
+  const bonus = Math.round(14 + 26 * f.kick);
   c.air = 0;
   c.spinAir = 0;
   c.flight = null;
   c.landingLoad = impact;
   c.impactTime = 0.55;
   c.side *= 0.4;
-  c.boost = min(100, c.boost + 30);
+  c.boost = min(100, c.boost + bonus);
+  const record = f.distance > (c.longest ?? 0) + 0.5 && c.longest;
+  c.longest = max(c.longest ?? 0, f.distance);
   g.emit("land", {
     c,
-    distance: f.span,
+    distance: f.distance,
+    apex: f.apex,
     speed: 14,
     impact,
     dirt: false,
     mega: true,
   });
   if (!c.id)
-    g.message(tr("메가 점프 ") + Math.round(f.span) + " m　·　+30 NITRO", 1.9);
+    g.message(
+      (record ? tr("최장 점프 ") : tr("메가 점프 ")) +
+        Math.round(f.distance) +
+        " m　·　↑ " +
+        Math.round(f.apex) +
+        " m　·　+" +
+        bonus +
+        " NITRO",
+      2.2,
+    );
 }
 
 // The road shader, wheel marks and roadside signals work in metres of the
@@ -373,7 +480,9 @@ export function skyHint(track, c) {
   if (c.flight?.guided)
     return (
       "AIR　" +
-      max(0, floor(c.s - c.flight.lip)) +
+      floor(c.flight.x) +
+      " m　·　↑ " +
+      max(0, Math.round(c.flight.y - c.flight.base)) +
       " m　·　" +
       (c.flight.spun || c.flight.trick
         ? tr("배럴 롤")
@@ -381,7 +490,10 @@ export function skyHint(track, c) {
     );
   if (m < 0)
     return m > -160 ? tr("스카이웨이 진입") + "　" + Math.ceil(-m) + " m" : "";
-  const next = sky.sections.find((a) => a.start > m && a.start - m < 200);
+  const next = sky.sections.find(
+    (a) =>
+      a.start > m && a.start - m < 200 && (a.type !== "climb" || a.start < 60),
+  );
   if (c.act?.type === "loop") {
     const ring = c.act.rings.find((r) => m >= r.start && m < r.end);
     if (ring)
@@ -395,8 +507,9 @@ export function skyHint(track, c) {
   }
   if (next)
     return tr(acts[next.type][0]) + "　" + Math.ceil(next.start - m) + " m";
-  if (c.act?.type === "climb")
+  if (c.act?.type === "climb" || c.act?.type === "tower")
     return (
+      (c.act.angle ? c.act.angle + "°　·　" : "") +
       tr("고도") +
       "　" +
       max(0, Math.round(track.at(c.s).p.y - sky.frames[0].p.y)) +

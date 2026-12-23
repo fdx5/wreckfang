@@ -1,16 +1,12 @@
 // Match the previous mix at -14.3 LUFS without re-encoding the files.
 export const tracks = [
   {
-    url: new URL("./soundtrack/touge-drift.mp3", import.meta.url).href,
-    gain: 1.035,
+    url: new URL("./soundtrack/nitro-overdrive-1.mp3", import.meta.url).href,
+    gain: 1.059,
   },
   {
-    url: new URL("./soundtrack/touge-drift-2.mp3", import.meta.url).href,
-    gain: 1.109,
-  },
-  {
-    url: new URL("./soundtrack/nitro-overdrive.mp3", import.meta.url).href,
-    gain: 1.084,
+    url: new URL("./soundtrack/nitro-overdrive-2.mp3", import.meta.url).href,
+    gain: 1.096,
   },
 ];
 

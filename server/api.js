@@ -182,10 +182,10 @@ function reportGrant(rows) {
     );
 }
 
-// The skyway courses are more than twice as long as the original circuits.
+// The skyways were laid out again with vertical faces and free flight.
 // Runs before their release stay stored and still count as wins, but they
 // are not comparable, so rankings and best times start from this moment.
-const season = 1798001304;
+const season = 1798008346;
 async function records(db, driver, data) {
   requireValid(driver, 401);
   requireValid(

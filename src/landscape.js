@@ -9,18 +9,44 @@ const random = (n) => Math.abs(sin(n * 47.271 + 2.017) * 27123.456) % 1;
 
 // Link the refinery foundations below the elevated track. A broad stepped
 // basin keeps service yards and drainage strips below the lowest road deck.
-function industrialFloor() {
-  const ground = new T.PlaneGeometry(1620, 1620, 48, 48);
+function industrialFloor(track) {
+  const steps = tablet ? 90 : 200;
+  const ground = new T.PlaneGeometry(1620, 1620, steps, steps);
   ground.rotateX(-Math.PI / 2);
   ground.translate(298, -24, -123);
   const p = ground.attributes.position;
   for (let i = 0; i < p.count; i++) {
     const x = p.getX(i),
       z = p.getZ(i);
-    p.setY(
-      i,
-      -26 + 1.7 * Math.cos(0.038 * x) * Math.sin(0.023 * z) + 1.1 * random(i),
-    );
+    let y =
+      -26 +
+      1.7 * Math.cos(0.038 * x) * Math.sin(0.023 * z) +
+      (tablet ? 1.1 : 0.35) * random(i);
+    // Beyond the works the plain breaks up into gullies and low mesas that
+    // climb to the feet of the range.
+    const reach = Math.hypot(x - 298, z + 123);
+    const wild = T.MathUtils.smoothstep(reach, 400, 560);
+    if (wild > 0) {
+      const relief = erodedRidge(x * 0.7 + 60, z * 0.7 - 210),
+        swell = erodedRidge(x * 0.21 - 90, z * 0.21 + 40);
+      const mesa = T.MathUtils.smoothstep(swell + 0.35 * relief, 0.5, 0.68);
+      const far = T.MathUtils.smoothstep(reach, 480, 780);
+      let rise = 5 + 26 * relief + 22 * mesa + far * (16 + 34 * relief);
+      let near = Infinity,
+        road = 0;
+      for (let k = 0; k < track.length; k += 8) {
+        const q = track.frames[k].p;
+        const d = (q.x - x) ** 2 + (q.z - z) ** 2;
+        if (d < near) {
+          near = d;
+          road = q.y;
+        }
+      }
+      rise *= T.MathUtils.smoothstep(Math.sqrt(near), 40, 130);
+      y += wild * rise;
+      if (near < 3600) y = Math.min(y, road - 6);
+    }
+    p.setY(i, y);
   }
   ground.computeVertexNormals();
   const mat = new T.MeshLambertMaterial({ color: 0x817875 });
@@ -28,14 +54,17 @@ function industrialFloor() {
     s.uniforms.yardMap = {
       value: (textures.concrete || textures.rocks_ground_05).map,
     };
+    s.uniforms.cragMap = {
+      value: (textures.local || textures.rocks_ground_05).map,
+    };
     s.vertexShader =
-      "varying vec3 yard;\n" +
+      "varying vec3 yard,lie;\n" +
       s.vertexShader.replace(
         "#include <begin_vertex>",
-        "#include <begin_vertex>\nyard=position;",
+        "#include <begin_vertex>\nyard=position;lie=normal;",
       );
     s.fragmentShader =
-      "varying vec3 yard; uniform sampler2D yardMap;\n" +
+      "varying vec3 yard,lie; uniform sampler2D yardMap,cragMap;\n" +
       s.fragmentShader.replace(
         "#include <color_fragment>",
         `
@@ -48,9 +77,14 @@ function industrialFloor() {
   // Each lot has its own surface: slab, ballast, scrub or oily earth.
   vec2 lot=floor(yardUV/vec2(74.,53.));
   float draw=fract(sin(dot(lot,vec2(12.9898,78.233)))*43758.5453);
-  vec3 ground=draw<.3?vec3(1.02,1.,.96):draw<.55?vec3(.62,.56,.5):draw<.8?vec3(.52,.58,.36):vec3(.44,.38,.34);
+  vec3 ground=draw<.3?vec3(.8,.78,.74):draw<.55?vec3(.62,.56,.5):draw<.8?vec3(.5,.53,.38):vec3(.52,.46,.41);
   vec3 soil=vec3(.114,.091,.072)+dust*.85+stain*.41;
-  diffuseColor.rgb*=soil*mix(ground*(.7+.6*wide),vec3(.82,.85,.9),lane);
+  diffuseColor.rgb*=soil*mix(ground*(.7+.6*wide),vec3(.34,.345,.36),lane);
+  // Two-lane service roads with a kerb and a broken centre line.
+  vec2 toRoad=(.5-parcel)*vec2(74.,53.);
+  float kerbLine=1.-smoothstep(.1,.35,abs(min(toRoad.x,toRoad.y)-3.4));
+  float centreLine=(1.-smoothstep(.06,.2,min(toRoad.x,toRoad.y)))*step(.5,fract((toRoad.x<toRoad.y?yardUV.y:yardUV.x)*.12));
+  diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.34,.33,.3),kerbLine*.55+centreLine*.6);
   // Rails and storage rows cross the freight lots.
   vec2 inside=fract(yardUV/vec2(74.,53.))*vec2(74.,53.);
   float seen=1.-smoothstep(.15,1.6,fwidth(inside.y));
@@ -59,10 +93,34 @@ function industrialFloor() {
   float tie=step(.5,fract(inside.x*1.4))*step(track,1.25)*(1.-lane)*step(.3,draw)*step(draw,.55)*seen;
   diffuseColor.rgb*=1.-.38*tie;
   diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.23,.2,.18),rail);
+  // Stacked containers and parked trailers, with the shade they throw.
+  vec2 bay=inside/vec2(7.2,4.1),box=floor(bay),at=fract(bay);
+  float pick=fract(sin(dot(box+lot*17.,vec2(41.3,289.1)))*2731.7);
+  float full=step(.55,draw)*step(.38,pick)*(1.-lane)*step(6.,min(toRoad.x,toRoad.y));
+  float roof=step(.08,at.x)*step(at.x,.92)*step(.2,at.y)*step(at.y,.8);
+  float shade=step(.16,at.x)*step(.05,at.y)*step(at.y,.8);
+  vec3 livery=pick<.5?vec3(.28,.075,.035):pick<.62?vec3(.05,.12,.2):pick<.74?vec3(.3,.29,.27):pick<.87?vec3(.1,.17,.12):vec3(.36,.2,.05);
+  float ribs=.86+.14*step(.5,fract(inside.x*1.9))*seen;
+  diffuseColor.rgb*=1.-.62*full*shade*(1.-roof);
+  diffuseColor.rgb=mix(diffuseColor.rgb,livery*(.55+dust)*ribs,full*roof);
   // The plant ends where the slopes of the basin begin.
   float edge=length(yard.xz-vec2(298.,-123.))+130.*(wide-.4)+40.*(stain-.4);
   float open=smoothstep(395.,520.,edge);
-  diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.3,.205,.16)*(.45+1.1*dust+.7*wide),open);
+  if(open>0.){
+    // Banded rock on the slopes, wash and scrub on the flats.
+    float steep=1.-normalize(lie).y;
+    vec3 near=texture2D(cragMap,yard.xz*.021).rgb,wide2=texture2D(cragMap,yard.zx*.0047+.3).rgb;
+    vec3 cliff=texture2D(cragMap,vec2(dot(yard.xz,vec2(.013,.011)),yard.y*.045)).rgb;
+    float beds=.5+.5*sin(yard.y*.62+5.*wide2.g+2.*near.r);
+    vec3 plain=mix(vec3(.34,.2,.125),vec3(.5,.34,.225),smoothstep(.1,.5,wide2.g+.3*near.g))*(.5+1.5*near.g);
+    vec3 face=mix(vec3(.2,.085,.05),vec3(.47,.26,.15),beds)*(.4+1.9*cliff.g);
+    vec3 wild=mix(plain,face,smoothstep(.05,.24,steep+.12*(near.r-.3)));
+    float brush=smoothstep(.44,.62,texture2D(yardMap,yard.xz*.043+.21).g+.35*wide2.r)*(1.-smoothstep(.05,.2,steep));
+    wild=mix(wild,vec3(.075,.085,.04)*(.6+near.g*1.6),brush*.72);
+    float wash=1.-smoothstep(.0,.06,abs(texture2D(yardMap,yard.xz*.0019).r-.42));
+    wild=mix(wild,vec3(.58,.44,.32)*(.7+.6*near.g),wash*.45*(1.-smoothstep(.04,.16,steep)));
+    diffuseColor.rgb=mix(diffuseColor.rgb,wild*1.7,open);
+  }
   `,
       );
   };
@@ -117,7 +175,7 @@ export function erodedRidge(x, z) {
 export function foothills(track, flora) {
   const group = new T.Group();
   if (track.id === 1) {
-    group.add(industrialFloor());
+    group.add(industrialFloor(track));
     return group;
   }
   const coast = track.id === 5,

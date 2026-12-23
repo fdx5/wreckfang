@@ -175,137 +175,103 @@ export function riverWater(track, clock) {
   return mesh;
 }
 
-// Billowing noise that repeats seamlessly, for clouds seen at close range.
-function billows(size = 128) {
-  const data = new Uint8Array(size * size * 4);
-  const hash = (x, y, o) => {
-    const v = sin(x * 127.1 + y * 311.7 + o * 74.7) * 43758.5453;
-    return v - Math.floor(v);
-  };
-  for (let y = 0; y < size; y++)
-    for (let x = 0; x < size; x++) {
-      let sum = 0,
-        gain = 0.5;
-      for (let o = 0, n = 4; o < 5; o++, n *= 2) {
-        const u = (x / size) * n,
-          v = (y / size) * n;
-        const i = Math.floor(u),
-          j = Math.floor(v),
-          a = ease(u - i),
-          b = ease(v - j);
-        const p = (di, dj) => hash((i + di) % n, (j + dj) % n, o);
-        const value =
-          (p(0, 0) * (1 - a) + p(1, 0) * a) * (1 - b) +
-          (p(0, 1) * (1 - a) + p(1, 1) * a) * b;
-        sum += gain * (1 - abs(2 * value - 1));
-        gain *= 0.52;
-      }
-      data.fill(
-        Math.round(255 * clamp(sum)),
-        4 * (y * size + x),
-        4 * (y * size + x) + 4,
-      );
-    }
-  const map = new T.DataTexture(data, size, size);
-  map.wrapS = map.wrapT = T.RepeatWrapping;
-  map.minFilter = T.LinearMipmapLinearFilter;
-  map.magFilter = T.LinearFilter;
-  map.generateMipmaps = true;
-  map.needsUpdate = true;
-  return map;
-}
-
-// Loose cumulus around the jump, built from overlapping lobes over a flat
-// base. The car flies between them, which makes the speed readable.
-export function skywayClouds(track, sun) {
+// Fair-weather cumulus around the jump. The atlas is integrated from a 3D
+// density field by scripts/bake-clouds.py: light from the left, light from
+// the right, open sky and coverage. The shader mixes them for the actual sun.
+export function skywayClouds(track, sun, atlas) {
   const { sky } = track;
-  const root = [],
-    corner = [],
-    size = [],
-    index = [];
   const rand = (n) => abs(sin(n * 91.7 + track.id * 13.1) * 43758.5) % 1;
-  const count = tablet ? 14 : 34;
+  const count = tablet ? 12 : 30;
+  const banks = [];
   for (let i = 0; i < count; i++) {
     const s =
       sky.jump.start -
-      520 +
-      ((sky.jump.end - sky.jump.start + 700) * i) / count;
+      420 +
+      ((sky.jump.end - sky.jump.start + 640) * i) / count;
     const f = sky.frames[Math.round(clamp(s, 0, sky.length - 1))];
-    const off = (i % 2 ? 1 : -1) * (40 + 170 * rand(i + 3) ** 1.3);
-    const middle = f.p
-      .clone()
-      .addScaledVector(f.r, off)
-      .add(new T.Vector3(0, -40 + 62 * rand(i + 7), 0));
-    const span = 12 + 17 * rand(i + 11),
-      lobes = tablet ? 6 : 11;
-    for (let j = 0; j < lobes; j++) {
-      const n = i * 31 + j * 7.3;
-      const a = 2 * PI * rand(n),
-        d = sqrt(rand(n + 1)) * span;
-      const crown = 1 - d / span;
-      const w = (0.34 + 0.4 * crown + 0.16 * rand(n + 2)) * span;
-      const rise = crown * span * 0.5 * rand(n + 4) + w * 0.35;
-      const k = root.length / 3;
-      for (const [x, y] of [
-        [-1, -1],
-        [1, -1],
-        [1, 1],
-        [-1, 1],
-      ]) {
-        root.push(
-          middle.x + cos(a) * d * 1.5,
-          middle.y + rise,
-          middle.z + sin(a) * d * 1.5,
-        );
-        corner.push(x, y);
-        // Brightness from the height in the cloud and the side it is on.
-        const lit =
-          0.5 +
-          (0.32 * rise) / span +
-          0.28 * (cos(a) * sun.x + sin(a) * sun.z) * (d / span);
-        size.push(w, rand(n + 9), lit);
-      }
-      index.push(k, k + 1, k + 2, k, k + 2, k + 3);
-    }
+    const half = 34 + 62 * rand(i + 11) ** 1.5;
+    const off = (i % 2 ? 1 : -1) * (46 + half * 1.1 + 230 * rand(i + 3) ** 1.2);
+    banks.push([
+      f.p
+        .clone()
+        .addScaledVector(f.r, off)
+        .add(new T.Vector3(0, -84 + 92 * rand(i + 7), 0)),
+      half,
+      Math.floor(rand(i + 17) * 8),
+      rand(i + 29) > 0.5 ? 1 : -1,
+    ]);
+  }
+  const root = new Float32Array(count * 12),
+    corner = new Float32Array(count * 8),
+    size = new Float32Array(count * 12);
+  const index = [];
+  for (let i = 0; i < count; i++) {
+    const k = i * 4;
+    index.push(k, k + 1, k + 2, k, k + 2, k + 3);
   }
   const g = new T.BufferGeometry();
-  g.setAttribute("position", new T.Float32BufferAttribute(root, 3));
-  g.setAttribute("corner", new T.Float32BufferAttribute(corner, 2));
-  g.setAttribute("size", new T.Float32BufferAttribute(size, 3));
+  const at = new T.BufferAttribute(root, 3).setUsage(T.DynamicDrawUsage),
+    to = new T.BufferAttribute(corner, 2),
+    of = new T.BufferAttribute(size, 3).setUsage(T.DynamicDrawUsage);
+  g.setAttribute("position", at);
+  g.setAttribute("corner", to);
+  g.setAttribute("size", of);
   g.setIndex(index);
+  for (let i = 0; i < count; i++) corner.set([-1, 0, 1, 0, 1, 1, -1, 1], i * 8);
   const [bright, shade] = [
-    [0xfff0dd, 0xb99f92],
-    [0xf2dcc4, 0x94867f],
-    [0xa9b0b5, 0x5d666d],
-    [0xf6fbff, 0x9db3c9],
-    [0xf1f0e4, 0x8d9a97],
-    [0xffffff, 0xa9c0d6],
+    [0xfff0dc, 0x8d8794],
+    [0xffe6cc, 0x7f7a86],
+    [0xaab3ba, 0x4d5862],
+    [0xfafdff, 0x7f97b4],
+    [0xfaf9f0, 0x76878f],
+    [0xffffff, 0x84a1c2],
   ][track.id];
+  atlas.colorSpace = T.NoColorSpace;
+  atlas.generateMipmaps = true;
+  atlas.minFilter = T.LinearMipmapLinearFilter;
   const mat = new T.ShaderMaterial({
     transparent: true,
     depthWrite: false,
+    side: T.DoubleSide,
+    forceSinglePass: true,
     uniforms: {
-      noise: { value: billows() },
+      atlas: { value: atlas },
       bright: { value: new T.Color(bright) },
       shade: { value: new T.Color(shade) },
+      sun: { value: sun },
     },
-    vertexShader: `attribute vec2 corner;attribute vec3 size;varying vec2 c;varying vec2 id;varying float fade;
+    vertexShader: `attribute vec2 corner;attribute vec3 size;uniform vec3 sun;
+    varying vec2 page;varying float fade;varying vec3 beam;varying float high;
     void main(){
-      vec4 eye=viewMatrix*vec4(position,1.);
-      float d=-eye.z;
-      fade=smoothstep(5.,34.,d)*(1.-smoothstep(420.,760.,d));
-      eye.xy+=corner*size.x;c=corner;id=size.yz;
-      gl_Position=projectionMatrix*eye;
+      vec3 away=position-cameraPosition;
+      float d=length(away);
+      fade=smoothstep(26.,96.,d)*(1.-smoothstep(640.,960.,d));
+      // Stand upright in the world; the horizon may roll, the cloud does not.
+      vec3 right=normalize(cross(away,vec3(0.,1.,0.)));
+      vec3 up=normalize(mix(vec3(0.,1.,0.),cross(right,away/d),.55));
+      vec3 p=position+right*corner.x*size.x+up*(corner.y-.18)*size.x;
+      float turn=size.z;
+      vec2 uv=vec2(corner.x*turn*.5+.5,corner.y);
+      page=(vec2(mod(size.y,2.),3.-floor(size.y*.5))+mix(vec2(.004),vec2(.996),uv))/vec2(2.,4.);
+      beam=vec3(dot(sun,right)*turn,sun.y,dot(sun,away/d));
+      high=corner.y;
+      gl_Position=projectionMatrix*viewMatrix*vec4(p,1.);
     }`,
-    fragmentShader: `varying vec2 c;varying vec2 id;varying float fade;uniform sampler2D noise;uniform vec3 bright,shade;
+    fragmentShader: `varying vec2 page;varying float fade;varying vec3 beam;varying float high;
+    uniform sampler2D atlas;uniform vec3 bright,shade;
     void main(){
-      vec2 uv=c*.29+vec2(id.x*7.3,id.x*3.1);
-      float n=texture2D(noise,uv).r*.68+texture2D(noise,uv*2.9+.3).r*.32;
-      float r=length(c);
-      float body=1.-r-(1.-n)*.85*(.3+r);
-      float a=smoothstep(.0,.62,body);
-      float light=clamp(id.y+.3*c.y+.5*(n-.5),0.,1.);
-      gl_FragColor=vec4(mix(shade,bright,light),a*fade*.6);
+      vec4 field=texture2D(atlas,page);
+      float a=field.a*fade;
+      if(a<.004)discard;
+      float side=smoothstep(-.7,.7,beam.x);
+      float key=mix(field.r,field.g,side);
+      // Looking into the sun, the body falls into shade and the rim lights up.
+      float back=max(0.,beam.z);
+      key=mix(key,key*.8+.2,back);
+      float light=clamp((key-.3)*1.35+.22*(field.b-.5),0.,1.);
+      vec3 tone=mix(shade,bright,light*light*(3.-2.*light));
+      tone+=bright*pow(back,4.)*(1.-field.a)*.7;
+      gl_FragColor=vec4(tone,a*.96);
       #include <colorspace_fragment>
     }`,
   });
@@ -315,6 +281,25 @@ export function skywayClouds(track, sun) {
   mesh.name = "skyway-clouds";
   mesh.userData.skipProbe = true;
   mesh.userData.movingScenery = true;
+  // Far banks first. Thirty quads are cheap enough to sort as they pass.
+  let clock = 1;
+  mesh.userData.sort = (camera, dt = 0) => {
+    clock += dt;
+    if (clock < 0.12) return;
+    clock = 0;
+    for (const b of banks) b[4] = b[0].distanceToSquared(camera);
+    banks.sort((a, b) => b[4] - a[4]);
+    banks.forEach(([p, half, tile, turn], i) => {
+      for (let j = 0; j < 4; j++) {
+        p.toArray(root, (i * 4 + j) * 3);
+        size[(i * 4 + j) * 3] = half;
+        size[(i * 4 + j) * 3 + 1] = tile;
+        size[(i * 4 + j) * 3 + 2] = turn;
+      }
+    });
+    at.needsUpdate = of.needsUpdate = true;
+  };
+  mesh.userData.sort(sky.frames[0].p);
   return mesh;
 }
 export function layBasin(scene, track, hills, clock, flora) {

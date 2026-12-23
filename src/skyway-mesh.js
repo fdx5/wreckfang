@@ -8,14 +8,21 @@ const { PI, sin, cos, abs, max, min, round, sqrt, hypot } = Math;
 const clamp = (x, a = 0, b = 1) => max(a, min(b, x));
 const ease = (t) => t * t * (3 - 2 * t);
 const up = new V(0, 1, 0);
-// Lacquer, coupling and lamp colours; one livery for each region.
+// Lacquer, coupling and lamp colours. Every region has its own livery,
+// chosen to stand out from the land behind it.
 export const liveries = [
-  { deck: 0xff7414, joint: 0x0c62cf, lamp: 0x39c6ff, steel: 0x2c3137 },
-  { deck: 0xff7a12, joint: 0x1668c9, lamp: 0xffa22e, steel: 0x3a332d },
-  { deck: 0xff6a16, joint: 0x1259b8, lamp: 0x55dcff, steel: 0x2b3238 },
-  { deck: 0x1787ea, joint: 0xff640f, lamp: 0xff7a1f, steel: 0x3b454e },
+  // Turquoise and copper against red sandstone.
+  { deck: 0x22cfc6, joint: 0xd9692a, lamp: 0x5ff4ff, steel: 0x2f3436 },
+  // Hazard yellow and black over the refinery.
+  { deck: 0xf5b50f, joint: 0x1c1d20, lamp: 0xffb02e, steel: 0x3a332d },
+  // Violet with electric cyan under the storm front.
+  { deck: 0xa63cf0, joint: 0x16b9d8, lamp: 0x67e4ff, steel: 0x2a2e3a },
+  // Signal red and white on snow.
+  { deck: 0xdf2331, joint: 0xe9eef2, lamp: 0xffa04a, steel: 0x3b454e },
+  // Classic orange with leaf green in the forest.
   { deck: 0xff7d10, joint: 0x1c9a4b, lamp: 0x8dff6a, steel: 0x2a2f2b },
-  { deck: 0xff6f1a, joint: 0x0f8fc9, lamp: 0x46f0ff, steel: 0xb9c0c2 },
+  // Flamingo and white over a turquoise sea.
+  { deck: 0xff4f7e, joint: 0xf2f4f2, lamp: 0x46f0ff, steel: 0xb9c0c2 },
 ];
 // Tests points against the space a car, its rider and the camera sweep
 // along the suspended course. Reach and height are metres past the rails
@@ -145,15 +152,40 @@ export function clearDeck(scene, track, road) {
 }
 export const basin = [-52, -28, -52, -14, -52, -14];
 
+// Stencilled lettering, laid along the deck so it reads from the car.
+function stencils(id) {
+  const canvas = document.createElement("canvas");
+  canvas.width = 1024;
+  canvas.height = 512;
+  const c = canvas.getContext("2d");
+  c.fillStyle = "#000";
+  c.fillRect(0, 0, 1024, 512);
+  c.fillStyle = "#fff";
+  c.textAlign = "center";
+  c.textBaseline = "middle";
+  c.font = "italic 900 176px Anton, Impact, sans-serif";
+  c.fillText("WRECKFANG", 512, 132, 960);
+  c.font = "italic 900 150px Anton, Impact, sans-serif";
+  c.fillText("SKYWAY 0" + (id + 1), 512, 382, 900);
+  // Bridges of a cut stencil, and paint that has flaked.
+  c.fillStyle = "#000";
+  for (let i = 0; i < 26; i++) c.fillRect(24 + i * 39.5, 0, 3.4, 512);
+  const map = new T.CanvasTexture(canvas);
+  map.anisotropy = 8;
+  return map;
+}
 function deckMaterial(id, noise, clock) {
   const { deck, joint, lamp } = liveries[id];
   const relief = textures.concrete || textures.rocks_ground_05;
+  const lettering = stencils(id);
   const mat = new T.MeshPhysicalMaterial({
     color: deck,
-    roughness: 0.46,
+    roughness: 0.5,
     metalness: 0,
-    clearcoat: tablet ? 0 : 0.42,
-    clearcoatRoughness: 0.24,
+    // A pale sky in a strong clear coat washed the paint out to pink.
+    specularIntensity: 0.55,
+    clearcoat: tablet ? 0 : 0.16,
+    clearcoatRoughness: 0.34,
     side: T.DoubleSide,
     polygonOffset: true,
     polygonOffsetFactor: -2,
@@ -167,6 +199,7 @@ function deckMaterial(id, noise, clock) {
     s.uniforms.jointTint = { value: new T.Color(joint) };
     s.uniforms.lampTint = { value: new T.Color(lamp) };
     s.uniforms.seconds = clock;
+    s.uniforms.letters = { value: lettering };
     s.vertexShader =
       "attribute vec3 deck;varying vec3 lane;varying vec3 along;varying vec3 across;\n" +
       s.vertexShader.replace(
@@ -174,7 +207,7 @@ function deckMaterial(id, noise, clock) {
         "#include <begin_vertex>\nlane=deck;",
       );
     s.fragmentShader =
-      "varying vec3 lane;uniform sampler2D grain,plate;uniform vec3 jointTint,lampTint;uniform float seconds;\n" +
+      "varying vec3 lane;uniform sampler2D grain,plate,letters;uniform vec3 jointTint,lampTint;uniform float seconds;\n" +
       s.fragmentShader
         .replace(
           "#include <color_fragment>",
@@ -188,8 +221,26 @@ function deckMaterial(id, noise, clock) {
       vec3 grit=texture2D(grain,vec2(x*.93,z*.71)).rgb;
       float mottled=broad.g*1.7+fine.r*.6;
       // Sun-bleached lacquer over a darker primer coat.
-      diffuseColor.rgb*=.66+.42*mottled;
-      diffuseColor.rgb=mix(diffuseColor.rgb,vec3(dot(diffuseColor.rgb,vec3(.3,.55,.15))),.04+.1*broad.r);
+      diffuseColor.rgb*=.4+.5*mottled;
+      // Every plate was sprayed on another day and has weathered since.
+      float batch=fract(sin(floor((z+6.)/12.)*91.17+floor((x+13.86)/4.62)*37.3)*4375.5);
+      diffuseColor.rgb*=.8+.34*batch;
+      diffuseColor.rgb=mix(diffuseColor.rgb,vec3(dot(diffuseColor.rgb,vec3(.3,.55,.15))),.12*broad.r);
+      vec3 weather=texture2D(grain,vec2(x*.071,z*.0061)).rgb;
+      float grime=smoothstep(.2,.52,weather.g+.35*fine.b);
+      diffuseColor.rgb*=mix(1.,.62,grime*.7);
+      // Racing graphics: broken lane lines, flank bands and lettering.
+      float flake=smoothstep(.14,.3,fine.g+.5*grit.r*near);
+      float dash=step(fract(z/12.),.42);
+      float lanes=(1.-smoothstep(.07,.075+pw,abs(abs(x)-2.75)))*dash;
+      float band=smoothstep(6.02-pw,6.02+pw,abs(x))*(1.-smoothstep(6.62-pw,6.62+pw,abs(x)));
+      float slash=step(.5,fract((z-abs(x)*1.1)/5.));
+      vec2 page=vec2((x+5.2)/10.4,fract(z/180.)*180./11.);
+      float text=page.y<1.&&abs(page.x-.5)<.5&&lane.z<=.001
+        ?smoothstep(.3,.7,texture2D(letters,vec2(page.x,page.y*.5+(mod(floor(z/180.),2.)<.5?.5:0.))).r):0.;
+      vec3 chalk=vec3(.74,.72,.66)*(.6+.5*mottled);
+      diffuseColor.rgb=mix(diffuseColor.rgb,chalk,(lanes*.85+text*.8)*(.3+.7*flake));
+      diffuseColor.rgb=mix(diffuseColor.rgb,mix(jointTint*.8,jointTint*.45,slash),band*smoothstep(.1,.145,fine.g+.35*grit.r*near)*step(.25,fract(z/60.)));
       // Rubber is laid down in two wheel paths that wander with traffic.
       float wander=.85*sin(z*.0131)+.42*sin(z*.041+1.3);
       float path=min(abs(x-wander-.92),abs(x-wander+.92));
@@ -989,12 +1040,15 @@ export function buildSkyway(track, noise) {
   const rings = steelwork(),
     halo = lampGeo(),
     fire = { pos: [], corner: [], seed: [], index: [] };
-  for (const t of [0.16, 0.38, 0.6, 0.82]) {
-    const s = round(jump.start + t * (jump.end - jump.start)),
-      f = at(s);
-    const lift = 0.84 + 3.4 * sin(PI * t);
-    const centre = f.p.clone().addScaledVector(f.u, lift);
-    const radius = 14.5;
+  for (const [t, ring] of sky.rings.entries()) {
+    const s = ring.i,
+      way = at(s).f.clone().setY(0).normalize();
+    way.y = ring.slope;
+    way.normalize();
+    // Square to the arc that threads it.
+    const f = { r: at(s).r, f: way, u: at(s).r.clone().cross(way) };
+    const centre = at(s).p.clone().setY(ring.y);
+    const radius = ring.radius;
     const rim = (k, r, o = 0) =>
       centre
         .clone()
@@ -1062,7 +1116,8 @@ export function buildSkyway(track, noise) {
       fire.index.push(q, q + 1, q + 2, q, q + 2, q + 3);
     }
     const low = rim(27, radius + 0.4);
-    if (!blocked(low, s, low.y)) {
+    // Over the landing hill a mast would stand on the road.
+    if (s < jump.end - 40 && !blocked(low, s, low.y)) {
       const foot = new V(low.x, floor, low.z);
       const mastTop = low.clone();
       const bays = round((mastTop.y - foot.y) / 12);
@@ -1134,8 +1189,9 @@ export function buildSkyway(track, noise) {
       "SKYWAY",
       round(frames[jump.start].p.y - frames[0].p.y) + " M CLIMB",
     ],
-    jump: () => ["MEGA JUMP", round(jump.end - jump.start) + " M · HOLD ON"],
-    dive: () => ["FREEFALL", "50° DESCENT"],
+    tower: (a) => [a.angle + "° WALL", a.height + " M STRAIGHT UP"],
+    jump: () => ["MEGA JUMP", "SPEED = DISTANCE"],
+    dive: (a) => ["FREEFALL", a.angle + "° · " + a.height + " M DROP"],
     loop: (a) => [a.turns + "× 360°", "LOOP · FULL THROTTLE"],
     roll: () => ["CORKSCREW", "BARREL ROLL AHEAD"],
   };
@@ -1145,11 +1201,12 @@ export function buildSkyway(track, noise) {
     const s =
       section.type === "climb"
         ? 74
-        : section.type === "dive"
-          ? section.start - 14
+        : section.type === "dive" || section.type === "tower"
+          ? section.start - 26
           : section.start - 142;
     const f = at(s);
     if (s < 40 || f.gap || f.loop || f.roll || at(s).u.y < 0.8) continue;
+    if (section.type === "climb" && section.start > 60) continue;
     const map = signTexture(
       words[section.type](section),
       "#" + lampColor.getHexString(),

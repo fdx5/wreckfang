@@ -40,7 +40,7 @@ export function factoryGraphics(material, kit, chart, numberMap) {
       s.uniforms.doorBadge = { value: numberMap };
       s.uniforms.badgeCentre = {
         value: new T.Vector2(
-          kit === 1 ? -0.36 : -0.12,
+          kit === 1 ? -0.36 : kit === 6 ? -0.28 : -0.12,
           kit === 1 ? 0.902 : kit === 7 ? 0.49 : 0.56,
         ),
       };

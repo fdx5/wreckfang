@@ -72,6 +72,60 @@ export function primeDraws(gl, world, camera, target, selective = false) {
   }
 }
 
+// Foliage and cables have their own depth programs, which used to compile
+// when the first of them crossed the shadow frustum in mid-race. Cast one
+// stand-in per layout before the countdown, including models still hidden by
+// their level of detail, then ask for a proper shadow frame.
+export function primeShadows(gl, world, camera, target) {
+  const saved = gl.getRenderTarget(),
+    viewport = target.viewport.clone();
+  const cast = new T.Group();
+  const seen = new Set();
+  world.traverse((mesh) => {
+    if (!mesh.isMesh || mesh.isSkinnedMesh || mesh.customDepthMaterial) return;
+    const m = [mesh.material].flat()[0];
+    if (!mesh.castShadow && !(m.alphaTest > 0)) return;
+    if (m.transparent || m.isShaderMaterial) return;
+    const key = [
+      m.alphaTest,
+      !!m.map,
+      !!m.alphaMap,
+      m.side,
+      !!mesh.isInstancedMesh,
+      !!mesh.instanceColor,
+      Object.keys(mesh.geometry.attributes),
+    ].join();
+    if (seen.has(key)) return;
+    seen.add(key);
+    const copy = mesh.isInstancedMesh
+      ? new T.InstancedMesh(mesh.geometry, mesh.material, 1)
+      : new T.Mesh(mesh.geometry, mesh.material);
+    if (mesh.instanceColor) copy.setColorAt(0, new T.Color(1, 1, 1));
+    copy.castShadow = true;
+    copy.frustumCulled = false;
+    cast.add(copy);
+  });
+  const wake = () =>
+    world.traverse((o) => {
+      if (o.isLight && o.shadow) o.shadow.needsUpdate = true;
+    });
+  try {
+    world.add(cast);
+    wake();
+    gl.shadowMap.needsUpdate = true;
+    target.viewport.set(0, 0, 8, 8);
+    gl.setRenderTarget(target);
+    gl.render(world, camera);
+  } finally {
+    world.remove(cast);
+    for (const o of cast.children) if (o.isInstancedMesh) o.dispose();
+    wake();
+    gl.shadowMap.needsUpdate = true;
+    target.viewport.copy(viewport);
+    gl.setRenderTarget(saved);
+  }
+}
+
 // Resolve the HDR frame once, keeping depth and the road reflection mask.
 // Cliffs, trees and boards first seen halfway round the lap used to upload
 // their maps in that frame, up to a quarter of a second for a 4K normal map.
@@ -119,6 +173,7 @@ export function finishPass(gl) {
       towardSun: { value: null },
       airTint: { value: null },
       hazeStrength: { value: 0 },
+      clearAir: { value: 0 },
       valleyLayer: { value: new T.Vector3() },
       clouds: { value: cloudMap() },
       skyVolume: { value: null },
@@ -159,7 +214,7 @@ export function finishPass(gl) {
  float z=textureLod(depthTex,uv,0.).r;
  return 135./(900.-z*899.85);
  }
- uniform vec4 concussion; uniform vec3 sunUv; uniform float rush,damage;uniform vec2 stepUV;
+ uniform float clearAir; uniform vec4 concussion; uniform vec3 sunUv; uniform float rush,damage;uniform vec2 stepUV;
  ${optics}
  ${air}
  uniform sampler2D shaftMap;
@@ -358,6 +413,17 @@ export function finishPass(gl) {
  if(accumulated)col*=sceneGain(v,pixel.rgb,clamp(log2(1./stepUV.y)-6.5,2.45,5.));
  col=exposeMotion(col,point,power,rush);
  col=aerial(col,point);
+ // From the suspended course the basin lies under several hundred metres of
+ // air. Take out the grey veil the low layers add up to, keep the blue
+ // falloff that gives distance, and restore the colour underneath.
+ if(clearAir>0.){
+   float far=smoothstep(70.,330.,z)*(1.-smoothstep(868.,884.,z))*clearAir;
+   vec3 veil=airTint*.15*far;
+   vec3 open=max(col-veil,col*.42)/(1.-.15*far);
+   float grey=dot(open,vec3(.2126,.7152,.0722));
+   col=mix(vec3(grey),open,1.+.1*far);
+   col=max(col,vec3(0.))*mix(vec3(1.),vec3(.95,1.,1.07),far*smoothstep(260.,800.,z));
+ }
  vec3 bloom=textureLod(brightMap,v,.62).rgb*.096+textureLod(brightMap,v,1.95).rgb*.062+textureLod(brightMap,v,3.37).rgb*.047;
  col+=bloom;
  // A short horizontal lens streak on bright lamps and sunlit metal.
@@ -555,8 +621,12 @@ export function finishPass(gl) {
     mat.uniforms.hazeStrength.value = [0.147, 0.123, 0.122, 0.12, 0.131, 0.08][
       course
     ];
+    const aloft = T.MathUtils.smoothstep(cam.matrixWorld.elements[13], 40, 150);
+    mat.uniforms.clearAir.value =
+      [0.66, 0.88, 0.72, 0.8, 0.86, 0.9][course] * aloft;
+    mat.uniforms.hazeStrength.value *= 1 - 0.8 * aloft;
     mat.uniforms.valleyLayer.value.fromArray(valleyLayers[course]);
-    mat.uniforms.valleyLayer.value.z *= sunWeight;
+    mat.uniforms.valleyLayer.value.z *= sunWeight * (1 - 0.72 * aloft);
     mat.uniforms.hasDeck.value = !!mat.uniforms.skyVolume.value;
     mat.uniforms.time.value = seconds;
     mat.uniforms.coverStrength.value =
@@ -637,7 +707,8 @@ export function finishPass(gl) {
       return prime
         ? ready.then(() => {
             if (!tablet) residentTextures(gl, world);
-            return primeDraws(gl, world, camera, target, !tablet);
+            primeDraws(gl, world, camera, target, !tablet);
+            if (!tablet) primeShadows(gl, world, camera, target);
           })
         : ready;
     } finally {

@@ -83,20 +83,28 @@ export function stuntBuffers(ac) {
       true,
       true,
     ),
-    // Launch coils winding up under the deck: a rising tone in thirds with
-    // the hum of the mains frequency, then the shove of displaced air.
-    coil: voice(
-      0.92,
+    // An electric launch: the discharge cracks, a turbine whine sweeps up
+    // through two octaves and the air tears past from one side to the other.
+    // Almost nothing below 300 Hz, so it cuts through the engine.
+    surge: voice(
+      1.15,
       (t, b, l, m, h, ch) => {
-        const rise = 1 - exp(-5.2 * t);
-        const phase = tau * (150 * t + 390 * (t - (1 - exp(-5.2 * t)) / 5.2));
+        const climb = 1 - exp(-4.6 * t);
+        const phase = tau * (560 * t + 1750 * (t - climb / 4.6));
+        const whine =
+          0.5 * sin(phase + 0.7 * sin(tau * 31 * t)) +
+          0.3 * sin(1.498 * phase + ch * 0.9) +
+          0.13 * sin(2.01 * phase + ch * 1.7);
+        const gate = max(0, sin(tau * 63 * t + 9 * sin(tau * 17 * t)));
+        const crack = (0.55 * h + 1.5 * m) * (0.35 + gate) * exp(-15 * t);
+        const x = t - 0.2 - 0.07 * ch;
+        const pass = 1 / (1 + 30 * x * x);
+        const tear = (2.3 * m + 0.22 * h + 1.1 * l) * pass;
         return (
-          (1 - exp(-60 * t)) *
-          exp(-3.4 * t) *
-          (0.62 * sin(phase) +
-            0.36 * sin(phase * 1.26 + ch) +
-            0.2 * sin(phase * 2.01) +
-            (3.6 * b + 1.3 * l + 0.5 * m) * rise)
+          (1 - exp(-240 * t)) *
+          (crack +
+            whine * (1 - exp(-26 * t)) * exp(-2.7 * t) +
+            tear * (1 - exp(-22 * t)) * exp(-1.9 * t) * 0.62)
         );
       },
       true,
@@ -151,8 +159,9 @@ export function stuntCue(audio, name, { c, impact, dirt, mega }) {
   const hit = (key, level, pitch, lag = 0, pan = 0) =>
     audio.play(key, level, pitch, false, now + lag, audio.fx, pan);
   if (name === "booster") {
-    hit("coil", 0.62, 0.82 + 0.42 * speed);
-    hit("unload", 0.3, 0.7 * rate, 0.05);
+    // Each gate is taken faster than the last and sounds higher for it.
+    hit("surge", 0.74, 0.9 + 0.3 * speed);
+    hit("bite", 0.16, 1.7, 0.01);
     return;
   }
   if (name === "trick") {
@@ -170,7 +179,7 @@ export function stuntCue(audio, name, { c, impact, dirt, mega }) {
     hit("unload", 0.51 + 0.28 * speed, rate);
     if (mega) {
       hit("overTop", 0.9, 0.72, 0.03);
-      hit("coil", 0.5, 1.3);
+      hit("surge", 0.5, 1.28);
     }
   } else if (name === "loop") {
     hit("girder", 0.77, rate);
