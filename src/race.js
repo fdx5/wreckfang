@@ -33,6 +33,7 @@ export const caves = [
   [1680, 1898],
 ];
 export const clamp = (x, a = 0, b = 1) => Math.max(a, Math.min(x, b));
+const lerp = (a, b, t) => a + (b - a) * t;
 export const wrap = (s, n) => ((s % n) + n) % n;
 const { sin, cos, abs, sign, min, max } = Math;
 export const tracks = [
@@ -398,7 +399,7 @@ export const time = (t) =>
     : "--:--.--";
 const up = new V(0, 1, 0);
 import { stuntPath, stuntFrame, stuntDrive, launch } from "./stunts.js";
-import { skyDrive, skyFrames } from "./skyway.js";
+import { easing, runOut, skyDrive, skyFrames } from "./skyway.js";
 export class Circuit {
   constructor(id, groundOnly = false) {
     this.id = id;
@@ -768,7 +769,7 @@ export class Race {
       this.track.turns[0];
     if (!turn) return null;
     const distance = wrap(turn.s - c.s + 24, this.track.length) - 24;
-    const speed = min(
+    const pace = min(
       c.top,
       Math.sqrt(
         (42 *
@@ -778,6 +779,9 @@ export class Race {
           turn.curve,
       ),
     );
+    // No call to brake for a bend that the run-out carries the car through.
+    const carried = runOut(this.track, c.s + distance) > 0.5;
+    const speed = carried ? max(pace, c.v) : pace;
     const brakeDist =
       max(
         0,
@@ -790,6 +794,7 @@ export class Race {
       c.v * 0.21;
     return {
       ...turn,
+      pace,
       distance,
       speed,
       brakeDist: c.v > speed + 2 ? brakeDist : 0,
@@ -1664,7 +1669,9 @@ export class Race {
     }
     c.heat = max(0, c.heat - dt * (c.hot ? 0.48 : 0.27));
     if (c.heat < 0.14) c.hot = false;
-    const control = c.id ? this.brain(c, dt) : input;
+    const ease = runOut(track, c.s);
+    let control = c.id ? this.brain(c, dt) : input;
+    if (c.id && ease > 0.5) control = { ...control, brake: false, gas: true };
     if (c.flight) applyRecoil(c, dt);
     if (stuntDrive(this, c, dt, control)) return;
     const lift = skyDrive(this, c, dt, control);
@@ -1772,6 +1779,7 @@ export class Race {
           ? c.accel * traction(c) * pace * pace * (1 - 0.62 * (c.v / top) ** 2)
           : -(3.6 + 2.8 * Math.min(1, (c.v / c.top) ** 2)) *
             (1 - 0.34 * c.throttle);
+    const drag = max(0, c.v - top) * 2;
     c.v = clamp(
       c.v +
         dt *
@@ -1780,15 +1788,22 @@ export class Race {
             8 * frame.f.y -
             abs(c.steer) * 1.4 -
             (c.drift ? 2 : 0) -
-            max(0, c.v - top) * 2),
+            lerp(drag, min(drag, easing), ease)),
       0,
       max(top, c.v - 7 * dt),
     );
     applyRecoil(c, dt);
-    const force = frame.k * c.v * c.v;
+    let force = frame.k * c.v * c.v;
     // Lateral acceleration in track coordinates. Grip limits turn-in while v²/R keeps increasing.
     const gripLimit = 50 * grip * min(1, c.v / 14) * (c.drift ? 1.075 : 1);
     const steeringForce = c.steer * gripLimit;
+    // The banked foot of the deck carries most of the load.
+    if (ease)
+      force = lerp(
+        force,
+        clamp(force, -0.42 * gripLimit, 0.42 * gripLimit),
+        ease,
+      );
     const slip = clamp(
       (abs(force) - gripLimit) / max(12, gripLimit * 0.76),
       0,
@@ -1813,7 +1828,7 @@ export class Race {
       (c.halfWidth - 1.06);
     c.off = abs(c.x) > 7.45 - edge;
     if (c.off) {
-      c.v *= Math.exp(-dt * (c.kit === 1 ? 0.32 : 0.64));
+      c.v *= Math.exp(-dt * (c.kit === 1 ? 0.32 : 0.64) * (1 - 0.9 * ease));
       c.invalid = true;
       c.charge = 0;
     }
@@ -1840,7 +1855,9 @@ export class Race {
       c.invalid = true;
       if (!c.cooldown && c.v > 5) {
         c.cooldown = 0.65;
-        c.v *= clamp(0.84 - strength * 0.009, 0.57, 0.84);
+        // On the run-out the barrier guides the car round instead of
+        // stopping it.
+        c.v *= lerp(clamp(0.84 - strength * 0.009, 0.57, 0.84), 0.985, ease);
         c.wallHits++;
         c.kick = 0;
         this.hit(
@@ -1850,7 +1867,7 @@ export class Race {
           null,
         );
       }
-      c.v *= Math.exp(-dt * 0.67);
+      c.v *= Math.exp(-dt * 0.67 * (1 - 0.8 * ease));
     }
     if (c.dead) return;
     const before = c.s;
@@ -1871,8 +1888,8 @@ export class Race {
             (!control.touch || control.turnIntent === turn.dir) &&
             abs(c.steer) > 0.16 &&
             c.steer * turn.dir > 0 &&
-            c.v > turn.speed * 0.57 &&
-            c.v < turn.speed * 1.19;
+            c.v > turn.pace * 0.57 &&
+            c.v < turn.pace * 1.19;
         if (before < line + 21 && c.s >= line + 21 && c.apex && !c.invalid) {
           c.clean++;
           c.kick = max(c.kick, 0.91);

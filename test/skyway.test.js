@@ -292,3 +292,38 @@ test("A flight lands where the launch speed predicts at any frame rate", () => {
     assert.ok(Math.max(...landed) - Math.min(...landed) < 8);
   }
 });
+
+test("The road after the deck takes the speed off gradually", () => {
+  for (const track of courses)
+    for (const kit of [0, 3, 6]) {
+      const r = new Race(track, kit, undefined, () => 0.5);
+      r.cars.slice(1).forEach((c) => (c.finish = 500));
+      const p = r.player;
+      const end = track.sky.start + track.sky.length;
+      r.t = 5;
+      p.s = end - 400;
+      p.v = 96;
+      const speeds = [];
+      while (p.s < end + 200 && r.t < 20) {
+        r.step(1 / 60, { gas: true, steer: r.brain(p, 1 / 60).steer });
+        if (p.s > end - 100) speeds.push(p.v);
+      }
+      assert.ok(p.s >= end + 200);
+      // Averaged over a tenth of a second, never more than a firm lift.
+      for (let i = 6; i < speeds.length; i++)
+        assert.ok(
+          (speeds[i - 6] - speeds[i]) * 10 < 14,
+          `track ${track.id}, car ${kit}: ${speeds[i - 6]} to ${speeds[i]}`,
+        );
+      // It still arrives at road speed, and brakes keep working.
+      assert.ok(p.v < p.top + 12);
+    }
+  const track = courses[3],
+    r = new Race(track, 0, undefined, () => 0.5),
+    p = r.player;
+  r.t = 5;
+  p.s = track.sky.start + track.sky.length + 10;
+  p.v = 90;
+  for (let i = 0; i < 30; i++) r.step(1 / 60, { brake: true });
+  assert.ok(p.v < 78);
+});

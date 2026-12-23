@@ -260,6 +260,19 @@ function enter(g, c, section) {
   }
 }
 
+// Leaving the deck at 340 km/h runs straight into the tight bend at its foot.
+// From 160 m before the end until 260 m after it, the speed may only fade.
+// 0 = ordinary road, 1 = fully eased. The very first lap has no deck behind it.
+export const easing = 7;
+export function runOut(track, s) {
+  const { sky } = track;
+  if (!sky) return 0;
+  const end = sky.start + sky.length;
+  if (s < end - 160) return 0;
+  const lap = wrap(s - end + 160, track.length) - 160;
+  return clamp((lap + 160) / 60) * clamp((260 - lap) / 120);
+}
+
 // Returns true while airborne, otherwise the extra speed the deck allows.
 export function skyDrive(g, c, dt, input) {
   const t = g.track,
