@@ -50,6 +50,26 @@ test("A tap fires three real pulse rounds at 120 ms intervals with one cooldown 
   assert.equal(p.pulseBurst, null);
   assert.ok(Math.abs(p.gun - 0.6) < 1e-6);
 });
+test("The HE cannon fires a salvo of three full shells for one charge of heat", () => {
+  const { g, p, target, aim, log, tick } = fixture();
+  p.weapon = 6;
+  target.hp = target.maxHP = 1000;
+  assert.ok(g.fire(p, aim));
+  assert.equal(p.gun, 1.83);
+  assert.equal(p.heat, arsenal[6].heat);
+  assert.equal(g.fire(p, aim), false);
+  const fired = [log("shot").length];
+  for (let i = 1; i <= 90; i++) {
+    tick();
+    if (i === 19 || i === 21 || i === 41) fired.push(log("shot").length);
+  }
+  assert.deepEqual(fired, [1, 1, 2, 3]);
+  const direct = log("hit").filter((e) => e.kind === "shell");
+  assert.equal(direct.length, 3);
+  assert.ok(direct.every((e) => e.amount >= 48));
+  assert.equal(log("jam").length, 0);
+  assert.equal(p.pulseBurst, null);
+});
 test("Shields can intercept each pulse independently", () => {
   const { g, p, target, aim, log, tick } = fixture();
   target.shield = 100;

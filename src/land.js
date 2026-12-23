@@ -2465,7 +2465,8 @@ export async function buildCircuit(
           }
         }
         if (i > 92 && i < track.length - 92 && !track.at(i).cave) {
-          if (i % 9 === 0 && id !== 1) {
+          // Basins with a modelled floor need no shelf hanging above it.
+          if (i % 9 === 0 && (id === 3 || id === 5)) {
             const far = (t, x) =>
               p(t, side * x, -14 + sin(t * 0.069) * 4 + cos(t * 0.039) * 3);
             quad(

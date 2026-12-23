@@ -682,6 +682,7 @@ export function canopy(group, track, positions, indices, map, floor = -5) {
    // the course sun, the shade of the stand and slight species drift.
    float key=clamp(tones.z,0.,1.25);
    diffuseColor.rgb*=mix(vec3(.4,.48,.6),vec3(1.62,1.5,1.2),key)*(.42+.58*tones.x)*(.72+.5*tones.y);
+   ${coast ? "float glade=.5+.5*sin(place.x*.031+1.7*sin(place.z*.023))*sin(place.z*.037+tones.y);diffuseColor.rgb*=mix(vec3(1.05,1.12,1.),vec3(1.95,1.7,1.12),glade*(.35+.65*tones.y));" : ""}
    ${snowy ? "diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.6,.68,.78)*(.4+.6*key),.62*smoothstep(.15,.8,tones.x+.4*tones.y-.2)*smoothstep(.01,.07,diffuseColor.g));" : ""}
    `
           : `

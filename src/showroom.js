@@ -384,6 +384,18 @@ export function lacquer({ map, finishMap, coat }, probe, state, race = false) {
             float edge=pow(1.-facing,5.);
             float blur=carbon?1.3:coated?.1+2.4*roadFilm:pane||lamp?.2:1.4+3.*roughnessFactor;
             vec3 env=min(textureLod(localMap,ray,blur).rgb,vec3(6.));
+            if(coated){
+              // Lacquer shows the bright sky and the dark ground as separate
+              // shapes. Without that contrast it turns to milk over the pigment.
+              float glow=max(env.r,max(env.g,env.b));
+              env*=mix(.42,1.12,smoothstep(.3,1.5,glow));
+              // Light scattered inside a saturated base coat keeps its hue.
+              float grey=dot(outgoingLight,vec3(.2126,.7152,.0722));
+              vec3 hue=diffuseColor.rgb/max(.02,max(diffuseColor.r,max(diffuseColor.g,diffuseColor.b)));
+              float vivid=1.-min(hue.r,min(hue.g,hue.b));
+              float shine=smoothstep(.75,2.2,grey);
+              outgoingLight=mix(outgoingLight,outgoingLight*mix(vec3(1.),hue,.72)*1.1,vivid*(1.-shine));
+            }
             float amount=coated?.05+.72*edge:alloy&&!lamp?.0:.05+.75*edge;
             amount*=smoothstep(.04,.6,cavity)*(1.-.85*roadFilm);
             outgoingLight=mix(outgoingLight,env,amount*localMix);

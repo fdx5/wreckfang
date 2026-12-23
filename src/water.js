@@ -361,6 +361,15 @@ export function openWater({
       float fresnel=.02+.98*pow(1.-facing,5.*exp(-2.69*sigma))/(1.+22.7*pow(sigma,1.5));
       vec3 ray=reflect(-eye,normal);ray.y=abs(ray.y)+sigma*.35;
       vec3 mirror=skyAt(ray,clamp(sigma*3.,0.,1.));
+      #if defined(RIVER)||defined(FLOES)
+      // Banks and trees around sheltered water hide the low sky.
+      float skyline=metres*ray.y/max(.05,length(ray.xz));
+      vec3 bankside=mirror*vec3(.2,.25,.17)+skyLight*vec3(.02,.03,.015);
+      #ifdef FLOES
+      bankside=mirror*vec3(.42,.47,.54);
+      #endif
+      mirror=mix(bankside,mirror,smoothstep(3.,17.,skyline+9.*(mottle-.5)+tilt.x*20.));
+      #endif
       color=mix(color,mirror,fresnel);
       // Sun glitter from the distribution of facets the pixel cannot resolve.
       vec3 h=normalize(eye+sunDir);
@@ -380,7 +389,11 @@ export function openWater({
       float froth=mix(smoothstep(.43,.7,.55*lace+.45*fine),.2,smoothstep(.12,.5,grain));
       float foam=0.;
       #if defined(RIVER)
-      foam=(1.-smoothstep(.3,3.4,metres+2.4*lace))*.5*froth;
+      // Quiet backwaters stay clear. Only faster reaches carry broken water.
+      float rush=smoothstep(.52,.68,ground*.6+weather.b*.4);
+      foam=(1.-smoothstep(.2,2.2,metres+2.4*lace))*(.1+.5*rush)*froth;
+      color*=mix(vec3(.55,.5,.42),vec3(1.),smoothstep(0.,3.5,metres+lace));
+      color*=.82+.36*smoothstep(.3,.7,texture2D(waves,B*q*vec2(.004,.016)+vec2(.002,.011)*t).b);
       #elif defined(FLOES)
       foam=(1.-smoothstep(.1,2.2,metres+lace))*.4;
       #else

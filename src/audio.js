@@ -515,13 +515,15 @@ export class Audio {
         if (this.buffers.siege) {
           this.play(
             "siege",
-            1.11,
+            (e.pulseIndex ?? 2) < 2 ? 0.86 : 1.11,
             0.996 + (p - 1) * 0.38,
             false,
             now,
             this.fx,
             (e.side || 0) * 0.09,
           );
+          // The breech is worked once, after the last round of the salvo.
+          if ((e.pulseIndex ?? 2) < 2) break;
           tap("breach", 0.29, 0.81, 0.468, -0.19, 0.32);
           tap("hammer", 0.21, 0.88, 0.657, 0.17, 0.19);
           break;
@@ -530,7 +532,7 @@ export class Audio {
         tap("slug", 0.77, 0.6, 0.015, 0, 0.74);
         tap("sub", 0.79, 0.75, 0, 0, 0.72);
         tap("vent", 0.23, 0.94, 0.17, 0.27, 0.51);
-        tap("breach", 0.29, 0.75, 0.41);
+        if ((e.pulseIndex ?? 2) === 2) tap("breach", 0.29, 0.75, 0.41);
         break;
       case "strike": {
         const distance = e.distance || 0;

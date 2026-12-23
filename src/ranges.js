@@ -258,22 +258,49 @@ export function mountainRange(
       float flatland=smoothstep(.72,.9,facing.y);
       vec3 texel=mix(stoneDetail,clamp(turf,vec3(.35),vec3(1.9)),flatland*.75);
       #if REGION == 3
-       texel=mix(texel,vec3(1.),.45);bump*=.7;
+       // Wind packs the snow into ripples and drifts, scours rocks bare and
+       // leaves stands of dark conifers on the lower benches.
+       texel=mix(texel,vec3(1.),.35);bump*=.7;
+       vec2 lee=mat2(.86,.51,-.51,.86)*terrain.xz;
+       vec2 gustA=texture2D(rockBump,lee*vec2(.0052,.021)).rg*2.-1.;
+       vec2 gustB=texture2D(rockBump,lee*vec2(.021,.093)+.4).rg*2.-1.;
+       vec2 packed=(gustA*1.15+gustB*.8*(1.-smoothstep(300.,800.,dist)))*mat2(.86,.51,-.51,.86);
+       bump+=vec3(packed.x,0.,packed.y)*snow*.62;
+       float ridge=texture2D(rock,terrain.xz*.0019+.2).g/mean.g-1.;
+       float scour=smoothstep(.3,.62,.75*ridge+.22*(texel.g-1.)+1.5*(1.-facing.y)-.12);
+       albedo=mix(albedo,vec3(.13,.145,.165)*(.5+.6*stoneDetail.g),scour*.85);
+       vec2 pines=terrain.xz/5.2+(texel.rg-1.)*.35;
+       float bench=texture2D(rock,terrain.xz*.0023+.6).g/mean.g+.35*texture2D(rock,terrain.xz*.011).g/mean.g;
+       float stands=smoothstep(1.3,1.55,bench)*smoothstep(.62,.8,facing.y)*(1.-smoothstep(95.,170.,y+30.*grain))*smoothstep(2.,8.,y);
+       if(stands>0.){
+         float apart=1.-smoothstep(.28,.8,max(length(dx.xz),length(dy.xz))*4.7);
+         vec4 tree=mix(vec4(0.,0.,.4,.5),crownsAt(pines),apart);
+         float kept=stands*mix(.62,smoothstep(.04,.2,tree.z)*step(tree.w,.35+.6*stands),apart);
+         vec3 needles=mix(vec3(.018,.032,.03),vec3(.34,.39,.44),smoothstep(.62,.95,tree.z+.3*(texel.g-1.)));
+         albedo=mix(albedo,needles,kept);
+         bump=mix(bump,vec3(tree.x,0.,tree.y)*.9,kept);
+       }
       #endif
       float leafy=0.;
       #if REGION==2 || REGION==4 || REGION==5
        // Crowns merge into a soft cover once they shrink below a few pixels.
-       vec2 stand=terrain.xz/6.8+vec2(.23,.17)*terrain.y*.06+(texel.rg-1.)*.5;
+       // Species grow in patches of different height, so crowns never tile.
+       float size=mix(5.4,9.6,smoothstep(.8,1.25,texture2D(rock,terrain.xz*.0037).g/mean.g));
+       vec2 stand=terrain.xz/6.8+vec2(.23,.17)*terrain.y*.06+(texel.rg-1.)*.62;
+       vec2 understory=mat2(.8,.6,-.6,.8)*terrain.xz/3.9+(texel.gb-1.)*.5;
        float pixel=max(length(dx.xz),length(dy.xz))*3.6;
        float distinct=1.-smoothstep(.28,.8,pixel);
        leafy=smoothstep(.34,.62,timber+.34*(grove-.4))*smoothstep(.45,.68,facing.y);
        if(leafy>0.){
-         vec4 crown=crownsAt(stand);
+         vec4 crown=crownsAt(stand),low=crownsAt(understory);
+         crown.z*=.78+.4*crown.w;
+         crown=mix(crown,low*vec4(.7,.7,.72,1.),step(crown.z,low.z*.72));
+         crown.z*=mix(1.12,.86,smoothstep(5.4,9.6,size)*low.z);
          crown=mix(vec4(0.,0.,.52,.5),crown,distinct);
          vec3 leaf=mix(vec3(.021,.044,.014),vec3(.082,.112,.031),crown.w*.65+.35*grove);
          leaf*=mix(.22,1.2,crown.z)*clamp(.25+.75*stoneDetail.g,.3,1.7);
          albedo=mix(albedo,leaf,leafy*nearby);
-         bump=mix(bump,vec3(crown.x,0.,crown.y)*.8+bump*.7,leafy);
+         bump=mix(bump,vec3(crown.x,0.,crown.y)*.55+bump*1.15,leafy);
        }
       #endif
       #if REGION < 2
@@ -289,6 +316,20 @@ export function mountainRange(
       albedo*=mix(vec3(1.),texel,nearby*(1.-leafy*.85));
       facing=normalize(facing+bump*nearby*mix(1.1,.9,leafy));
     }
+    #endif
+    #if REGION == 5
+     // The coastal plain is a mosaic of forest, meadow and bare red earth.
+     float plain=smoothstep(.8,.94,abs(normalize(lie).y))*(1.-smoothstep(40.,75.,y));
+     if(plain>0.){
+      vec3 tone=texture2D(rock,vec2(.5),12.).rgb;
+      float parcel=1.+1.9*(texture2D(rock,terrain.xz*.00153+.13*fold,2.).g/tone.g-1.)+.55*(texture2D(rock,terrain.xz*.0071).r/tone.r-1.);
+      float copse=smoothstep(1.02,1.16,parcel),dry=smoothstep(.86,.7,parcel);
+      vec3 field=mix(albedo*vec3(1.12,1.02,.86),vec3(.018,.04,.014)*(.7+.9*stone.g),copse*.85);
+      field=mix(field,vec3(.2,.165,.082)*(.6+1.3*stone.g),dry*.6);
+      float gullyline=1.-smoothstep(.012,.05,abs(texture2D(rock,terrain.xz*.0011+.37).r/tone.r-1.));
+      field=mix(field,vec3(.02,.045,.02),gullyline*.6);
+      albedo=mix(albedo,field,plain*smoothstep(.4,2.,y));
+     }
     #endif
     vec3 skin=albedo;
     albedo*=mix(.52,1.,1.-ravine);
@@ -355,7 +396,7 @@ export function mountainRange(
     // The terms above paint relief onto a distant chart. A close slope has
     // real relief, and only needs its own colour, the sky and the sun.
     float hollow=mix(.72,1.,1.-ravine);
-    vec3 honest=skin*hollow*(mix(bounce,vec3(.8,.86,.95),.5)*skylight*(REGION==2||REGION==4||REGION==5?2.0:1.55)+key*light*1.42);
+    vec3 honest=skin*hollow*(mix(bounce,vec3(.8,.86,.95),.5)*skylight*(REGION==2||REGION==4||REGION==5?2.0:REGION==3?1.25:1.55)+key*light*(REGION==3?.98:1.42));
     lit=mix(lit,honest,nearby*.92);
     float base=1.-smoothstep(0.,225.,y+grain*24.);
     // Optical depth through the low valley layer drops as the camera

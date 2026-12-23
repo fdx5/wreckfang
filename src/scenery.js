@@ -365,7 +365,7 @@ export function cutting(id, steep, mask = null, lap = 1) {
       ${
         (id === 2 || id === 4) && !tablet
           ? `// From the air the cuttings close over with undergrowth.
-      float growth=smoothstep(55.,150.,length(vViewPosition))*smoothstep(.5,.8,abs(upN.y)+.5*(deposit-.2));
+      float growth=smoothstep(45.,120.,length(vViewPosition))*smoothstep(.3,.62,abs(upN.y)+.5*(deposit-.2));
       vec3 brush=mix(vec3(.022,.041,.014),vec3(.085,.098,.034),smoothstep(.1,.4,deposit+.4*soil.g))*(.3+2.6*soil.g);
       base=mix(base,brush,growth*(.72+.28*wash));`
           : ""

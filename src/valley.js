@@ -122,7 +122,7 @@ export function valleyFloor(track, ridge) {
             ? [d, b, a, d, a, c]
             : [d, b, c, c, b, a];
         index.push(...faces);
-        if (track.id && bed < 0.05 && near > 47 && r < 600) wood.push(...faces);
+        if (track.id && bed < 0.05 && near > 42 && r < 600) wood.push(...faces);
       }
     }
   const g = new T.BufferGeometry();
@@ -156,7 +156,7 @@ export function riverWater(track, clock, light) {
       4: {
         key: [1.15, 1.02, 0.8],
         sky: [0.28, 0.33, 0.36],
-        tint: [0.8, 1.1, 0.9],
+        tint: [0.62, 0.72, 0.5],
       },
     }[track.id],
   });

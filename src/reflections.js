@@ -293,13 +293,15 @@ float footprint=max(max(spread.x,spread.y),spread.z)*float(textureSize(localMap,
                 vec3 baseF=mix(pigmentF,vec3(1.),fr*.84);
                 // Compensate for the compressed highlight range in the captured
                 // sky and keep the edge reflection neutral over dark paint.
-                float brightSky=smoothstep(.24,1.12,max(probeColor.r,probeColor.g));
-                float coatReturn=1.+.3*polishBand+.34*brightSky;
+                float brightSky=smoothstep(.55,1.7,max(probeColor.r,probeColor.g));
+                // Mid-grey sky must not veil the pigment; clouds, sun and the
+                // horizon stay as crisp shapes on top of it.
+                float coatReturn=mix(.4+.5*fr,1.38+.22*polishBand,brightSky);
                 vec3 localCoat=probeColor*varnishF*coatReturn;
                 // Resolve narrow clear-coat highlights against a broad
                 // metallic base without adding another environment lookup.
                 vec3 contour=max(probeColor-wideReflection,vec3(0.));
-                localCoat+=contour*varnish*(.104+.18*fr)*polishBand;
+                localCoat+=contour*varnish*(.088+.18*fr)*polishBand;
                 vec3 localBase=wideReflection*baseF*transmittance*transmittance*(.52+.19*polishBand);
                 vec3 oldSky=clearcoatSpecularIndirect*varnish+reflectedLight.indirectSpecular*transmittance;
                 float strength=blend*intact*(.54+.45*nearCar);

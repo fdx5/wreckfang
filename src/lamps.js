@@ -66,7 +66,8 @@ export function lamps(root, kit, player) {
  varying vec2 coords;
  void main(){
   float d=length(coords*vec2(1.62,1.));
-  float lens=exp(-7.*d)+.128*exp(-3.9*d);
+  // A tight core and a faint veil. A wide halo reads as paint, not glare.
+  float lens=1.15*exp(-13.*d)+mix(.05,.128,back)*exp(-4.6*d);
   // Integrate the horizontal streak over the pixel footprint at distance.
   float band=max(.012,fwidth(coords.y)*.53);
   float streak=exp(-abs(coords.y)/band)*(.012/band)*pow(max(0.,1.-abs(coords.x)),3.);

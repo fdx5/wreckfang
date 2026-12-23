@@ -344,6 +344,8 @@ export const arsenal = [
   {
     name: "고폭포",
     kind: "shell",
+    rounds: 3,
+    spacing: 0.2,
     interval: 1.83,
     heat: 0.61,
     speed: 77,
@@ -1063,7 +1065,7 @@ export class Race {
     }
     // Charge heat and cooldown only once. Store the aim in track space
     // so the following rounds travel with the bend without homing.
-    if (weapon.kind === "pulse") {
+    if (weapon.rounds) {
       c.pulseBurst = {
         weapon,
         side,
@@ -1079,7 +1081,7 @@ export class Race {
       side,
       d,
       rocket,
-      weapon.kind === "pulse" ? c.pulseBurst : null,
+      weapon.rounds ? c.pulseBurst : null,
     );
     return true;
   }
