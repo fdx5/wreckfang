@@ -1,8 +1,64 @@
 // Short, deterministic impulses plus a seamless stereo rush. Synthesise
 // once at unlock. No decoding or sample generation on the landing frame.
-const { PI, sin, cos, exp, tanh, min, max } = Math;
+const { PI, sin, cos, tan, exp, tanh, min, max } = Math;
 const tau = 2 * PI;
 const unit = (x) => max(0, min(1, x));
+
+const smooth = (x) => unit(x) ** 2 * (3 - 2 * unit(x));
+
+// State-variable filter, stable while its cutoff moves every sample.
+function filter(rate) {
+  let a = 0,
+    b = 0;
+  return (x, cutoff, q) => {
+    const g = tan((PI * min(cutoff, rate * 0.45)) / rate);
+    const high = (x - (g + 1 / q) * a - b) / (1 + g * (g + 1 / q));
+    const band = g * high + a;
+    a = g * high + band;
+    const low = g * band + b;
+    b = g * band + low;
+    return { low, band: band / q };
+  };
+}
+
+function afterburner(rate, ch) {
+  let seed = 911 + ch * 77;
+  const noise = () => {
+    seed = (Math.imul(1664525, seed) + 1013904223) >>> 0;
+    return seed / 2147483648 - 1;
+  };
+  const [lit, thump, flutter, chest, belly, air] = Array.from(
+    { length: 6 },
+    () => filter(rate),
+  );
+  return (t) => {
+    const n = noise();
+    const hit =
+      1.1 * sin(tau * (105 * t + 5 * (1 - exp(-26 * t)))) * exp(-11 * t) +
+      1.5 * thump(n, 900, 0.8).band * exp(-24 * t);
+    const open = smooth(t / 0.3);
+    const thrust =
+      (t > 0.015 ? 1 - exp((0.015 - t) / 0.035) : 0) *
+      (0.35 + 0.65 * exp(-2.3 * max(0, t - 0.12))) *
+      (1 - smooth((t - 0.9) / 0.8));
+    const cutoff = 380 + 1500 * open - 900 * smooth((t - 0.35) / 1.1);
+    const roar =
+      (1.7 * chest(n, cutoff, 0.9).band +
+        1.25 * belly(n, cutoff * 0.42, 1).band) *
+      (1 + 2.52 * flutter(noise(), 38, 0.7).low);
+    // The wake crosses from the left ear to the right.
+    const x = t - 0.24 - 0.1 * ch;
+    const wake =
+      (0.75 * air(n, 3600 - 1900 * smooth((t - 0.2) / 0.7), 0.6).band) /
+      (1 + 22 * x * x);
+    const flame = lit(
+      thrust * (1.5 * roar + 0.8 * wake),
+      2600 + 1600 * open - 2200 * smooth((t - 0.4) / 0.9),
+      0.75,
+    ).low;
+    return 0.398 * (hit + 1.25 * flame);
+  };
+}
 
 export function stuntBuffers(ac) {
   const rate = min(32000, ac.sampleRate);
@@ -36,6 +92,7 @@ export function stuntBuffers(ac) {
     }
     return b;
   }
+  let jet;
   const drop = (t, low, high, k) =>
     tau * (low * t + ((high - low) * (1 - exp(-k * t))) / k);
   return {
@@ -83,29 +140,13 @@ export function stuntBuffers(ac) {
       true,
       true,
     ),
-    // An electric launch: the discharge cracks, a turbine whine sweeps up
-    // through two octaves and the air tears past from one side to the other.
-    // Almost nothing below 300 Hz, so it cuts through the engine.
+    // Acceleration gate: the burner lights with a pressure hit, then a wide
+    // jet roar opens up and tears past. No pitched sweep.
     surge: voice(
-      1.15,
+      1.7,
       (t, b, l, m, h, ch) => {
-        const climb = 1 - exp(-4.6 * t);
-        const phase = tau * (560 * t + 1750 * (t - climb / 4.6));
-        const whine =
-          0.5 * sin(phase + 0.7 * sin(tau * 31 * t)) +
-          0.3 * sin(1.498 * phase + ch * 0.9) +
-          0.13 * sin(2.01 * phase + ch * 1.7);
-        const gate = max(0, sin(tau * 63 * t + 9 * sin(tau * 17 * t)));
-        const crack = (0.55 * h + 1.5 * m) * (0.35 + gate) * exp(-15 * t);
-        const x = t - 0.2 - 0.07 * ch;
-        const pass = 1 / (1 + 30 * x * x);
-        const tear = (2.3 * m + 0.22 * h + 1.1 * l) * pass;
-        return (
-          (1 - exp(-240 * t)) *
-          (crack +
-            whine * (1 - exp(-26 * t)) * exp(-2.7 * t) +
-            tear * (1 - exp(-22 * t)) * exp(-1.9 * t) * 0.62)
-        );
+        if (t === 0) jet = afterburner(rate, ch);
+        return jet(t);
       },
       true,
     ),
@@ -159,9 +200,8 @@ export function stuntCue(audio, name, { c, impact, dirt, mega }) {
   const hit = (key, level, pitch, lag = 0, pan = 0) =>
     audio.play(key, level, pitch, false, now + lag, audio.fx, pan);
   if (name === "booster") {
-    // Each gate is taken faster than the last and sounds higher for it.
-    hit("surge", 0.74, 0.9 + 0.3 * speed);
-    hit("bite", 0.16, 1.7, 0.01);
+    // Each gate is taken faster than the last and burns slightly harder.
+    hit("surge", 0.74, 0.93 + 0.12 * speed);
     return;
   }
   if (name === "trick") {
@@ -179,7 +219,7 @@ export function stuntCue(audio, name, { c, impact, dirt, mega }) {
     hit("unload", 0.51 + 0.28 * speed, rate);
     if (mega) {
       hit("overTop", 0.9, 0.72, 0.03);
-      hit("surge", 0.5, 1.28);
+      hit("surge", 0.5, 1.06);
     }
   } else if (name === "loop") {
     hit("girder", 0.77, rate);

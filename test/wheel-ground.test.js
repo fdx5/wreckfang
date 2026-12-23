@@ -39,7 +39,7 @@ test("Every tyre of the longest car stays on the road over crests and banking", 
   assert.ok(rigid > 0.05);
 });
 
-test("The acceleration gate is a bright, fast sweep without a low rumble", () => {
+test("The acceleration gate is a broad jet roar without a whistle or rumble", () => {
   const ac = {
     sampleRate: 32000,
     createBuffer(channels, length) {
@@ -54,13 +54,29 @@ test("The acceleration gate is a bright, fast sweep without a low rumble", () =>
   let low = 0,
     below = 0,
     total = 0;
-  // One-pole split at 300 Hz.
-  const k = 1 - Math.exp((-2 * Math.PI * 300) / 32000);
+  // One-pole split at 150 Hz.
+  const k = 1 - Math.exp((-2 * Math.PI * 150) / 32000);
   for (const x of wave) {
     assert.ok(Number.isFinite(x) && Math.abs(x) <= 1);
     low += k * (x - low);
     below += low * low;
     total += x * x;
   }
-  assert.ok(below / total < 0.1, "low share " + below / total);
+  assert.ok(below / total < 0.2, "low share " + below / total);
+  // A whistle would leave one frequency standing far above its neighbours.
+  const at = 0.7 * 32000,
+    size = 2048,
+    power = [];
+  for (let bin = 40; bin < 220; bin++) {
+    let re = 0,
+      im = 0;
+    for (let i = 0; i < size; i++) {
+      const hann = 0.5 - 0.5 * Math.cos((2 * Math.PI * i) / size);
+      re += wave[at + i] * hann * Math.cos((2 * Math.PI * bin * i) / size);
+      im += wave[at + i] * hann * Math.sin((2 * Math.PI * bin * i) / size);
+    }
+    power.push(re * re + im * im);
+  }
+  const mean = power.reduce((a, b) => a + b) / power.length;
+  assert.ok(Math.max(...power) / mean < 20);
 });
