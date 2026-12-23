@@ -24,6 +24,9 @@ import {
   tablet,
   tabletProfile,
   reflectionBudget,
+  webkit,
+  safeMode,
+  handheld,
 } from "./device.js";
 import { sunlight } from "./range-layout.js";
 import {
@@ -144,8 +147,9 @@ export class World {
       tablet && this.gl.getContext().getContextAttributes()?.alpha;
     if (this.transparentCanvas) this.gl.domElement.dataset.composited = "";
     // Prioritize the selected car and garage lighting over terrain downloads.
-    // Phones and tablets keep the compact body and skip the charts.
-    const compact = !largeSurfaces(this.gl);
+    // Every device shows the same cars. Only a browser that has just run out
+    // of graphics memory falls back to the compact bodies.
+    const compact = safeMode;
     await Promise.all([
       collectBodies([kit], compact, 6500),
       preload(true),
@@ -221,7 +225,7 @@ export class World {
     if (w !== this.w || h !== this.h) {
       this.w = w;
       this.h = h;
-      this.gl.setSize(w, h, false);
+      this.frame(w, h);
       this.cam.aspect = w / h;
       this.cam.updateProjectionMatrix();
     }
@@ -237,6 +241,26 @@ export class World {
       this.overlay.width = ow;
       this.overlay.height = oh;
     }
+  }
+  // WebKit can drop a WebGL canvas from the page when its size changes during
+  // a race, which left only the backdrop. Keep one buffer there, draw into its
+  // corner and let CSS stretch that corner over the window.
+  frame(w, h) {
+    const canvas = this.gl.domElement;
+    if (!webkit || tablet) {
+      this.gl.setSize(w, h, false);
+      return;
+    }
+    const area = innerWidth * innerHeight,
+      most = min(Math.max(devicePixelRatio, 1), Math.sqrt(2880000 / area));
+    const bw = Math.max(w, Math.floor(innerWidth * most)),
+      bh = Math.max(h, Math.floor(innerHeight * most));
+    if (canvas.width !== bw || canvas.height !== bh)
+      this.gl.setSize(bw, bh, false);
+    this.gl.setViewport(0, 0, w, h);
+    canvas.style.width = (100 * bw) / w + "%";
+    canvas.style.height = (100 * bh) / h + "%";
+    canvas.style.inset = "auto auto 0 0";
   }
   clear() {
     this.carShadow?.dispose();
@@ -318,7 +342,7 @@ export class World {
         probe: { texture: this.probe.texture, weight: { value: 0.65 } },
       },
     );
-    if (!modelled && largeSurfaces(this.gl)) {
+    if (!modelled && !safeMode) {
       const model = this.model;
       collectBodies([kit], false, 60000).then(() => {
         if (this.inGarage && this.model === model && raceBody(kit))
@@ -330,6 +354,35 @@ export class World {
       showroomReflections(this.model.userData.mats, this.probe.texture);
     this.scene.add(this.model);
     this.shadow(this.model);
+    this.warmBay();
+  }
+  // Link programs off the main thread. Drawing the garage straight away used
+  // to freeze the page for several seconds on the way home from a race.
+  linked(target, camera) {
+    const saved = this.gl.getRenderTarget();
+    let timer;
+    try {
+      this.gl.setRenderTarget(target);
+      return Promise.race([
+        this.gl.compileAsync(this.scene, camera),
+        new Promise((done) => (timer = setTimeout(done, 20000))),
+      ]).finally(() => clearTimeout(timer));
+    } finally {
+      this.gl.setRenderTarget(saved);
+    }
+  }
+  // The last picture stays up while the menu keeps responding.
+  warmBay() {
+    const ticket = (this.bayTicket = {});
+    const mirror = this.floor?.getRenderTarget?.();
+    Promise.all([
+      this.linked(null, this.cam),
+      mirror ? this.linked(mirror, this.cam) : null,
+    ])
+      .catch(() => {})
+      .then(() => {
+        if (this.bayTicket === ticket) this.bayTicket = null;
+      });
   }
   openBay(bay) {
     const scene = this.scene;
@@ -362,7 +415,10 @@ export class World {
       shadow.camera.updateProjectionMatrix();
       shadow.normalBias = 0.008;
     }
-    const capture = () => {
+    const capture = async () => {
+      scene.environment = this.env;
+      await this.linked(this.probe, probeCamera.children[0]).catch(() => {});
+      if (scene !== this.scene || !this.inGarage) return;
       const model = this.model;
       this.floor.visible = false;
       if (model) model.visible = false;
@@ -372,6 +428,7 @@ export class World {
       if (model) model.visible = true;
       scene.environment = this.probe.texture;
       scene.environmentIntensity = bay === 1 ? 1.2 : bay === 2 ? 1.78 : 1.54;
+      if (model) this.warmBay();
     };
     if (bay)
       terrace(scene, this.sun, bay, {
@@ -480,6 +537,7 @@ export class World {
     obj.add(shadow);
   }
   showroom(dt, home = false, login = false) {
+    if (this.bayTicket) return;
     this.intro += dt;
     const portrait = this.cam.aspect < 1;
     const t = this.intro,
@@ -534,15 +592,17 @@ export class World {
     this.dents = dentQueue();
     const track = race.track;
     const bodywork = Promise.all([
-      collectBodies([race.player.kit], !largeSurfaces(this.gl), 20000),
+      collectBodies([race.player.kit], safeMode, 30000),
       collectBodies(
         race.cars.map((c) => c.kit),
-        !largeSurfaces(this.gl),
+        safeMode,
+        handheld ? 25000 : 9000,
       ),
     ]);
     const motors = collectMotors(
       race.traffic.map((c) => c.spec),
-      !largeSurfaces(this.gl),
+      safeMode,
+      handheld ? 20000 : 9000,
     );
     this.sunVector = new V(...sunlight[track.id]).normalize();
     const weather =
@@ -1880,6 +1940,11 @@ export class World {
     }
     if (this.shock) this.shock.age += dt;
     this.effects(dt, look);
+  }
+  // Window coordinates from 0 to 1, as used by the sight.
+  screen(point) {
+    const v = point.clone().project(this.cam);
+    return [(v.x + 1) * 0.5, (1 - v.y) * 0.5, v.z];
   }
   project(point) {
     const v = point.clone().project(this.cam);

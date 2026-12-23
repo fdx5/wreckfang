@@ -207,14 +207,11 @@ try {
       expectedScans.length,
       "Load only the selected circuit's scans",
     );
-    // Modelled vehicles arrive as a mesh with both of its charts, and never
-    // on phones, which keep the compact coachwork.
+    // Every device races the same modelled vehicles, each a mesh with both of
+    // its charts. Phones fetch only the models of this race.
     const vehicles = [...loaded].filter((url) => url.includes("/fleet-"));
-    if (mobile || !largeSurfaces) assert.equal(vehicles.length, 0);
-    else {
-      assert.ok(vehicles.some((url) => /fleet-goblin-[^/]*\.bin$/.test(url)));
-      assert.ok(vehicles.length <= 87);
-    }
+    assert.ok(vehicles.some((url) => /fleet-goblin-[^/]*\.bin$/.test(url)));
+    assert.ok(vehicles.length <= 87);
     for (const name of expectedScans)
       assert.ok(
         scans.some((url) => url.includes("/" + name + "-")),

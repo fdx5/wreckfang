@@ -382,7 +382,7 @@ export function rechargeRockets(c, dt) {
     c.rocket += rocketReload;
   }
 }
-const missile = { kind: "rocket", speed: 107, power: 56, range: 153 };
+export const missile = { kind: "rocket", speed: 107, power: 56, range: 153 };
 labelFields(tracks, [0]);
 labelFields(kits, [0, 1]);
 labelFields(arsenal, ["name"]);
@@ -1690,7 +1690,6 @@ export class Race {
     const neutral = abs(steering) < 0.02;
     const load = clamp((abs(frame.k) * c.v * c.v) / 50);
     let response = builds[c.kit].steer * (1.1 + 0.19 * load);
-    if (control.touch) response *= 1.46;
     if (neutral) response = control.touch ? 40 : 25;
     else if (reversing) response = control.touch ? 46 : 29;
     response *= c.steeringResponse ?? 1;

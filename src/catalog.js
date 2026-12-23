@@ -47,6 +47,14 @@ export const specials = [
   },
 ];
 labelFields(specials, ["name", "info"]);
+// Every decal is a team scheme with its own start number. The seven rivals
+// run 16, 88, 31, 07, 44, 63 and 92, which stay out of this list.
+const startNumbers = [27, 8, 11, 66, 24, 19, 36, 99, 52, 77, 10];
+export const startNumber = (equipped) =>
+  String(startNumbers[byId[equipped?.decal]?.level ?? 0] ?? 27).padStart(
+    2,
+    "0",
+  );
 export let groups, parts, catalog, byId;
 onLanguage(() => {
   groups = {

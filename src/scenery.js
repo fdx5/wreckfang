@@ -3,7 +3,7 @@ import { valleyFog } from "./valley-fog.js";
 import { textureAsset, binaryAsset } from "./assets.js";
 import { closeRock, rockMaterial } from "./rock-shell.js";
 import { dense, denseRock, largeCharts, rockCharts } from "./rocks.js";
-import { tablet } from "./device.js";
+import { tablet, safeMode } from "./device.js";
 import indices from "./rock-indices.js";
 import * as T from "three";
 import { HDRLoader } from "three/addons/loaders/HDRLoader.js";
@@ -49,6 +49,7 @@ const base = "surface/";
 export function largeSurfaces(renderer) {
   return (
     !tablet &&
+    !safeMode &&
     renderer.capabilities.maxTextureSize >= 8192 &&
     !matchMedia("(pointer:coarse)").matches
   );

@@ -18,6 +18,7 @@ test("Grid compilation restores the target and initializes the first frame's pix
     extensions: { has: () => false },
     shadowMap: { enabled: true },
     domElement: { width: 1600, height: 900 },
+    getViewport: (v) => v.set(0, 0, gl.domElement.width, gl.domElement.height),
     getRenderTarget: () => current,
     setRenderTarget: (t) => (current = t),
     compileAsync: async () => {

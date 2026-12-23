@@ -1,17 +1,17 @@
 {
-  "source": "f49531b9d3d57592a586e712488a6b9da54c48bf5f195385775b63f5282d3fa6",
-  "revision": "b458040110866b39c05bc1de253404dede3c107b",
-  "textures": "a5b94d642df6cf4b28a763976246a22a29ccb333",
+  "source": "afd0ac1aa3b50f069580ef8908bb26a4929a9f20a6ca18236237e32c91883484",
+  "revision": "76db080c75358e9d99d08593ad9a6cf91e8ff604",
+  "textures": "f9bfbe6abf959480bafdab1bed23ce9ed6171731",
   "scans": "12b6bc08cc79956a93573226d6b0738426c4c179",
   "nature": "519fe3a756fbf56df49b5070bece096a2bd80fe2",
   "soundtrack": "614c38aa8b4982f1c69ffaa1737814eab95d4c45",
   "tags": [
-    "<script type=\"module\" crossorigin src=\"./assets/index-Bh8ipRjC.js\"></script>",
-    "<link rel=\"modulepreload\" crossorigin href=\"./assets/three-core-BxBHq_xu.js\">",
-    "<link rel=\"modulepreload\" crossorigin href=\"./assets/three-webgl-Cdjt-MFP.js\">",
-    "<link rel=\"modulepreload\" crossorigin href=\"./assets/visual-models-BF7DTz9f.js\">",
+    "<script type=\"module\" crossorigin src=\"./assets/index-Bs6NHnUs.js\"></script>",
+    "<link rel=\"modulepreload\" crossorigin href=\"./assets/three-core-DMzKHB7h.js\">",
+    "<link rel=\"modulepreload\" crossorigin href=\"./assets/three-webgl-ZklTH1L2.js\">",
+    "<link rel=\"modulepreload\" crossorigin href=\"./assets/visual-models-BylEYsPV.js\">",
     "<link rel=\"modulepreload\" crossorigin href=\"./assets/body-contacts-yrFNv_YA.js\">",
-    "<link rel=\"stylesheet\" crossorigin href=\"./assets/index-C7y83BYY.css\">"
+    "<link rel=\"stylesheet\" crossorigin href=\"./assets/index-Crn-X_8x.css\">"
   ],
   "music": {
     "track": "music/redline-riot.mp3",

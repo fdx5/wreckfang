@@ -57,10 +57,17 @@ import "./shop.css";
 import "./language.css";
 import "./tablet.css";
 import { assignGoals, goalLabel } from "./flair.js";
-import { desktopGovernor, tabletGovernor, tablet } from "./device.js";
+import {
+  desktopGovernor,
+  tabletGovernor,
+  tablet,
+  markLoading,
+  loadedSafely,
+} from "./device.js";
+import { currentWeapon, leadPoint, nearestTarget } from "./auto-aim.js";
 if (tablet) document.documentElement.dataset.tablet = "";
 import { store } from "./storefront.js";
-import { difficulties, rates, rewardFor } from "./catalog.js";
+import { difficulties, rates, rewardFor, startNumber } from "./catalog.js";
 import { Audio } from "./audio.js";
 import {
   builds,
@@ -478,7 +485,7 @@ function menu(next) {
        "</button>",
    )
    .join("")}</nav>
- <div class="pitplate"><b>27</b><div>${kits[opts.kit][0]}<small>${tr("통산 우승")}　${opts.wins}</small></div></div>`;
+ <div class="pitplate"><b>${startNumber(driver.equipped)}</b><div>${kits[opts.kit][0]}<small>${tr("통산 우승")}　${opts.wins}</small></div></div>`;
     $("#driverName strong").textContent = driver.handle;
   } else if (mode === "garage") {
     store(main, view, driver, opts, save, audio);
@@ -529,6 +536,7 @@ function menu(next) {
       <label>${tr("코너 보조")}<button data-go="assist" aria-pressed="${opts.assist}">${opts.assist ? tr("켜짐") : tr("꺼짐")}</button></label>
       <label>${tr("터치 자동 가속")}<button data-go="automatic" aria-pressed="${opts.automatic}">${opts.automatic ? tr("켜짐") : tr("꺼짐")}</button></label>
       <label>${tr("조향 패드 위치")}<button data-go="right">${layout.right ? tr("오른쪽") : tr("왼쪽")}</button></label>
+      <label>${tr("자동 조준")}<button data-go="autoAim" aria-pressed="${layout.autoAim}">${layout.autoAim ? tr("켜짐") : tr("꺼짐")}</button></label>
       <label>${tr("조준하며 발사")}<button data-go="dragFire" aria-pressed="${layout.dragFire}">${layout.dragFire ? tr("켜짐") : tr("꺼짐")}</button></label>
       <label>${tr("버튼 크기")}<input type="range" data-layout="size" min="85" max="125" step="5" value="${layout.size}"><output>${layout.size}%</output></label>
       <label>${tr("버튼 높이")}<input type="range" data-layout="lift" min="0" max="100" step="5" value="${layout.lift}"><output>${layout.lift}%</output></label>
@@ -537,6 +545,7 @@ function menu(next) {
       <label>${tr("조준 감도")}<input type="range" data-volume="aimSpeed" min="40" max="160" step="5" value="${opts.aimSpeed}"><output>${opts.aimSpeed}</output></label>
       </div><p>${opts.buttons ? tr("방향 버튼을 짧게 누르면 조금, 길게 누르면 크게 돕니다. 손을 떼지 않고 반대쪽으로 밀어도 됩니다.") : tr("조향 패드 중앙에서 멀어질수록 크게 돕니다.")} ${tr("조향 중 위로 밀면 드리프트하고 내리면 풀립니다.")}</p>
       <p>${tr("코너 보조는 손을 뗄 때 쏠림을 줄이고 자동 가속 중 급커브 앞에서 감속합니다. 드리프트 중에는 꺼집니다.")}</p>
+      <p>${tr("자동 조준은 앞쪽에서 가장 가까운 차를 따라갑니다. 조준 패드를 밀면 직접 조준하고, 손을 떼면 다시 따라갑니다.")}</p>
       <p>${tr("조준하며 발사를 켜면 조준 패드를 밀면서 주무기를 쏩니다. 손을 떼면 사격이 멈추고 조준점은 유지됩니다. 두 번 탭하면 중앙으로 돌아옵니다.")}</p>
       <p>${tr("발사를 누른 채 밀어도 조준할 수 있습니다. 제동과 가속, 니트로 사이를 손을 떼지 않고 이동할 수 있습니다.")}</p>`
       : `<div class="bindGrid">${Object.entries(bindings)
@@ -839,6 +848,7 @@ function start(id, cup) {
   );
 }
 async function prepareGrid(id, cup) {
+  markLoading();
   const sunlightMap = loadSunlight(id);
   const circuit = view.loadCircuit();
   const [detail] = await Promise.all([
@@ -974,7 +984,7 @@ async function act(a) {
   else if (a === "pcGuide" || a === "touchGuide") {
     touchGuide = a === "touchGuide";
     menu("guide");
-  } else if (["right", "dragFire", "resetLayout"].includes(a)) {
+  } else if (["right", "dragFire", "autoAim", "resetLayout"].includes(a)) {
     if (a === "resetLayout") Object.assign(layout, touchLayout());
     else layout[a] = !layout[a];
     writeTouchLayout(layout);
@@ -1007,8 +1017,16 @@ async function act(a) {
     opts.cup ??= { round: 0, points: Array(8).fill(0) };
     start(opts.cup.round, true);
   } else if (a === "full") {
-    if (document.fullscreenElement) document.exitFullscreen();
-    else document.documentElement.requestFullscreen?.().catch(() => {});
+    // Safari before 16.4 only has the prefixed calls, without a promise.
+    const root = document.documentElement;
+    if (document.fullscreenElement || document.webkitFullscreenElement)
+      (document.exitFullscreen || document.webkitExitFullscreen)?.call(
+        document,
+      );
+    else
+      (root.requestFullscreen || root.webkitRequestFullscreen)
+        ?.call(root)
+        ?.catch(() => {});
   } else if (a === "back") menu(back);
   else if (a === "resume") menu("play");
   else if (["mute", "shake", "quality"].includes(a)) {
@@ -1108,14 +1126,58 @@ function center() {
   aim.x = 0.5;
   aim.y = 0.41;
 }
+// Touch only. The nearest car ahead draws the sight; dragging the aim pad
+// takes over at once, and the lock returns shortly after the thumb lifts.
+let lock = null,
+  lockCheck = 0,
+  manualUntil = 0;
+const assisting = () =>
+  touchMode && layout.autoAim && !held.look && performance.now() >= manualUntil;
+function autoAim(dt) {
+  if (!assisting()) {
+    lock = null;
+    return;
+  }
+  const g = game;
+  lockCheck -= dt;
+  if (lockCheck <= 0 || lock?.dead || lock?.finish) {
+    lockCheck = 0.12;
+    lock = nearestTarget(g, lock, (point) => {
+      const [x, y, z] = view.screen(point);
+      return z < 1 && x > 0.04 && x < 0.96 && y > 0.08 && y < 0.8;
+    });
+  }
+  let x = 0.5,
+    y = 0.41;
+  if (lock) [x, y] = view.screen(leadPoint(g, lock, currentWeapon(g)));
+  const k = 1 - Math.exp(-dt * (lock ? 13 : 3));
+  position(aim.x + (x - aim.x) * k, aim.y + (y - aim.y) * k);
+}
+// The barrels sit beside the camera, so a locked shot is aimed from the
+// muzzle at the car itself once the sight has arrived there.
+function shotAt(rocket = false) {
+  const g = game;
+  if (lock && assisting()) {
+    const point = leadPoint(
+      g,
+      lock,
+      currentWeapon(g, rocket),
+      rocket || g.player.special?.selected ? 0 : g.player.barrel,
+    );
+    const [x, y] = view.screen(point);
+    if (Math.hypot(x - aim.x, y - aim.y) < 0.09)
+      return view.direction(aim.x, aim.y, rocket, point);
+  }
+  return view.direction(aim.x, aim.y, rocket);
+}
 function shoot() {
-  if (!held.look) game.fire(game.player, view.direction(aim.x, aim.y));
+  if (!held.look) game.fire(game.player, shotAt());
 }
 function trigger(key) {
   if (key === "weapon") switchWeapon();
   if (key === "item") game.tryItem(game.player);
   if (key === "rocket" && !held.look)
-    game.fire(game.player, view.direction(aim.x, aim.y, true), true);
+    game.fire(game.player, shotAt(true), true);
   if (key === "center") center();
   if (key === "fire") shoot();
 }
@@ -1368,6 +1430,7 @@ addEventListener("pointermove", (e) => {
       dy = e.clientY - p.originY;
     if (!p.moved && Math.hypot(dx, dy) < 3) return;
     p.moved = true;
+    manualUntil = performance.now() + 900;
     const motion = aimDelta(
       e.clientX - p.x,
       e.clientY - p.y,
@@ -1716,11 +1779,14 @@ function updateHud() {
   const target = sight.hidden ? null : view.aimPoint(aim.x, aim.y);
   const inRange = sight.hidden
     ? null
-    : g.sight(view.direction(aim.x, aim.y, false, target));
+    : g.sight(lock ? shotAt() : view.direction(aim.x, aim.y, false, target));
   const rocketTarget =
     sight.hidden || !c.rockets
       ? null
-      : g.sight(view.direction(aim.x, aim.y, true, target), true);
+      : g.sight(
+          lock ? shotAt(true) : view.direction(aim.x, aim.y, true, target),
+          true,
+        );
   sight.dataset.rocket = rocketTarget
     ? rocketTarget.shield
       ? "shield"
@@ -1766,11 +1832,12 @@ function loop(now) {
             innerWidth,
         aim.y + (+!!held.aimDown - +!!held.aimUp) * dt * 0.58,
       );
+    autoAim(dt);
     const gun = g.player.special;
     if (gun?.active && gun.spec.id === "avenger" && !held.look)
-      gun.aim.copy(view.direction(aim.x, aim.y));
+      gun.aim.copy(shotAt());
     if (held.fire && !held.look && !g.player.gun && !gun?.active)
-      g.fire(g.player, view.direction(aim.x, aim.y));
+      g.fire(g.player, shotAt());
     let left = dt;
     while (left > 0 && !g.player.finish) {
       const t = Math.min(left, 1 / 100);
@@ -1802,6 +1869,7 @@ function loop(now) {
         // Don't upgrade the render targets on the strength of a static
         // countdown. Let the busy launch and first volley settle first.
         const settled = g.t >= 4;
+        if (settled) loadedSafely();
         const lateRatio = late / frame;
         if (tablet) {
           fpsDisplay.textContent = Math.round(fps) + " FPS";
@@ -1856,11 +1924,28 @@ function dust() {
   }
 }
 
+// Leaving or reloading on purpose is not a crash.
+addEventListener("pagehide", loadedSafely);
+function watchContext(canvas) {
+  canvas.addEventListener("webglcontextlost", (e) => {
+    e.preventDefault();
+    // The next visit starts with the lighter textures.
+    markLoading();
+    removeEventListener("pagehide", loadedSafely);
+    clearInputs();
+    mode = "loading";
+    hud.hidden = true;
+    main.hidden = false;
+    main.innerHTML = `<section class="gridLoad"><span>${tr("브라우저가 그래픽 장치를 해제했습니다. 가벼운 설정으로 다시 시작합니다.")}</span><button class="menu hot">${tr("다시 시작")}</button></section>`;
+    main.querySelector("button").onclick = () => location.reload();
+  });
+}
 bindStaticLabels();
 const init = async () => {
   try {
     view = new World();
     bindSync();
+    watchContext($("#ground"));
     const [account] = await Promise.all([
       session().catch(() => {
         loginMessage = tr("서버 연결을 확인하고 다시 시도해 주세요.");

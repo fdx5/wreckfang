@@ -19,14 +19,21 @@ test("Device-specific thumb layout is bounded and ignores invalid storage", () =
     lift: 0,
     right: false,
     dragFire: false,
+    autoAim: true,
   });
   assert.deepEqual(
     touchLayout({ size: 5, lift: Infinity, right: true, dragFire: "yes" }),
-    { size: 85, lift: 0, right: true, dragFire: false },
+    { size: 85, lift: 0, right: true, dragFire: false, autoAim: true },
   );
   assert.deepEqual(
-    touchLayout({ size: 400, lift: 120, right: false, dragFire: true }),
-    { size: 125, lift: 100, right: false, dragFire: true },
+    touchLayout({
+      size: 400,
+      lift: 120,
+      right: false,
+      dragFire: true,
+      autoAim: false,
+    }),
+    { size: 125, lift: 100, right: false, dragFire: true, autoAim: false },
   );
 });
 test("A sliding thumb changes pedals only inside the next button", () => {
@@ -127,15 +134,20 @@ test("Touch taps survive a skipped render, ramp with time and release on reset",
   const opts = { ...touch, assist: false };
   const next = (input = {}) => pad.sample(g, input, opts, 0.01);
   pad.tapDirection(-1);
-  assert.ok(next().steer < -0.4);
+  assert.ok(next().steer < -0.15);
   for (let i = 0; i < 9; i++) next();
   assert.equal(next().steer, 0);
   pad.tapDirection(1);
   pad.reset();
   assert.equal(next().steer, 0);
   const short = next({ steer: 1 }).steer;
-  assert.ok(short > 0 && short < 0.6);
-  for (let i = 0; i < 32; i++) next({ steer: 1 });
+  // The first touch is gentle, a straight keeps lock in reserve, and a long
+  // hold still reaches the stop.
+  assert.ok(short > 0.1 && short < 0.3);
+  for (let i = 0; i < 48; i++) next({ steer: 1 });
+  const straight = next({ steer: 1 }).steer;
+  assert.ok(straight > 0.6 && straight < 0.75);
+  for (let i = 0; i < 70; i++) next({ steer: 1 });
   assert.equal(next({ steer: 1 }).steer, 1);
   g.player.side = 4;
   assert.equal(next({ steer: -1 }).steer, -1);
@@ -184,7 +196,7 @@ test("All eight cars settle earlier after releasing touch steering and reverse p
     };
     const normal = run(false, false),
       assisted = run(true, false);
-    assert.ok(assisted.x > 0.5 && assisted.x < normal.x * 0.8);
+    assert.ok(assisted.x > 0.4 && assisted.x < normal.x * 0.8);
     assert.ok(run(true, true).side < run(false, true).side);
   }
 });

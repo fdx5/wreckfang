@@ -17,7 +17,7 @@ import * as T from "three";
 import { RoundedBoxGeometry } from "three/addons/geometries/RoundedBoxGeometry.js";
 import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
 import { livery, accessories } from "./custom.js";
-import { finishAt, byId } from "./catalog.js";
+import { finishAt, byId, startNumber } from "./catalog.js";
 import { paint } from "./race.js";
 
 export function texture(w, h, draw) {
@@ -228,7 +228,9 @@ export function vehicle(
     );
     add(g, col, ...center.toArray());
   }
-  const number = String([27, 16, 88, 31, 7, 44, 63, 92][id]).padStart(2, "0");
+  const number = id
+    ? String([27, 16, 88, 31, 7, 44, 63, 92][id]).padStart(2, "0")
+    : startNumber(equipped);
   function plateMap(text) {
     return texture(256, 112, (c) => {
       const badge = text.length > 2;

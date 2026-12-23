@@ -179,7 +179,7 @@ export function aerofoil(span, chord, thickness, angle) {
 
 // A single mipmapped sheet serves the whole player car. Transparent ink
 // leaves the underlying paint in place, including across the rolled edge.
-export function workshopSheet() {
+export function workshopSheet(number = "27") {
   const c = document.createElement("canvas");
   c.width = 1024;
   c.height = 512;
@@ -206,7 +206,7 @@ export function workshopSheet() {
       }
   block(0, 264, 490, 239, "#08111b83");
   block(22, 289, 13, 164, warm);
-  text(61, 378, 77, "WF  //  27", ivory);
+  text(61, 378, 77, "WF  //  " + number, ivory);
   text(65, 417, 24, "COMPOSITE   ARMOUR", ivory);
   for (let i = 0; i < 8; i++)
     block(334 + i * 14, 440, 9, 24, i % 3 === 0 ? warm : ivory);

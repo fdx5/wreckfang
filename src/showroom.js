@@ -1,5 +1,5 @@
 import * as T from "three";
-import { tablet } from "./device.js";
+import { handheld, webkit } from "./device.js";
 import { fracturePattern } from "./glazing.js";
 
 // Modelled road vehicles with cabins, lamp units and separate wheels. The
@@ -10,10 +10,10 @@ const extent = 7;
 const magic = 0x54454c46;
 
 // Fetch the remaining bodies one at a time while the menu is open.
-// Phones and small GPUs keep the built-in coachwork: the modelled bodies are
+// Phones and tablets fetch only the traffic of the chosen race: all of it is
 // about 22 MB to download and far more once decoded.
 export async function warmMotors(compact) {
-  if (tablet || compact) return;
+  if (handheld || compact) return;
   for (const key of new Set(Object.values(garage).map(([key]) => key)))
     await parkMotor(key);
 }
@@ -107,16 +107,39 @@ export function unpackMotor(data) {
 const mirror = (url) => url.replace("cdn.jsdelivr.net", "fastly.jsdelivr.net");
 const file = (name) => new URL(`./motors/${name}`, import.meta.url).href;
 
-async function chart(name, colour) {
+// Road traffic covers few pixels on a hand-held screen, so its charts are
+// halved there to a quarter of the memory. The eight race cars keep the full
+// charts on every device, and a desktop never reduces anything.
+const sharp = new Set();
+export const keepSharp = (keys) => keys.forEach((key) => sharp.add(key));
+function halved(image) {
+  if (image.width < 2048) return image;
+  const canvas = document.createElement("canvas");
+  canvas.width = image.width / 2;
+  canvas.height = image.height / 2;
+  const c = canvas.getContext("2d");
+  c.imageSmoothingQuality = "high";
+  c.drawImage(image, 0, 0, canvas.width, canvas.height);
+  image.close?.();
+  return canvas;
+}
+
+async function chart(name, colour, full) {
   const loader = new T.ImageBitmapLoader();
   loader.setOptions({ premultiplyAlpha: "none", colorSpaceConversion: "none" });
   const url = file(name);
-  const image = await loader
-    .loadAsync(url)
-    .catch(() => loader.loadAsync(mirror(url)));
-  const map = new T.Texture(image);
+  // Safari can refuse to turn an AVIF into a bitmap that it shows happily as
+  // an ordinary picture.
+  const picture = () => new T.ImageLoader().loadAsync(url);
+  const image = await (webkit
+    ? picture()
+    : loader
+        .loadAsync(url)
+        .catch(() => loader.loadAsync(mirror(url)))
+        .catch(picture));
+  const map = new T.Texture(handheld && !full ? halved(image) : image);
   map.flipY = false;
-  map.anisotropy = 8;
+  map.anisotropy = handheld && !full ? 4 : 8;
   if (colour) map.colorSpace = T.SRGBColorSpace;
   map.needsUpdate = true;
   return map;
@@ -135,8 +158,8 @@ export function parkMotor(key) {
             if (!r.ok) throw Error("Vehicle " + key + " " + r.status);
             return r.arrayBuffer();
           }),
-        chart(`fleet-${key}-color.avif`, true),
-        chart(`fleet-${key}-finish.avif`, false),
+        chart(`fleet-${key}-color.avif`, true, sharp.has(key)),
+        chart(`fleet-${key}-finish.avif`, false, sharp.has(key)),
       ])
         .then(([data, map, finishMap]) => ({
           geo: unpackMotor(data),
@@ -155,7 +178,7 @@ export function parkMotor(key) {
 // Resolve every body used by a race. A slow connection keeps the built-in
 // coachwork rather than holding the grid.
 export async function collectMotors(specs, compact = false, patience = 9000) {
-  if (tablet || compact) return new Map();
+  if (compact) return new Map();
   const bodies = new Map();
   const wait = new Promise((done) => setTimeout(done, patience));
   await Promise.race([

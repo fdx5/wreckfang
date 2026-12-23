@@ -19,6 +19,38 @@ export const tablet =
     userAgent: navigator.userAgent,
   });
 
+// Desktop Safari and other WebKit shells, never Chrome, Edge or Firefox.
+export const isWebKit = (agent) =>
+  /AppleWebKit/.test(agent) &&
+  !/Chrome|Chromium|CriOS|FxiOS|Edg|Android/.test(agent);
+export const webkit =
+  typeof navigator !== "undefined" && isWebKit(navigator.userAgent || "");
+
+// Phones and tablets race the same modelled cars as a desktop. Only the
+// charts of road traffic are halved, and traffic is fetched per race.
+export const handheld =
+  tablet ||
+  (typeof matchMedia === "function" && matchMedia("(pointer:coarse)").matches);
+
+// Set while a course loads. Still present on the next visit only when the
+// browser threw the page or its graphics context away: start lighter then.
+const loadKey = "wreckfang.loading";
+const store = (run) => {
+  try {
+    return run(sessionStorage);
+  } catch {
+    return null;
+  }
+};
+// Only Safari and hand-held browsers: a desktop always keeps full quality.
+export const safeMode =
+  (webkit || handheld) &&
+  typeof sessionStorage !== "undefined" &&
+  !!store((s) => s.getItem(loadKey));
+export const markLoading = () => store((s) => s.setItem(loadKey, "1"));
+export const loadedSafely = () =>
+  safeMode ? null : store((s) => s.removeItem(loadKey));
+
 // Curved coachwork, wheels and turned parts use denser sections on desktop.
 // The offline contact baker switches this to cover both sets.
 export const tessellation = { fine: !tablet };

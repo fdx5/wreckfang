@@ -5,6 +5,7 @@ arriving from the left, green from the right, blue the light of the open sky.
 Alpha is the coverage. The game mixes the channels for its own sun.
 Usage: python scripts/bake-clouds.py src/cumulus.webp
 """
+import os
 import sys
 from multiprocessing import Pool
 
@@ -13,8 +14,10 @@ from PIL import Image
 from scipy.ndimage import map_coordinates, zoom
 from scipy.spatial import cKDTree
 
-W, H, D = 512, 256, 176
-COLS, ROWS = 2, 4
+# DRAFT=2 bakes at half size to judge the shapes.
+DRAFT = int(os.environ.get("DRAFT", 1))
+W, H, D = 512 // DRAFT, 320 // DRAFT, 192 // DRAFT
+COLS, ROWS = 4, 4
 
 
 def value_noise(rng, cells):
@@ -35,34 +38,83 @@ def cells_noise(rng, density):
     return np.clip(1 - dist.reshape(h, w, d) * density * 1.15, 0, 1)
 
 
-def cloud(seed):
+def lobes(rng, kind):
+    """Spheres (x, y, z, radius) that carry one species of cloud."""
+    rows = []
+
+    def heap(cx, cy, wide, tall, n, r0):
+        # A pile of billows. Its underside is as uneven as its crown, only
+        # shallower: no two lobes start from the same level.
+        for _ in range(n):
+            u = np.clip(rng.normal(0, 0.45), -1, 1)
+            crown = (1 - abs(u) ** 1.7) * (0.55 + 0.45 * rng.random())
+            v = rng.beta(1.1, 1.5) * crown
+            r = r0 * (1.15 - 0.55 * v) * (0.7 + 0.6 * rng.random()) * (1 - 0.35 * abs(u))
+            sag = 0.05 * rng.normal() + 0.07 * u * rng.normal()
+            rows.append((cx + u * wide, cy + sag + v * tall, rng.normal(0, 0.1), r))
+
+    if kind == "cumulus":
+        heap(rng.normal(0, 0.06), 0.38, 0.5, 0.36, 34, 0.17)
+        heap(rng.choice([-1, 1]) * 0.3, 0.37, 0.24, 0.14, 10, 0.12)
+    elif kind == "tower":
+        lean = rng.normal(0, 0.12)
+        heap(0, 0.33, 0.42, 0.13, 18, 0.15)
+        for i in range(5):
+            t = i / 4
+            heap(lean * t, 0.34 + 0.36 * t, 0.26 * (1 - 0.5 * t), 0.12, 8, 0.15 - 0.045 * t)
+    elif kind == "bank":
+        for i in range(5):
+            x = (i / 4 - 0.5) * 1.0
+            heap(x, 0.42 + rng.normal(0, 0.03), 0.22, 0.09 + 0.14 * rng.random(), 13, 0.118)
+    elif kind == "puffs":
+        for _ in range(4):
+            heap(rng.uniform(-0.48, 0.48), rng.uniform(0.34, 0.62), 0.16, 0.12, 12, 0.095 + 0.04 * rng.random())
+    else:  # shreds torn off by the wind
+        tilt = rng.choice([-1, 1]) * rng.uniform(0.1, 0.3)
+        for _ in range(34):
+            x = rng.uniform(-0.55, 0.55)
+            rows.append((x, 0.5 + tilt * x + rng.normal(0, 0.06), rng.normal(0, 0.08), rng.uniform(0.05, 0.11)))
+    return rows
+
+
+KINDS = ["cumulus", "bank", "tower", "puffs", "cumulus", "shreds", "bank", "cumulus",
+         "puffs", "tower", "cumulus", "bank", "shreds", "cumulus", "puffs", "tower"]
+
+
+def cloud(job):
+    seed, kind = job
     rng = np.random.default_rng(seed)
     h, w, d = H // 2, W // 2, D // 2
     y, x, z = np.meshgrid(
         (h - 1 - np.arange(h)) / h, (np.arange(w) - w / 2) / h, (np.arange(d) - d / 2) / h,
         indexing="ij",
     )
-    warp = value_noise(rng, (4, 8, 5)) - 0.5
-    lift = value_noise(rng, (3, 6, 4)) - 0.5
-    x, z = x + 0.16 * warp, z + 0.16 * lift
-    # Towers of different height on one flat condensation level.
-    body = np.full(x.shape, -9.0)
-    towers = rng.integers(4, 7)
-    for i in range(towers):
-        cx = (i / (towers - 1) - 0.5) * 1.25 + rng.normal(0, 0.05)
-        cz = rng.normal(0, 0.12)
-        top = (0.3 + 0.42 * rng.random()) * (1 - 0.75 * abs(cx) ** 1.6)
-        wide = 0.21 + 0.13 * rng.random()
-        for t in np.linspace(0, 1, 4):
-            r = wide * (1.05 - 0.42 * t)
-            cy = 0.17 + top * t
-            q = 1 - np.sqrt((x - cx) ** 2 + ((y - cy) * 1.1) ** 2 + (z - cz) ** 2) / r
-            body = np.maximum(body, q * r * 5)
+    warp = value_noise(rng, (4, 7, 4)) - 0.5
+    lift = value_noise(rng, (4, 7, 4)) - 0.5
+    fold = value_noise(rng, (9, 15, 8)) - 0.5
+    px, py, pz = x + 0.1 * warp, y + 0.09 * lift + 0.05 * fold, z + 0.12 * lift
+    total = np.zeros(x.shape)
+    for cx, cy, cz, r in lobes(rng, kind):
+        q = 1 - np.sqrt((px - cx) ** 2 + ((py - cy) * 1.12) ** 2 + (pz - cz) ** 2) / r
+        # A soft union: neighbours swell into one body instead of touching.
+        total += np.exp(np.clip(q * np.sqrt(r) * 3.3, -6, 3) * 5)
+    body = np.log(total + 1e-6) / 5
     billow = 0.6 * cells_noise(rng, 5) + 0.27 * cells_noise(rng, 11) + 0.13 * cells_noise(rng, 23)
     wisp = value_noise(rng, (24, 46, 30))
-    base = np.clip((y - 0.1 - 0.035 * wisp) * 16, 0, 1)
-    density = np.clip(body * 1.15 + 1.55 * billow - 0.52 - 0.22 * wisp, 0, 1) * base
-    density = density**0.8 * (0.65 + 0.35 * wisp)
+    thin = {"shreds": 0.5, "puffs": 0.15}.get(kind, 0.0)
+    # Condensation thins out downwards. Frayed tufts hang below the body
+    # instead of a level floor.
+    under = np.clip((0.56 - y) / 0.3, 0, 1) * (0.0 if kind == "tower" else 1.0)
+    fray = under * (0.24 * wisp + 0.2 * (fold + 0.5))
+    billow = billow * (0.85 + 0.3 * wisp)
+    density = np.clip(body * 1.15 + 1.5 * billow - 0.42 - (0.2 + thin) * wisp - fray, 0, 1)
+    # Thin vapour around the billows takes the cut-out look off their rim.
+    veil = np.clip(body * 0.5 + 0.5 * wisp + 0.35 * (fold + 0.5) - 0.18, 0, 1)
+    density = np.maximum(density, 0.075 * veil**1.5)
+    # Never let the frame of the picture cut a cloud.
+    reach = np.sqrt((x / (0.5 * w / h - 0.03)) ** 4 + ((y - 0.5) / 0.47) ** 4)
+    density *= np.clip((1 - reach) * 3.2, 0, 1)
+    density = density**0.8 * (0.6 + 0.4 * wisp) * (1 - 0.45 * thin) * (1 - 0.35 * under)
     step = 1 / h
     sigma = 46 * step
 
@@ -98,8 +150,8 @@ def cloud(seed):
 
 def main(path):
     atlas = np.zeros((ROWS * H, COLS * W, 4), np.float32)
-    with Pool(4) as pool:
-        clouds = pool.map(cloud, [100 + i * 7 for i in range(ROWS * COLS)], 1)
+    with Pool(8) as pool:
+        clouds = pool.map(cloud, [(300 + i * 7, KINDS[i]) for i in range(ROWS * COLS)], 1)
     for i, (colour, alpha) in enumerate(clouds):
         tile = np.concatenate([colour, alpha[..., None]], -1)
         tile = zoom(tile, (2, 2, 1), order=2)
@@ -114,7 +166,7 @@ def main(path):
         atlas[r * H:(r + 1) * H, c * W:(c + 1) * W] = tile
         print(i, float(alpha.max()), [round(float(v), 2) for v in colour[alpha > 0.5].mean(0)], flush=True)
     image = Image.fromarray((np.clip(atlas, 0, 1) * 255 + 0.5).astype(np.uint8), "RGBA")
-    image.save(path, quality=88, method=6, exact=True)
+    image.save(path, quality=70, alpha_quality=68, method=6, exact=True)
 
 
 if __name__ == "__main__":

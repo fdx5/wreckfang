@@ -527,6 +527,12 @@ export function finishPass(gl) {
     target.setSize(width, height);
     mat.uniforms.stepUV.value.set(1 / width, 1 / height);
   }
+  // The canvas can be larger than the frame drawn into its corner.
+  const view = new T.Vector4();
+  const frameSize = () => {
+    gl.getViewport(view);
+    return { width: view.z, height: view.w };
+  };
   const render = (
     world,
     cam,
@@ -551,7 +557,7 @@ export function finishPass(gl) {
       gl.render(world, cam);
       return;
     }
-    const { width, height } = gl.domElement;
+    const { width, height } = frameSize();
     if (width !== target.width || height !== target.height)
       resize(width, height);
     const pulse = mat.uniforms.concussion.value;
@@ -698,10 +704,17 @@ export function finishPass(gl) {
         if (mat?.normalMap) gl.initTexture(mat.normalMap);
       }
       if (prime) {
-        resize(gl.domElement.width, gl.domElement.height);
+        const { width, height } = frameSize();
+        resize(width, height);
         gl.setRenderTarget(target);
       }
-      const ready = gl.compileAsync(world, camera);
+      // A driver that never reports a finished program must not hold the
+      // start forever. The first frames compile whatever is left.
+      let watchdog;
+      const ready = Promise.race([
+        gl.compileAsync(world, camera),
+        new Promise((resolve) => (watchdog = setTimeout(resolve, 30000))),
+      ]).finally(() => clearTimeout(watchdog));
       // A compiled program still needs its first texture uploads and vertex
       // bindings. Prime the racing layouts before the countdown on desktop.
       return prime

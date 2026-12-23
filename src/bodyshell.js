@@ -1,9 +1,8 @@
 import * as T from "three";
-import { tablet } from "./device.js";
 import { bodyFinish } from "./impact.js";
 import { seatDriver } from "./driver.js";
 import { refinePhantom, wingChart } from "./refine.js";
-import { glazing, lacquer, parkMotor } from "./showroom.js";
+import { glazing, keepSharp, lacquer, parkMotor } from "./showroom.js";
 import {
   fitPlayerHardware,
   fitPlayerLights,
@@ -47,12 +46,13 @@ const fittings = [
 ];
 
 const ready = new Map();
+keepSharp(fittings.map((f) => f.key));
 
 // Bodies already in memory can be fitted at once. Others arrive later.
 export const raceBody = (kit) => ready.get(fittings[kit].key) ?? null;
 
 export async function collectBodies(kits, compact = false, patience = 9000) {
-  if (tablet || compact) return;
+  if (compact) return;
   await Promise.race([
     new Promise((done) => setTimeout(done, patience)),
     Promise.all(

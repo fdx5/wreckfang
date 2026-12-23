@@ -66,6 +66,8 @@ export default defineConfig(({ mode }) => ({
     },
   },
   build: {
+    // Safari 15.4 on macOS Monterey is the oldest browser with every API used.
+    target: ["es2022", "chrome107", "edge107", "firefox104", "safari15.4"],
     copyPublicDir: mode === "local-assets",
     rolldownOptions: {
       output: {

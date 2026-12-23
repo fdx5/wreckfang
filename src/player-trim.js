@@ -47,14 +47,15 @@ export function factoryGraphics(material, kit, chart, numberMap) {
       s.fragmentShader =
         "uniform sampler2D doorBadge; uniform vec2 badgeCentre;\n" +
         s.fragmentShader.replace(
-          "// The original twin bands",
+          // Printed over the works stripe and any decal from the shop.
+          "vec2 sampleCell",
           `
         vec2 badgeUV=(panel.zy-badgeCentre)*vec2(-sign(panel.x)/.391,1./.249)+.5;
         vec2 badgeDx=dFdx(badgeUV),badgeDy=dFdy(badgeUV);
         if(abs(panel.x)>.65 && max(abs(badgeUV.x-.5),abs(badgeUV.y-.5))<.5){
           diffuseColor.rgb=textureGrad(doorBadge,badgeUV,badgeDx,badgeDy).rgb;
         }
-        // The original twin bands`,
+        vec2 sampleCell`,
         );
     }
   };

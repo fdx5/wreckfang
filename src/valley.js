@@ -181,7 +181,14 @@ export function riverWater(track, clock) {
 export function skywayClouds(track, sun, atlas) {
   const { sky } = track;
   const rand = (n) => abs(sin(n * 91.7 + track.id * 13.1) * 43758.5) % 1;
-  const count = tablet ? 12 : 30;
+  const count = tablet ? 14 : 34;
+  // Deal the sixteen pictures like cards, so no shape returns nearby. The
+  // species decides how large it grows and how high it floats: broad banks
+  // low in the basin, towers around the jump, torn shreds above the road.
+  const species = [0, 1, 2, 3, 0, 4, 1, 0, 3, 2, 0, 1, 4, 0, 3, 2];
+  const deck = species
+    .map((_, i) => i)
+    .sort((a, b) => rand(a + 51) - rand(b + 51));
   const banks = [];
   for (let i = 0; i < count; i++) {
     const s =
@@ -189,16 +196,28 @@ export function skywayClouds(track, sun, atlas) {
       420 +
       ((sky.jump.end - sky.jump.start + 640) * i) / count;
     const f = sky.frames[Math.round(clamp(s, 0, sky.length - 1))];
-    const half = 34 + 62 * rand(i + 11) ** 1.5;
+    const tile = deck[i % 16],
+      kind = species[tile];
+    const [least, most, low, high] = [
+      [38, 92, -86, 6],
+      [58, 124, -104, -34],
+      [44, 88, -78, 4],
+      [24, 52, -50, 34],
+      [30, 64, -18, 58],
+    ][kind];
+    const half = least + (most - least) * rand(i + 11) ** 1.4;
     const off = (i % 2 ? 1 : -1) * (46 + half * 1.1 + 230 * rand(i + 3) ** 1.2);
     banks.push([
       f.p
         .clone()
         .addScaledVector(f.r, off)
-        .add(new T.Vector3(0, -84 + 92 * rand(i + 7), 0)),
+        .add(
+          new T.Vector3(0, low + (high - low) * rand(i + 7) + half * 0.3, 0),
+        ),
       half,
-      Math.floor(rand(i + 17) * 8),
-      rand(i + 29) > 0.5 ? 1 : -1,
+      tile,
+      // The sign mirrors the picture, the amount stretches it upright.
+      (rand(i + 29) > 0.5 ? 1 : -1) * (0.78 + 0.44 * rand(i + 41)),
     ]);
   }
   const root = new Float32Array(count * 12),
@@ -249,10 +268,10 @@ export function skywayClouds(track, sun, atlas) {
       // Stand upright in the world; the horizon may roll, the cloud does not.
       vec3 right=normalize(cross(away,vec3(0.,1.,0.)));
       vec3 up=normalize(mix(vec3(0.,1.,0.),cross(right,away/d),.55));
-      vec3 p=position+right*corner.x*size.x+up*(corner.y-.18)*size.x;
-      float turn=size.z;
+      vec3 p=position+right*corner.x*size.x+up*(corner.y-.48)*size.x*1.25*abs(size.z);
+      float turn=sign(size.z);
       vec2 uv=vec2(corner.x*turn*.5+.5,corner.y);
-      page=(vec2(mod(size.y,2.),3.-floor(size.y*.5))+mix(vec2(.004),vec2(.996),uv))/vec2(2.,4.);
+      page=(vec2(mod(size.y,4.),3.-floor(size.y*.25))+mix(vec2(.004),vec2(.996),uv))/4.;
       beam=vec3(dot(sun,right)*turn,sun.y,dot(sun,away/d));
       high=corner.y;
       gl_Position=projectionMatrix*viewMatrix*vec4(p,1.);
@@ -281,7 +300,7 @@ export function skywayClouds(track, sun, atlas) {
   mesh.name = "skyway-clouds";
   mesh.userData.skipProbe = true;
   mesh.userData.movingScenery = true;
-  // Far banks first. Thirty quads are cheap enough to sort as they pass.
+  // Far banks first. A few dozen quads are cheap enough to sort as they pass.
   let clock = 1;
   mesh.userData.sort = (camera, dt = 0) => {
     clock += dt;

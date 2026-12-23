@@ -79,6 +79,7 @@ export function touchLayout(saved) {
     lift: number(saved?.lift, 0, 100, 0),
     right: saved?.right === true,
     dragFire: saved?.dragFire === true,
+    autoAim: saved?.autoAim !== false,
   };
 }
 export function readTouchLayout() {
@@ -163,10 +164,20 @@ export class TouchDrive {
     this.duration += dt;
     const gain = opts.steering / 100;
     let steer = raw;
-    if (opts.buttons && dir && !input.drift) {
-      const ramp =
-        dir * c.side < -1 ? 1 : Math.min(1, (this.duration * gain) / 0.275);
-      steer *= 1 - (1 - 0.46 * gain) * (1 - ramp) ** 2;
+    if (dir && !input.drift) {
+      // A thumb has no feel for the lock. Build it up over half a second and
+      // keep a third in reserve on straights: only a bend that needs it, a
+      // long hold or catching a slide gets the full angle.
+      const held = this.duration * gain;
+      const here = game.track.at(c.s);
+      const need = (dir * here.k * c.v ** 2) / (25 * c.grip * here.traction);
+      const catching = dir * c.side < -1;
+      const reserve = Math.max(need, (held - 0.6) / 0.5, catching ? 1 : 0);
+      const lock = 0.64 + 0.36 * Math.max(0, Math.min(1, reserve));
+      if (opts.buttons) {
+        const ramp = catching ? 1 : Math.min(1, held / 0.5);
+        steer *= lock * (1 - (1 - 0.3 * gain) * (1 - ramp) ** 2);
+      } else steer = dir * Math.min(Math.abs(raw), lock);
     }
     const assisted = opts.assist && !input.drift && !c.dead && game.t >= 0;
     if (assisted) {

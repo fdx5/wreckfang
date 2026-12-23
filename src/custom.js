@@ -1,7 +1,7 @@
 import { rolledOutlet, rackMount, aeroBrackets } from "./fitments.js";
 import * as T from "three";
 import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
-import { byId, finishAt } from "./catalog.js";
+import { byId, finishAt, startNumber } from "./catalog.js";
 import { sockets } from "./special.js";
 import { roadKit } from "./road-kit.js";
 import { roofModule } from "./roof-module.js";
@@ -442,8 +442,11 @@ export function accessories(
               : new T.MeshBasicMaterial({ vertexColors: true }))
           : detailed
             ? (fittings ??= probe
-                ? machined(hardwareMaterial(workshopSheet()), probe)
-                : hardwareMaterial(workshopSheet()))
+                ? machined(
+                    hardwareMaterial(workshopSheet(startNumber(equip))),
+                    probe,
+                  )
+                : hardwareMaterial(workshopSheet(startNumber(equip))))
             : new T.MeshStandardMaterial({
                 vertexColors: true,
                 metalness: 0.61,
