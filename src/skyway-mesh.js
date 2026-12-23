@@ -238,6 +238,15 @@ function deckMaterial(id, noise, clock) {
       vec3 weather=texture2D(grain,vec2(x*.071,z*.0061)).rgb;
       float grime=smoothstep(.2,.52,weather.g+.35*fine.b);
       diffuseColor.rgb*=mix(1.,.62,grime*.7);
+      // The coloured coat survives on the flanks. Traffic has worn the lanes
+      // down to dark asphalt, with the pigment left between the stones.
+      vec3 stones=texture2D(grain,vec2(x*2.3,z*2.1)).rgb;
+      float chip=mix(.5,smoothstep(.12,.42,stones.g),near);
+      vec3 tarmac=vec3(.074,.072,.072)*(.5+.75*mottled)*(.62+.8*chip);
+      float used=1.-smoothstep(4.6,6.3,abs(x)+4.*(broad.g-.2));
+      used*=.76+.22*smoothstep(.1,.34,weather.g*.8+.45*fine.g);
+      used=max(used,.3*smoothstep(.3,.5,fine.g+.3*weather.b));
+      diffuseColor.rgb=mix(diffuseColor.rgb,tarmac+diffuseColor.rgb*(.05+.1*(1.-chip)),used);
       // Racing graphics: broken lane lines, flank bands and lettering.
       float flake=smoothstep(.14,.3,fine.g+.5*grit.r*near);
       float dash=step(fract(z/12.),.42);
@@ -305,7 +314,7 @@ function deckMaterial(id, noise, clock) {
           "#include <roughnessmap_fragment>",
           `
       #include <roughnessmap_fragment>
-      roughnessFactor=clamp(.36+.34*fine.g+.3*clamp(rubber,0.,1.)+.2*silt-.08*broad.r,.2,.95);
+      roughnessFactor=clamp(.44+.22*used+.34*fine.g+.3*clamp(rubber,0.,1.)+.2*silt-.08*broad.r,.2,.95);
       #if REGION==2
         float film=smoothstep(.1,.38,broad.g*.9+.3*fine.r+.1);
         roughnessFactor=mix(roughnessFactor,.07,film*.85);
@@ -453,12 +462,12 @@ function vortexMaterial(id, noise, clock) {
       vec3 mid=film(vec2(wind.x*8.+lean*2.6-t*2.1,wind.y*.021+.3));
       vec3 fine=film(vec2(wind.x*31.+lean*9.-t*5.,wind.y*.09));
       // Spray finer than a pixel would only glitter. Let it blur into mist.
-      float blur=smoothstep(.08,.5,fwidth(wind.y));
-      fine=mix(fine,vec3(.45),blur);mid=mix(mid,vec3(.45),.45*blur);
+      float blur=smoothstep(.04,.26,fwidth(wind.y));
+      fine=mix(fine,vec3(.45),.55+.45*blur);mid=mix(mid,vec3(.45),.3+.4*blur);
       // Long arms wind down into the throat, torn up by the noise.
       float arm=.5+.5*sin(6.28318*(5.*wind.x+wind.y*.019-t*3.)+3.4*far.g+1.8*mid.r);
-      float strand=.5+.5*sin(6.28318*(13.*wind.x+wind.y*.06-t*7.)+5.*mid.g+2.*fine.r);
-      float crest=smoothstep(.62,.98,arm*.72+.42*mid.g)*(.45+.55*fine.g);
+      float strand=.5+.5*sin(6.28318*(13.*wind.x+wind.y*.06-t*7.)+3.6*mid.g+.8*fine.r);
+      float crest=smoothstep(.62,.98,arm*.72+.42*mid.g)*(.68+.32*fine.g);
       crest=max(crest,smoothstep(.86,1.,strand)*(.25+.5*mid.b));
       float body=.45+.75*far.g+.35*mid.r;
       #if WET==1
