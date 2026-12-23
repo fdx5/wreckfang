@@ -145,6 +145,13 @@ export async function initializeSchema(db) {
      WHERE NOT EXISTS(SELECT 1 FROM wf_sequence WHERE name='garage-v1')`,
     "INSERT OR IGNORE INTO wf_sequence(name,value) VALUES('garage-v1',1)",
   );
+  // Requested by the owner on 2026-12-23: clear this one driver's runs, once.
+  // The marker is written in the same transaction, so later runs are kept.
+  statements.push(
+    `DELETE FROM wf_races WHERE driver_id=(SELECT id FROM wf_drivers WHERE handle='fdx5' AND guest=0)
+     AND NOT EXISTS(SELECT 1 FROM wf_sequence WHERE name='clear-fdx5-v1')`,
+    "INSERT OR IGNORE INTO wf_sequence(name,value) VALUES('clear-fdx5-v1',1)",
+  );
   // A wallet is created in the same transaction as every new account. Only
   // pre-store drivers lack one. The primary key makes redeploys idempotent.
   statements.push(
