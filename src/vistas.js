@@ -606,7 +606,7 @@ export function canopy(group, track, positions, indices, map, floor = -5) {
         (coast ? 4.1 : 6) *
         (0.69 + 1.34 * seed(key + 20) + 0.54 * density) *
         (j ? 0.72 : 1) *
-        (crowns ? (coast ? 1.35 : 1.5) : 1);
+        (crowns ? (coast ? 1.35 : snowy ? 1.72 : 1.5) : 1);
       const broad = coast || (!snowy && seed(i + 27) > 0.89);
       const draw = seed(key + 71);
       const kind = crowns
@@ -615,7 +615,7 @@ export function canopy(group, track, positions, indices, map, floor = -5) {
           ]
         : null;
       const width = kind
-        ? kind[1] * (0.88 + 0.3 * seed(key + 47))
+        ? kind[1] * (0.88 + 0.3 * seed(key + 47)) * (snowy ? 0.74 : 1)
         : (broad ? 0.85 : 0.43) + seed(key + 47) * 0.32;
       const k = root.length / 3;
       for (const [x, y] of [
@@ -681,9 +681,19 @@ export function canopy(group, track, positions, indices, map, floor = -5) {
    // The chart already holds sky occlusion between the leaves. Add only
    // the course sun, the shade of the stand and slight species drift.
    float key=clamp(tones.z,0.,1.25);
+   ${snowy ? "float texel=diffuseColor.g;" : ""}
    diffuseColor.rgb*=mix(vec3(.4,.48,.6),vec3(1.62,1.5,1.2),key)*(.42+.58*tones.x)*(.72+.5*tones.y);
    ${coast ? "float glade=.5+.5*sin(place.x*.031+1.7*sin(place.z*.023))*sin(place.z*.037+tones.y);diffuseColor.rgb*=mix(vec3(1.05,1.12,1.),vec3(1.95,1.7,1.12),glade*(.35+.65*tones.y));" : ""}
-   ${snowy ? "diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.6,.68,.78)*(.4+.6*key),.62*smoothstep(.15,.8,tones.x+.4*tones.y-.2)*smoothstep(.01,.07,diffuseColor.g));" : ""}
+   ${
+     snowy
+       ? `// Snow lies on the upper side of the boughs. The needles below it stay
+   // dark, so each tree keeps its own outline within the stand.
+   float bough=smoothstep(.025,.095,texel);
+   diffuseColor.rgb*=vec3(.42,.56,.5)*mix(.45,1.,smoothstep(.0,.6,tones.x));
+   float load=bough*smoothstep(.1,.75,tones.x+.3*tones.y)*(.26+.64*tones.y);
+   diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.6,.68,.78)*(.3+.66*key),clamp(load,0.,.8));`
+       : ""
+   }
    `
           : `
    #include <map_fragment>

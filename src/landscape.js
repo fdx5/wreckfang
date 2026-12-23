@@ -434,6 +434,18 @@ export function foothills(track, flora) {
           vec3 powder=vec3(.69,.8,.9)*(.46+.45*stoneValue+.29*scour+.24*relief);
           float chute=smoothstep(.077,.34,vein+.47*stoneValue-.18*scour);
           slate*=.46+.91*chute+.82*face;
+          // Steep faces shed their snow. Bedded rock shows through, with
+          // white ledges along the strata and streaks below the summits.
+          float bedding=texture2D(stone,vec2(dot(place.xz,vec2(.011,.008)),place.y*.061+.22*vein)).g;
+          float ledge=smoothstep(.16,.42,bedding+.3*w.y);
+          float sheer=smoothstep(.62,.2,w.y+.35*(scour-.25));
+          drift*=mix(1.,.1+.9*ledge*smoothstep(.12,.36,vein+.4*face),sheer);
+          vec3 rockTone=mix(vec3(.05,.058,.07),vec3(.2,.2,.205),smoothstep(.08,.5,stoneValue+.5*bedding))*(.34+1.5*face);
+          // Joints and overhangs hold shadow; runoff leaves dark stains.
+          float joint=texture2D(stone,vec2(dot(place.xz,vec2(.071,-.052)),place.y*.021)).r;
+          rockTone*=mix(.34,1.3,smoothstep(.07,.34,joint+.25*bedding));
+          rockTone*=mix(vec3(.62,.66,.74),vec3(1.12,1.06,.98),smoothstep(.1,.45,texture2D(stone,vec2(dot(place.xz,vec2(.023,.031)),place.y*.0045)).g));
+          slate=mix(slate,rockTone,sheer*.88);
           diffuseColor.rgb=mix(slate,powder,drift*(.68+.32*chute));`
           : desert
             ? `float shale=place.y+.6*sin(place.x*.14)+1.4*sin(place.z*.077)+face*.72;

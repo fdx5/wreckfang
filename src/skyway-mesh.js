@@ -2,6 +2,7 @@ import * as T from "three";
 import { steelwork } from "./steel.js";
 import { textures } from "./scenery.js";
 import { tablet } from "./device.js";
+import { waveChart } from "./water.js";
 
 const V = T.Vector3;
 const { PI, sin, cos, abs, max, min, round, sqrt, hypot } = Math;
@@ -437,7 +438,9 @@ function vortexMaterial(id, noise, clock) {
   mat.defines = { ...mat.defines, WET: wet ? 1 : 0 };
   mat.customProgramCacheKey = () => "skyway-vortex-" + (wet ? "sea" : "storm");
   mat.onBeforeCompile = (s) => {
-    s.uniforms.grain = { value: noise };
+    // The swell chart is smooth at every scale. Boosted photographic grain
+    // turned the wall into static.
+    s.uniforms.grain = { value: waveChart() };
     s.uniforms.seconds = clock;
     s.uniforms.lampTint = { value: new T.Color(liveries[id].lamp) };
     s.vertexShader =
@@ -448,7 +451,7 @@ function vortexMaterial(id, noise, clock) {
       );
     s.fragmentShader =
       "varying vec3 wind;uniform sampler2D grain;uniform float seconds;uniform vec3 lampTint;\n" +
-      "vec3 film(vec2 p){return clamp((sqrt(texture2D(grain,p).rgb)-.21)*6.2,0.,1.);}\n" +
+      "vec3 film(vec2 p){vec3 w=texture2D(grain,p).rgb;return clamp(vec3(.5+(w.r-.5)*1.3,.5+(w.b-.5)*1.55,.5+(w.g-.5)*1.3),0.,1.);}\n" +
       s.fragmentShader
         .replace(
           "#include <color_fragment>",
@@ -458,9 +461,11 @@ function vortexMaterial(id, noise, clock) {
       // Whole repeats around the axis keep the texture free of a seam.
       float lean=wind.y*.011;
       float t=seconds*(.05+.09*wind.z);
-      vec3 far=film(vec2(wind.x*3.+lean-t,wind.y*.006));
-      vec3 mid=film(vec2(wind.x*8.+lean*2.6-t*2.1,wind.y*.021+.3));
-      vec3 fine=film(vec2(wind.x*31.+lean*9.-t*5.,wind.y*.09));
+      vec3 far=film(vec2(wind.x*2.+lean-t,wind.y*.0042));
+      // Large billows fold the smaller ones, as in a real shear layer.
+      vec2 fold=(far.rb-.5)*.34;
+      vec3 mid=film(vec2(wind.x*5.+lean*2.6-t*2.1,wind.y*.0125+.3)+fold);
+      vec3 fine=film(vec2(wind.x*17.+lean*9.-t*5.,wind.y*.047)+fold*2.+(mid.rb-.5)*.3);
       // Spray finer than a pixel would only glitter. Let it blur into mist.
       float blur=smoothstep(.04,.26,fwidth(wind.y));
       fine=mix(fine,vec3(.45),.55+.45*blur);mid=mix(mid,vec3(.45),.3+.4*blur);
@@ -471,12 +476,23 @@ function vortexMaterial(id, noise, clock) {
       crest=max(crest,smoothstep(.86,1.,strand)*(.25+.5*mid.b));
       float body=.45+.75*far.g+.35*mid.r;
       #if WET==1
-        diffuseColor.rgb*=body;
-        diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.09,.5,.47),smoothstep(.2,.8,arm)*.5);
-        diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.88,.94,.94),clamp(crest*(.55+.35*wind.z),0.,.8));
+        // Deep water between the arms, light through the thin crests and
+        // foam that tears into strands and bubbles.
+        float sheet=.5*far.g+.32*mid.g+.18*fine.g;
+        diffuseColor.rgb=mix(vec3(.004,.045,.066),vec3(.03,.27,.29),smoothstep(.3,.74,sheet));
+        diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.07,.42,.4),smoothstep(.35,.9,arm)*.45*sheet);
+        vec3 froth=film(vec2(wind.x*41.+lean*14.-t*7.,wind.y*.13)+(fine.rb-.5)*.5);
+        float strands=smoothstep(.3,.72,froth.g*.55+fine.g*.45);
+        float lacy=mix(.25+.75*strands,.6,smoothstep(.3,.9,blur));
+        diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.74,.82,.83),clamp(crest*(.5+.4*wind.z)*lacy,0.,.85));
+        diffuseColor.rgb+=vec3(.02,.05,.05)*strands*(1.-crest)*mid.g;
       #else
-        diffuseColor.rgb*=body*1.5;
-        diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.42,.46,.55),crest*.55);
+        // Heavy vapour: slate in the folds, pale where a billow turns outwards.
+        float dense=.46*far.g+.34*mid.g+.2*fine.g;
+        float lobe=smoothstep(.34,.68,dense+.16*(mid.b-.5)+.1*(fine.b-.5));
+        diffuseColor.rgb=mix(vec3(.026,.031,.042),vec3(.3,.325,.37),lobe*lobe*(.55+.45*lobe));
+        diffuseColor.rgb*=.72+.56*smoothstep(.2,.9,arm);
+        diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.44,.47,.52),crest*lobe*.4);
       #endif
       diffuseColor.rgb*=1.-.45*wind.z*wind.z;`,
         )
