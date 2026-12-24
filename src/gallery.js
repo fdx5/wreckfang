@@ -1,6 +1,95 @@
+import { tablet } from "./device.js";
+
+const { abs, sin, cos, max, PI } = Math;
+const noise = (i) => abs(sin(i * 31.223 + 4.72) * 47813.7) % 1;
+
+// The hillside over a portal: a broken bank that leans back from the
+// concrete, with scanned ledges bedded in it. A flat sheet reads as a dome.
+function brow(s, sign, p, quad, wall, rocks) {
+  const count = tablet ? 24 : 64,
+    rings = tablet ? 4 : 11;
+  const face = (k, n) => {
+    const a = (n * PI) / count,
+      r = k / rings;
+    const rough =
+      sin(a * 9 + s) * 0.5 +
+      sin(a * 23 + r * 7) * 0.3 +
+      sin(a * 51 - r * 13) * 0.2;
+    const step =
+      noise(Math.floor(a * 11 + r * 2.4) * 7 + Math.floor(r * 5)) - 0.5;
+    const crest = 0.82 + 0.13 * sin(a * 5 + s * 0.7) + 0.1 * sin(a * 13);
+    // A squared arch follows the concrete frame at its inner edge.
+    const c = cos(a),
+      square = 1 / max(abs(c) ** 5 + sin(a) ** 5, 1e-4) ** 0.2;
+    const x = 9.75 * c * square * (1 + 0.95 * r),
+      h = 8.1 * sin(a) * square * (1 + 0.95 * r * crest);
+    return p(
+      s - sign * (6.5 * r ** 1.25 + r * (1.1 * rough + 1.5 * step)),
+      x + r * 0.6 * rough,
+      h - 0.3 + r * (0.55 * rough + 0.5 * step),
+    );
+  };
+  const rows = Array.from({ length: rings + 1 }, (_, k) =>
+    Array.from({ length: count + 1 }, (_, n) => face(k, n)),
+  );
+  for (let k = 0; k < rings; k++)
+    for (let n = 0; n < count; n++)
+      quad(
+        wall,
+        rows[k][n],
+        rows[k + 1][n],
+        rows[k + 1][n + 1],
+        rows[k][n + 1],
+        [
+          k * (1.9 / rings),
+          n * (7.6 / count),
+          (k + 1) * (1.9 / rings),
+          (n + 1) * (7.6 / count),
+        ],
+      );
+  for (const side of [-1, 1])
+    for (let layer = 0; layer < 4; layer++) {
+      const seed = s + side * 93 + layer * 17;
+      rocks.add(
+        "crag",
+        s - sign * (0.4 + noise(seed) * 1.6),
+        side * (14.2 + noise(seed + 8) * 2.4),
+        -2 + layer * 3.3,
+        -side * 1.56 + 0.3 * (noise(seed + 4) - 0.5),
+        1.1 + noise(seed + 51) * 0.5,
+        1.2 + noise(seed + 98) * 0.6,
+        1.1,
+      );
+    }
+  // Ledges above the lintel stand clear of trucks and the chase camera.
+  for (let j = -2; j <= 2; j++) {
+    const seed = s + j * 71;
+    rocks.add(
+      "crag",
+      s - sign * (0.7 + noise(seed) * 0.8),
+      j * 4.6,
+      9.5 - 0.35 * abs(j) + 0.7 * noise(seed + 97),
+      noise(seed + 76) * 0.5,
+      1.4,
+      0.7 + noise(seed + 38) * 0.35,
+      tablet ? 1.1 : 0.55,
+    );
+    rocks.add(
+      "crag",
+      s - sign * (4 + noise(seed + 3) * 1.5),
+      j * 5.9,
+      14.2 - 0.5 * abs(j) + noise(seed + 44) * 1.3,
+      noise(seed + 11) * 0.5,
+      1.9,
+      1.4 + noise(seed + 29) * 0.8,
+      1.9,
+    );
+  }
+}
+
 // Recessed rockfall galleries on the ridge road. Interpolate each short span
 // along the same banked centreline as the wheels.
-export function gallery(i, p, slab, quad, mat, lens, wall) {
+export function gallery(i, p, slab, quad, mat, lens, wall, rocks) {
   const t = i % 610;
   const portal = t === 0 || t === 71;
   const at = (j, x, h) => p(i + j, x, h);
@@ -14,6 +103,7 @@ export function gallery(i, p, slab, quad, mat, lens, wall) {
       [i * 0.2, y * 0.18, (i + 1) * 0.2, v * 0.18],
       color,
     );
+  if (portal) brow(i + (t ? 1 : 0), t ? 1 : -1, p, quad, wall, rocks);
   for (const s of [-1, 1]) {
     const profile = [
       [9.65, 0],
@@ -43,7 +133,6 @@ export function gallery(i, p, slab, quad, mat, lens, wall) {
         rail(s * x * 0.97, h * 0.96, s * u * 0.97, v * 0.96, 0x494346);
       }
       if (portal) {
-        const a = t === 0 ? 0 : 1;
         const front = t === 0 ? -0.16 : 1.16;
         quad(
           mat,
@@ -62,23 +151,6 @@ export function gallery(i, p, slab, quad, mat, lens, wall) {
           at(front * 1.01, x * s * 1.024, h * 1.024),
           undefined,
           0xff8926,
-        );
-        quad(
-          wall,
-          at(a, x * s, h),
-          at(a, u * s, v),
-          at(a, u * s * 1.53, v * 1.68),
-          at(a, x * s * 1.53, h * 1.68),
-          [
-            x * 0.19,
-            h * 0.19,
-            u * 0.19,
-            v * 0.19,
-            u * 1.53 * 0.19,
-            v * 1.68 * 0.19,
-            x * 1.53 * 0.19,
-            h * 1.68 * 0.19,
-          ],
         );
       }
     }

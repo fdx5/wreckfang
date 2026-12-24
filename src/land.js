@@ -1655,7 +1655,7 @@ export async function buildCircuit(
         }
       }
       if (id === 2 && i > 110 && i % 610 < 72 && track.length - i > 90)
-        gallery(i, p, slab, quad, plain, tunnelLight, earth);
+        gallery(i, p, slab, quad, plain, tunnelLight, earth, rocks);
       if (id === 4) cavern(i, p, quad, vault, tunnelLight, slab, rocks, plain);
       if (i < 2)
         for (let a = -9; a < 9; a++)

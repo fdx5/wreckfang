@@ -234,8 +234,8 @@ export function skywayClouds(track, sun, atlas) {
   g.setIndex(index);
   for (let i = 0; i < count; i++) corner.set([-1, 0, 1, 0, 1, 1, -1, 1], i * 8);
   const [bright, shade] = [
-    [0xfff0dc, 0x8d8794],
-    [0xffe6cc, 0x7f7a86],
+    [0xfff0dc, 0x9c969b],
+    [0xffeedd, 0x97939a],
     [0xaab3ba, 0x4d5862],
     [0xfafdff, 0x7f97b4],
     [0xfaf9f0, 0x76878f],

@@ -1014,7 +1014,7 @@ export function buildSkyway(track, noise) {
         }
     }
     // Metres of tower leg that would stand in a guard wall or over a deck.
-    const fouls = (foot, head, base, crown, leg) => {
+    const fouls = (foot, head, base, crown, leg, stout = 1) => {
       const steps = Math.ceil((head.y - foot.y) / 1.5);
       let n = 0;
       for (const a of [-1, 1])
@@ -1024,31 +1024,34 @@ export function buildSkyway(track, noise) {
             probe.copy(foot).lerp(head, k / steps);
             probe.x += a * s;
             probe.z += b * s;
-            if (inside(probe, -1.6, 6, 1 + leg * 0.85, 0)) n++;
+            const post = leg * (stout + ((1 - stout) * k) / steps);
+            if (inside(probe, -1.6, 6, 1 + post * 0.85, 0)) n++;
           }
       return n;
     };
-    const build = (wide, narrow, size) => {
+    // The tallest towers spread and thicken towards the foot, as real ones do.
+    const build = (wide, narrow, size, height = 0) => {
+      const stout = 1 + (clamp(height / 90, 1, 1.8) - 1) * size;
       const crown = narrow + 1.2 * size,
-        base = max(wide * (1 + 0.25 * size), crown);
-      return [base, crown, crown * (0.13 + 0.2 * size)];
+        base = max(wide * (1 + 0.25 * size) * stout, crown);
+      return [base, crown, crown * (0.13 + 0.2 * size), stout ** 0.7];
     };
     const lattice = (foot, head, wide, narrow) => {
       const height = head.y - foot.y;
       if (height < 1) return;
-      const bays = max(1, round(height / 13));
+      const bays = max(1, round(height / (13 * clamp(height / 90, 1, 1.7))));
       // Heavy box legs, plated at every node: this has to look able to carry
       // a road. Slimmer towers read as scaffolding about to fold.
       // Beside another deck the tower slims down until it clears the guards.
       let shape,
         least = Infinity;
       for (const size of [1, 0.75, 0.5, 0.25]) {
-        const next = build(wide, narrow, size);
+        const next = build(wide, narrow, size, height);
         const n = fouls(foot, head, ...next);
         if (n < least) [shape, least] = [next, n];
         if (!n) break;
       }
-      const [base, crown, leg] = shape;
+      const [base, crown, slim, stout] = shape;
       const corner = (t, a, b) => {
         const s = (base + (crown - base) * t) / 2;
         return foot
@@ -1065,6 +1068,7 @@ export function buildSkyway(track, noise) {
       for (let k = 0; k < bays; k++) {
         const t = k / bays,
           q = (k + 1) / bays;
+        const leg = slim * (stout + (1 - stout) * t);
         ring.forEach(([a, b], j) => {
           const [c, d] = ring[(j + 1) % 4];
           const low = corner(t, a, b),
@@ -1317,7 +1321,7 @@ export function buildSkyway(track, noise) {
             n += fouls(
               new V(head.x, floor, head.z),
               head,
-              ...build(6.5, 3.4, 1),
+              ...build(6.5, 3.4, 1, head.y - floor),
             );
           }
         return n;
