@@ -19,14 +19,16 @@ const wave = (x, z) =>
 
 // One tree per draw of a seeded sequence: root, height, tile, tone and the
 // sky and sun that reach the ground it stands on.
-export function plantSlopes(id, peaks, course, limit = 34000) {
+export function plantSlopes(id, peaks, course, limit = 38000) {
   let state = 9176 + id * 7919;
   const rand = () =>
     (state = (Math.imul(1664525, state) + 1013904223) >>> 0) / 4294967296;
   const stations = [];
   course.forEach((f, i) => i % 24 === 0 && stations.push(f.p));
   const snowy = id === 3,
-    crest = [0, 0, 215, 120, 215, 190][id];
+    crest = [0, 0, 285, 120, 285, 190][id],
+    // The forest valleys drop far below the road, down to their rivers.
+    foot = [0, 0, -44, 1, -44, 1.5][id];
   const groups = [];
   let total = 0;
   for (const { geometry, bandStarts } of peaks) {
@@ -51,7 +53,7 @@ export function plantSlopes(id, peaks, course, limit = 34000) {
           ny = Math.abs(uz * vx - ux * vz),
           nz = ux * vy - uy * vx;
         const level = ny / Math.max(1e-6, Math.hypot(nx, ny, nz));
-        if (level < (snowy ? 0.62 : 0.5)) continue;
+        if (level < (snowy ? 0.62 : 0.3)) continue;
         const X = (at(a, 0) + at(b, 0) + at(c, 0)) / 3,
           Z = (at(a, 2) + at(b, 2) + at(c, 2)) / 3;
         let near = Infinity;
@@ -76,11 +78,11 @@ export function plantSlopes(id, peaks, course, limit = 34000) {
           // Stands thin out towards the tree line and on steep ground.
           const kept =
             Math.min(1, Math.max(0, (crest - y) / 60)) *
-            Math.min(1, (level - 0.46) * 6) *
+            Math.min(1, (level - (snowy ? 0.46 : 0.24)) * 6) *
             (snowy
               ? Math.min(1, Math.max(0, (patch - 0.5) * 6))
               : Math.min(1, 0.35 + 1.3 * patch));
-          if (y < (id === 5 ? 1.5 : 1) || draw > kept) continue;
+          if (y < foot || draw > kept) continue;
           let open = true;
           for (const q of stations)
             if (q.y < y + 26 && (q.x - x) ** 2 + (q.z - z) ** 2 < 1500) {
@@ -152,7 +154,7 @@ export function hillwood(scene, track, sun, clock, deck) {
     defines: { REGION: id, REACH: reach + ".", DECK: deck ? 1 : 0 },
     vertexShader: `
    attribute vec3 root;attribute vec4 form;attribute vec2 access;
-   varying vec2 chart;varying vec4 lamp;varying vec4 veil;varying vec3 tint;
+   varying vec2 chart;varying vec4 lamp;varying vec4 veil;varying vec3 tint;varying float fade;
    uniform vec3 sun,air;uniform float seconds;
    #if DECK
    ${skyField}
@@ -165,7 +167,8 @@ export function hillwood(scene, track, sun, clock, deck) {
     // The road probe and trees out of reach submit nothing.
     if(stand<=0.||projectionMatrix[3][2]/(projectionMatrix[2][2]+1.)<130.){gl_Position=vec4(2.,2.,2.,1.);return;}
     vec3 right=vec3(-delta.z,0.,delta.x)/flatDist;
-    float h=form.x*stand;
+    float h=form.x*mix(.7,1.,stand);
+    fade=stand;
     vec3 p=root+right*position.x*h*form.w+vec3(0.,(position.y-.17)*h,0.);
     p.xz+=position.y*position.y*h*.006*vec2(sin(seconds*.9+root.x*.1),cos(seconds*.7+root.z*.1));
     float flip=fract(form.z*7.31)>.5?-1.:1.;
@@ -183,6 +186,9 @@ export function hillwood(scene, track, sun, clock, deck) {
     lamp=vec4(struck*(.39+.82*opening)*mix(.45,1.,position.y),(.16+.5*access.x)*(.3+.8*position.y),position.y,behind*opening);
     vec3 dry=vec3(1.24,1.06,.72),lush=vec3(.78,1.,.84);
     tint=mix(lush,dry,smoothstep(.35,1.,form.z)*.75)*(.72+.56*fract(form.z*13.7));
+    #if REGION == 2
+    tint*=vec3(.8,.76,.9);
+    #endif
     // The same air as the slope behind, so a stand never floats before it.
     float base=1.-smoothstep(0.,225.,p.y+5.);
     float valley=1.-smoothstep(8.,164.,.48*cameraPosition.y+.52*p.y+4.);
@@ -190,19 +196,32 @@ export function hillwood(scene, track, sun, clock, deck) {
     float near=1.-smoothstep(430.,1150.,dist);
     float mist=1.-exp(-dist*(.00024+.00019*base+.00021*valley)-.53*column);
     vec3 haze=mix(vec3(.23,.37,.56),air,.28+.56*base);
-    float keep=1.-.92*near;
+    float path=1.-.92*near;
     #if REGION == 5
      haze=mix(vec3(.124,.26,.39),air,.105+.19*base);
      mist=1.-exp(-dist*(.00033+.00022*base+.00021*valley)-.28*column);
     #elif REGION == 4
      haze=mix(vec3(.43,.49,.53),air,.45+.45*base);
      mist=1.-exp(-dist*(.0006+.00025*base+.00021*valley)-.6*column);
-     keep=1.-.55*near;
+     path=1.-.55*near;
     #endif
-    veil=vec4(haze,clamp(mist*(.44+.16*valley)*.8*keep,0.,.94));
+    float lobe=max(dot(sun,delta/dist),0.);
+    #if REGION == 4
+    float glare=lobe*lobe*lobe*smoothstep(180.,760.,dist);
+    #else
+    float glare=lobe*lobe*lobe*smoothstep(260.,1500.,dist);
+    #endif
+    haze=mix(haze,air*1.12+vec3(.1,.0956,.0851),.86*glare);
+    mist=max(mist,.93*glare);
+    float clearAir=1.-smoothstep(540.,1870.,dist);
+    path*=mist*(.82-clearAir*(.38-.16*valley));
+    #if REGION == 4
+    path=max(path,.9*glare*smoothstep(240.,520.,dist));
+    #endif
+    veil=vec4(haze,clamp(path,0.,.94));
    }`,
     fragmentShader: `
-   varying vec2 chart;varying vec4 lamp;varying vec4 veil;varying vec3 tint;
+   varying vec2 chart;varying vec4 lamp;varying vec4 veil;varying vec3 tint;varying float fade;
    uniform sampler2D map;uniform float grain;
    void main(){
     vec4 leaf=texture2D(map,chart);
@@ -214,8 +233,14 @@ export function hillwood(scene, track, sun, clock, deck) {
       vec2 q=gl_FragCoord.xy+5.588238*mod(grain,64.);
       limit=.12+.7*fract(52.9829189*fract(dot(q,vec2(.06711056,.00583715))));
     }
+    // At the edge of the stands a tree thins out into the painted canopy.
+    leaf.a*=fade;
     if(leaf.a<limit)discard;
     vec3 skin=leaf.rgb*tint;
+    #if REGION == 2 || REGION == 4
+     // Wet needles under cloud are a grey olive, not emerald.
+     skin=mix(vec3(dot(skin,vec3(.3,.6,.1))),skin,REGION==2?.55:.68)*vec3(1.06,1.,.94);
+    #endif
     #if REGION == 3
      float bough=smoothstep(.02,.09,leaf.g);
      skin*=vec3(.5,.62,.6);

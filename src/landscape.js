@@ -107,6 +107,9 @@ function industrialFloor(track) {
   // The plant ends where the slopes of the basin begin.
   float edge=length(yard.xz-vec2(298.,-123.))+130.*(wide-.4)+40.*(stain-.4);
   float open=smoothstep(395.,520.,edge);
+  // Nobody paves or parks on a hillside, however close it is to the works.
+  open=max(open,smoothstep(.02,.07,1.-normalize(lie).y+.03*(wide-.4)));
+  open=max(open,smoothstep(-21.,-14.,yard.y+5.*(wide-.4)));
   if(open>0.){
     // Banded rock on the slopes, wash and scrub on the flats.
     float steep=1.-normalize(lie).y;

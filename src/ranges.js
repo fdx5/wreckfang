@@ -328,17 +328,28 @@ export function mountainRange(
          // Most of a wooded range is too far to tell single trees apart.
          if(distinct>0.){
            vec4 low=crownsAt(understory);
+           // Standing trees cover the gentler slopes close by. Walls and the
+           // far side of the valley still need their crowns painted.
            #if PLANTED
-           vec4 tall=low*vec4(.7,.7,.62,1.);
+           float bare=1.-smoothstep(.44,.58,facing.y)*(1.-smoothstep(430.,640.,dist));
            #else
-           vec4 tall=crownsAt(stand);
+           float bare=1.;
+           #endif
+           vec4 tall=low*vec4(.7,.7,.62,1.);
+           if(bare>.01){
+           tall=crownsAt(stand);
            tall.z*=.78+.4*tall.w;
            tall=mix(tall,low*vec4(.7,.7,.72,1.),step(tall.z,low.z*.72));
            tall.z*=mix(1.12,.86,smoothstep(5.4,9.6,size)*low.z);
-           #endif
+           tall=mix(low*vec4(.7,.7,.62,1.),tall,bare);
+           }
            crown=mix(crown,tall,distinct);
          }
          vec3 leaf=mix(vec3(.021,.044,.014),vec3(.082,.112,.031),crown.w*.65+.35*grove);
+         #if REGION == 2
+         // Rain cloud takes the yellow out of the leaves.
+         leaf=mix(vec3(dot(leaf,vec3(.3,.6,.1))),leaf,.6)*vec3(.8,.84,.86);
+         #endif
          leaf*=mix(.22,1.2,crown.z)*clamp(.25+.75*stoneDetail.g,.3,1.7);
          albedo=mix(albedo,leaf,leafy*nearby);
          bump=mix(bump,vec3(crown.x,0.,crown.y)*.55+bump*1.15,leafy);
