@@ -467,7 +467,12 @@ function vortexMaterial(id, noise, clock) {
       vec3 mid=film(vec2(wind.x*5.+lean*2.6-t*2.1,wind.y*.0125+.3)+fold);
       vec3 fine=film(vec2(wind.x*17.+lean*9.-t*5.,wind.y*.047)+fold*2.+(mid.rb-.5)*.3);
       // Spray finer than a pixel would only glitter. Let it blur into mist.
+      #if WET==1
       float blur=smoothstep(.04,.26,fwidth(wind.y));
+      #else
+      // Cloud has no glitter, so its billows can stay legible further out.
+      float blur=smoothstep(.12,.9,fwidth(wind.y));
+      #endif
       fine=mix(fine,vec3(.45),.55+.45*blur);mid=mix(mid,vec3(.45),.3+.4*blur);
       // Long arms wind down into the throat, torn up by the noise.
       float arm=.5+.5*sin(6.28318*(5.*wind.x+wind.y*.019-t*3.)+3.4*far.g+1.8*mid.r);
@@ -489,7 +494,7 @@ function vortexMaterial(id, noise, clock) {
       #else
         // Heavy vapour: slate in the folds, pale where a billow turns outwards.
         float dense=.46*far.g+.34*mid.g+.2*fine.g;
-        float lobe=smoothstep(.34,.68,dense+.16*(mid.b-.5)+.1*(fine.b-.5));
+        float lobe=smoothstep(.3,.92,dense+.42*(mid.b-.5)+.24*(fine.b-.5));
         diffuseColor.rgb=mix(vec3(.026,.031,.042),vec3(.3,.325,.37),lobe*lobe*(.55+.45*lobe));
         diffuseColor.rgb*=.72+.56*smoothstep(.2,.9,arm);
         diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.44,.47,.52),crest*lobe*.4);
@@ -1235,7 +1240,9 @@ export function buildSkyway(track, noise) {
     g.setIndex(index);
     g.computeVertexNormals();
     const wall = add(new T.Mesh(g, vortexMaterial(id, noise, clock)), false);
-    wall.receiveShadow = true;
+    // Cloud scatters light through its depth. A crisp shadow, or the straight
+    // edge of the shadow map, would turn the vapour into a painted board.
+    wall.receiveShadow = id === 5;
     wall.layers.enable(2);
     wall.name = "sky-vortex";
   }

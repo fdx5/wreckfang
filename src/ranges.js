@@ -273,7 +273,26 @@ export function mountainRange(
        bump+=vec3(packed.x,0.,packed.y)*snow*.62;
        float ridge=texture2D(rock,terrain.xz*.0019+.2).g/mean.g-1.;
        float scour=smoothstep(.3,.62,.75*ridge+.22*(texel.g-1.)+1.5*(1.-facing.y)-.12);
-       albedo=mix(albedo,vec3(.13,.145,.165)*(.5+.6*stoneDetail.g),scour*.85);
+       // Buttresses, chutes and joints tens of metres wide. Without them a
+       // bare face seen from the road is a smooth, waxy mound.
+       float bare=max(scour,(1.-snow)*smoothstep(.9,.62,facing.y));
+       if(bare>.01){
+       float level=max(0.,.5*log2(max(dot(dx,dx),dot(dy,dy))*.0529)+log2(float(textureSize(rock,0).x))-.6);
+       vec3 q=p*.23,crag=vec3(0.),set=vec3(0.);
+       if(w.x>.04){crag+=w.x*textureLod(rock,q.zy,level).rgb;
+         vec2 b=textureLod(rockBump,q.zy,level).rg*2.-1.;set+=w.x*vec3(0.,b.yx);}
+       if(w.z>.04){crag+=w.z*textureLod(rock,q.xy,level).rgb;
+         vec2 b=textureLod(rockBump,q.xy,level).rg*2.-1.;set+=w.z*vec3(b,0.);}
+       if(w.y>.04){crag+=w.y*textureLod(rock,q.xz,level).rgb;
+         vec2 b=textureLod(rockBump,q.xz,level).rg*2.-1.;set+=w.y*vec3(b.x,0.,b.y);}
+       float block=crag.g/mean.g;
+       vec3 granite=vec3(.145,.147,.15)*(.45+.6*stoneDetail.g)*clamp(block*block,.3,2.);
+       albedo=mix(albedo,granite,bare*.92);
+       // Snow lodges on every shelf and down the joints of a bare face.
+       float lodged=smoothstep(.62,.98,facing.y+.75*set.y+.3*(1.-block)+.12*(texel.g-1.));
+       albedo=mix(albedo,vec3(.72,.77,.84),lodged*bare*.85);
+       bump+=set*1.5*bare;
+       }
        vec2 pines=terrain.xz/5.2+(texel.rg-1.)*.35;
        float bench=texture2D(rock,terrain.xz*.0023+.6).g/mean.g+.35*texture2D(rock,terrain.xz*.011).g/mean.g;
        float stands=smoothstep(1.3,1.55,bench)*smoothstep(.62,.8,facing.y)*(1.-smoothstep(95.,170.,y+30.*grain))*smoothstep(2.,8.,y);
@@ -362,6 +381,9 @@ export function mountainRange(
     #elif REGION == 4
      // A veiled white sky fills the shade, not a clear blue one.
      bounce=vec3(.84,.89,.9);
+    #elif REGION == 3
+     // Thin overcast over snowfields: shade is cool, never ink blue.
+     bounce=mix(bounce,vec3(.76,.86,1.),nearby);
     #endif
     #if FINE_RANGE
       // Sky visibility and occlusion along the solar ray were traced
@@ -378,7 +400,7 @@ export function mountainRange(
       float spill=(1.-skyView)*(1.-litFace)*smoothstep(.22,.54,flank.r);
       bounce+=vec3(.44,.27,.14)*spill;
       #if REGION == 3
-       albedo=mix(albedo,vec3(.052,.086,.124)*(1.+fracture.g),.55*smoothstep(.25,.59,slope+.14*relief));
+       albedo=mix(albedo,vec3(.052,.086,.124)*(1.+fracture.g),.55*(1.-nearby)*smoothstep(.25,.59,slope+.14*relief));
        skylight+=.052;
       #elif REGION==5
        albedo*=mix(vec3(.79,.87,.82),vec3(1.24,1.33,1.07),skyView);

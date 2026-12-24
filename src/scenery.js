@@ -650,15 +650,54 @@ export function terrainBatch(track) {
         // crag keeps its ledges and joints instead of turning into flat slabs.
         float farRock=smoothstep(66.,112.,length(vViewPosition))*(1.-smoothstep(260.,420.,length(vViewPosition)));
         if(farRock>0.){
-          vec3 broad=chart*.29;vec3 bx=chartX*.29,by=chartY*.29;
+          vec3 broad=chart*.29;
+          // Shapes this broad need no costly anisotropic reads.
+          float level=max(0.,.5*log2(max(dot(chartX,chartX),dot(chartY,chartY))*.0841)+log2(float(textureSize(cliffMap,0).x))-.6);
           vec2 rx=vec2(0.),ry=vec2(0.),rz=vec2(0.);
-          if(weights.x>0.)rx=textureGrad(cliffNormal,broad.zy,bx.zy,by.zy).rg*2.-1.;
-          if(weights.y>0.)ry=textureGrad(cliffNormal,broad.xz,bx.xz,by.xz).rg*2.-1.;
-          if(weights.z>0.)rz=textureGrad(cliffNormal,broad.xy,bx.xy,by.xy).rg*2.-1.;
+          if(weights.x>0.)rx=textureLod(cliffNormal,broad.zy,level).rg*2.-1.;
+          if(weights.y>0.)ry=textureLod(cliffNormal,broad.xz,level).rg*2.-1.;
+          if(weights.z>0.)rz=textureLod(cliffNormal,broad.xy,level).rg*2.-1.;
           vec3 ledges=weights.x*vec3(0.,rx.yx)+weights.y*vec3(ry.x,0.,ry.y)+weights.z*vec3(rz,0.);
           normal=normalize(normal+mat3(viewMatrix)*ledges*(1.35*farRock));
           // Joints this deep also hold shade under an overcast sky.
           diffuseColor.rgb*=mix(1.,clamp(.62+1.1*dot(ledges,vec3(.4,.8,.4))+1.5*fractured.g,.45,1.35),farRock*.8);
+          #if TRACK_ID>=2 && TRACK_ID<=4
+          // Mist halves the contrast of a crag every hundred metres or so.
+          // Read its blocks, open joints and seepage at a size that survives.
+          vec3 mean=max(textureLod(cliffMap,vec2(.5),12.).rgb,vec3(.01));
+          vec3 mass=vec3(0.);
+          if(weights.x>0.)mass+=weights.x*textureLod(cliffMap,broad.zy,level).rgb;
+          if(weights.y>0.)mass+=weights.y*textureLod(cliffMap,broad.xz,level).rgb;
+          if(weights.z>0.)mass+=weights.z*textureLod(cliffMap,broad.xy,level).rgb;
+          float block=mass.g/mean.g;
+          float along=dot(rockCoord.xz,vec2(.71,.69));
+          float seep=textureLod(cliffMap,vec2(along*.043+.05*block,h*.0061),max(0.,level-.6)).g/mean.g;
+          float joint=1.-smoothstep(.42,.86,block);
+          float steep=1.-smoothstep(.3,.7,rockAxis.y);
+          vec3 weathered=vec3(clamp(block*block,.3,2.1))*(1.-.6*joint);
+          weathered*=mix(1.,clamp(.35+.7*seep,.42,1.45),steep);
+          // Tall cracks split a face into pillars; bedding steps cross them.
+          vec2 warp=(fractured.rg/mean.rg-1.)*vec2(.05,.09);
+          float pillar=textureLod(cliffMap,vec2(along*.021,h*.0032)+warp*.5,max(0.,level-1.6)).g/mean.g;
+          float course=textureLod(cliffMap,vec2(along*.0043,h*.019)+warp,max(0.,level-1.8)).r/mean.r;
+          float split=1.-smoothstep(.03,.17,abs(pillar-.95));
+          float step=1.-smoothstep(.02,.12,abs(course-1.));
+          weathered*=(1.-.72*split*steep)*(1.-.45*step)*mix(.72,1.38,smoothstep(.7,1.3,pillar));
+          #if TRACK_ID==3
+          // Snow lodges in the same joints and on the blocks' shoulders.
+          diffuseColor.rgb*=mix(vec3(1.),weathered,farRock*.7*(1.-polarSnow));
+          float lodged=smoothstep(.12,.5,rockAxis.y+.5*ledges.y+.35*(block-1.))*(1.-polarSnow);
+          diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.78,.82,.88),lodged*farRock*.75);
+          #else
+          // Weathered faces are pale. Near-black stone would sink in the mist.
+          vec3 paleFace=mix(vec3(.2,.195,.175),vec3(.3,.29,.26),smoothstep(.8,1.5,block));
+          diffuseColor.rgb=mix(diffuseColor.rgb,paleFace*weathered,
+            farRock*(TRACK_ID==2?1.:.75)*mix(.3,.85,smoothstep(95.,175.,length(vViewPosition))));
+          // Moss and scrub hold on wherever a shelf catches soil.
+          float shelf=smoothstep(.3,.72,rockAxis.y+.55*ledges.y+.3*(1.-block));
+          diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.034,.05,.018)*(.5+.7*block),shelf*farRock*.72);
+          #endif
+          #endif
         }
         #endif
         if(polarRock>.5){

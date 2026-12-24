@@ -165,8 +165,11 @@ def main(path):
         r, c = divmod(i, COLS)
         atlas[r * H:(r + 1) * H, c * W:(c + 1) * W] = tile
         print(i, float(alpha.max()), [round(float(v), 2) for v in colour[alpha > 0.5].mean(0)], flush=True)
+    # Sixty-four even steps of coverage look smooth. Lossy alpha kept fifteen
+    # and drew contour lines around every cloud.
+    atlas[..., 3] = np.round(np.clip(atlas[..., 3], 0, 1) * 63) / 63
     image = Image.fromarray((np.clip(atlas, 0, 1) * 255 + 0.5).astype(np.uint8), "RGBA")
-    image.save(path, quality=70, alpha_quality=68, method=6, exact=True)
+    image.save(path, quality=70, alpha_quality=100, method=6, exact=True)
 
 
 if __name__ == "__main__":

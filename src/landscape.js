@@ -506,6 +506,34 @@ export function foothills(track, flora) {
       ${wooded ? "crags=mix(crags,vec3(crown.x,0.,crown.y)*.62+crags*.8,leafy);" : ""}
       normal=normalize(normal+mat3(viewMatrix)*crags*1.28);
       diffuseColor.rgb*=.63+.54*smoothstep(.036,.24,erosion.r+stoneValue*.24);
+      ${
+        snow && !tablet
+          ? `// Buttresses and gullies twenty metres wide give a bare wall its
+      // form at the distance it is raced past. Snow lodges between them.
+      float bare=1.-smoothstep(.55,.85,w.y);
+      vec3 qx=dFdx(place),qy=dFdy(place);
+      float level=max(0.,.5*log2(max(dot(qx,qx),dot(qy,qy))*.00011)+log2(float(textureSize(stone,0).x))-.6);
+      if(bare>0.){
+        vec3 q=place*.0105+erosion.gbr*.03,buttress=vec3(0.);
+        float mean=max(textureLod(stone,vec2(.5),12.).g,.01),mass=0.;
+        vec3 v=max(vec3(0.),w-.06);v/=v.x+v.y+v.z;
+        if(v.x>0.){vec2 n=textureLod(reliefMap,q.zy,level).rg*2.-1.;
+          buttress+=v.x*vec3(0.,n.yx);mass+=v.x*textureLod(stone,q.zy,level).g;}
+        if(v.y>0.){vec2 n=textureLod(reliefMap,q.xz,level).rg*2.-1.;
+          buttress+=v.y*vec3(n.x,0.,n.y);mass+=v.y*textureLod(stone,q.xz,level).g;}
+        if(v.z>0.){vec2 n=textureLod(reliefMap,q.xy,level).rg*2.-1.;
+          buttress+=v.z*vec3(n,0.);mass+=v.z*textureLod(stone,q.xy,level).g;}
+        mass/=mean;
+        normal=normalize(normal+mat3(viewMatrix)*buttress*(1.3*bare));
+        float pillar=textureLod(stone,vec2(dot(place.xz,vec2(.0151,-.0143)),place.y*.0034)+erosion.rg*.04,2.).g/mean;
+        float split=1.-smoothstep(.03,.2,abs(pillar-.95));
+        vec3 wall=vec3(.16,.162,.165)*clamp(mass*mass,.3,1.9)*(1.-.62*split)*(.55+1.5*stoneValue);
+        diffuseColor.rgb=mix(diffuseColor.rgb,wall,bare*.72*(1.-.6*drift));
+        float lodged=smoothstep(.34,.66,w.y+.75*buttress.y+.3*(1.-mass)+.2*face);
+        diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.74,.79,.86),lodged*bare*.85);
+      }`
+          : ""
+      }
     `,
     );
     valleyFog(s);

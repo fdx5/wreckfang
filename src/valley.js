@@ -254,6 +254,7 @@ export function skywayClouds(track, sun, atlas) {
       bright: { value: new T.Color(bright) },
       shade: { value: new T.Color(shade) },
       sun: { value: sun },
+      veil: { value: [0, 0.2, 0.75, 0.25, 0.45, 0][track.id] },
     },
     vertexShader: `attribute vec2 corner;attribute vec3 size;uniform vec3 sun;
     varying vec2 page;varying float fade;varying vec3 beam;varying float high;
@@ -273,7 +274,7 @@ export function skywayClouds(track, sun, atlas) {
       gl_Position=projectionMatrix*viewMatrix*vec4(p,1.);
     }`,
     fragmentShader: `varying vec2 page;varying float fade;varying vec3 beam;varying float high;
-    uniform sampler2D atlas;uniform vec3 bright,shade;
+    uniform sampler2D atlas;uniform vec3 bright,shade;uniform float veil;
     void main(){
       vec4 field=texture2D(atlas,page);
       float a=field.a*fade;
@@ -283,8 +284,12 @@ export function skywayClouds(track, sun, atlas) {
       // Looking into the sun, the body falls into shade and the rim lights up.
       float back=max(0.,beam.z);
       key=mix(key,key*.8+.2,back);
-      float light=clamp((key-.3)*1.35+.22*(field.b-.5),0.,1.);
-      vec3 tone=mix(shade,bright,light*light*(3.-2.*light));
+      // Under a closed sky the light comes from all of it, not one side.
+      key=mix(key,.12+.8*field.b,veil);
+      // Ease into the shade. A hard floor painted whole hollows one flat grey.
+      float lift=(key-.3)*1.35+.22*(field.b-.5);
+      float light=min(1.,.5*(lift+sqrt(lift*lift+.03)));
+      vec3 tone=mix(shade*(.72+.56*field.b),bright,light*light*(3.-2.*light));
       tone+=bright*pow(back,4.)*(1.-field.a)*.7;
       gl_FragColor=vec4(tone,a*.96);
       #include <colorspace_fragment>

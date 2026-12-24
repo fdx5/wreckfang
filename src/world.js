@@ -1819,15 +1819,18 @@ export class World {
                   range <
                     (child.name === "outcrop" ? 38 : 58) +
                       (child.geometry === lod.near ? 9 : 0)
-                : range < (shadows ? (cliff ? 158 : 99) : 82);
+                : range <
+                  (shadows ? (cliff ? (track.id === 2 ? 226 : 158) : 99) : 82);
               if (near && child.userData.rockBounds) {
+                // Storm Ridge stands its tallest slabs far beyond the bridge.
+                const crag = track.id === 2 ? 186 : 112;
                 const limit = tablet
                   ? child.geometry === lod.near
                     ? 25
                     : 19
                   : child.geometry === lod.near
-                    ? 126
-                    : 112;
+                    ? crag + 14
+                    : crag;
                 near = false;
                 for (const box of child.userData.rockBounds) {
                   if (box.distanceToPoint(this.cam.position) < limit) {
