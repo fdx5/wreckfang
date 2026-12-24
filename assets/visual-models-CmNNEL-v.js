@@ -659,6 +659,20 @@ bank=position;bankUV=uv;`),o.fragmentShader=`
           vec3 relief=weights.x*vec3(0.,rx.yx)+weights.y*vec3(ry.x,0.,ry.y)+weights.z*vec3(rz,0.);
           normal=normalize(normal-sign(det)*gradient/max(1e-5,abs(det))+mat3(viewMatrix)*relief*(1.08*closeRock));
         }
+        // Past that range read the same map three times larger, so a tall
+        // crag keeps its ledges and joints instead of turning into flat slabs.
+        float farRock=smoothstep(66.,112.,length(vViewPosition))*(1.-smoothstep(260.,420.,length(vViewPosition)));
+        if(farRock>0.){
+          vec3 broad=chart*.29;vec3 bx=chartX*.29,by=chartY*.29;
+          vec2 rx=vec2(0.),ry=vec2(0.),rz=vec2(0.);
+          if(weights.x>0.)rx=textureGrad(cliffNormal,broad.zy,bx.zy,by.zy).rg*2.-1.;
+          if(weights.y>0.)ry=textureGrad(cliffNormal,broad.xz,bx.xz,by.xz).rg*2.-1.;
+          if(weights.z>0.)rz=textureGrad(cliffNormal,broad.xy,bx.xy,by.xy).rg*2.-1.;
+          vec3 ledges=weights.x*vec3(0.,rx.yx)+weights.y*vec3(ry.x,0.,ry.y)+weights.z*vec3(rz,0.);
+          normal=normalize(normal+mat3(viewMatrix)*ledges*(1.35*farRock));
+          // Joints this deep also hold shade under an overcast sky.
+          diffuseColor.rgb*=mix(1.,clamp(.62+1.1*dot(ledges,vec3(.4,.8,.4))+1.5*fractured.g,.45,1.35),farRock*.8);
+        }
         #endif
         if(polarRock>.5){
           float drift=smoothstep(.17,.72,inverseTransformDirection(normal,viewMatrix).y+grain*.3);
@@ -1052,13 +1066,26 @@ vec4 crownsAt(vec2 p){
        vec2 understory=mat2(.8,.6,-.6,.8)*terrain.xz/3.9+(texel.gb-1.)*.5;
        float pixel=max(length(dx.xz),length(dy.xz))*3.6;
        float distinct=1.-smoothstep(.28,.8,pixel);
+       #if REGION == 4
+       // Damp slopes stay wooded until they are nearly sheer. The stone left
+       // showing between the stands is stained by lichen and wet soil.
+       leafy=smoothstep(.12,.4,timber+.34*(grove-.4)+.3*treeline*(1.-face))*smoothstep(.34,.56,facing.y);
+       vec3 lichen=mix(vec3(.082,.083,.066),vec3(.2,.19,.165),smoothstep(.55,1.5,stoneDetail.g));
+       lichen=mix(lichen,vec3(.05,.066,.028),smoothstep(.3,.75,facing.y+.5*(grain-.3))*.7);
+       albedo=mix(albedo,lichen,nearby*.85);
+       #else
        leafy=smoothstep(.34,.62,timber+.34*(grove-.4))*smoothstep(.45,.68,facing.y);
+       #endif
        if(leafy>0.){
-         vec4 crown=crownsAt(stand),low=crownsAt(understory);
-         crown.z*=.78+.4*crown.w;
-         crown=mix(crown,low*vec4(.7,.7,.72,1.),step(crown.z,low.z*.72));
-         crown.z*=mix(1.12,.86,smoothstep(5.4,9.6,size)*low.z);
-         crown=mix(vec4(0.,0.,.52,.5),crown,distinct);
+         vec4 crown=vec4(0.,0.,.52,.5);
+         // Most of a wooded range is too far to tell single trees apart.
+         if(distinct>0.){
+           vec4 tall=crownsAt(stand),low=crownsAt(understory);
+           tall.z*=.78+.4*tall.w;
+           tall=mix(tall,low*vec4(.7,.7,.72,1.),step(tall.z,low.z*.72));
+           tall.z*=mix(1.12,.86,smoothstep(5.4,9.6,size)*low.z);
+           crown=mix(crown,tall,distinct);
+         }
          vec3 leaf=mix(vec3(.021,.044,.014),vec3(.082,.112,.031),crown.w*.65+.35*grove);
          leaf*=mix(.22,1.2,crown.z)*clamp(.25+.75*stoneDetail.g,.3,1.7);
          albedo=mix(albedo,leaf,leafy*nearby);
@@ -1103,6 +1130,9 @@ vec4 crownsAt(vec2 p){
     #elif REGION == 2
      key=vec3(.72,.84,1.);
      skylight+=.18;
+    #elif REGION == 4
+     // A veiled white sky fills the shade, not a clear blue one.
+     bounce=vec3(.84,.89,.9);
     #endif
     #if FINE_RANGE
       // Sky visibility and occlusion along the solar ray were traced
@@ -1184,7 +1214,11 @@ vec4 crownsAt(vec2 p){
     // Towards the sun the air in front of a ridge glows like the sky beside
     // it. A dark cut-out there reads as a painted backdrop.
     float lobe=max(dot(sun,delta/dist),0.);
+    #if REGION == 4
+    float glare=lobe*lobe*lobe*smoothstep(180.,760.,dist);
+    #else
     float glare=lobe*lobe*lobe*smoothstep(260.,1500.,dist);
+    #endif
     haze=mix(haze,air*1.12+key*.1,.86*glare);
     mist=max(mist,.93*glare);
     float gully=1.-smoothstep(.16,.51,bake.r);
@@ -1205,7 +1239,13 @@ vec4 crownsAt(vec2 p){
       lit*=1.+nearRidge*clamp(.87*relief,-.21,.18);
     #endif
     // The frame adds its own air later. Only distance may veil a slope.
+    // Humid forest air already greys a slope a few hundred metres away.
+    #if REGION == 4
+    path*=1.-.55*nearby;
+    path=max(path,.9*glare*smoothstep(240.,520.,dist));
+    #else
     path*=1.-.92*nearby;
+    #endif
     vec3 rgb=mix(lit,haze,clamp(path+.12*belt*(1.-nearby),0.,.94))+key*ray*(1.-.93*nearby);
     rgb+=key*(.072*belt+.037*sunward)*drift*(1.-nearby*.95);
     #if REGION >= 2
