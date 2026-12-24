@@ -131,15 +131,22 @@ export function spectacle(scene, track, noise, compact = false) {
         float d=abs(c.x+curl.x*.55*y)/ball;
         float shape=1.-d*d*.92-smoothstep(.62,1.06,y)*1.05;
         float mass=clamp(shape*1.15+(n-.62)*(1.1+1.1*y),0.,1.);
-        float cover=smoothstep(.05,.3,mass)*power;
+        // Burning gas thins out towards its edge. A hard rim looks cut out.
+        float cover=smoothstep(.03,.52,mass)*power;
         if(cover<.004)discard;
         // Temperature follows the folds: bright gas inside, soot outside.
         float folds=billow(q*2.7+curl*2.4+n);
         float heat=clamp(mass*.5+(n-.52)*1.25+(folds-.5)*.95+.12-.3*y-.2*smoothstep(.45,1.2,age),0.,1.);
-        vec3 tone=mix(vec3(.035,.02,.016),vec3(.62,.07,.008),smoothstep(.04,.24,heat));
-        tone=mix(tone,vec3(1.25,.24,.014),smoothstep(.2,.52,heat));
-        tone=mix(tone,vec3(2.1,.86,.15),smoothstep(.55,.95,heat));
-        gl_FragColor=vec4(tone*cover,cover*.94);
+        // Fine tongues stretched along the jet break up the large folds.
+        float licks=billow(vec2(q.x*5.3,q.y*2.1-t*.7)+curl*3.1+folds);
+        heat=clamp(heat+(licks-.55)*.42,0.,1.);
+        // Red fades first as gas cools, so each channel falls at its own rate.
+        vec3 tone=vec3(3.1*pow(heat,1.15),1.55*pow(heat,2.1),.52*pow(heat,3.9));
+        tone+=vec3(1.7,1.35,.72)*smoothstep(.66,1.,heat)*(1.-.6*y);
+        // Only the cooled crown turns to smoke, and only late in the burst.
+        float soot=smoothstep(.34,.08,heat)*smoothstep(.35,.95,y)*smoothstep(.3,.9,age);
+        tone=mix(tone+vec3(.16,.03,.004),vec3(.045,.036,.032),soot);
+        gl_FragColor=vec4(tone*cover,cover*mix(.62+.3*heat,.6,soot));
       }`,
       {
         blending: T.CustomBlending,

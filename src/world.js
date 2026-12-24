@@ -1819,15 +1819,15 @@ export class World {
                   range <
                     (child.name === "outcrop" ? 38 : 58) +
                       (child.geometry === lod.near ? 9 : 0)
-                : range < (shadows ? (cliff ? 120 : 99) : 82);
+                : range < (shadows ? (cliff ? 158 : 99) : 82);
               if (near && child.userData.rockBounds) {
                 const limit = tablet
                   ? child.geometry === lod.near
                     ? 25
                     : 19
                   : child.geometry === lod.near
-                    ? 84
-                    : 72;
+                    ? 126
+                    : 112;
                 near = false;
                 for (const box of child.userData.rockBounds) {
                   if (box.distanceToPoint(this.cam.position) < limit) {

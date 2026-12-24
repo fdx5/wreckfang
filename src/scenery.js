@@ -646,6 +646,20 @@ export function terrainBatch(track) {
           vec3 relief=weights.x*vec3(0.,rx.yx)+weights.y*vec3(ry.x,0.,ry.y)+weights.z*vec3(rz,0.);
           normal=normalize(normal-sign(det)*gradient/max(1e-5,abs(det))+mat3(viewMatrix)*relief*(1.08*closeRock));
         }
+        // Past that range read the same map three times larger, so a tall
+        // crag keeps its ledges and joints instead of turning into flat slabs.
+        float farRock=smoothstep(66.,112.,length(vViewPosition))*(1.-smoothstep(260.,420.,length(vViewPosition)));
+        if(farRock>0.){
+          vec3 broad=chart*.29;vec3 bx=chartX*.29,by=chartY*.29;
+          vec2 rx=vec2(0.),ry=vec2(0.),rz=vec2(0.);
+          if(weights.x>0.)rx=textureGrad(cliffNormal,broad.zy,bx.zy,by.zy).rg*2.-1.;
+          if(weights.y>0.)ry=textureGrad(cliffNormal,broad.xz,bx.xz,by.xz).rg*2.-1.;
+          if(weights.z>0.)rz=textureGrad(cliffNormal,broad.xy,bx.xy,by.xy).rg*2.-1.;
+          vec3 ledges=weights.x*vec3(0.,rx.yx)+weights.y*vec3(ry.x,0.,ry.y)+weights.z*vec3(rz,0.);
+          normal=normalize(normal+mat3(viewMatrix)*ledges*(1.35*farRock));
+          // Joints this deep also hold shade under an overcast sky.
+          diffuseColor.rgb*=mix(1.,clamp(.62+1.1*dot(ledges,vec3(.4,.8,.4))+1.5*fractured.g,.45,1.35),farRock*.8);
+        }
         #endif
         if(polarRock>.5){
           float drift=smoothstep(.17,.72,inverseTransformDirection(normal,viewMatrix).y+grain*.3);

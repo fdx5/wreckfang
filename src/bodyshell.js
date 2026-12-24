@@ -673,7 +673,7 @@ export function dress(
         side * spot.x,
         // A car without headlights hides the front pair under the road.
         spot.z === 9 ? -9 : spot.y,
-        spot.z + (back ? 0.05 : -0.05),
+        spot.z + (back ? 0.05 : 0),
       );
     }
   }

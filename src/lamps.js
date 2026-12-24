@@ -5,7 +5,8 @@ import { builds } from "./race.js";
 // retain the physical lamp's axis and cut the glare at grazing angles.
 export function lamps(root, kit, player) {
   const { mats, shell } = root.userData;
-  const warm = [0, 1, 4, 5, 7].includes(kit);
+  // The GT wears white LED strips; the older cars keep filament bulbs.
+  const warm = [1, 4, 5, 7].includes(kit);
   const beam = warm ? 0xffdb9e : 0xc5eaff;
   const { front, rear } = builds[kit];
   const lampHits = { value: new Float32Array(4) },
@@ -56,8 +57,12 @@ export function lamps(root, kit, player) {
    angle=smoothstep(.09,.87,dot(direction,normalize(-center.xyz)));
    angle*=1.-smoothstep(9.,29.,lampHits[(position.z>0.?2:0)+(position.x>0.?1:0)]);
    center.xy+=corner*vec2(1.21,.72)*mix(1.,.48+.39*braking,back);
-   center.z+=.095;
    gl_Position=projectionMatrix*center;
+   // Lift only the depth over the lens. Moving the quad itself made the
+   // glare slide off the lamp when seen from the side.
+   center.z+=.15;
+   vec4 lifted=projectionMatrix*center;
+   gl_Position.z=lifted.z/lifted.w*gl_Position.w;
  }`,
       fragmentShader: `
  uniform float braking,on;
@@ -67,7 +72,7 @@ export function lamps(root, kit, player) {
  void main(){
   float d=length(coords*vec2(1.62,1.));
   // A tight core and a faint veil. A wide halo reads as paint, not glare.
-  float lens=1.15*exp(-13.*d)+mix(.05,.128,back)*exp(-4.6*d);
+  float lens=mix(.95*exp(-19.*d)+.022*exp(-5.5*d),1.15*exp(-13.*d)+.128*exp(-4.6*d),back);
   // Integrate the horizontal streak over the pixel footprint at distance.
   float band=max(.012,fwidth(coords.y)*.53);
   float streak=exp(-abs(coords.y)/band)*(.012/band)*pow(max(0.,1.-abs(coords.x)),3.);
