@@ -3,6 +3,7 @@ import { precipitation } from "./precipitation.js";
 import * as T from "three";
 import { textures } from "./scenery.js";
 import { tablet } from "./device.js";
+import { grain } from "./crisp.js";
 const { sin, cos, abs } = Math;
 const noise = (i) => abs(sin(i * 31.223 + 4.72) * 47813.7) % 1;
 export const spans = [
@@ -628,6 +629,7 @@ export function palmLeaves(clock) {
   mat.defines = { ...mat.defines, PALM_BARK: Number(!!bark) };
   mat.onBeforeCompile = (s) => {
     s.uniforms.breeze = clock;
+    s.uniforms.leafPhase = grain;
     if (bark) s.uniforms.palmBark = { value: bark };
     s.vertexShader =
       "uniform float breeze; varying vec2 leafUV;\n" +
@@ -646,7 +648,7 @@ export function palmLeaves(clock) {
         }`,
       );
     s.fragmentShader =
-      "varying vec2 leafUV;uniform sampler2D palmBark;\n" +
+      "varying vec2 leafUV;uniform sampler2D palmBark;uniform float leafPhase;\n" +
       s.fragmentShader
         .replace(
           "#include <color_fragment>",
@@ -670,17 +672,29 @@ export function palmLeaves(clock) {
        vec2 seed=fract((h.xx+h.yy)*h.yx);
        float slit=fract(f)-.5;
        float edge=smoothstep(.05,.96,v);
-       float aa=clamp(fwidth(f),.003,.7);
+       float aa=clamp(fwidth(f),.003,1.45);
        float fringe=1.-smoothstep(.44+.41*seed.x,.65+.35*seed.x,v);
        float halfWidth=.493-edge*(.24+.17*seed.y);
        float mask=1.-smoothstep(halfWidth-aa*.41,halfWidth+aa*.41,abs(slit));
-       float afar=smoothstep(.31,.68,aa);
-       float blades=mix(mask*fringe,(1.-edge*.55)*(1.-smoothstep(.56,.98,v)),afar);
+       // Keep torn leaflet tips and irregular groups even after the
+       // individual blades become smaller than the pixel footprint.
+       float afar=smoothstep(.55,1.39,aa);
+       float group=.5+.5*sin(1.31*f+1.43*sin(f*.39));
+       float tear=smoothstep(.61,.87,group)*smoothstep(.17,.71,v);
+       float blades=mix(mask*fringe,(1.-edge*.61)*(1.-smoothstep(.49,.96,v)),afar);
+       blades*=1.-.89*tear;
        diffuseColor.a*=mix(1.,blades,smoothstep(.05,.17,v));
-       if(diffuseColor.a<.23)discard;
+       float threshold=.32;
+       if(leafPhase>0.){
+         vec2 samplePos=gl_FragCoord.xy+5.588238*mod(leafPhase,64.);
+         threshold=.09+.74*fract(52.9829189*fract(dot(samplePos,vec2(.06711056,.00583715))));
+       }
+       if(diffuseColor.a<threshold)discard;
+       diffuseColor.a=1.;
        veinFold=slit*(1.-afar)*smoothstep(.08,.31,v);
        float dry=mix(seed.x,.5,afar);
-       diffuseColor.rgb*=.48+.46*dry+.31*leafUV.x;
+       diffuseColor.rgb*=(.37+.48*dry+.41*leafUV.x)*(.79+.32*group);
+       diffuseColor.rgb*=mix(vec3(.56,.7,.57),vec3(1.17,1.13,.89),smoothstep(.0,.56,u));
        diffuseColor.rgb=mix(diffuseColor.rgb,diffuseColor.rgb*vec3(1.69,1.09,.38),smoothstep(.64,1.,v+.155*dry));
        diffuseColor.rgb+=vec3(.14,.098,.022)*(1.-smoothstep(.01,.063,v));
      }

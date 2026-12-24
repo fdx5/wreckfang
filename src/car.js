@@ -876,6 +876,11 @@ export function vehicle(
       // body coordinates so the stripes follow the same reflection.
       float tail=smoothstep(1.9,2.37,skin.z)*smoothstep(.44,.86,skin.y);
       crease+=tail*vec3(.156*skin.x,.19*sin(clamp((skin.y-.94)*12.,-1.57,1.57)),0.);
+      // The die leaves a shallow crown along each shoulder. Use shell
+      // coordinates to keep it continuous across doors and rear wings.
+      float ridge=skin.y-.99-.054*skin.z;
+      float returnLip=exp(-ridge*ridge*42.)*smoothstep(.67,1.02,abs(skin.x));
+      crease+=vec3(.053*skin.x,-.75*ridge,.019*skin.z)*returnLip;
       vWorldCurve=mat3(modelMatrix)*(vec3(skin.x*(.069+.117*roll*belt),.033*roll*belt,skin.z*.034)+crease);`,
         );
       shader.fragmentShader =
@@ -959,7 +964,7 @@ export function vehicle(
         float invSpan=inversesqrt(max(1.e-21,max(dot(tu,tu),dot(tv,tv))));
         vec3 orangePeel=(tu*peel.x+tv*peel.y)*invSpan;
         vec3 bent=mat3(viewMatrix)*vWorldCurve;
-        clearcoatNormal=normalize(clearcoatNormal+orangePeel*.0032+bent*.75);
+        clearcoatNormal=normalize(clearcoatNormal+orangePeel*.006+bent*.81);
         normal=normalize(normal+bent*.74);
         // Angle-dependent pigment under the clear coat. Break up highlights
         // at flake scale only inside the camera's sampling limit.

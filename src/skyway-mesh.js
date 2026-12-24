@@ -337,7 +337,10 @@ function stencils(id) {
 }
 function deckMaterial(id, noise, clock) {
   const { deck, joint, lamp } = liveries[id];
-  const relief = textures.concrete || textures.rocks_ground_05;
+  // Reuse the ground circuit's paired scan. Keep the concrete fallback for
+  // compact devices and interrupted downloads.
+  const paving = !tablet && textures.paving;
+  const relief = paving || textures.concrete || textures.rocks_ground_05;
   const lettering = stencils(id);
   const mat = new T.MeshPhysicalMaterial({
     color: deck,
@@ -352,11 +355,12 @@ function deckMaterial(id, noise, clock) {
     polygonOffsetFactor: -2,
     polygonOffsetUnits: -2,
   });
-  mat.defines = { ...mat.defines, REGION: id };
+  mat.defines = { ...mat.defines, REGION: id, PAVED: paving ? 1 : 0 };
   mat.customProgramCacheKey = () => "skyway-deck-" + id;
   mat.onBeforeCompile = (s) => {
     s.uniforms.grain = { value: noise };
     s.uniforms.plate = { value: relief.normalMap };
+    if (paving) s.uniforms.aggregate = { value: paving.map };
     s.uniforms.jointTint = { value: new T.Color(joint) };
     s.uniforms.lampTint = { value: new T.Color(lamp) };
     s.uniforms.seconds = clock;
@@ -368,7 +372,7 @@ function deckMaterial(id, noise, clock) {
         "#include <begin_vertex>\nlane=deck;",
       );
     s.fragmentShader =
-      "varying vec3 lane;uniform sampler2D grain,plate,letters;uniform vec3 jointTint,lampTint;uniform float seconds;\n" +
+      "varying vec3 lane;uniform sampler2D grain,plate,letters,aggregate;uniform vec3 jointTint,lampTint;uniform float seconds;\n" +
       s.fragmentShader
         .replace(
           "#include <color_fragment>",
@@ -400,7 +404,10 @@ function deckMaterial(id, noise, clock) {
       float used=1.-smoothstep(4.6,6.3,abs(x)+4.*(broad.g-.2));
       used*=.86+.13*smoothstep(.1,.34,weather.g*.8+.45*fine.g);
       used=max(used,.3*smoothstep(.3,.5,fine.g+.3*weather.b));
-      diffuseColor.rgb=mix(diffuseColor.rgb,tarmac+diffuseColor.rgb*(.02+.07*(1.-chip)),used);
+      // Keep the livery along the shoulders. The exposed lane centre is
+      // neutral bitumen, even on a deck painted bright orange or violet.
+      used=mix(used,1.,.76*(1.-smoothstep(3.9,6.1,abs(x))));
+      diffuseColor.rgb=mix(diffuseColor.rgb,tarmac+diffuseColor.rgb*(.009+.027*(1.-chip)),used);
       // Racing graphics: broken lane lines, flank bands and lettering.
       float flake=smoothstep(.14,.3,fine.g+.5*grit.r*near);
       float dash=step(fract(z/12.),.42);
@@ -418,7 +425,8 @@ function deckMaterial(id, noise, clock) {
       float path=min(abs(x-wander-.92),abs(x-wander+.92));
       float second=min(abs(x+3.1-.6*wander-.92),abs(x+3.1-.6*wander+.92));
       float rubber=exp(-path*path*3.1)*(.5+.9*fine.g)+.55*exp(-second*second*3.7)*smoothstep(.16,.42,broad.r+.2*fine.b);
-      rubber+=.34*exp(-pow((x-wander)*.33,2.));
+      float offset=(x-wander)*.33;
+      rubber+=.34*exp(-offset*offset);
       diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.028,.026,.026),clamp(rubber*.74,0.,.83));
       // Anti-slip aggregate and long scratches that show the primer.
       diffuseColor.rgb*=mix(1.,.76+.62*grit.g,near);
@@ -427,13 +435,17 @@ function deckMaterial(id, noise, clock) {
       // Twelve-metre deck plates: recessed joint, seal and bolt rows.
       float bay=abs(mod(z+6.,12.)-6.);
       float seam=1.-smoothstep(.018,.034+px,bay);
-      float strap=1.-smoothstep(.21,.22+px,bay);
+      float strap=(1.-smoothstep(.18,.21+px,bay))*(1.-smoothstep(.09,.46,px));
       float rib=1.-smoothstep(.01,.022+pw,abs(abs(x)-4.62));
       vec2 stud=vec2(bay-.13,mod(x+.2,.4)-.2);
-      float bolt=(1.-smoothstep(.024,.036+px,length(stud)))*(1.-smoothstep(.02,.08,px));
-      diffuseColor.rgb=mix(diffuseColor.rgb,diffuseColor.rgb*.58+vec3(.03),strap*.8);
-      diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.012),max(seam,rib*.75)*(.5+.5*near));
-      diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.33,.32,.3),bolt*.85);
+      float bolt=(1.-smoothstep(.024,.036+px,length(stud)))*.036/(.036+px)*near;
+      float washer=(1.-smoothstep(.04,.055+px,length(stud)))*near;
+      float groove=max(seam*.046/(.046+px),rib*.031/(.031+pw));
+      // Rolled expansion plates with a black seal and countersunk fasteners.
+      diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.102,.102,.098)*(.58+fine.r+grit.g),strap*.85);
+      diffuseColor.rgb*=1.-.69*washer;
+      diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.009),groove);
+      diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.35,.34,.31),bolt);
       // Painted edge line, worn off where tyres ride over it.
       float wear=smoothstep(.09,.3,fine.g+.35*grit.r-.12);
       float line=(1.-smoothstep(.085,.09+pw,abs(abs(x)-7.95)))*(.35+.65*wear);
@@ -455,6 +467,21 @@ function deckMaterial(id, noise, clock) {
       float block=step(.5,fract(z/6.));
       float kerb=smoothstep(8.2,8.26,abs(x))*turning;
       diffuseColor.rgb=mix(diffuseColor.rgb,mix(vec3(.72,.71,.67),jointTint,block)*(.6+.6*mottled),kerb*.92);
+      #if PAVED
+        // Aggregate in plate coordinates, with a slower diagonal layer for
+        // uneven binder coverage. Keep the bare expansion steel separate.
+        vec2 chipUV=lane.xy*.4;
+        float meanChip=max(.001,textureLod(aggregate,chipUV,9.).g);
+        float mineral=clamp(texture2D(aggregate,chipUV).g/meanChip,.32,2.1);
+        vec2 rollUV=mat2(.108,.023,-.023,.108)*lane.xy;
+        float patchTone=clamp(texture2D(aggregate,rollUV).g/meanChip,.57,1.59);
+        float gritWeight=(1.-strap)*(.37+.63*used);
+        float wornRubber=clamp(rubber,0.,1.);
+        diffuseColor.rgb*=1.+gritWeight*((mineral-1.)*.89+(patchTone-1.)*.52);
+        diffuseColor.rgb*=1.-.29*wornRubber*(1.-strap);
+      #endif
+      // Less sky reaches the toe of the rail.
+      diffuseColor.rgb*=1.-.47*smoothstep(8.27,9.03,abs(x));
       // Launch pads: chevrons run up the deck ahead of the car.
       if(lane.z>.001){
         float cell=fract((z+abs(x)*.72-seconds*21.)/4.4);
@@ -469,8 +496,12 @@ function deckMaterial(id, noise, clock) {
           `
       #include <roughnessmap_fragment>
       roughnessFactor=clamp(.44+.22*used+.34*fine.g+.3*clamp(rubber,0.,1.)+.2*silt-.08*broad.r,.2,.95);
+      #if PAVED
+        roughnessFactor=clamp(roughnessFactor-.32*wornRubber+.16*(mineral-1.),.34,.91);
+      #endif
+      roughnessFactor=mix(roughnessFactor,.38+.33*grit.g,strap);
       #if REGION==2
-        float film=smoothstep(.1,.38,broad.g*.9+.3*fine.r+.1);
+        float film=smoothstep(.065,.24,broad.g*.9+.3*fine.r+.032)*(1.-.29*clamp(rubber,0.,1.));
         roughnessFactor=mix(roughnessFactor,.07,film*.85);
         diffuseColor.rgb*=1.-.36*film;
       #elif REGION==3
@@ -478,17 +509,32 @@ function deckMaterial(id, noise, clock) {
       #endif`,
         )
         .replace(
+          "#include <metalnessmap_fragment>",
+          `#include <metalnessmap_fragment>
+      metalnessFactor=mix(metalnessFactor,.68,strap*(1.-groove));`,
+        )
+        .replace(
           "#include <normal_fragment_maps>",
           `
       #include <normal_fragment_maps>
       {
-        vec3 tilt=texture2D(plate,vec2(x*.31,z*.31)).rgb*2.-1.;
+        #if PAVED
+          vec2 tilt=texture2D(plate,chipUV).rg*2.-1.;
+          tilt*=mix(.14,1.65,gritWeight)*(1.-.32*wornRubber);
+          #if REGION==2
+            tilt*=1.-.85*film;
+          #endif
+        #else
+          vec2 tilt=(texture2D(plate,lane.xy*.31).rg*2.-1.)*.16;
+        #endif
         vec3 q0=dFdx(-vViewPosition),q1=dFdy(-vViewPosition);
         vec2 s0=dFdx(lane.xy),s1=dFdy(lane.xy);
         vec3 tx=q0*s1.y-q1*s0.y,tz=q1*s0.x-q0*s1.x;
         float unitLength=inversesqrt(max(1e-9,max(dot(tx,tx),dot(tz,tz))));
-        float bevel=seam*sign(mod(z+6.,12.)-6.)*.5;
-        normal=normalize(normal+(tx*tilt.x*.16+tz*(tilt.y*.16+bevel*.6))*unitLength*near);
+        float bevel=(seam*.46-.17*(1.-smoothstep(.0,.026+px,abs(bay-.19))))*sign(mod(z+6.,12.)-6.);
+        tilt+=vec2(stud.y,stud.x*sign(mod(z+6.,12.)-6.))*(bolt*15.);
+        tilt.y+=bevel;
+        normal=normalize(normal+(tx*tilt.x+tz*tilt.y)*sign(s0.x*s1.y-s1.x*s0.y)*unitLength*near);
       }`,
         )
         .replace(
@@ -496,6 +542,16 @@ function deckMaterial(id, noise, clock) {
           `
       #include <emissivemap_fragment>
       totalEmissiveRadiance+=lampTint*gateLight*3.4;`,
+        )
+        .replace(
+          "#include <opaque_fragment>",
+          `#include <opaque_fragment>
+          #if REGION==2 && PAVED
+            // Continue the road film across the suspended sections.
+            // Shed water on steep banks, vertical loops and boost pads.
+            float level=dot(normal,mat3(viewMatrix)*vec3(0.,1.,0.));
+            gl_FragColor.a=1.-.74*film*smoothstep(.66,.96,level)*(1.-gateLight);
+          #endif`,
         );
   };
   return mat;
@@ -539,13 +595,25 @@ function shellMaterial(id, noise) {
       diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.013),(1.-smoothstep(.02,.035+px,seam))*(1.-smoothstep(.1,.5,px)));
       // Tyres and body panels scuff the inner face of the rail.
       float scuff=lane.z*smoothstep(.3,.5,texture2D(grain,vec2(z*.047,v*1.7)).r+.3*fine.b);
-      diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.03),scuff*.6);`,
+      diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.03),scuff*.6);
+      // Both inner faces use height above the deck, even on inverted loops.
+      float h=lane.x;
+      float mount=abs(mod(z+1.5,3.)-1.5);
+      float close=lane.z*(1.-smoothstep(.18,.56,px));
+      float post=close*(1.-smoothstep(.063,.076+px,mount));
+      float socket=length(vec2(mount,abs(h-.43)-.23));
+      float nut=close*(1.-smoothstep(.025,.041+px,socket));
+      diffuseColor.rgb*=1.-.46*lane.z*(1.-smoothstep(.04,.38,h));
+      diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.095,.098,.102),post*.87);
+      diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.48,.46,.42),nut);
+      float skid=close*smoothstep(.11,.23,fine.r+.16*broad.r)*(1.-smoothstep(.0,.074,abs(h-.34+.053*broad.r)));
+      diffuseColor.rgb*=1.-.56*skid;`,
         )
         .replace(
           "#include <roughnessmap_fragment>",
           `
       #include <roughnessmap_fragment>
-      roughnessFactor=clamp(.26+.5*fine.g+.4*scuff,.16,.9);`,
+      roughnessFactor=clamp(.32+.5*fine.g+.4*scuff+.17*skid-.16*nut,.16,.9);`,
         );
   };
   return mat;
@@ -633,7 +701,10 @@ function vortexMaterial(id, noise, clock) {
       float strand=.5+.5*sin(6.28318*(13.*wind.x+wind.y*.06-t*7.)+3.6*mid.g+.8*fine.r);
       float crest=smoothstep(.62,.98,arm*.72+.42*mid.g)*(.68+.32*fine.g);
       crest=max(crest,smoothstep(.86,1.,strand)*(.25+.5*mid.b));
-      float body=.45+.75*far.g+.35*mid.r;
+      // Sample the unwarped chart separately. Derivatives of a folded
+      // chart otherwise average out all small waves on the far wall.
+      vec3 chop=film(vec2(wind.x*19.+lean*3.-t*1.8,wind.y*.059-t*.47));
+      float churn=.48*chop.g+.34*mid.g+.18*far.g;
       #if WET==1
         // Deep water between the arms, light through the thin crests and
         // foam that tears into strands and bubbles.
@@ -642,15 +713,18 @@ function vortexMaterial(id, noise, clock) {
         diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.07,.42,.4),smoothstep(.35,.9,arm)*.45*sheet);
         vec3 froth=film(vec2(wind.x*41.+lean*14.-t*7.,wind.y*.13)+(fine.rb-.5)*.5);
         float strands=smoothstep(.3,.72,froth.g*.55+fine.g*.45);
-        float lacy=mix(.25+.75*strands,.6,smoothstep(.3,.9,blur));
-        diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.74,.82,.83),clamp(crest*(.5+.4*wind.z)*lacy,0.,.85));
+        float lacy=mix(.19+.81*strands,.56,smoothstep(.3,.9,blur));
+        float breaker=smoothstep(.48,.71,churn+.21*crest+.08*(chop.r-.5));
+        float foam=clamp(crest*lacy*.54+breaker*(.33+.56*strands),0.,.95);
+        diffuseColor.rgb*=vec3(.56,.66,.78)*(.54+.86*churn);
+        diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.74,.82,.83),foam);
         diffuseColor.rgb+=vec3(.02,.05,.05)*strands*(1.-crest)*mid.g;
       #else
         // Heavy vapour: slate in the folds, pale where a billow turns outwards.
-        float dense=.46*far.g+.34*mid.g+.2*fine.g;
+        float dense=.38*far.g+.27*mid.g+.12*fine.g+.23*chop.g;
         float lobe=smoothstep(.3,.92,dense+.42*(mid.b-.5)+.24*(fine.b-.5));
         diffuseColor.rgb=mix(vec3(.026,.031,.042),vec3(.3,.325,.37),lobe*lobe*(.55+.45*lobe));
-        diffuseColor.rgb*=.72+.56*smoothstep(.2,.9,arm);
+        diffuseColor.rgb*=(.72+.56*smoothstep(.2,.9,arm))*(.68+.62*churn);
         diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.44,.47,.52),crest*lobe*.4);
       #endif
       diffuseColor.rgb*=1.-.45*wind.z*wind.z;`,
@@ -659,7 +733,28 @@ function vortexMaterial(id, noise, clock) {
           "#include <roughnessmap_fragment>",
           `
       #include <roughnessmap_fragment>
-      roughnessFactor=mix(roughnessFactor,.85,crest);`,
+      #if WET==1
+        roughnessFactor=mix(.17,.79,foam);
+      #endif`,
+        )
+        .replace(
+          "#include <normal_fragment_maps>",
+          `#include <normal_fragment_maps>
+          #if WET==1
+            // Slopes in the chart's circumferential and downhill directions.
+            vec3 up=mat3(viewMatrix)*vec3(0.,1.,0.);
+            vec3 tangent=cross(up,normal);
+            tangent*=inversesqrt(max(1.e-6,dot(tangent,tangent)));
+            vec2 slope=(chop.rb-.5)*.84+(far.rb-.5)*.58;
+            normal=normalize(normal+(tangent*slope.x+cross(tangent,normal)*slope.y)*(1.-.68*foam));
+          #endif`,
+        )
+        .replace(
+          "#include <clearcoat_normal_fragment_maps>",
+          `#include <clearcoat_normal_fragment_maps>
+          #ifdef USE_CLEARCOAT
+          clearcoatNormal=normal;
+          #endif`,
         )
         .replace(
           "#include <emissivemap_fragment>",
@@ -878,7 +973,8 @@ export function buildSkyway(track, noise) {
           // Blue couplings clamp the plates together every 24 metres.
           const t = tints[under ? 2 : lip ? 1 : 0];
           wall.color.push(t.r, t.g, t.b);
-          wall.deck.push(j + k + y, i, here[3] && next[3] ? 1 : 0);
+          const inner = here[3] && next[3];
+          wall.deck.push(inner ? y : j + k + y, i, inner ? 1 : 0);
         }
       }
       if (open) {
@@ -1073,11 +1169,39 @@ export function buildSkyway(track, noise) {
           const [c, d] = ring[(j + 1) % 4];
           const low = corner(t, a, b),
             high = corner(q, a, b);
-          bar(low, high, leg, leg, mid, "column");
-          bar(high, corner(q, c, d), leg * 0.55, leg * 0.62, dark);
+          bar(low, high, leg, leg, mid, "column", up, head);
+          bar(
+            high,
+            corner(q, c, d),
+            leg * 0.55,
+            leg * 0.62,
+            dark,
+            "bar",
+            up,
+            head,
+          );
           if (!tablet || k % 2)
-            bar(low, corner(q, c, d), leg * 0.42, leg * 0.42, dark);
-          if (!tablet) bar(corner(t, c, d), high, leg * 0.42, leg * 0.42, dark);
+            bar(
+              low,
+              corner(q, c, d),
+              leg * 0.42,
+              leg * 0.42,
+              dark,
+              "bar",
+              up,
+              head,
+            );
+          if (!tablet)
+            bar(
+              corner(t, c, d),
+              high,
+              leg * 0.42,
+              leg * 0.42,
+              dark,
+              "bar",
+              up,
+              head,
+            );
           const plate = 1.5 / low.distanceTo(high);
           bar(
             high.clone().lerp(low, plate),
@@ -1086,6 +1210,8 @@ export function buildSkyway(track, noise) {
             leg * 1.24,
             mid,
             "column",
+            up,
+            head,
           );
         });
       }

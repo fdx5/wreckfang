@@ -109,7 +109,8 @@ export function spectacle(scene, track, noise, compact = false) {
         age=now-lit;
         power=smoothstep(0.,.07,age)*(1.-smoothstep(.75,1.35,age));
         if(power<=0.){gl_Position=vec4(2.,2.,2.,1.);return;}
-        float rise=foot.w*(.35+.65*smoothstep(0.,.22,age));
+        float pressure=.92+.085*sin(axis.w*17.+now*8.3)+.046*sin(axis.w*9.+now*17.);
+        float rise=foot.w*(.35+.65*smoothstep(0.,.22,age))*pressure;
         vec3 side=normalize(cross(axis.xyz,cameraPosition-foot.xyz));
         vec3 p=foot.xyz+axis.xyz*position.y*rise+side*position.x*foot.w*.4;
         c=position.xy;id=axis.w;
@@ -124,7 +125,7 @@ export function spectacle(scene, track, noise, compact = false) {
         // Gas leaves the nozzle fast, slows, and rolls up into a ball.
         float y=c.y;
         float t=now*3.1+id*7.;
-        vec2 q=vec2(c.x*(1.5-.45*y)+id*5.,y*2.3-t);
+        vec2 q=vec2(c.x*(1.5-.45*y)+id*5.,y*(1.8+.9*y)-t);
         vec2 curl=vec2(cell(q*1.3+3.1),cell(q*1.3+17.))-.5;
         float n=billow(q+curl*1.1);
         float ball=.1+.56*pow(y,.62)*(1.-.35*smoothstep(.75,1.,y));
@@ -132,7 +133,7 @@ export function spectacle(scene, track, noise, compact = false) {
         float shape=1.-d*d*.92-smoothstep(.62,1.06,y)*1.05;
         float mass=clamp(shape*1.15+(n-.62)*(1.1+1.1*y),0.,1.);
         // Burning gas thins out towards its edge. A hard rim looks cut out.
-        float cover=smoothstep(.03,.52,mass)*power;
+        float cover=smoothstep(.03,.52,mass)*power*(1.-smoothstep(.86,1.,y));
         if(cover<.004)discard;
         // Temperature follows the folds: bright gas inside, soot outside.
         float folds=billow(q*2.7+curl*2.4+n);
@@ -144,9 +145,14 @@ export function spectacle(scene, track, noise, compact = false) {
         vec3 tone=vec3(3.1*pow(heat,1.15),1.55*pow(heat,2.1),.52*pow(heat,3.9));
         tone+=vec3(1.7,1.35,.72)*smoothstep(.66,1.,heat)*(1.-.6*y);
         // Only the cooled crown turns to smoke, and only late in the burst.
-        float soot=smoothstep(.34,.08,heat)*smoothstep(.35,.95,y)*smoothstep(.3,.9,age);
-        tone=mix(tone+vec3(.16,.03,.004),vec3(.045,.036,.032),soot);
-        gl_FragColor=vec4(tone*cover,cover*mix(.62+.3*heat,.6,soot));
+        float soot=(1.-smoothstep(.08,.34,heat))*smoothstep(.35,.95,y)*smoothstep(.3,.9,age);
+        // A narrow, fuel-rich core and a cooler rim break up the plume
+        // against bright sky. Wind carries soot away as pressure drops.
+        float core=exp(-d*d*5.-y*6.)*(1.-smoothstep(.52,1.14,age));
+        tone+=core*vec3(3.8,3.34,2.27);
+        float opacity=1.-exp(-mass*(2.4+1.9*folds));
+        tone=mix(tone+vec3(.19,.022,.002),vec3(.052,.043,.039)*(.46+folds),soot);
+        gl_FragColor=vec4(tone*cover*opacity,cover*opacity*mix(.87,.65,soot));
       }`,
       {
         blending: T.CustomBlending,

@@ -51,7 +51,16 @@ export function steelwork() {
     color.push(tint.r * shade, tint.g * shade, tint.b * shade);
     profile.push(edge);
   }
-  function bar(a, b, width, height, paint, kind = "bar", reference = up) {
+  function bar(
+    a,
+    b,
+    width,
+    height,
+    paint,
+    kind = "bar",
+    reference = up,
+    centre,
+  ) {
     tint.set(paint);
     const z = b.clone().sub(a),
       length = z.length();
@@ -76,14 +85,28 @@ export function steelwork() {
       const edge = r.clone().sub(l),
         span = edge.length();
       const n = edge.cross(z).normalize();
-      const shade = shape === girder && (j === 3 || j === 9) ? 0.64 : 1;
+      let shade = shape === girder && (j === 3 || j === 9) ? 0.64 : 1;
+      // The sides facing into the tower lose skylight to the opposite
+      // legs and cross braces. Bake it into the existing vertex colour.
+      if (centre) {
+        const inside = centre
+          .clone()
+          .sub(a)
+          .addScaledVector(z, -length * 0.5);
+        inside.y = 0;
+        shade *= 0.84 - 0.32 * n.dot(inside.normalize());
+      }
       const k = pos.length / 3;
       for (const [origin, v] of [
         [a, offset],
         [b, offset + length],
       ]) {
-        vertex(l.clone().add(origin), n, -span * 0.5, v, span * 0.5, shade);
-        vertex(r.clone().add(origin), n, span * 0.5, v, span * 0.5, shade);
+        const light = centre
+          ? shade *
+            (0.52 + 0.48 * T.MathUtils.smoothstep(centre.y - origin.y, 0, 12))
+          : shade;
+        vertex(l.clone().add(origin), n, -span * 0.5, v, span * 0.5, light);
+        vertex(r.clone().add(origin), n, span * 0.5, v, span * 0.5, light);
       }
       indices.push(k, k + 1, k + 2, k + 2, k + 1, k + 3);
     }

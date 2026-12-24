@@ -195,6 +195,7 @@ export function finishPass(gl) {
       lens: { value: null },
       invLens: { value: null },
       motion: { value: new T.Matrix4() },
+      toChassis: { value: new T.Matrix4() },
       shutter: { value: 0 },
       screen: { value: target.texture },
       rawScene: { value: target.texture },
@@ -225,6 +226,16 @@ export function finishPass(gl) {
  uniform vec2 focus;
  #ifndef TABLET
  ${localExposure}
+ // Fit a plane over several pixels of water. Reject samples beyond a
+ // silhouette using the plane's residual in reciprocal depth. A symmetric
+ // difference is exact on a slope and softens adjacent road triangles.
+ vec3 poolAxis(vec2 delta,vec3 p){
+   float za=distanceAt(v+delta),zb=distanceAt(v-delta);
+   vec3 a=viewAt(v+delta,za)-p,b=p-viewAt(v-delta,zb);
+   float discontinuity=abs(2.+p.z*(1./za+1./zb));
+   vec3 safe=abs(a.z)<abs(b.z)?a:b;
+   return mix(a+b,safe,smoothstep(.003,.016,discontinuity));
+ }
  // Project the depth samples onto the visible hemisphere. A flat,
  // tilted surface contributes zero even near the side of a bend.
  float contactAt(vec3 p,vec3 n,vec2 duv,float reach){
@@ -408,7 +419,13 @@ export function finishPass(gl) {
    vec3 coastNormal=transpose(mat3(cameraWorld))*normalize(vec3(tilt.x*.49,1.,tilt.y*.49));
    col=reflectionAt(col,point,coastNormal,-1.,mat3(cameraWorld));
  }else if(filmAlpha>=0. && wetness>.07&&z<83.){
-   n.xy-=slope*vec2(.083,.042)*(1.-smoothstep(10.,32.,z));
+   if(z<48. && wetness>.2){
+     vec2 span=stepUV*clamp(43./z,2.,8.);
+     vec3 plane=cross(poolAxis(vec2(span.x,0.),point),poolAxis(vec2(0.,span.y),point));
+     plane*=inversesqrt(max(dot(plane,plane),1e-16));
+     n=mix(n,plane,smoothstep(.84,.985,dot(plane,n))*(1.-smoothstep(31.,48.,z)));
+   }
+   n.xy-=slope*vec2(.119,.068)*(1.-smoothstep(10.,32.,z));
    col=reflectionAt(col,point,normalize(n),wetness,mat3(cameraWorld));
  }
  if(accumulated)col*=sceneGain(v,pixel.rgb,clamp(log2(1./stepUV.y)-6.5,2.45,5.));
@@ -419,11 +436,20 @@ export function finishPass(gl) {
  // falloff that gives distance, and restore the colour underneath.
  if(clearAir>0.){
    float far=smoothstep(70.,330.,z)*(1.-smoothstep(3700.,4000.,z))*clearAir;
-   vec3 veil=airTint*.15*far;
-   vec3 open=max(col-veil,col*.42)/(1.-.15*far);
+   // The valley floor still sits under humid air even above the cloud
+   // layer. Clear high peaks more than low, sheltered hillsides.
+   vec3 ray=mat3(cameraWorld)*point;
+   float altitude=cameraWorld[3].y+ray.y;
+   float valley=1.-smoothstep(2.,156.,altitude);
+   float removeVeil=mix(.128,.059,valley)*far;
+   vec3 veil=airTint*removeVeil;
+   vec3 open=max(col-veil,col*.61)/(1.-removeVeil);
    float grey=dot(open,vec3(.2126,.7152,.0722));
-   col=mix(vec3(grey),open,1.+.1*far);
-   col=max(col,vec3(0.))*mix(vec3(1.),vec3(.95,1.,1.07),far*smoothstep(260.,800.,z));
+   float path=far*smoothstep(130.,740.,z);
+   col=mix(vec3(grey),open,1.-.16*path);
+   float sunward=pow(max(0.,dot(normalize(ray),towardSun)),6.);
+   vec3 scatter=mix(airTint*vec3(.56,.73,.97),airTint*vec3(1.,.87,.71),sunward);
+   col=mix(max(col,vec3(0.)),scatter,path*(.046+.14*valley));
  }
  vec3 bloom=textureLod(brightMap,v,.62).rgb*.096+textureLod(brightMap,v,1.95).rgb*.062+textureLod(brightMap,v,3.37).rgb*.047;
  col+=bloom;
@@ -479,7 +505,19 @@ export function finishPass(gl) {
     halo*=1.25*(1.-smoothstep(.53,.89,r))*smoothstep(4.,18.,z);
  }
  #endif
+ #ifdef TABLET
  float visibility=smoothstep(.99972,.99996,texture2D(depthTex,sunUv.xy).r);
+ #else
+ // Approximate the solid angle of the solar disc. A wire crossing the
+ // centre may shade a fraction of it, never switch off the entire halo.
+ vec2 rim=vec2(.0042*lens[0][0],.0042*lens[1][1]);
+ float visibility=0.;
+ for(int i=0;i<8;i++){
+   float a=2.399963*float(i);
+   vec2 pos=sunUv.xy+rim*sqrt((float(i)+.5)/8.)*vec2(cos(a),sin(a));
+   visibility+=.125*smoothstep(.99994,.999998,textureLod(depthTex,pos,0.).r);
+ }
+ #endif
  float glow=halo*.015*exp(-r*3.5)+visibility*(.22*exp(-r*7.)+1.73*exp(-r*44.));
  col+=vec3(1.,.565,.19)*sunUv.z*glow;
  }
@@ -665,8 +703,13 @@ export function finishPass(gl) {
     mat.uniforms.lens.value = cam.projectionMatrix;
     mat.uniforms.invLens.value = cam.projectionMatrixInverse;
     mat.uniforms.motion.value.multiplyMatrices(previous, cam.matrixWorld);
+    if (!tablet && player)
+      mat.uniforms.toChassis.value
+        .copy(player.matrixWorld)
+        .invert()
+        .multiply(cam.matrixWorld);
     mat.uniforms.shutter.value =
-      lastWorld === world.id && dt > 0 && dt < 0.1
+      player && lastWorld === world.id && dt > 0 && dt < 0.1
         ? Math.min(0.93, 0.0068 / dt)
         : 0;
     previous.multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse);

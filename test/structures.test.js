@@ -18,6 +18,38 @@ function checkGeometry(g) {
   assert.ok(g.index.array.every((i) => i < g.attributes.position.count));
 }
 
+test("Tower lighting shades inward faces and the deck end without changing the steel profile", (t) => {
+  textures.bridgeSteel = { map: new T.Texture(), normalMap: new T.Texture() };
+  t.after(() => delete textures.bridgeSteel);
+  const column = (head) => {
+    const steel = steelwork();
+    steel.bar(
+      new T.Vector3(3, 0, 0),
+      new T.Vector3(3, 16, 0),
+      1,
+      1,
+      0xffffff,
+      "column",
+      new T.Vector3(0, 1, 0),
+      head,
+    );
+    return steel.finish().geometry;
+  };
+  const plain = column();
+  const shaded = column(new T.Vector3(0, 16, 0));
+  checkGeometry(shaded);
+  for (const key of ["position", "normal", "uv", "flangeWidth"])
+    assert.deepEqual(shaded.attributes[key].array, plain.attributes[key].array);
+  const { color, normal, position } = shaded.attributes;
+  const light = (x, y) => {
+    for (let i = 0; i < normal.count; i++)
+      if (normal.getX(i) === x && position.getY(i) === y) return color.getX(i);
+    assert.fail("Missing column face");
+  };
+  assert.ok(light(-1, 0) < light(1, 0));
+  assert.ok(light(1, 16) < light(1, 0));
+});
+
 test("the suspension spans use one textured batch with normalized cable and plate normals", (t) => {
   textures.bridgeSteel = { map: new T.Texture(), normalMap: new T.Texture() };
   t.after(() => {

@@ -114,7 +114,7 @@ export const metering = `
 export const optics = `
  uniform sampler2D brightMap;
  varying float exposure;
- uniform mat4 lens,invLens,motion;
+ uniform mat4 lens,invLens,motion,toChassis;
  uniform float shutter;
  vec3 viewAt(vec2 uv,float depth){
     vec4 p=invLens*vec4(uv*2.-1.,1.,1.);
@@ -133,10 +133,11 @@ export const optics = `
    float cosine=abs(dot(surface,eye));
    vec3 ray=reflect(eye,surface);
    if(ray.z>-.09||cosine<.041||cosine>.84)return color;
+   float confidence=smoothstep(.041,.108,cosine)*(1.-smoothstep(.65,.84,cosine))*smoothstep(.09,.22,-ray.z);
    // Fade reflections leaving the screen into the same environment as the paint.
    vec3 worldRay=toWorld*ray;
    float fresnel=.075+.925*pow(1.-cosine,4.);
-   float specular=probeWeight*film*(.105+.58*fresnel)*smoothstep(.015,.12,worldRay.y);
+   float specular=confidence*probeWeight*film*(.105+.58*fresnel)*smoothstep(.015,.12,worldRay.y);
    vec3 fallback=color;
    if(!ocean && probeWeight>0.){
      vec3 local=textureLod(localScene,worldRay,1.35+2.6*(1.-film)).rgb;
@@ -180,13 +181,16 @@ export const optics = `
          fade=(1.-smoothstep(.58,3.8,err))*(1.-smoothstep(71.,135.,hi))*
            smoothstep(.31,1.3,height)*(1.-smoothstep(124.,184.,-pos.z));
        }
-       fade*=1.-smoothstep(.425,.5,max(abs(uv.x-.5),abs(uv.y-.5)));
+       fade*=confidence*(1.-smoothstep(.425,.5,max(abs(uv.x-.5),abs(uv.y-.5))));
        if(fade<.015)break;
        vec2 blur=stepUV*vec2(.76,2.28)*clamp(hi*.21,.54,2.8)*(1.6-film);
        #ifdef TABLET
        vec3 bounce=.5*(textureLod(screen,uv+blur,0.).rgb+textureLod(screen,uv-blur,0.).rgb);
        #else
-       fade*=mix(1.,smoothstep(.205,.39,film),probeWeight);
+       fade*=mix(1.,smoothstep(.205,.43,film),probeWeight);
+       // Rough ice and damp asphalt scatter a reflected object over a
+       // wider cone than still water does. Keep reflections on the ocean.
+       if(!ocean)blur*=1.+2.6*(1.-film)*(1.-film);
        vec3 bounce=textureLod(screen,uv,0.).rgb*.4+
          .15*(textureLod(screen,uv+blur,0.).rgb+textureLod(screen,uv-blur,0.).rgb+
             textureLod(screen,uv+vec2(blur.x,-blur.y),0.).rgb+
@@ -201,7 +205,7 @@ export const optics = `
        }
        #endif
        if(ocean) return mix(fallback,min(bounce,vec3(1.6))*vec3(.73,.91,.96),fade*(.21+.49*fresnel));
-       return mix(fallback,min(bounce,vec3(3.)),fade*film*(.27+.69*fresnel));
+       return mix(fallback,min(bounce,vec3(3.)),fade*film*(.16+.76*fresnel));
      }
      low=travel;
      stride*=STEPS==7?1.51:1.23;
@@ -212,15 +216,20 @@ export const optics = `
  // Reproject the static world to the last camera pose. The central car
  // travels with the camera and is excluded from the scenery smear.
  vec3 exposeMotion(vec3 col,vec3 pos,float power,float rush){
-    if(power<.04 || shutter<=0.)return col;
+    if(shutter<=0.)return col;
+    // A chase camera can look at the car from the side or above. Keep
+    // the shell in focus in those shots too, even outside screen centre.
+    vec3 body=(toChassis*vec4(pos,1.)).xyz;
+    if(all(lessThan(abs(body-vec3(0.,1.22,0.)),vec3(1.38,1.18,3.18))))return col;
     vec4 old=motion*vec4(pos,1.);
     vec2 delta=(.5+.5*old.xy/max(.01,old.w)-v)*shutter;
     // Keep details at the vanishing point crisp. Limit exposure in pixels
     // so high-resolution views do not turn kerbs into long streaks.
     float span=length(delta/stepUV);
-    float amount=smoothstep(.036,.41,power)*clamp(.27+rush*1.44,0.,.95);
+    float amount=mix(.13,.55,smoothstep(.016,.46,power))+rush*.73;
+    amount=min(.94,amount)*smoothstep(1.1,5.2,span)*(1.-smoothstep(95.,190.,span));
     if(span<1.1||amount<.02||old.w<0.)return col;
-    delta*=min(1.,(13.+10.*rush)/span);
+    delta*=min(1.,(16.+9.*rush)/span);
     vec3 sum=col;
     float weights=1.;
     // Centre the shutter on the current pose. A tapered interval keeps
@@ -230,14 +239,17 @@ export const optics = `
        float t=(float(i)-.5)/float(taps)-.5;
        vec2 uv=v+delta*t;
        float ratio=distanceAt(uv)/(-pos.z);
-       float weight=(1.-2.8*t*t)*smoothstep(.74,.98,ratio);
+       float weight=(1.-2.8*t*t)*smoothstep(.84,.985,ratio);
        // Prevent distant sky or road colours from bleeding into a
        // near silhouette. Occluders still replace their own background.
        weight*=1.-smoothstep(1.09,1.53,ratio);
        sum+=textureLod(screen,uv,0.).rgb*weight;
        weights+=weight;
     }
-    return mix(col,sum/weights,amount);
+    // Keep the local exposure and water reflection computed for this
+    // pixel. Only apply the motion difference from the ungraded source.
+    vec3 center=textureLod(screen,v,0.).rgb;
+    return max(vec3(0.),col+(sum-col-(weights-1.)*center)*(amount/weights));
  }
  vec3 grade(vec3 rgb){
     #ifndef TABLET

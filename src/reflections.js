@@ -296,13 +296,18 @@ float footprint=max(max(spread.x,spread.y),spread.z)*float(textureSize(localMap,
                 float brightSky=smoothstep(.55,1.7,max(probeColor.r,probeColor.g));
                 // Mid-grey sky must not veil the pigment; clouds, sun and the
                 // horizon stay as crisp shapes on top of it.
-                float coatReturn=mix(.4+.5*fr,1.38+.22*polishBand,brightSky);
+                float coatReturn=mix(.67+.38*fr,1.25+.18*polishBand,brightSky);
                 vec3 localCoat=probeColor*varnishF*coatReturn;
-                // Resolve narrow clear-coat highlights against a broad
-                // metallic base without adding another environment lookup.
-                vec3 contour=max(probeColor-wideReflection,vec3(0.));
-                localCoat+=contour*varnish*(.088+.18*fr)*polishBand;
-                vec3 localBase=wideReflection*baseF*transmittance*transmittance*(.52+.19*polishBand);
+                // Recover contrast on BOTH sides of the reflected skyline.
+                // The narrow lobe sees a dark rail against the bright sky
+                // even when the metallic base integrates them together.
+                vec3 contour=probeColor-wideReflection;
+                float edgeDetail=(.13+.13*fr+.075*rain)*polishBand*varnish;
+                localCoat=max(vec3(0.),localCoat+contour*edgeDetail);
+                float roadSide=1.-smoothstep(-.18,.14,directionWorld.y);
+                vec3 baseReturn=wideReflection*(.49+.14*polishBand);
+                baseReturn*=1.-.24*roadSide;
+                vec3 localBase=baseReturn*baseF*transmittance*transmittance;
                 vec3 oldSky=clearcoatSpecularIndirect*varnish+reflectedLight.indirectSpecular*transmittance;
                 float strength=blend*intact*(.54+.45*nearCar);
                 outgoingLight=max(vec3(0.),outgoingLight-strength*min(outgoingLight*.72,oldSky*.92));

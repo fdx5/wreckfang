@@ -81,9 +81,9 @@ export const localExposure = `
    vec4 weight=1./(1.+delta*delta*78.);
    float base=(dot(weight,taps)+fine*.58)/(.58+dot(weight,vec4(1.)));
    float region=mix(base,dot(taps,vec4(.25)),.34);
-   float balance=clamp((.405-region)*.24,-.1,.12);
+   float balance=clamp((.405-region)*.31,-.125,.15);
    // Keep the silhouettes of cables, cars and branches free of halos.
-   float textureContrast=clamp((fine-region)*.5+(stop-fine)*.3,-.1,.1);
+   float textureContrast=clamp((fine-region)*.92+(stop-fine)*.52,-.155,.155);
    float matchLight=rangeWeight(stop-fine);
    return exp2((balance+textureContrast*matchLight)*smoothstep(.009,.062,l)
              *(1.-smoothstep(1.25,3.,l)));
@@ -105,7 +105,13 @@ export const displayCurve = `
  // Print contrast around middle grey.
  x=pow(max(x,vec3(0.)),vec3(1.24));
  float density=dot(x,vec3(.2126,.7152,.0722));
- x=density+(x-density)*1.2;
+ // Shape midtones in log-display space. Hold detail in the bottom
+ // stops and taper chroma at the shoulder so clouds don't clip to dye.
+ float mid=smoothstep(.035,.28,density)*(1.-smoothstep(.55,.94,density));
+ float contrast=1.+.155*mid*(density-.49);
+ vec3 balance=mix(vec3(.956,.996,1.047),vec3(1.019,1.004,.982),smoothstep(.18,.68,density));
+ x=(density+(x-density)*mix(1.17,1.05,smoothstep(.6,.94,density)))*contrast;
+ x*=mix(vec3(1.),balance,mid);
  x=outset*x;
  return clamp(rec709*pow(max(x,vec3(0.)),vec3(2.2)),vec3(0.),vec3(1.));
 `;

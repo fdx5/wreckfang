@@ -680,7 +680,15 @@ export function roadSurface(
  float standing=impound(road,grit,rut,dirt,shoulder,vViewPosition.z);
  // Steady rain keeps one film over the whole lane. Depth only changes how
  // smooth it is, so the waterline has no bright, flaking edge.
- puddle=zone==2.?mix(.4+.2*puddle,.95,standing):mix(puddle*.8,.98,standing);
+ puddle=zone==2.?mix(.43+.19*puddle,.96,standing):mix(puddle*.8,.98,standing);
+ #if TRACK_ID==2
+   // Tyres pump water out of the wheel path. Fine aggregate protrudes
+   // through shallow water, but stays submerged in the centre of a pool.
+   float drainageCut=clamp(trackWeight*.63+rut*.46,0.,1.);
+   float textureBreak=clamp((pavement.r-.76)*1.8+.56*(grit-.13),-.29,.32);
+   puddle=clamp(puddle*(1.-drainageCut*(.29-.18*standing))
+      -textureBreak*(.55-.48*standing)*closeUp,.17,.97);
+ #endif
  #endif
  // Filled longitudinal saw-cuts follow the paving lanes. Small pools collect at the seam.
  float joint=abs(abs(x+.013*sin(s*2.4)+.04*(field-.5))-3.29);
@@ -971,6 +979,11 @@ export function roadSurface(
  #include <opaque_fragment>
  // The opaque road owns alpha in the offscreen HDR buffer.
  gl_FragColor.a=1.-.89*clamp(puddle*(.87+.16*grit)+.24*waveHeight,0.,1.);
+ #if TRACK_ID==3
+ // Frosted ice scatters even in the polished tracks. Keep the relief in
+ // the BRDF but give the reflection pass a smaller coherent fraction.
+ gl_FragColor.a=mix(1.,gl_FragColor.a,.49+.31*(1.-dirt));
+ #endif
  `,
         );
     shader.fragmentShader = crisp(shader.fragmentShader);

@@ -266,6 +266,13 @@ export class World {
     canvas.style.height = (100 * bh) / h + "%";
     canvas.style.inset = "auto auto 0 0";
   }
+  // A fast login, paint change or race start can retire a model while
+  // the GPU still has completion queries queued for its shader programs.
+  // Only retain it for links already in flight, never for a later bay.
+  retire(object) {
+    if (!this.pendingLinks?.size) return dispose(object);
+    Promise.allSettled([...this.pendingLinks]).then(() => dispose(object));
+  }
   clear() {
     this.carShadow?.dispose();
     this.carShadow = null;
@@ -290,7 +297,7 @@ export class World {
     this.probe = null;
     this.floor?.getRenderTarget().dispose();
     this.floor = null;
-    if (this.scene) dispose(this.scene);
+    if (this.scene) this.retire(this.scene);
     this.sun?.shadow.dispose();
     this.fx = [];
     this.bits = [];
@@ -333,7 +340,7 @@ export class World {
     }
     if (this.model) {
       this.scene.remove(this.model);
-      dispose(this.model);
+      this.retire(this.model);
     }
     this.showKit = kit;
     const modelled = raceBody(kit);
@@ -374,10 +381,16 @@ export class World {
     let timer;
     try {
       this.gl.setRenderTarget(target);
-      return Promise.race([
+      const pending = (this.pendingLinks ??= new Set());
+      const link = Promise.race([
         this.gl.compileAsync(this.scene, camera),
         new Promise((done) => (timer = setTimeout(done, 20000))),
-      ]).finally(() => clearTimeout(timer));
+      ]).finally(() => {
+        clearTimeout(timer);
+        pending.delete(link);
+      });
+      pending.add(link);
+      return link;
     } finally {
       this.gl.setRenderTarget(saved);
     }
@@ -562,10 +575,14 @@ export class World {
         ${
           tablet
             ? ""
-            : `vec2 skirt=max(abs(vec2(local.x,local.y-hull.z))-hull.xy,vec2(0.));
-        // Close to the sills hardly any sky is left; it returns within a metre.
-        float reach=length(skirt);
-        underbody=max(underbody,exp(-reach*reach*7.5)*.86+.3*exp(-reach*2.6));`
+            : `// The overhang tapers at both bumpers. Roll off sky
+        // occlusion before the edge and keep the tyre cores independent.
+        vec2 edge=abs(vec2(local.x,local.y-hull.z))-hull.xy;
+        vec2 skirt=max(edge+vec2(.39,.51),vec2(0.));
+        float reach=length(skirt*vec2(1.17,.93));
+        underbody=1.-smoothstep(.37,1.01,reach);
+        underbody+=.08*exp(-reach*reach*1.9);
+        diffuseColor.a*=.84;`
         }
         diffuseColor.a=max(max(.91*diffuseColor.a,underbody*.83),contactShade*.985);
         ${

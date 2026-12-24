@@ -189,21 +189,30 @@ export function bodyFinish(mats, noiseMap, player = false) {
         float dropGlint=0.;
         float dropShade=0.;
         if(rain>.01){
-          vec2 uvDrop=vec2(panel.x+.68*panel.z,panel.y-.67*panel.z)*81.;
+          vec2 uvDrop=vec2(panel.x+.68*panel.z,panel.y-.67*panel.z)*49.;
           vec2 span=fwidth(uvDrop);
           vec3 hash=fract(floor(uvDrop).xyx*vec3(.1031,.11369,.13787));
           hash+=dot(hash,hash.yzx+19.19);
           vec3 jitter=fract((hash.xxy+hash.yzz)*hash.zyx);
           vec2 delta=fract(uvDrop)-.5-.52*(jitter.xy-.5);
           delta.y*=1.-airflow*.24;
-          float radius=.05+.15*jitter.z*jitter.z*jitter.z;
+          float radius=.045+.146*jitter.z*jitter.z*jitter.z;
           vec2 d=delta/radius;
           float edge=dot(d,d);
           float cover=(1.-smoothstep(.52,1.16,edge))*(1.-smoothstep(.23,.75,length(span)));
           float crown=max(0.,dot(clearcoatNormal,mat3(viewMatrix)*vec3(0.,1.,0.)));
           // Lacquer sheds most of the water: beads gather in patches.
           cover*=rain*(.35+.65*crown)*step(jitter.x,.2+.4*texture2D(bodyMap,uvDrop*.0061).r);
-          clearcoatNormal=normalize(clearcoatNormal+vec3(d*.68,0.)*cover);
+          // A bead bends the reflection along the surface of the panel.
+          // Project the chart gradient into the local tangent plane so a
+          // camera orbit doesn't rotate every drop on the car.
+          vec3 dx=dFdx(-vViewPosition),dy=dFdy(-vViewPosition);
+          vec3 gx=cross(dy,clearcoatNormal),gy=cross(clearcoatNormal,dx);
+          vec2 du=dFdx(uvDrop),dv=dFdy(uvDrop);
+          vec3 slope=gx*dot(du,d)+gy*dot(dv,d);
+          float area=dot(dx,gx);
+          slope*=sign(area)/max(49.*abs(area),1.e-8);
+          clearcoatNormal=normalize(clearcoatNormal+slope*(.72*cover/max(1.,length(slope))));
           vec2 focus=d-vec2(-.25,.32);
           dropGlint=cover*max(0.,1.-dot(focus,focus)*3.2);
           dropShade=cover*.2*edge;
