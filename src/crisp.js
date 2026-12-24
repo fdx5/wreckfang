@@ -20,6 +20,16 @@ export function crispMaps() {
   for (const key of ["map_fragment", "normal_fragment_maps"])
     ShaderChunk[key] = crisp(ShaderChunk[key]);
 }
+export function farHaze() {
+  // Ridges a mile away keep their shape in the haze. A far stretch of deck or
+  // woodland in front of them must not turn into a flat cut-out.
+  const fog = "gl_FragColor.rgb = mix(";
+  if (ShaderChunk.fog_fragment.includes("320., 800.")) return;
+  ShaderChunk.fog_fragment = ShaderChunk.fog_fragment.replace(
+    fog,
+    "fogFactor *= 1. - .3 * smoothstep( 320., 800., vFogDepth );\n\t" + fog,
+  );
+}
 
 // Frame counter for the coverage grain, or zero without accumulation.
 export const grain = { value: 0 };

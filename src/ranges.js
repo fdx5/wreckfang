@@ -13,6 +13,7 @@ import {
 } from "./range-layout.js";
 import { textures } from "./scenery.js";
 import { crownCover } from "./crown-cover.js";
+import { hasHillwood } from "./hillwood.js";
 
 async function loadPeaks(id) {
   const url = new URL(`./peaks/${rangeNames[id]}_hi.bin`, import.meta.url).href;
@@ -92,8 +93,7 @@ export function rangeNormals(geometries) {
   }
 }
 
-// True world-space parallax. The extended terrain uses the back of the
-// existing depth range to retain the near precision needed on body panels.
+// True world-space parallax at true depth.
 export function mountainRange(
   scene,
   id,
@@ -125,6 +125,8 @@ export function mountainRange(
       REGION: id,
       FINE_RANGE: peaks ? 1 : 0,
       CLOSE_RANGE: tablet ? 0 : 1,
+      // Real trees stand here, so the ground only needs their undergrowth.
+      PLANTED: hasHillwood(id) ? 1 : 0,
       MOVING_CLOUDS: clouds ? 1 : 0,
     },
     vertexShader: `
@@ -143,9 +145,6 @@ export function mountainRange(
     // for the distant skyline so glass reflects ridges, not empty sky.
     if(projectionMatrix[3][2]/(projectionMatrix[2][2]+1.) < 130. && depth>123.){
       eye.xyz*=(123.+1.9*(1.-123./depth))/depth;
-    }else if(depth>420.){
-      float packedDepth=420.+469.*(1.-420./depth);
-      eye.xyz*=packedDepth/depth;
     }
     gl_Position=projectionMatrix*eye;
    }`,
@@ -328,10 +327,15 @@ export function mountainRange(
          vec4 crown=vec4(0.,0.,.52,.5);
          // Most of a wooded range is too far to tell single trees apart.
          if(distinct>0.){
-           vec4 tall=crownsAt(stand),low=crownsAt(understory);
+           vec4 low=crownsAt(understory);
+           #if PLANTED
+           vec4 tall=low*vec4(.7,.7,.62,1.);
+           #else
+           vec4 tall=crownsAt(stand);
            tall.z*=.78+.4*tall.w;
            tall=mix(tall,low*vec4(.7,.7,.72,1.),step(tall.z,low.z*.72));
            tall.z*=mix(1.12,.86,smoothstep(5.4,9.6,size)*low.z);
+           #endif
            crown=mix(crown,tall,distinct);
          }
          vec3 leaf=mix(vec3(.021,.044,.014),vec3(.082,.112,.031),crown.w*.65+.35*grove);

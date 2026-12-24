@@ -342,6 +342,7 @@ export function landscapeVisibility(scene, sun) {
       }
       if (visible) patch.layers.enable(0);
       else patch.layers.disable(0);
+      if (patch.userData.mirrorless) continue;
       if (reflected) patch.layers.enable(2);
       else if (capture) patch.layers.disable(2);
       if (bandStarts && last >= 0)

@@ -20,6 +20,10 @@ export const sunlight = [
   [0.46, 0.41, -0.813],
   [-0.64, 0.46, -0.44],
 ];
+// The camera sees past the last ridge. Depth precision hangs on the near
+// plane alone, so every surface can keep its true distance. Drawing the
+// ranges at a shortened one put them in front of the suspended road.
+export const viewRange = 4200;
 export const radiusAt = (t) => 426 + 1510 * t + 680 * t * t;
 
 // Remove the least visible cross sections first. Measure error in metres

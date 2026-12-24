@@ -320,8 +320,9 @@ export async function buildCircuit(
   const sky = skyBox(map, scene.fog.color, id, sun, clock, clouds, weather);
   scene.add(sky);
   const stacks = [];
-  if (textures.range) mountainRange(scene, id, sun, clock, clouds, weather);
-  else ridges(scene, id, sun);
+  if (textures.range) {
+    mountainRange(scene, id, sun, clock, clouds, weather);
+  } else ridges(scene, id, sun);
   const hills = foothills(track, assets.flora);
   scene.add(hills);
   layBasin(scene, track, hills, clock, assets.flora, sun, horizon);
@@ -2946,5 +2947,14 @@ export async function buildCircuit(
     });
   }
   steam(scene, stacks, clock, assets.tar);
-  return { road, sky, hills, chunks, panels, line, shore: clock.shore };
+  return {
+    road,
+    sky,
+    hills,
+    chunks,
+    panels,
+    line,
+    clock,
+    shore: clock.shore,
+  };
 }

@@ -4,6 +4,8 @@ import { bakeIrradiance, lightCircuit } from "./irradiance.js";
 import { stuntCamera } from "./stunt-camera.js";
 import { skyCamera } from "./sky-camera.js";
 import { buildSkyway, clearDeck, liveries } from "./skyway-mesh.js";
+import { viewRange } from "./range-layout.js";
+import { hillwood } from "./hillwood.js";
 import { skywayClouds, waterLevel } from "./valley.js";
 import { shoreline } from "./water.js";
 import cumulusUrl from "./cumulus.webp?url";
@@ -68,7 +70,7 @@ import { assets, buildCircuit, preload, courseMaps } from "./land.js";
 import { clamp, wrap } from "./race.js";
 import { Ordnance } from "./ordnance.js";
 import { finishPass } from "./finish.js";
-import { crispMaps } from "./crisp.js";
+import { crispMaps, farHaze } from "./crisp.js";
 import { bakeSkylight } from "./skylight.js";
 const V = T.Vector3,
   rand = Math.random,
@@ -133,6 +135,7 @@ const chassisUp = new T.Vector3();
 export class World {
   async init(kit = 0) {
     if (!tablet) crispMaps();
+    farHaze();
     this.gl = new T.WebGLRenderer({
       canvas: document.querySelector("#ground"),
       antialias: !tablet,
@@ -161,7 +164,7 @@ export class World {
     this.gl.shadowMap.enabled = true;
     this.gl.shadowMap.type = T.PCFShadowMap;
     this.post = finishPass(this.gl);
-    this.cam = new T.PerspectiveCamera(56, 1, 0.15, 900);
+    this.cam = new T.PerspectiveCamera(56, 1, 0.15, viewRange);
     this.sightRay = new T.Raycaster();
     this.sightOffset = new V();
     this.overlay = document.querySelector("#actors");
@@ -659,6 +662,7 @@ export class World {
     );
     this.skyway = buildSkyway(track, assets.tar);
     clearDeck(this.scene, track, this.land.road);
+    hillwood(this.scene, track, this.sunVector, this.land.clock, weather);
     // Batches along the road share one origin, so three.js cannot sort them by
     // distance. Draw cars and plants first, then the road, the roadside and
     // the rock scans. The dearest shaders then skip every covered pixel.

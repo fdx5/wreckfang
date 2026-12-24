@@ -1,11 +1,23 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { Object3D, Scene, Texture, Vector3 } from "three";
+import {
+  BufferGeometry,
+  Float32BufferAttribute,
+  Mesh,
+  MeshBasicMaterial,
+  MeshStandardMaterial,
+  Object3D,
+  PlaneGeometry,
+  Scene,
+  Texture,
+  Vector3,
+} from "three";
 import { jetStations, spectacle } from "../src/spectacle.js";
 import { Circuit, Race } from "../src/race.js";
 import { flightPlan, groundView, skySection } from "../src/skyway.js";
-import { rangeNames } from "../src/range-layout.js";
+import { radiusAt, rangeNames, viewRange } from "../src/range-layout.js";
+import { clearDeck } from "../src/skyway-mesh.js";
 import { decodePeaks } from "../src/peak-mesh.js";
 
 const courses = Array.from({ length: 6 }, (_, id) => new Circuit(id));
@@ -364,4 +376,69 @@ test("The road after the deck takes the speed off gradually", () => {
   p.v = 90;
   for (let i = 0; i < 30; i++) r.step(1 / 60, { brake: true });
   assert.ok(p.v < 78);
+});
+
+test("Hills and tree crowns give way to the suspended road", () => {
+  const track = courses[2];
+  const { frames } = track.sky;
+  const n = 640,
+    f = frames[n];
+  const scene = new Scene();
+  // A ridge right across the deck, one end far above it.
+  const ridge = new PlaneGeometry(120, 120, 24, 24)
+    .rotateX(-Math.PI / 2)
+    .translate(f.p.x, f.p.y, f.p.z);
+  const at = ridge.attributes.position;
+  for (let i = 0; i < at.count; i++)
+    at.setY(i, f.p.y + 6 + 20 * Math.sin(at.getX(i) * 0.06));
+  const hill = new Mesh(ridge, new MeshStandardMaterial());
+  hill.userData.hillside = true;
+  // One crown rooted below the deck reaches through it, one stands clear.
+  const cards = new BufferGeometry();
+  const root = [],
+    offset = [];
+  for (const p of [
+    f.p.clone().addScaledVector(f.u, -6),
+    f.p.clone().addScaledVector(f.r, 60),
+  ])
+    for (const [x, y] of [
+      [-3, 0],
+      [3, 0],
+      [3, 12],
+      [-3, 12],
+    ]) {
+      root.push(...p.toArray());
+      offset.push(x, y, y / 12, 0);
+    }
+  cards.setAttribute("position", new Float32BufferAttribute(root, 3));
+  cards.setAttribute("offset", new Float32BufferAttribute(offset, 4));
+  cards.setIndex([0, 1, 2, 0, 2, 3, 4, 5, 6, 4, 6, 7]);
+  const trees = new Mesh(cards, new MeshBasicMaterial());
+  scene.add(hill, trees);
+  clearDeck(scene, track, null);
+  assert.deepEqual(Array.from(cards.index.array), [4, 5, 6, 4, 6, 7]);
+  const v = new Vector3();
+  let near = 0;
+  for (let i = 0; i < at.count; i++)
+    for (let k = n - 60; k < n + 60; k++) {
+      v.fromBufferAttribute(at, i).sub(frames[k].p);
+      if (Math.abs(v.dot(frames[k].f)) > 1) continue;
+      if (Math.abs(v.dot(frames[k].r)) > 9) continue;
+      near++;
+      // The space a car and its camera sweep, on a banked deck too.
+      const h = v.dot(frames[k].u);
+      assert.ok(h < 0 || h > 8, `hill ${h} m over the deck at ${k}`);
+    }
+  assert.ok(near > 20);
+});
+
+test("Nothing is drawn nearer than it stands", () => {
+  // A shortened range once painted far mountains over the road.
+  for (const file of ["ranges", "landscape", "hillwood", "water", "valley"])
+    assert.doesNotMatch(
+      readFileSync(new URL(`../src/${file}.js`, import.meta.url), "utf8"),
+      /packedDepth|469\./,
+    );
+  const reach = radiusAt(1) + 900;
+  assert.ok(viewRange > reach);
 });

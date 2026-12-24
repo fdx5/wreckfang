@@ -1,5 +1,6 @@
 import { eyeAdaptation, localExposure } from "./adaptation.js";
 import { tablet } from "./device.js";
+import { viewRange } from "./range-layout.js";
 import { temporalResolve } from "./temporal.js";
 import {
   highlights,
@@ -212,7 +213,7 @@ export function finishPass(gl) {
  uniform bool accumulated;
  float distanceAt(vec2 uv){
  float z=textureLod(depthTex,uv,0.).r;
- return 135./(900.-z*899.85);
+ return ${0.15 * viewRange}.0/(${viewRange}.-z*${viewRange - 0.15});
  }
  uniform float clearAir; uniform vec4 concussion; uniform vec3 sunUv; uniform float rush,damage;uniform vec2 stepUV;
  ${optics}
@@ -417,7 +418,7 @@ export function finishPass(gl) {
  // air. Take out the grey veil the low layers add up to, keep the blue
  // falloff that gives distance, and restore the colour underneath.
  if(clearAir>0.){
-   float far=smoothstep(70.,330.,z)*(1.-smoothstep(868.,884.,z))*clearAir;
+   float far=smoothstep(70.,330.,z)*(1.-smoothstep(3700.,4000.,z))*clearAir;
    vec3 veil=airTint*.15*far;
    vec3 open=max(col-veil,col*.42)/(1.-.15*far);
    float grey=dot(open,vec3(.2126,.7152,.0722));

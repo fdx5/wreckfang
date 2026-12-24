@@ -315,7 +315,10 @@ export const air = `
  }
  vec3 aerial(vec3 col,vec3 pos){
     float distanceToCamera=length(pos);
-    if(distanceToCamera>840.)return col;
+    if(distanceToCamera>3800.)return col;
+    // The air between the ridges is painted with them. Beyond the valley the
+    // frame adds less and less of its own.
+    if(distanceToCamera>420.)distanceToCamera=420.+469.*(1.-420./distanceToCamera);
     vec3 dir=mat3(cameraWorld)*normalize(pos);
     vec3 surface=cameraWorld[3].xyz+dir*distanceToCamera;
     if(!volumeLight && terrainStrength>0. && distanceToCamera<355.){

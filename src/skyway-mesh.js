@@ -1,5 +1,6 @@
 import * as T from "three";
 import { steelwork } from "./steel.js";
+import { castwork } from "./piers.js";
 import { textures } from "./scenery.js";
 import { tablet } from "./device.js";
 import { waveChart } from "./water.js";
@@ -40,13 +41,14 @@ function envelope(sky) {
     cells.get(k).push(i);
   });
   const gap = new V();
-  return (p, low, high, reach = 0, ends = 14) => {
+  return (p, low, high, reach = 0, ends = 14, upright = -1) => {
     const span = Math.ceil((10 + reach) / size);
     for (let i = -span; i <= span; i++)
       for (let k = -span; k <= span; k++)
         for (const n of cells.get(key(p.x + size * i, p.z + size * k)) ?? []) {
           if (min(n, frames.length - n) < ends) continue;
           const f = frames[n];
+          if (f.u.y < upright) continue;
           gap.copy(p).sub(f.p);
           const h = gap.dot(f.u);
           if (
@@ -68,6 +70,38 @@ export function clearDeck(scene, track, road) {
     corners = [new V(), new V(), new V()];
   const plants = /^(evergreen|timber|fern|grass|outcrop|district)$/;
   const trimmed = new Set();
+  // Lowest and highest deck within two dozen metres of each cell. Nearly all
+  // scenery is far from the course and needs no closer look.
+  const cell = 12,
+    levels = new Map();
+  const slot = (u, v) => u * 8192 + v;
+  for (const f of track.sky.frames) {
+    const u = Math.floor(f.p.x / cell),
+      v = Math.floor(f.p.z / cell);
+    for (let i = -2; i <= 2; i++)
+      for (let j = -2; j <= 2; j++) {
+        const k = slot(u + i, v + j),
+          band = levels.get(k);
+        if (!band) levels.set(k, [f.p.y, f.p.y]);
+        else {
+          if (f.p.y < band[0]) band[0] = f.p.y;
+          if (f.p.y > band[1]) band[1] = f.p.y;
+        }
+      }
+  }
+  // Can this triangle touch the space over the deck at all?
+  const clear = (a, b, c, over = 14) => {
+    const low = min(a.y, b.y, c.y),
+      high = max(a.y, b.y, c.y);
+    const u1 = Math.floor(max(a.x, b.x, c.x) / cell),
+      v1 = Math.floor(max(a.z, b.z, c.z) / cell);
+    for (let u = Math.floor(min(a.x, b.x, c.x) / cell); u <= u1; u++)
+      for (let v = Math.floor(min(a.z, b.z, c.z) / cell); v <= v1; v++) {
+        const band = levels.get(slot(u, v));
+        if (band && high > band[0] - 14 && low < band[1] + over) return false;
+      }
+    return true;
+  };
   scene.updateMatrixWorld(true);
   function thin(o) {
     if (!o.geometry.boundingBox) o.geometry.computeBoundingBox();
@@ -120,6 +154,10 @@ export function clearDeck(scene, track, road) {
           .applyMatrix4(o.matrixWorld),
       );
       const [a, b, c] = corners;
+      if (clear(a, b, c)) {
+        keep.push(index.getX(i), index.getX(i + 1), index.getX(i + 2));
+        continue;
+      }
       const steps = clamp(
         Math.ceil(max(a.distanceTo(b), b.distanceTo(c), c.distanceTo(a)) / 1.6),
         1,
@@ -138,11 +176,121 @@ export function clearDeck(scene, track, road) {
     }
     if (keep.length < index.count) geometry.setIndex(keep);
   }
+  // Hills and ranges are lowered under the deck instead of being cut open.
+  // Neighbouring patches repeat their edge vertices, so move them together.
+  function sink(patches) {
+    const id = (x, z) => Math.round(x * 16) + ":" + Math.round(z * 16);
+    const shared = new Map(),
+      changed = new Set();
+    for (const o of patches) {
+      const { position } = o.geometry.attributes;
+      for (let i = 0; i < position.count; i++) {
+        p.fromBufferAttribute(position, i);
+        // Skip everything well clear of the course.
+        const u = Math.floor(p.x / cell),
+          v = Math.floor(p.z / cell);
+        let near = false;
+        for (let i = -4; i <= 4 && !near; i += 2)
+          for (let j = -4; j <= 4 && !near; j += 2)
+            near = levels.has(slot(u + i, v + j));
+        if (!near) continue;
+        const k = id(p.x, p.z);
+        if (!shared.has(k)) shared.set(k, []);
+        shared.get(k).push([o, i]);
+      }
+    }
+    // Triangles near the deck, by the keys of their corners.
+    const faces = [];
+    for (const o of patches) {
+      const { index, attributes } = o.geometry;
+      for (let i = 0; i < index.count; i += 3) {
+        corners.forEach((c, j) =>
+          c.fromBufferAttribute(attributes.position, index.getX(i + j)),
+        );
+        if (clear(...corners, 90)) continue;
+        const keys = corners.map((c) => id(c.x, c.z));
+        faces.push([o, i, keys]);
+      }
+    }
+    // After the first pass only slopes that just moved need another look.
+    let moved = shared;
+    for (let pass = 0; pass < 24; pass++) {
+      const low = new Set();
+      for (const [o, i, keys] of faces) {
+        if (!keys.some((k) => moved.has(k)) || keys.every((k) => low.has(k)))
+          continue;
+        const { index, attributes } = o.geometry;
+        corners.forEach((c, j) =>
+          c.fromBufferAttribute(attributes.position, index.getX(i + j)),
+        );
+        if (clear(...corners, 90)) continue;
+        const [a, b, c] = corners;
+        const steps = clamp(
+          Math.ceil(
+            max(a.distanceTo(b), b.distanceTo(c), c.distanceTo(a)) / 2.4,
+          ),
+          1,
+          24,
+        );
+        let foul = false;
+        for (let u = 0; u <= steps && !foul; u++)
+          for (let v = 0; v <= steps - u && !foul; v++) {
+            p.set(0, 0, 0)
+              .addScaledVector(a, u / steps)
+              .addScaledVector(b, v / steps)
+              .addScaledVector(c, 1 - (u + v) / steps);
+            foul = inside(p, -1.6, 80, 0.8, 14, 0.3);
+          }
+        if (foul) keys.forEach((k) => low.add(k));
+      }
+      if (!low.size) break;
+      moved = low;
+      for (const k of low)
+        for (const [o, i] of shared.get(k) ?? []) {
+          const { position } = o.geometry.attributes;
+          position.setY(i, position.getY(i) - 4);
+          position.needsUpdate = true;
+          changed.add(o);
+        }
+    }
+    for (const o of changed) {
+      o.geometry.computeBoundingBox();
+      o.geometry.computeBoundingSphere();
+      for (const cell of o.userData.rangeCells ?? []) cell.min.y -= 96;
+    }
+  }
+  // Tree cards grow from one root in the vertex shader. Test the whole tree.
+  function fell(o) {
+    const { index, attributes } = o.geometry;
+    const { position, offset } = attributes;
+    const keep = [];
+    for (let i = 0; i < index.count; i += 6) {
+      const k = index.getX(i);
+      let tall = 0,
+        wide = 0;
+      for (let j = 0; j < 4; j++) {
+        wide = max(wide, abs(offset.getX(k + j)));
+        tall = max(tall, offset.getY(k + j));
+      }
+      p.fromBufferAttribute(position, k);
+      if (inside(p, -1.15 * tall - 1, 9, min(12, wide + 0.2 * tall), 0))
+        continue;
+      for (let j = 0; j < 6; j++) keep.push(index.getX(i + j));
+    }
+    if (keep.length < index.count) o.geometry.setIndex(keep);
+  }
   const plantsFound = [],
-    solids = [];
+    solids = [],
+    slopes = [];
   scene.traverse((o) => {
     if (!o.isMesh || o.material === road) return;
-    if (o.isInstancedMesh) {
+    if (
+      o.userData.hillside ||
+      o.userData.rangeCells ||
+      o.name === "valley-floor"
+    )
+      slopes.push(o);
+    else if (o.isInstancedMesh) {
       if (plants.test(o.name)) plantsFound.push(o);
     } else if (
       o.material.isMeshStandardMaterial ||
@@ -153,8 +301,12 @@ export function clearDeck(scene, track, road) {
       solids.push(o);
   });
   plantsFound.forEach(thin);
+  sink(slopes);
   for (const o of solids) {
-    if (o.userData.hillside || o.userData.rangeCells) continue;
+    if (o.geometry.attributes.offset?.itemSize === 4) {
+      fell(o);
+      continue;
+    }
     trim(o, o.geometry);
     for (const level of Object.values(o.userData.lod ?? {}))
       if (level.isBufferGeometry) trim(o, level);
@@ -644,15 +796,15 @@ export function buildSkyway(track, noise) {
   // No beam or stay may cross the space above any part of the deck.
   const inside = envelope(sky);
   const probe = new V();
+  const free = (a, b) => {
+    const n = Math.ceil(a.distanceTo(b) / 1.4);
+    for (let i = 0; i <= n; i++)
+      if (inside(probe.copy(a).lerp(b, i / max(1, n)), 0.35, 5.4, -0.35, 0))
+        return false;
+    return true;
+  };
   const framing = () => {
     const work = steelwork();
-    const free = (a, b) => {
-      const n = Math.ceil(a.distanceTo(b) / 1.4);
-      for (let i = 0; i <= n; i++)
-        if (inside(probe.copy(a).lerp(b, i / max(1, n)), 0.35, 5.4, -0.35, 0))
-          return false;
-      return true;
-    };
     return {
       ...work,
       bar: (a, b, ...rest) => free(a, b) && work.bar(a, b, ...rest),
@@ -678,7 +830,8 @@ export function buildSkyway(track, noise) {
     const road = { pos: [], normal: [], deck: [], index: [] },
       wall = { pos: [], color: [], deck: [], index: [] },
       glow = lampGeo();
-    const steel = framing();
+    const steel = framing(),
+      cast = castwork(id, free);
     let rows = 0,
       used = false;
     const cols = 8;
@@ -865,7 +1018,8 @@ export function buildSkyway(track, noise) {
     const lattice = (foot, head, wide, narrow) => {
       const height = head.y - foot.y;
       if (height < 1) return;
-      const bays = max(1, round(height / 13));
+      // Few, heavy members. A thicket of thin rods turns to grey noise.
+      const bays = max(1, round(height / 18));
       const corner = (t, a, b) => {
         const s = (wide + (narrow - wide) * t) / 2;
         return foot
@@ -884,11 +1038,10 @@ export function buildSkyway(track, noise) {
           q = (k + 1) / bays;
         ring.forEach(([a, b], j) => {
           const [c, d] = ring[(j + 1) % 4];
-          bar(corner(t, a, b), corner(q, a, b), 0.5, 0.5, mid);
-          bar(corner(q, a, b), corner(q, c, d), 0.26, 0.26, dark);
-          if (!tablet || k % 2)
-            bar(corner(t, a, b), corner(q, c, d), 0.22, 0.22, dark);
-          if (!tablet) bar(corner(t, c, d), corner(q, a, b), 0.22, 0.22, dark);
+          bar(corner(t, a, b), corner(q, a, b), 0.86, 0.86, mid, "column");
+          bar(corner(q, a, b), corner(q, c, d), 0.46, 0.46, dark);
+          if (k % 2) bar(corner(t, a, b), corner(q, c, d), 0.4, 0.4, dark);
+          else bar(corner(t, c, d), corner(q, a, b), 0.4, 0.4, dark);
         });
       }
     };
@@ -912,16 +1065,25 @@ export function buildSkyway(track, noise) {
       const deck = point(s, 0, -2.1);
       const head = new V(deck.x, deck.y - 3.4, deck.z);
       const tall = head.y - floor;
-      lattice(
-        new V(head.x, floor, head.z),
-        head,
-        min(11, 4.2 + tall * 0.045),
-        3.6,
-      );
-      for (const side of [-1, 1]) {
-        bar(head, point(s, side * 7.4, -1.9), 0.72, 0.72, mid, "column");
-        bar(head, point(s + 7, side * 6.2, -1.9), 0.4, 0.4, dark);
-        bar(head, point(s - 7, side * 6.2, -1.9), 0.4, 0.4, dark);
+      // Tall viaducts stand on fewer piers and reach farther between them.
+      if (tall > 95 && ((i - 33) / 66) % 2) continue;
+      // A concrete pier under a flared crosshead, like any tall viaduct.
+      if (
+        !cast.pier(head, floor, f, 3.9, 2.7, (x, z, y) =>
+          point(s, x, y).addScaledVector(f.f, z),
+        )
+      ) {
+        lattice(
+          new V(head.x, floor, head.z),
+          head,
+          min(11, 4.2 + tall * 0.045),
+          3.6,
+        );
+        for (const side of [-1, 1]) {
+          bar(head, point(s, side * 7.4, -1.9), 0.72, 0.72, mid, "column");
+          bar(head, point(s + 7, side * 6.2, -1.9), 0.4, 0.4, dark);
+          bar(head, point(s - 7, side * 6.2, -1.9), 0.4, 0.4, dark);
+        }
       }
       // Cable stays on the open climbs and the high plateau.
       if (((i - 33) / 66) % 2 || tall < 70 || abs(f.bend) > 0.004) continue;
@@ -1025,6 +1187,8 @@ export function buildSkyway(track, noise) {
         s += (r.end - r.start) / hoops
       ) {
         if (s < first || s >= last) continue;
+        const step = (r.end - r.start) / hoops,
+          turn = round((s - r.start) / step);
         const f = at(s);
         const axis = f.p.clone().addScaledVector(f.u, 8.4);
         const a = f.f.clone().cross(up).normalize(),
@@ -1057,8 +1221,23 @@ export function buildSkyway(track, noise) {
           );
         }
         for (const side of [14, 22]) {
+          // Two longerons carry the hoops between the piers.
           const top = rim(side);
-          if (!blocked(top, s, top.y))
+          if (turn < hoops) {
+            const g = at(s + step);
+            const across = g.f.clone().cross(up).normalize();
+            const next = g.p
+              .clone()
+              .addScaledVector(g.u, 8.4)
+              .addScaledVector(across, 15.2 * cos((side * PI) / 12))
+              .addScaledVector(
+                across.clone().cross(g.f),
+                15.2 * sin((side * PI) / 12),
+              );
+            bar(top, next, 0.8, 1, mid, "girder");
+          }
+          if (turn % 3 || blocked(top, s, top.y)) continue;
+          if (!cast.pier(top, floor, f, 2.3, 2.1))
             lattice(new V(top.x, floor, top.z), top, 4.4, 2);
         }
         for (const side of [-1, 1]) {
@@ -1078,7 +1257,8 @@ export function buildSkyway(track, noise) {
         const head = f.p.clone().addScaledVector(out, 11);
         if (blocked(head, s, f.p.y - 14)) continue;
         head.y += 9;
-        lattice(new V(head.x, floor, head.z), head, 6.4, 3.2);
+        if (!cast.pier(head, floor, f, 3, 2.6))
+          lattice(new V(head.x, floor, head.z), head, 6.4, 3.2);
         for (const x of [-7, 0, 7])
           for (const d of [-6, 6])
             bar(
@@ -1169,6 +1349,7 @@ export function buildSkyway(track, noise) {
       const mesh = add(steel.finish());
       mesh.name = "sky-steel";
     }
+    if (cast.count()) add(cast.finish()).name = "sky-pier";
     addGlow(glow);
     void span;
   }
