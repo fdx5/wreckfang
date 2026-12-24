@@ -1017,8 +1017,13 @@ export function buildSkyway(track, noise) {
       const height = head.y - foot.y;
       if (height < 1) return;
       const bays = max(1, round(height / 13));
+      // Heavy box legs, plated at every node: this has to look able to carry
+      // a road. Slimmer towers read as scaffolding about to fold.
+      const crown = narrow + 1.2,
+        base = max(wide * 1.25, crown);
+      const leg = 0.33 * crown;
       const corner = (t, a, b) => {
-        const s = (wide + (narrow - wide) * t) / 2;
+        const s = (base + (crown - base) * t) / 2;
         return foot
           .clone()
           .lerp(head, t)
@@ -1035,11 +1040,22 @@ export function buildSkyway(track, noise) {
           q = (k + 1) / bays;
         ring.forEach(([a, b], j) => {
           const [c, d] = ring[(j + 1) % 4];
-          bar(corner(t, a, b), corner(q, a, b), 0.5, 0.5, mid);
-          bar(corner(q, a, b), corner(q, c, d), 0.26, 0.26, dark);
+          const low = corner(t, a, b),
+            high = corner(q, a, b);
+          bar(low, high, leg, leg, mid, "column");
+          bar(high, corner(q, c, d), leg * 0.55, leg * 0.62, dark);
           if (!tablet || k % 2)
-            bar(corner(t, a, b), corner(q, c, d), 0.22, 0.22, dark);
-          if (!tablet) bar(corner(t, c, d), corner(q, a, b), 0.22, 0.22, dark);
+            bar(low, corner(q, c, d), leg * 0.42, leg * 0.42, dark);
+          if (!tablet) bar(corner(t, c, d), high, leg * 0.42, leg * 0.42, dark);
+          const plate = 1.5 / low.distanceTo(high);
+          bar(
+            high.clone().lerp(low, plate),
+            high.clone().lerp(low, -plate * 0.4),
+            leg * 1.24,
+            leg * 1.24,
+            mid,
+            "column",
+          );
         });
       }
     };
@@ -1070,9 +1086,9 @@ export function buildSkyway(track, noise) {
         3.6,
       );
       for (const side of [-1, 1]) {
-        bar(head, point(s, side * 7.4, -1.9), 0.72, 0.72, mid, "column");
-        bar(head, point(s + 7, side * 6.2, -1.9), 0.4, 0.4, dark);
-        bar(head, point(s - 7, side * 6.2, -1.9), 0.4, 0.4, dark);
+        bar(head, point(s, side * 7.4, -1.9), 1.5, 1.5, mid, "column");
+        bar(head, point(s + 7, side * 6.2, -1.9), 0.95, 0.95, dark);
+        bar(head, point(s - 7, side * 6.2, -1.9), 0.95, 0.95, dark);
       }
       // Cable stays on the open climbs and the high plateau.
       if (((i - 33) / 66) % 2 || tall < 70 || abs(f.bend) > 0.004) continue;
@@ -1082,8 +1098,8 @@ export function buildSkyway(track, noise) {
         bar(
           mast(side, -2.4),
           mast(side, 27),
-          0.95,
-          0.95,
+          1.35,
+          1.35,
           paint.joint,
           "column",
           f.f,
@@ -1235,8 +1251,8 @@ export function buildSkyway(track, noise) {
             bar(
               new V(head.x, min(head.y, point(s, x, 0).y), head.z),
               point(s + d, x, -1.6),
-              0.5,
-              0.5,
+              1.05,
+              1.05,
               mid,
               "column",
             );
