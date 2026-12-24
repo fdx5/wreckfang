@@ -1,6 +1,5 @@
 import * as T from "three";
 import { steelwork } from "./steel.js";
-import { castwork } from "./piers.js";
 import { textures } from "./scenery.js";
 import { tablet } from "./device.js";
 import { waveChart } from "./water.js";
@@ -830,8 +829,7 @@ export function buildSkyway(track, noise) {
     const road = { pos: [], normal: [], deck: [], index: [] },
       wall = { pos: [], color: [], deck: [], index: [] },
       glow = lampGeo();
-    const steel = framing(),
-      cast = castwork(id, free);
+    const steel = framing();
     let rows = 0,
       used = false;
     const cols = 8;
@@ -1018,8 +1016,7 @@ export function buildSkyway(track, noise) {
     const lattice = (foot, head, wide, narrow) => {
       const height = head.y - foot.y;
       if (height < 1) return;
-      // Few, heavy members. A thicket of thin rods turns to grey noise.
-      const bays = max(1, round(height / 18));
+      const bays = max(1, round(height / 13));
       const corner = (t, a, b) => {
         const s = (wide + (narrow - wide) * t) / 2;
         return foot
@@ -1038,10 +1035,11 @@ export function buildSkyway(track, noise) {
           q = (k + 1) / bays;
         ring.forEach(([a, b], j) => {
           const [c, d] = ring[(j + 1) % 4];
-          bar(corner(t, a, b), corner(q, a, b), 0.86, 0.86, mid, "column");
-          bar(corner(q, a, b), corner(q, c, d), 0.46, 0.46, dark);
-          if (k % 2) bar(corner(t, a, b), corner(q, c, d), 0.4, 0.4, dark);
-          else bar(corner(t, c, d), corner(q, a, b), 0.4, 0.4, dark);
+          bar(corner(t, a, b), corner(q, a, b), 0.5, 0.5, mid);
+          bar(corner(q, a, b), corner(q, c, d), 0.26, 0.26, dark);
+          if (!tablet || k % 2)
+            bar(corner(t, a, b), corner(q, c, d), 0.22, 0.22, dark);
+          if (!tablet) bar(corner(t, c, d), corner(q, a, b), 0.22, 0.22, dark);
         });
       }
     };
@@ -1065,25 +1063,16 @@ export function buildSkyway(track, noise) {
       const deck = point(s, 0, -2.1);
       const head = new V(deck.x, deck.y - 3.4, deck.z);
       const tall = head.y - floor;
-      // Tall viaducts stand on fewer piers and reach farther between them.
-      if (tall > 95 && ((i - 33) / 66) % 2) continue;
-      // A concrete pier under a flared crosshead, like any tall viaduct.
-      if (
-        !cast.pier(head, floor, f, 3.9, 2.7, (x, z, y) =>
-          point(s, x, y).addScaledVector(f.f, z),
-        )
-      ) {
-        lattice(
-          new V(head.x, floor, head.z),
-          head,
-          min(11, 4.2 + tall * 0.045),
-          3.6,
-        );
-        for (const side of [-1, 1]) {
-          bar(head, point(s, side * 7.4, -1.9), 0.72, 0.72, mid, "column");
-          bar(head, point(s + 7, side * 6.2, -1.9), 0.4, 0.4, dark);
-          bar(head, point(s - 7, side * 6.2, -1.9), 0.4, 0.4, dark);
-        }
+      lattice(
+        new V(head.x, floor, head.z),
+        head,
+        min(11, 4.2 + tall * 0.045),
+        3.6,
+      );
+      for (const side of [-1, 1]) {
+        bar(head, point(s, side * 7.4, -1.9), 0.72, 0.72, mid, "column");
+        bar(head, point(s + 7, side * 6.2, -1.9), 0.4, 0.4, dark);
+        bar(head, point(s - 7, side * 6.2, -1.9), 0.4, 0.4, dark);
       }
       // Cable stays on the open climbs and the high plateau.
       if (((i - 33) / 66) % 2 || tall < 70 || abs(f.bend) > 0.004) continue;
@@ -1187,8 +1176,6 @@ export function buildSkyway(track, noise) {
         s += (r.end - r.start) / hoops
       ) {
         if (s < first || s >= last) continue;
-        const step = (r.end - r.start) / hoops,
-          turn = round((s - r.start) / step);
         const f = at(s);
         const axis = f.p.clone().addScaledVector(f.u, 8.4);
         const a = f.f.clone().cross(up).normalize(),
@@ -1221,23 +1208,8 @@ export function buildSkyway(track, noise) {
           );
         }
         for (const side of [14, 22]) {
-          // Two longerons carry the hoops between the piers.
           const top = rim(side);
-          if (turn < hoops) {
-            const g = at(s + step);
-            const across = g.f.clone().cross(up).normalize();
-            const next = g.p
-              .clone()
-              .addScaledVector(g.u, 8.4)
-              .addScaledVector(across, 15.2 * cos((side * PI) / 12))
-              .addScaledVector(
-                across.clone().cross(g.f),
-                15.2 * sin((side * PI) / 12),
-              );
-            bar(top, next, 0.8, 1, mid, "girder");
-          }
-          if (turn % 3 || blocked(top, s, top.y)) continue;
-          if (!cast.pier(top, floor, f, 2.3, 2.1))
+          if (!blocked(top, s, top.y))
             lattice(new V(top.x, floor, top.z), top, 4.4, 2);
         }
         for (const side of [-1, 1]) {
@@ -1257,8 +1229,7 @@ export function buildSkyway(track, noise) {
         const head = f.p.clone().addScaledVector(out, 11);
         if (blocked(head, s, f.p.y - 14)) continue;
         head.y += 9;
-        if (!cast.pier(head, floor, f, 3, 2.6))
-          lattice(new V(head.x, floor, head.z), head, 6.4, 3.2);
+        lattice(new V(head.x, floor, head.z), head, 6.4, 3.2);
         for (const x of [-7, 0, 7])
           for (const d of [-6, 6])
             bar(
@@ -1349,7 +1320,6 @@ export function buildSkyway(track, noise) {
       const mesh = add(steel.finish());
       mesh.name = "sky-steel";
     }
-    if (cast.count()) add(cast.finish()).name = "sky-pier";
     addGlow(glow);
     void span;
   }
