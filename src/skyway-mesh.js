@@ -1013,15 +1013,42 @@ export function buildSkyway(track, noise) {
           );
         }
     }
+    // Metres of tower leg that would stand in a guard wall or over a deck.
+    const fouls = (foot, head, base, crown, leg) => {
+      const steps = Math.ceil((head.y - foot.y) / 1.5);
+      let n = 0;
+      for (const a of [-1, 1])
+        for (const b of [-1, 1])
+          for (let k = 0; k <= steps; k++) {
+            const s = (base + ((crown - base) * k) / steps) / 2;
+            probe.copy(foot).lerp(head, k / steps);
+            probe.x += a * s;
+            probe.z += b * s;
+            if (inside(probe, -1.6, 6, 1 + leg * 0.85, 0)) n++;
+          }
+      return n;
+    };
+    const build = (wide, narrow, size) => {
+      const crown = narrow + 1.2 * size,
+        base = max(wide * (1 + 0.25 * size), crown);
+      return [base, crown, crown * (0.13 + 0.2 * size)];
+    };
     const lattice = (foot, head, wide, narrow) => {
       const height = head.y - foot.y;
       if (height < 1) return;
       const bays = max(1, round(height / 13));
       // Heavy box legs, plated at every node: this has to look able to carry
       // a road. Slimmer towers read as scaffolding about to fold.
-      const crown = narrow + 1.2,
-        base = max(wide * 1.25, crown);
-      const leg = 0.33 * crown;
+      // Beside another deck the tower slims down until it clears the guards.
+      let shape,
+        least = Infinity;
+      for (const size of [1, 0.75, 0.5, 0.25]) {
+        const next = build(wide, narrow, size);
+        const n = fouls(foot, head, ...next);
+        if (n < least) [shape, least] = [next, n];
+        if (!n) break;
+      }
+      const [base, crown, leg] = shape;
       const corner = (t, a, b) => {
         const s = (base + (crown - base) * t) / 2;
         return foot
@@ -1077,7 +1104,9 @@ export function buildSkyway(track, noise) {
       if (!fit(s)) continue;
       const f = at(s);
       const deck = point(s, 0, -2.1);
-      const head = new V(deck.x, deck.y - 3.4, deck.z);
+      // On a climb the uphill legs top out lower, clear of the sloping deck.
+      const lean = Math.sqrt(1 - min(1, f.u.y) ** 2) / f.u.y;
+      const head = new V(deck.x, deck.y - 4 - 1.5 * lean, deck.z);
       const tall = head.y - floor;
       lattice(
         new V(head.x, floor, head.z),
@@ -1272,13 +1301,34 @@ export function buildSkyway(track, noise) {
         mid0.addScaledVector(at(l.start + k).p, 1 / count);
       const R = l.radius,
         reach = R + 7,
-        half = 11.5 * l.turns + 13,
         base = at(l.start).p.y;
+      let half = 11.5 * l.turns + 13;
       const place = (a, b, y) =>
         new V(mid0.x, base + y, mid0.z)
           .addScaledVector(f0, a * reach)
           .addScaledVector(r0, b * half);
       const top = 2 * R + 6;
+      // Stand the gantry far enough out for its heavy legs to miss the road.
+      const strike = () => {
+        let n = 0;
+        for (const a of [-1, 1])
+          for (const b of [-1, 1]) {
+            const head = place(a, b, top);
+            n += fouls(
+              new V(head.x, floor, head.z),
+              head,
+              ...build(6.5, 3.4, 1),
+            );
+          }
+        return n;
+      };
+      let best = half,
+        least = Infinity;
+      for (const stop = half + 10; half <= stop && least; half++) {
+        const n = strike();
+        if (n < least) [best, least] = [half, n];
+      }
+      half = best;
       for (const a of [-1, 1])
         for (const b of [-1, 1]) {
           const head = place(a, b, top);
