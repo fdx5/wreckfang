@@ -1,3 +1,4 @@
+import { fittedRim } from "./rims.js";
 import { wheelArches } from "./wheel-arch.js";
 import { underframe, axleStations } from "./underframe.js";
 import contacts from "./contact-data.js";
@@ -318,6 +319,7 @@ export function vehicle(
   }
   // Tint the actual rim lip, dished spokes and hub. No second hoop or
   // material per wheel; both follow the existing wheel LOD and pivots.
+  const rimLevel = byId[equipped.rim]?.level ?? 0;
   const rimFinish = [
     null,
     0xcad2e1,
@@ -326,7 +328,7 @@ export function vehicle(
     0x1e89ff,
     0xdc1646,
     0xfdf9ff,
-  ][byId[equipped.rim]?.level ?? 0];
+  ][rimLevel];
   const tire = byId[equipped.tire]?.level || 0;
   const tireColor = [0xefe7c8, 0x65ddfa, 0xffc427, 0xff4840, 0xb994ff][tire];
   // Independent wheels, drilled rotors, recessed rims and spoke faces.
@@ -446,7 +448,8 @@ export function vehicle(
           0xe7e5d3,
         ][kit];
       const offroad = [1, 4, 6].includes(kit);
-      for (let i = 0; i < spokes; i++) {
+      if (rimLevel) fittedRim(rimLevel, rimFinish, s, { add, cyl }, fine);
+      for (let i = 0; i < spokes && !rimLevel; i++) {
         const a = (i * 2 * Math.PI) / spokes;
 
         const thickness = offroad
@@ -494,7 +497,7 @@ export function vehicle(
           }
         }
       }
-      if (offroad) {
+      if (offroad && !rimLevel) {
         cyl(0x343336, 0.216 * s, 0, 0, 0.163, 0.056);
         add(rimLoop(0.29, 0.022, 36), rimColor, 0.223 * s, 0, 0, 0, half);
       }

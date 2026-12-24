@@ -1,7 +1,7 @@
 import * as T from "three";
 import { bodyFinish } from "./impact.js";
 import { seatDriver } from "./driver.js";
-import { refinePhantom, wingChart } from "./refine.js";
+import { fitBuggyCabin, refinePhantom, wingChart } from "./refine.js";
 import { glazing, keepSharp, lacquer, parkMotor } from "./showroom.js";
 import {
   fitPlayerHardware,
@@ -64,7 +64,11 @@ export async function collectBodies(kits, compact = false, patience = 9000) {
           ready.set(key, {
             ...motor,
             pieces: divide(
-              kit === 2 ? refinePhantom(motor.geo) : motor.geo,
+              kit === 2
+                ? refinePhantom(motor.geo)
+                : kit === 4
+                  ? fitBuggyCabin(motor.geo)
+                  : motor.geo,
               kit,
             ),
           });

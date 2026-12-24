@@ -346,3 +346,56 @@ export function refinePhantom(geo) {
   refined.userData = { ...geo.userData, near: solid };
   return refined;
 }
+
+// The buggy's cabin was modelled around a much larger person. Bring the seat,
+// the cushion and the steering wheel within reach of a normal driver. Every
+// loose part moves as a whole; the column stretches out of the dashboard.
+export function fitBuggyCabin(geo) {
+  if (geo.userData.cabin) return geo;
+  geo.userData.cabin = true;
+  const p = geo.attributes.position,
+    index = geo.index.array,
+    { near } = geo.userData;
+  const corners = new Float32Array(near * 3);
+  for (let i = 0; i < near; i++)
+    for (let k = 0; k < 3; k++) corners[3 * i + k] = p.array[3 * index[i] + k];
+  const id = weld(corners);
+  const parent = Uint32Array.from(id, (_, i) => i);
+  const root = (i) => {
+    while (parent[i] !== i) i = parent[i] = parent[parent[i]];
+    return i;
+  };
+  for (let f = 0; f < near; f += 3) {
+    parent[root(id[f + 1])] = root(id[f]);
+    parent[root(id[f + 2])] = root(id[f]);
+  }
+  const pieces = new Map();
+  for (let i = 0; i < near; i++) {
+    const r = root(id[i]);
+    if (!pieces.has(r))
+      pieces.set(r, { list: new Set(), box: new T.Box3(), n: 0 });
+    const piece = pieces.get(r);
+    piece.list.add(index[i]);
+    piece.n++;
+    piece.box.expandByPoint(at.fromArray(corners, 3 * i));
+  }
+  for (const { list, box, n } of pieces.values()) {
+    const { min: a, max: b } = box;
+    if (geo.attributes.axle.getX(list.values().next().value) > 0.5) continue;
+    let move = null;
+    if (a.x > -0.43 && b.x < 0.43 && a.z > -0.45 && a.z < 0.45 && b.z < 0.7) {
+      // Seat, harness and buckles, but not the rails or the roll cage.
+      if (b.y > 0.5 && a.y > 0.15)
+        move =
+          a.z < -0.3
+            ? (z) => b.z - (b.z - z) * 0.74 - 0.28 // the cushion
+            : (z) => z - 0.28;
+    } else if (a.x > -0.2 && b.x < 0.2 && a.y > 0.66 && a.z > -0.7 && b.z < 0)
+      move = (z) => z + 0.15; // the wheel and its stalks
+    else if (n > 600 && a.x > -0.13 && b.x < 0.13 && a.z < -1.4 && b.z < -0.4)
+      move = (z) => z + 0.15 * T.MathUtils.clamp((z + 1.02) / 0.32, 0, 1);
+    if (move) for (const v of list) p.setZ(v, move(p.getZ(v)));
+  }
+  return geo;
+}
+const at = new T.Vector3();

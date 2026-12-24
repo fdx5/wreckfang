@@ -14,7 +14,16 @@ const seats = [
   { at: [-0.35, 0.73, 0], lean: 0.22, wheel: [-0.35, 1.17, -0.56], k: 0.9 },
   { at: [-0.34, 0.17, 0.12], lean: 0.48, wheel: [-0.34, 0.72, -0.56], k: 0.86 },
   { at: [0, 0.29, -0.46], lean: 0.58, wheel: [0, 0.5, -0.9], k: 0.86, rim: 1 },
-  { at: [-0.26, 0.47, 0.3], lean: 0.3, wheel: [-0.26, 0.84, -0.6], k: 0.94 },
+  // The buggy has one seat in the middle and no doors: the whole figure shows,
+  // down to the boots on the pedals. fitBuggyCabin sets the seat and wheel.
+  {
+    at: [0, 0.6, 0],
+    lean: 0.2,
+    wheel: [0, 0.79, -0.42],
+    k: 0.98,
+    grip: 0.18,
+    legs: { knee: [0.16, 0.615, -0.43], ankle: [0.165, 0.265, -0.72] },
+  },
   { at: [-0.3, 0.8, 0.16], lean: 0.2, wheel: [-0.3, 1.12, -0.29], k: 0.78 },
   {
     at: [-0.45, 1.2, -0.84],
@@ -32,7 +41,8 @@ const seats = [
   },
 ];
 
-const up = new T.Vector3(0, 1, 0);
+const up = new T.Vector3(0, 1, 0),
+  under = new T.Vector3(0, -0.044, -0.012);
 function limb(a, b, r0, r1, sides) {
   const dir = b.clone().sub(a);
   const length = dir.length();
@@ -60,7 +70,7 @@ function limb(a, b, r0, r1, sides) {
 // A belted driver with a full-face helmet and both hands on the wheel.
 // The solids join the existing trim batch, so nobody adds a draw call.
 export function seatDriver(kit, { add }, fine = true) {
-  const { at, lean, wheel, k, rim: ownWheel } = seats[kit];
+  const { at, lean, wheel, k, rim: ownWheel, grip, legs } = seats[kit];
   const sides = fine ? 16 : 8;
   const seat = new T.Matrix4().compose(
     new T.Vector3(...at),
@@ -162,7 +172,7 @@ export function seatDriver(kit, { add }, fine = true) {
   const tilt = 0.42;
   // A monocoque leaves no room for elbows.
   const tight = kit === 3;
-  const radius = tight ? 0.1 : 0.145;
+  const radius = grip ?? (tight ? 0.1 : 0.145);
   for (const s of [-1, 1]) {
     const shoulder = new T.Vector3(0.19 * s, 0.43, -0.01).applyMatrix4(seat);
     const hand = rim.clone().add(new T.Vector3(radius * s, 0.01, 0.02));
@@ -179,12 +189,33 @@ export function seatDriver(kit, { add }, fine = true) {
       glove,
     );
     const hip = new T.Vector3(0.085 * s, 0, -0.03).applyMatrix4(seat);
-    const knee = new T.Vector3(
-      at[0] + 0.12 * s,
-      at[1] + 0.13,
-      Math.max(at[2] - 0.47 * k, wheel[2] + 0.08),
-    );
+    const knee = legs
+      ? new T.Vector3(legs.knee[0] * s, legs.knee[1], legs.knee[2])
+      : new T.Vector3(
+          at[0] + 0.12 * s,
+          at[1] + 0.13,
+          Math.max(at[2] - 0.47 * k, wheel[2] + 0.08),
+        );
     cloth(limb(hip, knee, 0.082 * k, 0.062 * k, sides), suit);
+    if (!legs) continue;
+    const round = sides / 2;
+    // Shins, ankle boots and soles, with the toes up on the pedals.
+    const ankle = new T.Vector3(
+      legs.ankle[0] * s,
+      legs.ankle[1],
+      legs.ankle[2],
+    );
+    cloth(limb(knee, ankle, 0.06 * k, 0.043 * k, round), suit);
+    const cuff = knee.clone().lerp(ankle, 0.72);
+    cloth(limb(cuff, ankle, 0.053 * k, 0.05 * k, round * 0.75), glove);
+    const toe = ankle.clone().add(new T.Vector3(0.012 * s, 0.03, -0.2));
+    cloth(limb(ankle, toe, 0.05 * k, 0.034 * k, round), glove);
+    const sole = new T.BoxGeometry(0.075, 0.018, 0.27).applyMatrix4(
+      new T.Matrix4()
+        .lookAt(ankle, toe, up)
+        .setPosition(ankle.clone().lerp(toe, 0.42).add(under)),
+    );
+    cloth(sole, panel);
   }
   // Most donor cabins already have a wheel at this spot.
   if (!ownWheel) return;

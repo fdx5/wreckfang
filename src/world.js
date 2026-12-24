@@ -360,6 +360,11 @@ export class World {
       showroomReflections(this.model.userData.mats, this.probe.texture);
     this.scene.add(this.model);
     this.shadow(this.model);
+    // Races hold this card above an uneven road. On the flat garage floor it
+    // hung in front of the tyres and cut off their lowest few centimetres.
+    const contact = this.model.userData.contactShadow;
+    contact.position.y = 0.004;
+    contact.material.polygonOffset = true;
     this.warmBay();
   }
   // Link programs off the main thread. Drawing the garage straight away used

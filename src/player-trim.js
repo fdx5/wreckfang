@@ -68,7 +68,14 @@ export function fitWheel(w, hub) {
   const radius = hub.y;
   const width = T.MathUtils.clamp(bounds.max.x - bounds.min.x, 0.22, 0.48);
   w.position.set(hub.x, radius, hub.z);
-  w.scale.set(width / 0.399, radius / 0.444, radius / 0.444);
+  // Measure the tyre itself. Mud blocks stand proud of the carcass, and the
+  // lowest one used to disappear into the ground.
+  let reach = 0;
+  for (const { geometry } of w.children) {
+    const p = geometry.attributes.position;
+    for (let i = 0; i < p.count; i++) reach = Math.max(reach, -p.getY(i));
+  }
+  w.scale.set(width / 0.399, radius / reach, radius / reach);
   w.userData.radius = radius;
 }
 
