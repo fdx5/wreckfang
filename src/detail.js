@@ -406,10 +406,10 @@ const lampLight = `
      float lit=0.;
      for(int i=0;i<3;i++){
        vec3 ray=(float(i)*9.-9.-gap+(gap>4.5?9.:0.))*along-(up-1.2)*1.11*rise+3.6*face;
-       lit+=max(0.,dot(normal,normalize(ray))+.12)/(1.+.075*dot(ray,ray));
+       lit+=max(0.,dot(normal,normalize(ray))+.12)/(1.+.105*dot(ray,ray));
      }
      float open=.35+.65*clamp(dot(normal,face),0.,1.);
-     outgoingLight+=diffuseColor.rgb*(vec3(4.1,2.45,1.15)*lit+vec3(.17,.2,.24)*(.35+.65*skylight)*open);
+     outgoingLight+=diffuseColor.rgb*(vec3(4.5,2.85,1.5)*lit+vec3(.17,.2,.24)*(.35+.65*skylight)*open);
      #include <opaque_fragment>
    `;
 

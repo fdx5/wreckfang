@@ -6,6 +6,7 @@ import { dense, denseRock, largeCharts, rockCharts } from "./rocks.js";
 import { tablet, safeMode } from "./device.js";
 import indices from "./rock-indices.js";
 import * as T from "three";
+import { caves } from "./race.js";
 import { HDRLoader } from "three/addons/loaders/HDRLoader.js";
 export const textures = {},
   scans = {};
@@ -438,6 +439,24 @@ export function cutting(id, steep, mask = null, lap = 1) {
       }
       bump=mix(bump,vec3(localN.x,0.,localN.y),cover${tablet ? "" : "*(1.-.75*upright)"});
       roughnessFactor=clamp(.94-.12*scar-.14*silt,.46,1.);
+      ${
+        mask && id === 4
+          ? `// The rubble at the foot of the vault stands right behind the lamps
+      // that light the wall above it. It cannot stay black.
+      float inCave=${caves
+        .map(
+          ([a, b]) =>
+            `smoothstep(${a - 4}.,${a + 6}.,bankUV.y)*(1.-smoothstep(${b - 6}.,${b + 4}.,bankUV.y))`,
+        )
+        .join("+")};
+      if(inCave>0.){
+        float gap=mod(bankUV.y,9.),out_=.3*max(0.,abs(bankUV.x)-100.)+1.1,lamps=0.;
+        for(int i=0;i<3;i++){float d=float(i)*9.-gap;lamps+=1./(1.+.13*(d*d+out_*out_*2.));}
+        vec3 rubble=vec3(dot(mix(stone,loose,.4),vec3(.3,.55,.15)))*vec3(1.08,1.,.88)*(.45+1.1*rock.g);
+        totalEmissiveRadiance+=rubble*(.35+.65*abs(upN.y))*(vec3(3.2,1.9,.9)*lamps*.55+vec3(.05,.06,.07))*inCave;
+      }`
+          : ""
+      }
       ${id === 2 || id === 4 ? "roughnessFactor=mix(roughnessFactor,.37,wetBed);" : ""}
       ${
         steep && !tablet
@@ -571,6 +590,8 @@ export function terrainBatch(track) {
            float stoneTone=dot(texture2D(map,vMapUv).rgb,vec3(.3333));
            float rough=noise.g*.95+grain*.55+fractured.g*.5;
            vec3 bare=stoneTone*vec3(.4,.41,.43)*(.4+1.7*noise.g)*(.5+.72*cavities);
+           // Frost fills a narrow crack. Only a wide face shows bare stone.
+           bare=mix(vec3(.24,.28,.32),bare,.35+.4*smoothstep(.34,.6,fractured.g+.4*noise.g));
            float run=dot(rockCoord.xz,vec2(.71,.69));
            float flute=texture2D(cliffMap,vec2(run*.62+.09*noise.r,h*.045)).g;
            float gully=texture2D(cliffMap,vec2(run*.047,h*.013)).g;
@@ -580,7 +601,7 @@ export function terrainBatch(track) {
            float settle=rockAxis.y+.62*(rough-.42);
            float rime=smoothstep(-.1,.42,settle)*(.35+.65*smoothstep(.16,.4,grain+noise.b));
            diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.74,.78,.84),.27*rime);
-           float packed=smoothstep(.27,.43,settle);
+           float packed=smoothstep(.16,.47,settle);
            diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.83,.86,.9)*(.9+.24*noise.g),packed);
            polarSnow=packed;polarIce=melt*(1.-packed);
          }

@@ -121,9 +121,13 @@ function industrialFloor(track) {
     float steep=1.-normalize(lie).y;
     vec3 near=texture2D(cragMap,yard.xz*.021).rgb,wide2=texture2D(cragMap,yard.zx*.0047+.3).rgb;
     vec3 cliff=texture2D(cragMap,vec2(dot(yard.xz,vec2(.013,.011)),yard.y*.045)).rgb;
-    float beds=.5+.5*sin(yard.y*.62+5.*wide2.g+2.*near.r);
+    // Beds follow the height, but their thickness and tone come from the
+    // scan. An even sine wrapped every hill in the same painted stripes.
+    vec3 course=texture2D(cragMap,vec2(dot(yard.xz,vec2(.0013,.0011))+.05*wide2.g,yard.y*.021+.22*wide2.g+.05*near.r)).rgb;
+    float beds=smoothstep(.06,.42,course.g+.18*(cliff.g-.2));
+    float chute=smoothstep(.07,.25,texture2D(cragMap,vec2(dot(yard.xz,vec2(.021,-.018)),yard.y*.004)+.08*near.rg).g);
     vec3 plain=mix(vec3(.34,.2,.125),vec3(.5,.34,.225),smoothstep(.1,.5,wide2.g+.3*near.g))*(.5+1.5*near.g);
-    vec3 face=mix(vec3(.2,.085,.05),vec3(.47,.26,.15),beds)*(.4+1.9*cliff.g);
+    vec3 face=mix(vec3(.23,.135,.095),vec3(.44,.28,.18),beds)*(.4+1.9*cliff.g)*mix(.55,1.1,chute);
     vec3 wild=mix(plain,face,smoothstep(.05,.24,steep+.12*(near.r-.3)));
     float brush=smoothstep(.44,.62,texture2D(yardMap,yard.xz*.043+.21).g+.35*wide2.r)*(1.-smoothstep(.05,.2,steep));
     wild=mix(wild,vec3(.075,.085,.04)*(.6+near.g*1.6),brush*.72);
@@ -461,7 +465,14 @@ export function foothills(track, flora) {
       float mineral=texture2D(stone,vec2(place.x*.013+place.z*.016,shale*.047+erosion.r*.18)).g;
       float layer=smoothstep(.04,.31,mineral+.37*stoneValue);
       diffuseColor.rgb=mix(diffuseColor.rgb,strata*vec3(.97,.71,.59),.54);
-      diffuseColor.rgb*=mix(vec3(.39,.41,.45),vec3(1.06,1.01,.98),layer)+.13*shelf;
+      // Beds pinch out and weather back. Even stripes all round a hill read
+      // as paint, so the contrast comes and goes along the slope.
+      float exposed=smoothstep(.1,.3,texture2D(stone,place.xz*.0083+place.y*.004).g);
+      diffuseColor.rgb=mix(vec3(dot(diffuseColor.rgb,vec3(.3,.59,.11)))*vec3(1.16,.98,.82),diffuseColor.rgb,.6);
+      diffuseColor.rgb*=mix(vec3(1.),mix(vec3(.5,.5,.52),vec3(1.06,1.01,.98),layer),.3+.55*exposed)+.13*shelf;
+      // Gullies cut down through the beds and carry darker debris.
+      float gully=texture2D(stone,vec2(dot(place.xz,vec2(.0163,-.0149)),place.y*.0029)+erosion.rg*.07).g;
+      diffuseColor.rgb*=mix(.58,1.12,smoothstep(.06,.24,gully));
       diffuseColor.rgb+=shelf*vec3(.039,.026,.016);`
             : `diffuseColor.rgb=mix(diffuseColor.rgb,strata*vec3(.29,.34,.37),.45);
       diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.032,.081,.023)*(.24+2.3*stoneValue),shelf);

@@ -467,6 +467,33 @@ export class World {
       const wheel = wheels[i % (wheels.length / 2)];
       return new T.Vector2(abs(wheel.position.x), wheel.position.z);
     });
+    // The bodywork overhangs both axles. The chase camera looks straight at
+    // the ground under the tail, which stayed as bright as the open road.
+    const hull = new T.Vector4(0.78, 1.86, 0, 0);
+    if (!tablet) {
+      obj.updateMatrixWorld(true);
+      const box = new T.Box3(),
+        part = new T.Box3(),
+        inverse = obj.matrixWorld.clone().invert(),
+        matrix = new T.Matrix4();
+      obj.userData.shell.traverse((o) => {
+        if (!o.isMesh || !o.visible || o.isInstancedMesh) return;
+        o.geometry.computeBoundingBox();
+        part
+          .copy(o.geometry.boundingBox)
+          .applyMatrix4(matrix.multiplyMatrices(inverse, o.matrixWorld));
+        box.union(part);
+      });
+      if (!box.isEmpty()) {
+        const half = clamp((box.max.z - box.min.z) / 2, 1.9, 2.55);
+        hull.set(
+          clamp((box.max.x - box.min.x) / 2, 0.8, 1.02) - 0.1,
+          half - 0.12,
+          clamp((box.max.z + box.min.z) / 2, -0.3, 0.3),
+          1,
+        );
+      }
+    }
     // Stretch just the down-sun edges of the existing contact quad.
     // The tyre contact positions remain in chassis metres on banked roads.
     const sunCast = new T.Vector3();
@@ -506,8 +533,9 @@ export class World {
            diffuseColor.a=max(diffuseColor.a,sunCast.z*max(roof*.87,body));`;
       }
       shader.uniforms.axles = { value: positions };
+      shader.uniforms.hull = { value: hull };
       shader.fragmentShader =
-        "uniform vec2 axles[3];\n" +
+        "uniform vec2 axles[3];uniform vec4 hull;\n" +
         shader.fragmentShader.replace(
           "#include <map_fragment>",
           `
@@ -523,6 +551,14 @@ export class World {
         // gap under the diffuser where the track used to show through.
         vec2 shellGap=max(abs(local)-vec2(.78,1.86),vec2(0.));
         float underbody=exp(-dot(shellGap*vec2(3.9,2.55),shellGap*vec2(3.9,2.55)));
+        ${
+          tablet
+            ? ""
+            : `vec2 skirt=max(abs(vec2(local.x,local.y-hull.z))-hull.xy,vec2(0.));
+        // Close to the sills hardly any sky is left; it returns within a metre.
+        float reach=length(skirt);
+        underbody=max(underbody,exp(-reach*reach*7.5)*.86+.3*exp(-reach*2.6));`
+        }
         diffuseColor.a=max(max(.91*diffuseColor.a,underbody*.83),contactShade*.985);
         ${
           project
@@ -623,6 +659,16 @@ export class World {
     );
     this.skyway = buildSkyway(track, assets.tar);
     clearDeck(this.scene, track, this.land.road);
+    // Batches along the road share one origin, so three.js cannot sort them by
+    // distance. Draw cars and plants first, then the road, the roadside and
+    // the rock scans. The dearest shaders then skip every covered pixel.
+    this.scene.traverse((o) => {
+      if (!o.isMesh || o.renderOrder || [o.material].flat()[0].transparent)
+        return;
+      if (o.name === "outcrop") o.renderOrder = 3;
+      else if (o.name.startsWith("site-")) o.renderOrder = 2;
+      else if (o.userData.trackStrip) o.renderOrder = 1;
+    });
     this.scene.add(this.skyway.group);
     this.haze = this.scene.fog.density;
     this.clouds = skywayClouds(

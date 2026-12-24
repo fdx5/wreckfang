@@ -314,10 +314,10 @@ export function mountainRange(
        vec2 understory=mat2(.8,.6,-.6,.8)*terrain.xz/3.9+(texel.gb-1.)*.5;
        float pixel=max(length(dx.xz),length(dy.xz))*3.6;
        float distinct=1.-smoothstep(.28,.8,pixel);
-       #if REGION == 4
+       #if REGION == 4 || REGION == 2
        // Damp slopes stay wooded until they are nearly sheer. The stone left
        // showing between the stands is stained by lichen and wet soil.
-       leafy=smoothstep(.12,.4,timber+.34*(grove-.4)+.3*treeline*(1.-face))*smoothstep(.34,.56,facing.y);
+       leafy=smoothstep(.12,.4,timber+.34*(grove-.4)+.3*treeline*(1.-face))*smoothstep(.42,.64,facing.y);
        vec3 lichen=mix(vec3(.082,.083,.066),vec3(.2,.19,.165),smoothstep(.55,1.5,stoneDetail.g));
        lichen=mix(lichen,vec3(.05,.066,.028),smoothstep(.3,.75,facing.y+.5*(grain-.3))*.7);
        albedo=mix(albedo,lichen,nearby*.85);
@@ -340,12 +340,37 @@ export function mountainRange(
          bump=mix(bump,vec3(crown.x,0.,crown.y)*.55+bump*1.15,leafy);
        }
       #endif
+      #if REGION != 3 && REGION != 0
+       // Buttresses and chutes, tens of metres wide, under the fine grain.
+       float steep=smoothstep(.86,.55,facing.y)*(1.-leafy);
+       if(steep>.01){
+         float level=max(0.,.5*log2(max(dot(dx,dx),dot(dy,dy))*.0529)+log2(float(textureSize(rock,0).x))-.6);
+         vec3 q=p*.23;float block=0.;vec3 set=vec3(0.);
+         if(w.x>.04){block+=w.x*textureLod(rock,q.zy,level).g;
+           vec2 b=textureLod(rockBump,q.zy,level).rg*2.-1.;set+=w.x*vec3(0.,b.yx);}
+         if(w.z>.04){block+=w.z*textureLod(rock,q.xy,level).g;
+           vec2 b=textureLod(rockBump,q.xy,level).rg*2.-1.;set+=w.z*vec3(b,0.);}
+         if(w.y>.04){block+=w.y*textureLod(rock,q.xz,level).g;
+           vec2 b=textureLod(rockBump,q.xz,level).rg*2.-1.;set+=w.y*vec3(b.x,0.,b.y);}
+         block/=mean.g;
+         float pillar=textureLod(rock,vec2(dot(terrain.xz,vec2(.0051,-.0047)),y*.0011)+texel.rg*.012,max(0.,level-1.)).g/mean.g;
+         float split=1.-smoothstep(.03,.19,abs(pillar-.95));
+         albedo*=mix(1.,clamp(block*block,.35,1.9)*(1.-.55*split),steep*nearby);
+         bump+=set*1.4*steep;
+       }
+      #endif
       #if REGION < 2
        // Bedding planes, desert varnish and rubble on a bare wall.
        texel=pow(texel,vec3(1.9));
        float bedY=y+2.4*fold+1.1*texel.g;
        vec3 seam=texture2D(rock,vec2(dot(terrain.xz,vec2(.0041,.0037)),bedY*.043)).rgb/mean;
+       #if REGION == 1
+       // Shale beds differ in tone, hardly in hue, and break off in places.
+       float broken=smoothstep(.75,1.3,texture2D(rock,terrain.xz*.0061+y*.003).g/mean.g);
+       texel*=mix(1.,clamp(mix(seam.g,seam.r,.3),.55,1.4),(.25+.35*broken)*(1.-w.y));
+       #else
        texel*=mix(vec3(1.),clamp(seam*seam,vec3(.35),vec3(1.7)),.75*(1.-w.y));
+       #endif
        float varnish=smoothstep(.75,1.25,texture2D(rock,vec2(dot(terrain.xz,vec2(.019,.023)),y*.0037)).g/mean.g);
        texel*=mix(vec3(.62,.58,.6),vec3(1.12,1.08,1.02),varnish);
        bump*=1.35;
@@ -376,8 +401,10 @@ export function mountainRange(
      key=vec3(1.39,.79,.41);
      bounce=vec3(.62,.63,.81);
     #elif REGION == 2
-     key=vec3(.72,.84,1.);
+     key=mix(vec3(.72,.84,1.),vec3(.97,.98,1.),nearby);
      skylight+=.18;
+     // Storm light is grey. Blue sky fill turned wet rock into painted slate.
+     bounce=mix(bounce,vec3(.86,.91,.95),nearby);
     #elif REGION == 4
      // A veiled white sky fills the shade, not a clear blue one.
      bounce=vec3(.84,.89,.9);

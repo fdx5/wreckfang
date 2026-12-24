@@ -236,6 +236,8 @@ function deckMaterial(id, noise, clock) {
       float batch=fract(sin(floor((z+6.)/12.)*91.17+floor((x+13.86)/4.62)*37.3)*4375.5);
       diffuseColor.rgb*=.8+.34*batch;
       diffuseColor.rgb=mix(diffuseColor.rgb,vec3(dot(diffuseColor.rgb,vec3(.3,.55,.15))),.12*broad.r);
+      // Years of sun take the purity out of a pigment before its hue.
+      diffuseColor.rgb=mix(vec3(dot(diffuseColor.rgb,vec3(.25,.6,.15))),diffuseColor.rgb,.74);
       vec3 weather=texture2D(grain,vec2(x*.071,z*.0061)).rgb;
       float grime=smoothstep(.2,.52,weather.g+.35*fine.b);
       diffuseColor.rgb*=mix(1.,.62,grime*.7);
@@ -245,9 +247,9 @@ function deckMaterial(id, noise, clock) {
       float chip=mix(.5,smoothstep(.12,.42,stones.g),near);
       vec3 tarmac=vec3(.074,.072,.072)*(.5+.75*mottled)*(.62+.8*chip);
       float used=1.-smoothstep(4.6,6.3,abs(x)+4.*(broad.g-.2));
-      used*=.76+.22*smoothstep(.1,.34,weather.g*.8+.45*fine.g);
+      used*=.86+.13*smoothstep(.1,.34,weather.g*.8+.45*fine.g);
       used=max(used,.3*smoothstep(.3,.5,fine.g+.3*weather.b));
-      diffuseColor.rgb=mix(diffuseColor.rgb,tarmac+diffuseColor.rgb*(.05+.1*(1.-chip)),used);
+      diffuseColor.rgb=mix(diffuseColor.rgb,tarmac+diffuseColor.rgb*(.02+.07*(1.-chip)),used);
       // Racing graphics: broken lane lines, flank bands and lettering.
       float flake=smoothstep(.14,.3,fine.g+.5*grit.r*near);
       float dash=step(fract(z/12.),.42);
@@ -377,6 +379,7 @@ function shellMaterial(id, noise) {
       float px=max(fwidth(z),.001);
       vec3 broad=texture2D(grain,vec2(v*.09,z*.021)).rgb;
       vec3 fine=texture2D(grain,vec2(v*.61,z*.17)).rgb;
+      diffuseColor.rgb=mix(vec3(dot(diffuseColor.rgb,vec3(.25,.6,.15))),diffuseColor.rgb,.78);
       diffuseColor.rgb*=.62+1.15*broad.g+.3*fine.r;
       // Rain streaks and road film run down from the lip.
       float streak=smoothstep(.2,.42,texture2D(grain,vec2(z*.33,v*.04)).g);
