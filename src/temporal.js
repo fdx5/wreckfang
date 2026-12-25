@@ -2,6 +2,7 @@ import { horizonAO } from "./horizon-ao.js";
 import * as T from "three";
 import { grain } from "./crisp.js";
 import { screenDoor } from "./motion.js";
+import { wheelHistory, wheelShader } from "./wheel-motion.js";
 
 // Eight centred subpixel locations. Store linear colour and view distance
 // together, leaving the current road-water mask on the original surface.
@@ -100,6 +101,7 @@ export function rivalHistory() {
 }
 
 export function temporalResolve(input, rivals = rivalHistory()) {
+  const hubs = wheelHistory();
   const buffers = Array.from(
     { length: 2 },
     () =>
@@ -120,6 +122,7 @@ export function temporalResolve(input, rivals = rivalHistory()) {
   const scene = new T.Scene();
   const uniforms = {
     ...rivals.uniforms,
+    ...hubs.uniforms,
     currentFrame: { value: input.texture },
     previousFrame: { value: null },
     depthMap: { value: input.depthTexture },
@@ -144,6 +147,7 @@ export function temporalResolve(input, rivals = rivalHistory()) {
      uniform bool validHistory;
      uniform float screenDoor;
      uniform sampler2D currentFrame,previousFrame,depthMap;
+     ${wheelShader}
      ${horizonAO}
      ${rivalShader}
      uniform vec2 jitter;
@@ -168,7 +172,11 @@ export function temporalResolve(input, rivals = rivalHistory()) {
      void main(){
        float d=texture2D(depthMap,v).r;
        vec3 p=viewPoint(v,d);
-       vec3 raw=max(vec3(0.),texture2D(currentFrame,v).rgb);
+       vec4 sampleNow=texture2D(currentFrame,v);
+       vec3 raw=max(vec3(0.),sampleNow.rgb);
+       int wheel=int(round(sampleNow.a))-2;
+       bool rotating=wheel>=0 && wheel<6 && abs(sampleNow.a-round(sampleNow.a))<.05;
+       if(rotating)raw=rollingExposure(raw,p,wheel,sampleNow.a);
        if(screenDoor>.5&&-p.z<14.){
          // Only pixels whose neighbourhood alternates between the near car
          // and the scene behind it belong to the mask.
@@ -209,6 +217,13 @@ export function temporalResolve(input, rivals = rivalHistory()) {
          if(z<nearest){nearest=z;lead=o;}
        }
        now/=total;
+       // Only the centre sample has had its shutter integrated. Unfiltered
+       // neighbours otherwise stamp sharp spokes back onto fast wheels.
+       float shutter=0.;
+       if(rotating){
+         shutter=smoothstep(.035,.26,sweepAngle[wheel]);
+         now=mix(now,pack(raw*shade+bounce),.91*shutter);
+       }
        // Edges travel with the surface in front, not the scenery behind it.
        vec2 at=v+lead*texel;
        vec3 front=viewPoint(at,nearest);
@@ -217,7 +232,11 @@ export function temporalResolve(input, rivals = rivalHistory()) {
        // Reject the exposed road below the car and the surrounding air.
        vec3 body=(carSpace*vec4(front,1.)).xyz;
        bool car=all(lessThan(abs(body-vec3(0.,1.19,0.)),vec3(1.33,1.14,3.19)));
-       if(car) prior=previousCar*vec4(body,1.);
+       if(rotating){
+         prior=hubClip[wheel]*(hubSpace[wheel]*vec4(p,1.));
+         at=v;
+       }
+       else if(car) prior=previousCar*vec4(body,1.);
        else prior=reprojectCars(front,prior);
        gl_FragColor=vec4(max(vec3(0.),unpack(now)),-front.z);
        vec2 travel=.5+.5*prior.xy/max(prior.w,.001)-at;
@@ -241,6 +260,7 @@ export function temporalResolve(input, rivals = rivalHistory()) {
        float clip=max(1.,max(max(ratio.x,ratio.y),ratio.z));
        past=mean+(past-mean)/clip;
        float keep=mix(.875,.94,still)*trust*mix(1.,.72,smoothstep(1.5,6.,clip));
+       keep*=1.-.66*shutter;
        gl_FragColor.rgb=max(vec3(0.),unpack(mix(now,past,keep)));
      }`,
   });
@@ -284,6 +304,7 @@ export function temporalResolve(input, rivals = rivalHistory()) {
       grain.value = 0;
       uniforms.validHistory.value = continuous;
       rivals.update(models, camera, previous, continuous);
+      hubs.update(car, camera, previous, continuous, dt);
       uniforms.previousFrame.value = buffers[1 - (frame & 1)].texture;
       // Accumulate around the unjittered pixel centre, including when
       // the camera is still. Only the scene raster uses the offset.

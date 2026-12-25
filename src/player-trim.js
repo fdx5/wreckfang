@@ -304,7 +304,38 @@ export function fitPlayerLights(root, kit, spots, tools) {
     const h = [0.519, 0.833, 0.316, 0, 0, 0.571, 0.919, 0.676][kit];
     const z = [2.223, 2.246, 2.082, 0, 0, 2.253, 2.409, 1.945][kit];
     const centre = kit === 1 ? 0.32 : kit === 6 ? -0.36 : 0;
-    box(0x15191c, centre, h, z, 0.475, 0.17, 0.059);
+    box(0x15191c, centre, h, z, 0.475, 0.17, 0.059, 0.011);
+    for (const side of [-1, 1]) {
+      const lamp = centre + side * 0.112;
+      box(0x24292c, lamp, h + 0.076, z + 0.035, 0.098, 0.018, 0.033, 0.005);
+      box(
+        0xe9eff5,
+        lamp,
+        h + 0.067,
+        z + 0.041,
+        0.066,
+        0.004,
+        0.013,
+        0,
+        "trim",
+        -0.32,
+      );
+      for (const dy of [-0.047, 0.047]) {
+        const x = centre + side * 0.195;
+        tools.cyl(
+          0x424648,
+          x,
+          h + dy,
+          z + 0.032,
+          0.007,
+          0.002,
+          "z",
+          "trim",
+          12,
+        );
+        tools.cyl(0xc1bcb4, x, h + dy, z + 0.034, 0.005, 0.003, "z", "trim", 6);
+      }
+    }
     decal(shell, "WF " + number, 0.439, 0.135, centre, h, z + 0.031);
   }
   if (kit === 0) {
@@ -402,6 +433,7 @@ export function fitPlayerHardware(root, kit, tools, spec, equipped) {
       offset * 0.84,
       kit === 2 ? 0.06 : kit === 3 ? 0.067 : 0.085,
     );
+    root.userData.outlet.set(offset, y, z, bore);
     for (const side of [-1, 1]) {
       add(rolledOutlet(bore), null, offset * side, y, z);
       cyl(0x06070a, offset * side, y, z - 0.086, bore * 0.85, 0.013, "z");

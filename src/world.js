@@ -132,6 +132,9 @@ function stuntHold(track, frame) {
   return hold;
 }
 const chassisUp = new T.Vector3();
+const tyrePigments = [
+  0x926345, 0x786354, 0x434952, 0xb5c6d4, 0x66563f, 0xa68a61,
+].map((c) => new T.Color(c));
 export class World {
   async init(kit = 0) {
     if (!tablet) crispMaps();
@@ -1554,6 +1557,26 @@ export class World {
         !c.dead &&
         !c.air &&
         obj.position.distanceToSquared(camera.position) < 19600;
+      if (!c.id) {
+        const { tyreState, roadFilm } = obj.userData;
+        tyreState.set(a.u.x, a.u.y, a.u.z, planted ? 1 : 0);
+        const wet = track.id === 2;
+        const loose = dirt || c.off;
+        if (loose) {
+          const pigment = tyrePigments[track.id];
+          roadFilm.x = pigment.r;
+          roadFilm.y = pigment.g;
+          roadFilm.z = pigment.b;
+        }
+        // Pick-up and cleaning follow distance travelled, including the
+        // transition back onto tarmac. Frozen or airborne wheels keep it.
+        if (planted)
+          roadFilm.w = T.MathUtils.lerp(
+            roadFilm.w,
+            wet ? -1 : loose ? 0.71 : 0,
+            1 - Math.exp((-Math.abs(c.v) * dt) / (wet ? 4 : loose ? 12 : 55)),
+          );
+      }
       // Whatever all tyres have in common lifts the body, so in the hollow of
       // a loop the wheels don't climb into their arches.
       let heave = 0;
@@ -1600,8 +1623,9 @@ export class World {
           radius - droop - sink + (planted ? w.userData.ground - heave : 0);
         const tyreV = c.v * (1 - a.k * w.position.x);
         const slip = w.position.z > 0 ? c.scrub * 0.13 + c.thrust * 0.024 : 0;
+        w.userData.rollRate = (tyreV * (1 + slip)) / radius;
         w.rotation.x =
-          (w.rotation.x - (dt * tyreV * (1 + slip)) / radius) % (Math.PI * 2);
+          (w.rotation.x - dt * w.userData.rollRate) % (Math.PI * 2);
         const caliper = w.getObjectByName("caliper");
         if (caliper) {
           caliper.rotation.x = -w.rotation.x;

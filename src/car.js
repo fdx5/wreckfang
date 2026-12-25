@@ -1,5 +1,6 @@
 import { fittedRim } from "./rims.js";
 import { wheelArches } from "./wheel-arch.js";
+import { markWheels } from "./wheel-motion.js";
 import { underframe, axleStations } from "./underframe.js";
 import contacts from "./contact-data.js";
 import { tint } from "./contact.js";
@@ -7,7 +8,7 @@ import { coachwork, competition } from "./coachwork.js";
 import { muzzleKit, receiver } from "./barrels.js";
 import { bodyFinish } from "./impact.js";
 import { lamps, optics } from "./lamps.js";
-import { tessellation } from "./device.js";
+import { tablet, tessellation } from "./device.js";
 import { cockpit, coatGlass, glazingPatch } from "./glazing.js";
 import { special } from "./fleet.js";
 import { builds } from "./race.js";
@@ -233,6 +234,39 @@ export function vehicle(
     ? String([27, 16, 88, 31, 7, 44, 63, 92][id]).padStart(2, "0")
     : startNumber(equipped);
   function plateMap(text) {
+    if (text.length > 2 && !id)
+      return texture(768, 240, (c) => {
+        for (const [edge, colour] of [
+          [0, "#8c9294"],
+          [4, "#171d22"],
+          [10, "#c5c5b1"],
+          [14, "#101722"],
+        ]) {
+          c.fillStyle = colour;
+          c.fillRect(edge, edge, 768 - edge * 2, 240 - edge * 2);
+        }
+        c.textAlign = "center";
+        c.font = "bold 31px Arial";
+        c.fillStyle = "#e5c892";
+        c.fillText("R E D   R O C K   C O U N T Y", 384, 52, 477);
+        c.fillStyle = "#c46a32";
+        c.fillRect(77, 26, 54, 29);
+        c.fillStyle = "#f1d8a9";
+        c.fillRect(637, 26, 54, 29);
+        c.font = "900 22px Arial";
+        c.fillText("RR", 104, 49);
+        c.fillStyle = "#28292b";
+        c.fillText("WF", 664, 49);
+        c.font = "900 168px Arial";
+        for (const [y, colour] of [
+          [207, "#020407"],
+          [202, "#99958b"],
+          [198, "#f8efdb"],
+        ]) {
+          c.fillStyle = colour;
+          c.fillText(text, 384, y, 580);
+        }
+      });
     return texture(256, 112, (c) => {
       const badge = text.length > 2;
       c.fillStyle = badge ? "#101722" : "#ede4c7";
@@ -271,6 +305,23 @@ export function vehicle(
     );
     m.position.set(x, y, z);
     m.rotation.y = angle;
+    if (!id && text.length > 2) {
+      m.receiveShadow = true;
+      const plate = m.material;
+      plate.bumpMap = map;
+      plate.bumpScale = 0.0011;
+      plate.onBeforeCompile = (s) => {
+        s.fragmentShader = s.fragmentShader.replace(
+          "#include <opaque_fragment>",
+          `
+          vec2 lampDelta=vec2((abs(vMapUv.x-.5)-.255)*3.25,1.-vMapUv.y);
+          float width=.18+.32*lampDelta.y;
+          float falloff=exp(-pow(abs(lampDelta.x)/width,2.))/(1.+6.*lampDelta.y*lampDelta.y);
+          outgoingLight+=diffuseColor.rgb*vec3(.32,.368,.41)*falloff;
+          #include <opaque_fragment>`,
+        );
+      };
+    }
     parent.add(m);
   }
   const spec = builds[kit];
@@ -433,7 +484,8 @@ export function vehicle(
         0,
         half,
       );
-      add(rimLoop(0.379, 0.013, 38), 0x0d0e10, 0.172 * s, 0, 0, 0, half);
+      if (id)
+        add(rimLoop(0.379, 0.013, 38), 0x0d0e10, 0.172 * s, 0, 0, 0, half);
       const spokes = [5, 7, 6, 15, 6, 5, 8, 12][kit];
       const rimColor =
         rimFinish ??
@@ -547,9 +599,9 @@ export function vehicle(
       if (tire) {
         // Raised shoulder stripe and rotating sidewall compound marks.
         add(
-          new T.TorusGeometry(0.392, 0.011, 6, 56),
+          new T.TorusGeometry(0.368, 0.004, 6, 56),
           tireColor,
-          s * 0.178,
+          s * 0.181,
           0,
           0,
           0,
@@ -653,11 +705,13 @@ export function vehicle(
       ][kit];
       w.scale.set(thickness, radius / 0.444, radius / 0.444);
       w.position.set(spec.width * s, radius, z);
-      if (!id) {
-        const sidewall = texture(384, 384, (c) => {
-          c.translate(192, 192);
+      if (!id && !mats.tire.map) {
+        // One shared print follows the curved rubber, rather than a
+        // cut-out floating in front of the bead and the brake assembly.
+        mats.tire.map = texture(512, 512, (c) => {
+          c.translate(256, 256);
           c.fillStyle = "#" + tireColor.toString(16).padStart(6, "0");
-          c.font = "bold 22px Arial";
+          c.font = "bold 16px Arial";
           c.textAlign = "center";
           for (const word of [
             "W R E C K F A N G",
@@ -672,27 +726,24 @@ export function vehicle(
             c.save();
             for (let i = 0; i < word.length; i++) {
               c.save();
-              c.rotate((i - word.length / 2) * 0.082);
-              c.fillText(word[i], 0, -153);
+              c.rotate((i - (word.length - 1) / 2) * 0.062);
+              c.fillText(word[i], 0, -221);
               c.restore();
+            }
+            c.restore();
+            c.save();
+            c.rotate(Math.PI / 2);
+            c.fillStyle = "#827e73";
+            c.font = "bold 9px Arial";
+            const mould = "ROTATION  >  WF  •  RADIAL";
+            for (const ch of mould) {
+              c.fillText(ch, 0, -222);
+              c.rotate(0.027);
             }
             c.restore();
             c.rotate(Math.PI);
           }
         });
-        const branding = new T.Mesh(
-          new T.PlaneGeometry(0.879, 0.879),
-          // Printed rubber takes the light of the scene like the tyre does.
-          new T.MeshStandardMaterial({
-            map: sidewall,
-            alphaTest: 0.4,
-            color: 0x99958a,
-            roughness: 0.82,
-          }),
-        );
-        branding.position.x = 0.185 * s;
-        branding.rotation.y = s * half;
-        w.add(branding);
       }
       root.add(w);
       wheels.push(w);
@@ -722,20 +773,36 @@ export function vehicle(
   const knuckle = finish(new T.Group());
   knuckle.visible = false;
   root.add(knuckle);
+  const tyreState = new T.Vector4(0, 1, 0, 0);
+  const roadFilm = new T.Vector4(0, 0, 0, 0);
   mats.tire.onBeforeCompile = (s) => {
+    s.uniforms.tyreState = { value: tyreState };
+    s.uniforms.roadFilm = { value: roadFilm };
     // Slicks on the single seater, and modelled lugs on the off-road cars.
     s.uniforms.compound = {
       value: modelled && [1, 3, 4, 6].includes(kit) && !tire ? 5 : tire,
     };
     s.vertexShader =
-      "varying vec3 tyre;\n" +
+      "varying vec3 tyre;uniform vec4 tyreState;varying float squash;\n" +
       s.vertexShader.replace(
         "#include <begin_vertex>",
-        "#include <begin_vertex>\n tyre=position;",
+        `#include <begin_vertex>
+         tyre=position;
+         // Resolve gravity in the spinning wheel's transverse plane.
+         // This also works on banked and inverted sections of the deck.
+         vec2 down=-vec2(dot(tyreState.xyz,normalize(modelMatrix[1].xyz)),
+                         dot(tyreState.xyz,normalize(modelMatrix[2].xyz)));
+         float bottom=dot(tyre.yz,down);
+         squash=smoothstep(.307,.43,bottom)*tyreState.w;
+         transformed.x+=sign(tyre.x)*squash*.009*smoothstep(.115,.165,abs(tyre.x));
+         float flatten=min(.015,max(.442-bottom,0.))*squash;
+         transformed.yz+=down*flatten*smoothstep(.417,.441,length(tyre.yz));
+         `,
       );
     s.fragmentShader =
-      "uniform int compound; varying vec3 tyre;\n" +
+      "uniform int compound; varying vec3 tyre;varying float squash;uniform vec4 roadFilm;\n" +
       s.fragmentShader
+        .replace("#include <map_fragment>", "")
         .replace(
           "#include <color_fragment>",
           `
@@ -767,6 +834,17 @@ export function vehicle(
      float ridges=sin(tile*18.84956)*(1.-smoothstep(.06,.19,fwidth(tile)));
      float shoulder=smoothstep(.365,.38,sideRing)*(1.-tread);
      diffuseColor.rgb*=(1.19+.39*tread-1.04*channels+.3*rib-.23*mould+.24*shoulder*ridges);
+     float printRelief=0.;
+     #ifdef USE_MAP
+     vec2 printUv=vec2(-sign(tyre.x)*tyre.z,tyre.y)/.879+.5;
+     vec4 ink=texture2D(map,printUv);
+     printRelief=ink.a*smoothstep(.149,.172,abs(tyre.x))*smoothstep(.36,.382,sideRing);
+     diffuseColor.rgb=mix(diffuseColor.rgb,ink.rgb*.56,printRelief);
+     #endif
+     // Road dust lodges in tread channels and the lower shoulder.
+     float deposit=clamp((.14+.27*channels+.48*shoulder+.11*ridges)*roadFilm.a,0.,.84);
+     diffuseColor.rgb=mix(diffuseColor.rgb,roadFilm.rgb,deposit);
+     diffuseColor.rgb*=1.-.45*squash;
     `,
         )
         .replace(
@@ -774,6 +852,7 @@ export function vehicle(
           `
       #include <roughnessmap_fragment>
       roughnessFactor=clamp(.67+.17*channels-.11*rib+.06*tread-.08*shoulder*ridges,.49,.94);
+      roughnessFactor=mix(roughnessFactor,.34+.23*channels,clamp(-roadFilm.a,0.,1.));
       `,
         )
         .replace(
@@ -782,7 +861,7 @@ export function vehicle(
       #include <normal_fragment_maps>
       vec3 tx=dFdx(-vViewPosition),ty=dFdy(-vViewPosition);
       vec3 aRubber=cross(ty,normal),bRubber=cross(normal,tx);
-      float relief=.0016*rib-.0048*channels*treadMask;
+      float relief=.0016*rib-.0048*channels*treadMask+.00082*printRelief;
       float detRubber=dot(tx,aRubber);
       normal=normalize(normal-sign(detRubber)*(dFdx(relief)*aRubber+dFdy(relief)*bRubber)/max(abs(detRubber),1.e-7));
       `,
@@ -806,6 +885,7 @@ export function vehicle(
     } else finish(shell);
   }
   const damage = { value: 0 };
+  const outlet = new T.Vector4(0, 0, 0, 0);
   if (modelled && !id && !equipped.decal && [0, 1, 3, 7].includes(kit))
     mats.paint.userData.worksStripe = stripe;
   coatGlass(mats.glass, kit, damage);
@@ -813,10 +893,13 @@ export function vehicle(
   // sub-pixel weave on distant rivals and use the same paint pass in the pit.
   if (!id && wear)
     mats.trim.onBeforeCompile = (shader) => {
-      shader.fragmentShader = shader.fragmentShader
-        .replace(
-          "#include <roughnessmap_fragment>",
-          `
+      shader.uniforms.outlet = { value: outlet };
+      shader.fragmentShader =
+        "uniform vec4 outlet;\n" +
+        shader.fragmentShader
+          .replace(
+            "#include <roughnessmap_fragment>",
+            `
           #include <roughnessmap_fragment>
           vec2 uvTwill=vec2(panel.x+.64*panel.z,panel.y-.58*panel.z);
           vec2 tow=vec2(uvTwill.x+uvTwill.y,uvTwill.x-uvTwill.y)*64.;
@@ -837,15 +920,27 @@ export function vehicle(
           diffuseColor.rgb*=1.+weave*.56+.12*polished*satin;
           diffuseColor.rgb*=mix(vec3(1.),mix(vec3(.49,.72,1.19),vec3(1.16,.89,.58),.5+.5*band),titanium);
           roughnessFactor=clamp(roughnessFactor-.132*polished-.11*weave,.17,.56);
+          vec2 bore=vec2(abs(panel.x)-outlet.x,panel.y-outlet.y);
+          float depthInPipe=outlet.z-panel.z;
+          float footprint=length(fwidth(panel));
+          if(depthInPipe>.008&&depthInPipe<.074&&abs(length(bore)-outlet.w*.835)<outlet.w*.025){
+            // Stagger the punched holes. Fade to average coverage at distance.
+            float row=(depthInPipe-.008)/.014;
+            float column=atan(bore.y,bore.x)*4.456338+.5*mod(floor(row),2.);
+            float dist=length(fract(vec2(column,row))-.5);
+            float punched=mix(1.-smoothstep(.22,.35,dist),.255,smoothstep(.002,.011,footprint));
+            diffuseColor.rgb*=1.-.94*punched;
+            roughnessFactor+=.37*punched;
+          }
         `,
-        )
-        .replace(
-          "#include <metalnessmap_fragment>",
-          `
+          )
+          .replace(
+            "#include <metalnessmap_fragment>",
+            `
           #include <metalnessmap_fragment>
           metalnessFactor=mix(metalnessFactor,.86,polished);
         `,
-        );
+          );
     };
   if (wear)
     mats.paint.onBeforeCompile = (shader) => {
@@ -1034,6 +1129,9 @@ export function vehicle(
     current = weapon;
   }
   root.userData = {
+    tyreState,
+    roadFilm,
+    outlet,
     heat,
     nozzle,
     knuckle,
@@ -1067,6 +1165,7 @@ export function vehicle(
   if (!id || Object.keys(equipped).length)
     accessories(root, spec, equipped, kit, !id, modelled?.probe);
   if (modelled && !id) wheelArches(root, kit, body);
+  if (!id && !tablet) markWheels(root.userData);
   return root;
 }
 // Roll the roof edges and tuck the nose and tail inward. Apply in common
