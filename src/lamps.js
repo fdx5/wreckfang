@@ -36,6 +36,9 @@ export function lamps(root, kit, player) {
     }
   }
   geometry.setAttribute("position", new T.Float32BufferAttribute(anchors, 3));
+  // dress() moves these vertices onto the fitted lenses in place.
+  root.userData.lensAnchors = geometry.attributes.position;
+  root.userData.warmBeam = warm;
   geometry.setAttribute("corner", new T.Float32BufferAttribute(corners, 2));
   geometry.setIndex(index);
   const flare = new T.Mesh(

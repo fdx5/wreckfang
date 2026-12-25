@@ -188,6 +188,7 @@ try {
             "tarmac-normal",
             "tarmac-surface",
             "formed-steel",
+            "cast-wall",
             "patchwork-color",
             "sandstone-color",
             "sandstone-normal",

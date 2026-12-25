@@ -404,10 +404,13 @@ export function roadSurface(
   // A tightly bounded set of lamp footprints, each in track metres. No
   // extra point lights or draw calls for each AI car.
   const lamps = Array.from({ length: 8 }, () => new T.Vector4(0, 0, 0, 0));
+  const heads = lamps.map(() => new T.Vector4());
+  const tails = lamps.map(() => new T.Vector4());
+  const power = lamps.map(() => new T.Vector4());
   const traffic = Array.from({ length: 4 }, () => new T.Vector4());
   const jets = new Float32Array(lamps.length);
   mat.addEventListener("dispose", () => traces.map.dispose());
-  mat.userData.lightRoad = (race) => {
+  mat.userData.lightRoad = (race, models) => {
     traces.update(race);
     let count = 0;
     for (const c of race.traffic) {
@@ -429,8 +432,35 @@ export function roadSurface(
       if (c.id && (c.dead || Math.abs(race.gap(race.player, c)) > 124))
         continue;
       const s = ((c.s % track.length) + track.length) % track.length;
-      const active = !c.dead && (!c.finish || c.runout < 8);
+      const active = !c.dead && !c.flight && (!c.finish || c.runout < 8);
       jets[lit] = active ? c.thrust : 0;
+      const data = models?.[c.id]?.userData;
+      const anchors = data?.lensAnchors;
+      // Each pair consists of two four-vertex flares. The positive side
+      // shares its model-space centre with the mirrored negative side.
+      if (anchors) {
+        heads[lit].set(
+          anchors.getX(8),
+          anchors.getY(8),
+          -anchors.getZ(8),
+          data.warmBeam ? 1 : 0,
+        );
+        tails[lit].set(
+          anchors.getX(12),
+          anchors.getY(12),
+          anchors.getZ(12),
+          Math.cos(c.yaw),
+        );
+      } else {
+        heads[lit].set(0.68, 0.72, 2.32, 0);
+        tails[lit].set(0.73, 0.74, 2.32, Math.cos(c.yaw));
+      }
+      const hits = data?.finish?.glow;
+      for (let side = 0; side < 4; side++)
+        power[lit].setComponent(
+          side,
+          1 - T.MathUtils.smoothstep(hits?.[side] ?? 0, 9, 29),
+        );
       lamps[lit++].set(
         c.x,
         s,
@@ -477,6 +507,9 @@ export function roadSurface(
       value: [0, 0.24, 0.76, 0.28, 0.37, 0.08][track.id],
     };
     shader.uniforms.tailLamps = { value: lamps };
+    shader.uniforms.headLens = { value: heads };
+    shader.uniforms.tailLens = { value: tails };
+    shader.uniforms.lensPower = { value: power };
     shader.uniforms.jetPower = { value: jets };
     shader.uniforms.civilLights = { value: traffic };
     shader.uniforms.civilCount = mat.userData.civilCount;
@@ -501,6 +534,7 @@ export function roadSurface(
  ${mask ? shadowCode : ""}
  ${pooling}
  uniform vec4 tailLamps[8];
+ uniform vec4 headLens[8],tailLens[8],lensPower[8];
  uniform float jetPower[8];
  uniform vec4 civilLights[4];
  uniform int civilCount,lampCount;
@@ -992,34 +1026,55 @@ export function roadSurface(
      outgoingLight+=ds<0.?vec3(1.,.035,.006)*car.w*mix(.3,1.,vSurface.w)*(tail*mix(.12,.49,vSurface.w)+streak):
        vec3(.7,.83,1.)*(beam*(.02+.09*climate+.38*vSurface.w)+streak*mix(.4,.83,vSurface.w));
    }
+   // Project the eye into the same cross-road / along-road frame as
+   // the lights. The two UV derivatives have unequal lengths on bends.
+   vec3 viewRay=normalize(vViewPosition);
+   vec2 sight=vec2(dot(viewRay,normalize(tbn[0])),dot(viewRay,normalize(tbn[1])));
+   float elevation=max(.025,abs(dot(viewRay,tbn[2])));
+   vec2 azimuth=sight/max(.01,length(sight));
+   vec2 lateral=vec2(azimuth.y,-azimuth.x);
+   float film=puddle*(.76+.24*grazing);
+   float breakup=clamp(.71+.68*(field-.5)+2.3*(grit-.12)+.39*waveHeight,.22,1.55);
    for(int j=0;j<8;j++){
      if(j>=lampCount)break;
      vec4 light=tailLamps[j];
      float gap=light.y-s;
      gap-=round(gap/lapMetres)*lapMetres;
-     if(light.w<.01||gap<1.7||gap>10.)continue;
-     float along=gap-2.32;
-     float crossRoad=abs(laneX-light.x+light.z*2.25)-.73;
-     float halo=exp(-2.22*abs(along)-3.45*abs(crossRoad));
-     // A rough wet patch breaks the lamp into a long, uneven streak.
-     // Stretch along the travel direction, not across the tyre tracks.
-     float streakWidth=abs(crossRoad+.092*(field-.5)+.12*(grit-.11));
-     // The reflection narrows on smooth water. Its apparent length
-     // increases at grazing angles while aggregate breaks up the edges.
-     float sheen=puddle*(.76+.24*grazing);
-     float glint=exp(-(.78-.53*sheen)*abs(along)-(4.4+2.1*sheen)*streakWidth)*puddle;
-     // Daylight outshines a lamp on dry ground. Only water and tunnels show it.
-     float lampPower=light.w;
-     #if TRACK_ID==2
-       // Wet lanes carry the red image beyond the lamp's diffuse halo.
-       lampPower=sqrt(lampPower);
-       glint+=sheen*exp(-.29*abs(along)-streakWidth*streakWidth*23.)
-              *smoothstep(-.43,.16,along)*(1.-smoothstep(4.8,7.6,along))
-              *(.55+grit*2.4+.43*waveHeight);
-     #endif
-     outgoingLight+=vec3(1.,.043,.012)*lampPower*(halo*mix(.035,.26,vSurface.w)+glint*mix(.42,1.,vSurface.w)*(.41+field*.83+grit));
+     vec2 delta=vec2(laneX-light.x,-gap);
+     if(light.w<.01||dot(delta,delta)>324.)continue;
+     vec2 axis=vec2(light.z,tailLens[j].w);
+     vec2 across=vec2(axis.y,-axis.x);
+     float reach=dot(delta,axis);
+     bool rear=reach<0.;
+     vec4 lens=rear?tailLens[j]:headLens[j];
+     float along=abs(reach)-lens.z;
+     if(lens.y<0.||along<-.36)continue;
+     vec2 watts=rear?lensPower[j].zw:lensPower[j].xy;
+     vec3 hue=rear?vec3(1.,.025,.006)*sqrt(light.w):
+       mix(vec3(.61,.82,1.),vec3(1.,.74,.37),lens.w);
+     vec2 offset=delta+axis*(rear?lens.z:-lens.z);
+     float spill=0.;
+     for(int side=0;side<2;side++){
+       vec2 ray=offset-across*(side==0?-lens.x:lens.x);
+       float d=dot(ray,azimuth);
+       float dist2=dot(ray,ray);
+       float halo=1./(1.+3.6*dist2);
+       float radiance=halo*(rear?.09:.065)*(.39+climate+2.6*vSurface.w);
+       if(d>0. && film>.025){
+         // Mirror constraint in the plane of incidence. The rough film
+         // broadens the vertical lobe much more than the cross-slope lobe.
+         float width=.115+d*(.019+.043*(1.-film));
+         float slip=dot(ray,lateral)+(.14+.045*d)*(grit-.12+.31*(field-.5));
+         vec2 miss=vec2(slip/width,(d*elevation-lens.y*length(sight))/(.29+.21*d));
+         float lobe=1./(1.+dot(miss,miss));
+         radiance+=lobe*lobe*film*breakup*smoothstep(0.,.4,d)
+           *(rear?3.9:5.1)/(1.+.047*dist2);
+       }
+       spill+=watts[side]*radiance;
+     }
+     outgoingLight+=hue*spill*smoothstep(-.36,.06,along)*(1.-smoothstep(13.,15.,along));
      float jet=jetPower[j];
-     if(jet>.05){
+     if(rear && jet>.05){
        float dx=abs(laneX-light.x+light.z*gap)-.69;
        float spread=abs(along-.63*jet);
        float pool=exp(-spread*1.72-dx*dx*4.35);

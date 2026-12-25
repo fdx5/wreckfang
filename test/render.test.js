@@ -254,6 +254,33 @@ test("road light coordinates wrap before the grid, brighten on braking and shut 
   last.dead = 1;
   road.userData.lightRoad(race);
   assert.equal(shader.uniforms.lampCount.value, 1);
+
+  p.dead = 0;
+  const lensAnchors = new T.Float32BufferAttribute(new Float32Array(48), 3);
+  lensAnchors.setXYZ(8, 0.625, 0.5, -2.125);
+  lensAnchors.setXYZ(12, 0.75, 0.875, 2.25);
+  const models = [
+    {
+      userData: {
+        lensAnchors,
+        warmBeam: true,
+        finish: { glow: [29, 0, 19, 9] },
+      },
+    },
+  ];
+  road.userData.lightRoad(race, models);
+  const { headLens, tailLens, lensPower } = shader.uniforms;
+  assert.deepEqual(headLens.value[0].toArray(), [0.625, 0.5, 2.125, 1]);
+  assert.deepEqual(tailLens.value[0].toArray(), [
+    0.75,
+    0.875,
+    2.25,
+    Math.cos(p.yaw),
+  ]);
+  assert.deepEqual(lensPower.value[0].toArray(), [0, 1, 0.5, 1]);
+  p.flight = { angle: 0.2 };
+  road.userData.lightRoad(race, models);
+  assert.equal(lamp.w, 0);
 });
 
 test("Sun masking uses the same shader pass and releases its texture with the track", () => {

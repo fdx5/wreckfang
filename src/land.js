@@ -493,8 +493,16 @@ export async function buildCircuit(
   // Mark concrete in metre coordinates on the shared fixture batch.
   // Rails, wood, gantries and signs retain their own surface treatment.
   const finishFixture = plain.onBeforeCompile;
+  const castWall = !tablet && textures.castWall?.map;
+  if (castWall)
+    plain.defines = {
+      ...plain.defines,
+      CAST_WALL: 1,
+      WET_CAST: id === 2 ? 1 : 0,
+    };
   plain.onBeforeCompile = (s, gl) => {
     finishFixture(s, gl);
+    if (castWall) s.uniforms.pour = { value: castWall };
     s.uniforms.flaws = { value: assets.weathering };
     s.vertexShader =
       "varying vec2 concreteFace;\n" +
@@ -504,10 +512,17 @@ export async function buildCircuit(
       );
     s.fragmentShader =
       "varying vec2 concreteFace;uniform sampler2D flaws;\n" +
+      (castWall ? "uniform sampler2D pour;\n" : "") +
       s.fragmentShader.replace(
         "#include <normal_fragment_begin>",
         `
        #include <normal_fragment_begin>
+       #ifdef CAST_WALL
+       // The two walls have opposite winding. Reconstruct each panel's
+       // metre axes from its own UVs, even on a bank or a sloping toe.
+       vec3 faceU=dFdx(-vViewPosition),faceV=dFdy(-vViewPosition);
+       vec2 uvU=dFdx(concreteFace),uvV=dFdy(concreteFace);
+       #endif
        if(concreteFace.x>=9999.){
          vec2 metric=vec2(concreteFace.x-10000.,concreteFace.y);
          bool kerb=metric.y<1.5;
@@ -529,7 +544,29 @@ export async function buildCircuit(
          if(!kerb){
            diffuseColor.rgb*=1.-.42*muck;
            diffuseColor.rgb*=1.-.61*scrape;
+           #ifdef CAST_WALL
+           if(h>.02 && h<.897){
+             vec3 reliefSample=textureGrad(pour,metric*vec2(.25,1.),
+               uvU*vec2(.25,1.),uvV*vec2(.25,1.)).rgb;
+             float orient=sign(uvU.x*uvV.y-uvV.x*uvU.y);
+             vec3 along=faceU*uvV.y-faceV*uvU.y;
+             vec3 rise=faceV*uvU.x-faceU*uvV.x;
+             vec2 slope=(reliefSample.rg*2.-1.)*orient;
+             normal=normalize(normal+slope.x*along/max(1e-9,length(along))
+                                    +slope.y*rise/max(1e-9,length(rise)));
+             diffuseColor.rgb*=clamp(reliefSample.b*1.94,.09,1.31);
+             float scoured=smoothstep(.29,.58,reliefSample.b);
+             roughnessFactor=clamp(.9-.19*scoured-.15*scrape,.44,.94);
+             #if WET_CAST
+               // Spray saturates the base and polished impact band first.
+               float damp=clamp(.29+.53*muck+.15*scrape+.22*streak,0.,1.);
+               roughnessFactor=mix(roughnessFactor,.24,damp*scoured);
+               diffuseColor.rgb*=1.-.37*damp;
+             #endif
+           }
+           #else
            diffuseColor.rgb*=1.-.84*socket;
+           #endif
            diffuseColor.rgb*=mix(vec3(1.),vec3(.68,.52,.38),smoothstep(.129,.36,streak)*muck);
          }else{
            float lip=abs(fract(metric.x+.5)-.5);
@@ -1022,7 +1059,7 @@ export async function buildCircuit(
     marks.push({ turn, mesh });
   }
   let onGround;
-  function line(full) {
+  function line(full, models) {
     onGround ??= groundView(full);
     const race = onGround();
     const aloft = full.track.groundAt(full.player.s) === null;
@@ -1030,7 +1067,7 @@ export async function buildCircuit(
     signals.value = startPhase(race.t);
     animateSites(race.t);
     clock.updateWeather?.(race.player, full.track.at(full.player.s), aloft);
-    road.userData.lightRoad(race);
+    road.userData.lightRoad(race, models);
     rotors.forEach((r, j) => {
       r.rotation.z = j + race.t * (0.66 + 0.039 * j);
     });

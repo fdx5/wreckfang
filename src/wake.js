@@ -1,6 +1,7 @@
 import { wheelSpray } from "./wheel-spray.js";
 import * as T from "three";
 import { footprint } from "./traces.js";
+import { turbulence } from "./fireball.js";
 
 // Dust, burnt rubber and exhaust share one depth-tested draw. Project each puff
 // in view space, keeping the point of emission and the advected trail in 3D.
@@ -12,6 +13,10 @@ export function wake(
   sun = new T.Vector3(0, 1, 0),
 ) {
   const spray = detailed ? wheelSpray(scene, track) : null;
+  const volume = detailed ? turbulence() : null;
+  const lamps = detailed
+    ? Array.from({ length: 16 }, () => new T.Vector4(0, 0, 0, 0))
+    : null;
   const capacity = 340;
   const color = new T.Color(),
     time = { value: 0 };
@@ -30,24 +35,29 @@ export function wake(
   }
   const origins = channel("birth", 4),
     speeds = channel("drift", 4);
-  const props = channel("props", 3),
-    colors = channel("plume", 3);
+  const props = channel("props", 4),
+    colors = channel("plume", 4);
   const channels = [origins, speeds, props, colors];
   const material = new T.ShaderMaterial({
     uniforms: {
       vapour: { value: vapour },
       seconds: time,
       keyDir: { value: sun },
+      densityField: { value: volume },
+      tail: { value: lamps },
     },
     defines: { SCATTER: detailed ? 1 : 0, STORM: track.id === 2 ? 1 : 0 },
     transparent: true,
     depthWrite: false,
     vertexShader: `
  attribute vec4 birth,drift;
- attribute vec3 props,plume;
+ attribute vec4 props,plume;
  uniform float seconds;
  uniform vec3 keyDir;
  varying vec3 lighting;
+ #if SCATTER
+ uniform vec4 tail[16];
+ #endif
  varying vec2 local;
  varying vec3 tint;
  varying vec4 params;
@@ -70,9 +80,13 @@ export function wake(
  if(fade<=0.){gl_Position=vec4(2.,2.,2.,1.);return;}
  float radius=props.x*(.22+sqrt(t)*1.67);
  #if SCATTER
- vec3 light=mat3(viewMatrix)*keyDir;
- float solar=clamp(dot(light,normalize(p.xyz)),0.,1.);
- lighting=vec3(light.xy,STORM==1?.05:pow(solar,7.));
+ float solar=clamp(dot(mat3(viewMatrix)*keyDir,normalize(p.xyz)),0.,1.);
+ lighting=vec3(plume.w,STORM==1?.04:pow(solar,7.),0.);
+ if(props.w>0.){
+   vec4 source=tail[int(props.w)-1];
+   vec3 separation=point-source.xyz;
+   lighting.z=source.w/(1.+.82*dot(separation,separation));
+ }
  // Stretch the eddies along the projected flow, including in a side view.
  vec3 flow=mat3(viewMatrix)*drift.xyz;
  vec2 axis=flow.xy-flow.z*p.xy/min(-.1,p.z);
@@ -83,7 +97,7 @@ export function wake(
  p.xy+=position.xy*vec2(radius,radius*.76);
  local=uv*2.-1.;
  params=vec4(radius,props.y*pow(1.-t,1.59),props.z,t);
- tint=plume;
+ tint=plume.rgb;
  gl_Position=projectionMatrix*p;
  }`,
     fragmentShader: `
@@ -93,11 +107,41 @@ export function wake(
  varying float fade;
  uniform sampler2D vapour;
  varying vec3 lighting;
+ #if SCATTER
+ uniform highp sampler3D densityField;
+ uniform vec3 keyDir;
+ #endif
  void main(){
  // Hold the field in the expanding parcel. Feather its whole perimeter,
  // independent of the noise, so a dense eddy cannot reveal a quad edge.
  float r2=dot(local,local);
  if(r2>=1.)discard;
+ #if SCATTER
+ // Integrate four slices along a chord of the expanding parcel. Anchor
+ // the noise axes in the world so a panning camera sees a different face.
+ float chord=sqrt(1.-r2);
+ vec3 origin=vec3(params.z*.41,-params.w*.103,params.z*.17);
+ vec3 stepRay=vec3(0.,0.,.052*chord)*mat3(viewMatrix);
+ vec3 q=origin+vec3(local*.104,0.)*mat3(viewMatrix)+stepRay*1.5;
+ float depth=0.,lit=0.;
+ for(int i=0;i<4;i++){
+   float cloud=texture(densityField,q).r;
+   float detail=texture(densityField,q*2.77+.052*cloud).r;
+   float column=smoothstep(.22,.79,.73*cloud+.27*detail);
+   float occluder=texture(densityField,q+.046*keyDir).r;
+   float transmission=clamp(.56+1.16*(cloud-occluder),.04,1.);
+   lit+=column*transmission;
+   depth+=column;
+   q-=stepRay;
+ }
+ float beam=lit/max(.001,depth);
+ vec3 ambient=mix(vec3(.28,.315,.38),vec3(.53,.62,.75),lighting.x);
+ vec3 key=STORM==1?vec3(.49,.53,.56):vec3(1.04,.86,.63);
+ vec3 radiance=tint*(ambient+key*lighting.x*beam*(.91+1.97*lighting.y));
+ radiance+=vec3(1.,.052,.013)*lighting.z*(.53+.55*beam);
+ float tau=fade*params.y*chord*(1.-smoothstep(.06,1.,r2))*(.053+.48*depth);
+ gl_FragColor=vec4(radiance,1.-exp(-tau));
+ #else
  vec2 q=local*.43+vec2(params.z,-params.w*.21);
  float flow=texture2D(vapour,q).r;
  float billow=texture2D(vapour,q*2.7+flow*.14).r;
@@ -106,18 +150,11 @@ export function wake(
  float opacity=fade*params.y*edge*edge*(.13+1.31*n);
  // A thin illuminated perimeter and denser shadowed interior.
  gl_FragColor=vec4(tint*(.89-.29*n+.26*billow+.18*local.y),opacity);
- #if SCATTER
- // Approximate the optical depth on the side facing the light. Dense
- // cores absorb the key while the sun shines through a thin fringe.
- float blocker=texture2D(vapour,q+lighting.xy*.103).r;
- float rim=clamp(.52+dot(local,lighting.xy)*.68+1.35*(flow-blocker),0.,1.);
- float scatter=lighting.z*(.36+rim*1.85);
- gl_FragColor.rgb*=vec3(.69,.76,.86)+vec3(1.,.86,.67)*(.42*rim+scatter);
- gl_FragColor.a=1.-exp(-opacity*(1.09+.39*rim));
  #endif
  #include <colorspace_fragment>
  }`,
   });
+  if (volume) material.addEventListener("dispose", () => volume.dispose());
   const cloud = new T.Mesh(geo, material);
   cloud.name = "wake";
   cloud.userData.launchDraw = true;
@@ -129,19 +166,39 @@ export function wake(
   let cursor = 0,
     dirty = 0,
     until = 0;
-  function puff(p, v, r, opacity, hue, life) {
+  function puff(p, v, r, opacity, hue, life, lamp = 0, sunlit = 1) {
     if (dirty >= capacity || life <= 0 || opacity <= 0) return;
     color.set(hue);
     origins.setXYZW(cursor, p.x, p.y, p.z, time.value);
     speeds.setXYZW(cursor, v.x, v.y, v.z, life);
-    colors.setXYZ(cursor, color.r, color.g, color.b);
-    props.setXYZ(cursor, r, opacity, Math.random() * 30);
+    colors.setXYZW(cursor, color.r, color.g, color.b, sunlit);
+    props.setXYZW(cursor, r, opacity, Math.random() * 30, lamp);
     until = Math.max(until, time.value + life);
     cursor = (cursor + 1) % capacity;
     dirty++;
   }
-  function tyres(c, dt) {
+  const centre = new T.Vector3();
+  function tyres(c, dt, model) {
     const frame = track.at(c.s);
+    const anchors = model?.userData.lensAnchors;
+    if (lamps && anchors) {
+      // Re-light even old parcels when the brakes are released or a lens
+      // breaks. Use the current vehicle transform, never a frozen red tint.
+      for (let i = 0; i < 2; i++) {
+        centre
+          .fromBufferAttribute(anchors, 4 + 8 * i)
+          .applyQuaternion(model.quaternion)
+          .add(model.position);
+        const hit = model.userData.finish.glow[2 + i];
+        const watts = c.dead || c.flight ? 0 : c.braking ? 2.4 : 0.26;
+        lamps[c.id * 2 + i].set(
+          centre.x,
+          centre.y,
+          centre.z,
+          watts * (1 - T.MathUtils.smoothstep(hit, 9, 29)),
+        );
+      }
+    }
     const dirt = frame.dirt || c.off;
     const rain = track.id === 2;
     const load = dirt
@@ -198,6 +255,8 @@ export function wake(
               ? 0xadc2d4
               : 0xd2d7e1,
           rain ? 0.45 : c.id ? 0.94 : 0.63,
+          lamps && anchors ? c.id * 2 + (side < 0 ? 1 : 2) : 0,
+          frame.cave ? 0 : 1,
         );
       }
     }

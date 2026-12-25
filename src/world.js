@@ -1529,7 +1529,14 @@ export class World {
       // An intact distant shell is represented by the traffic mesh. Sync
       // the full panels on the same frame they first become visible again.
       if (obj.visible && shell.visible) obj.userData.syncPanels?.();
-      obj.userData.finish.tick(c, dt, dirt && track.id !== 3, track.id === 2);
+      obj.userData.finish.tick(
+        c,
+        dt,
+        dirt && track.id !== 3,
+        track.id === 2,
+        a,
+        track.id,
+      );
       obj.userData.wear.value = 1 - c.hp / c.maxHP;
       if (!c.damage)
         obj.userData.lost = max(0, (obj.userData.lost || 0) - dt * 97);
@@ -1616,13 +1623,13 @@ export class World {
           3.4,
         );
 
-      if (!c.flight && obj.position.distanceToSquared(pos) < 6400)
-        this.wake.tyres(c, dt);
+      if (obj.position.distanceToSquared(pos) < 6400)
+        this.wake.tyres(c, dt, obj);
     }
     this.lastLook = look;
     this.traffic.draw(dt, look);
     this.items.update(dt);
-    this.land.line(g);
+    this.land.line(g, this.models);
     this.skyway.update(g.t);
     this.stream.update(p, f, dt, !!(look || p.dead || p.finish));
     this.spectacle.update(g, this.models, this.sunVector, dt);

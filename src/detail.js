@@ -306,6 +306,7 @@ export async function loadDetail(id, renderer, terrain) {
         understory(),
         relief("chips", new URL("./chip-bed.png", import.meta.url).href),
         relief("formed", new URL("./formed-steel.avif", import.meta.url).href),
+        relief("castWall", new URL("./cast-wall.avif", import.meta.url).href),
         shared("paving", "asphalt_02"),
         shared("concrete", "concrete_wall_004"),
       ]);

@@ -71,7 +71,21 @@ vec3 rivulet(vec3 p){
 // Per-vehicle damage in shell coordinates. Eight local marks are evaluated on
 // the existing surface, including trim and panels which later break free.
 const slots = 8;
+// Linear diffuse returns from dry shoulders. The wet and ice tracks
+// retain some cool sky even where the asphalt is exposed.
+const shoulderLight = [
+  [0.54, 0.26, 0.123],
+  [0.32, 0.22, 0.16],
+  [0.121, 0.162, 0.218],
+  [0.69, 0.863, 1],
+  [0.193, 0.243, 0.129],
+  [0.69, 0.526, 0.284],
+].map((rgb) => new T.Vector3(...rgb));
+const pavedLight = new T.Vector3(0.132, 0.141, 0.152);
 export function bodyFinish(mats, noiseMap, player = false) {
+  const bounce = new T.Vector3(),
+    up = new T.Vector3(0, 1, 0);
+  const reflected = new T.Vector3();
   const scars = Array.from({ length: slots }, () => new T.Vector4(0, 0, 0, 0));
   // Heat, mechanism, obliquity and severity. Keep the same uniform
   // footprint as a vec2 array on implementations with vec4 packing.
@@ -172,6 +186,8 @@ export function bodyFinish(mats, noiseMap, player = false) {
         bodyMap: { value: noiseMap },
         scarMap: { value: impactGrain() },
         lampHits: { value: glow },
+        roadReturn: { value: bounce },
+        roadUp: { value: up },
       });
       s.vertexShader =
         "attribute vec3 skin;varying vec3 panel;\n" +
@@ -250,6 +266,7 @@ export function bodyFinish(mats, noiseMap, player = false) {
       s.fragmentShader =
         `
        varying vec3 panel;
+       uniform vec3 roadReturn,roadUp;
        uniform int activeMarks;
        uniform vec4 scars[8];
        uniform vec4 energy[8];
@@ -279,8 +296,13 @@ export function bodyFinish(mats, noiseMap, player = false) {
        // The underside receives little skylight. A change of finish on the
        // rocker panels makes the surface read differently from the roof.
        float skyAccess=smoothstep(.09,.98,panel.y);
-       float horizon=dot(normal,mat3(viewMatrix)*vec3(0.,1.,0.));
+       float horizon=dot(normal,mat3(viewMatrix)*roadUp);
        outgoingLight*=mix(.49,1.,skyAccess)*(.85+.19*smoothstep(-.65,.62,horizon));
+       // Diffuse interreflection from the lane. Mask the contact patch
+       // and the roof. Recessed trim retains its baked occlusion.
+       float apron=smoothstep(.06,.28,panel.y)*(1.-smoothstep(.68,1.48,panel.y));
+       float groundView=apron*(1.-smoothstep(-.52,.59,horizon));
+       outgoingLight+=roadReturn*groundView*(diffuseColor.rgb*.81+vec3(.021))*(1.-scorch);
        if(rain>.01){
           outgoingLight*=1.-rain*(.09+.08*flecks);
           ${
@@ -326,7 +348,19 @@ export function bodyFinish(mats, noiseMap, player = false) {
       wreckAge.value = 0;
       lastPoint.set(0, 0, 0);
     },
-    tick(c, dt, dirt, wet = false) {
+    tick(c, dt, dirt, wet = false, frame, course) {
+      if (frame && shoulderLight[course]) {
+        up.copy(frame.u);
+        const open = frame.dirt || c.off ? 1 : course === 3 ? 0.62 : 0.18;
+        const strength =
+          (frame.cave ? 0.08 : 1) / (1 + Math.max(0, c.air || 0));
+        bounce.lerp(
+          reflected
+            .lerpVectors(pavedLight, shoulderLight[course], open)
+            .multiplyScalar(strength),
+          1 - Math.exp(-dt * 11),
+        );
+      }
       if (wreckSource.w > 0) wreckAge.value += dt;
       rain.value = wet ? 1 : 0;
       airflow.value = T.MathUtils.smoothstep(c.v, 5, 58);
