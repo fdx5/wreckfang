@@ -933,14 +933,16 @@ export class Race {
     c.hitForce = clamp(amount / 30, 0.22, 1.25);
     c.hp = max(0, c.hp - amount);
     if (c.hp < c.maxHP * 0.28) c.burn = 1;
+    let impactX;
     if (impact) {
       const lateral = impact.clone().sub(this.pos(c)).dot(this.track.at(c.s).r);
+      impactX = lateral;
       if (abs(lateral) > 0.17) c.hitSide = -sign(lateral);
       c.side += (c.hitSide * min(5, amount * 0.125)) / c.mass;
     }
     if (c.hp === 0) c.side = 0;
     if (kind !== "burn") c.damage = 0.28;
-    this.emit("hit", { c, source, amount, part, impact, breach, kind });
+    this.emit("hit", { c, source, amount, part, impact, impactX, breach, kind });
     if (c.hp > 0 && c.wounds[part] >= 30 && !c.parts.includes(part)) {
       c.parts.push(part);
       this.emit("shed", { c, part, source });

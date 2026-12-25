@@ -8,7 +8,12 @@ import {
   mixEngine,
   mixTyres,
 } from "../src/engine-voice.js";
-import { wallPath, mixTraffic, sprayPressure } from "../src/acoustics.js";
+import {
+  wallPath,
+  mixTraffic,
+  sprayPressure,
+  panelResponse,
+} from "../src/acoustics.js";
 import { kits } from "../src/race.js";
 import { gearbox } from "../src/drivetrain.js";
 
@@ -112,6 +117,35 @@ function graph() {
     },
   };
 }
+
+test("contact sound follows the actual hit, including centre, rather than the recoil", () => {
+  const event = {
+    c: { id: 0, halfWidth: 1, mass: 1, hitSide: 1 },
+    part: "left",
+    amount: 4,
+  };
+  const left = panelResponse(event, 1);
+  assert.ok(left.pan < 0);
+  assert.equal(panelResponse({ ...event, impactX: 0 }, 1).pan, 0);
+  assert.equal(panelResponse({ ...event, impactX: 1 }, 1).pan, -left.pan);
+  const remote = { ...event, c: { ...event.c, id: 1 }, lateral: 6 };
+  assert.ok(panelResponse(remote, 1).pan > 0);
+  assert.ok(panelResponse({ ...remote, lateral: -6 }, 1).pan < 0);
+});
+
+test("a heavy truck rings lower and rapid hits do not stack full strength", () => {
+  const event = { c: { id: 0, mass: 1 }, amount: 7, part: "rear", impactX: 0 };
+  const first = panelResponse(event, 1);
+  assert.ok(
+    panelResponse({ ...event, c: { id: 0, mass: 1.64 } }, 1).frequency <
+      first.frequency,
+  );
+  assert.ok(
+    panelResponse({ ...event, part: "hood" }, 1).frequency > first.frequency,
+  );
+  assert.ok(panelResponse(event, 0.06).recovery < first.recovery);
+  assert.ok(panelResponse({ ...event, amount: 18 }, 1).energy > first.energy);
+});
 test("engine and tyre sources stop on a swap or pause, including a spooled turbo", () => {
   const audio = graph();
   audio.banks = Array.from({ length: 9 }, (_, i) =>

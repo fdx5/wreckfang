@@ -27,6 +27,32 @@ export function trafficMix(player, car, z) {
   return { pan, pitch, volume, doppler };
 }
 
+// hitSide describes the impulse on the chassis. Sound radiates from
+// the contact point, which lies on the opposite side of that impulse.
+export function panelResponse(e, elapsed) {
+  const body = e.c;
+  const x = e.impactX ?? -(body.hitSide || 0);
+  const edge = Math.max(-1, Math.min(1, x / (body.halfWidth || 1)));
+  const pan = body.id
+    ? Math.max(-0.78, Math.min(0.78, (e.lateral || 0) * 0.1 + edge * 0.11))
+    : edge * 0.72;
+  const mass = Math.max(0.7, Math.min(2.1, body.mass || 1));
+  const base =
+    e.part === "rear"
+      ? 112
+      : e.part === "hood"
+        ? 168
+        : e.part === "front"
+          ? 127
+          : 191;
+  const frequency = (base * (1 + 0.22 * Math.abs(edge))) / Math.sqrt(mass);
+  // Fast successive taps hit an already vibrating panel. Keep the
+  // initial transient but reduce the following high-frequency impulse.
+  const recovery = 1 - 0.55 * Math.exp(-Math.max(0, elapsed) / 0.126);
+  const energy = Math.min(1, Math.sqrt((e.amount || 4) / 17));
+  return { pan, frequency, energy, recovery };
+}
+
 export function enclosure(track, s, frame = track.at(s)) {
   const m = ((s % track.length) + track.length) % track.length;
   if (frame.cave) return 0.59;

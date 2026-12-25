@@ -1,7 +1,7 @@
 import { playSoundtrack } from "./soundtrack.js";
 import { stuntBuffers, stuntCue, mixStunt } from "./stunt-sound.js";
 import { pulseBuffers } from "./pulse.js";
-import { reflections, mixTraffic } from "./acoustics.js";
+import { reflections, mixTraffic, panelResponse } from "./acoustics.js";
 import { binaryAsset } from "./assets.js";
 import { builds } from "./race.js";
 import {
@@ -574,15 +574,9 @@ export class Audio {
         break;
       case "strike": {
         const distance = e.distance || 0;
-        const pan = e.c.id
-          ? Math.min(
-              0.78,
-              Math.max(
-                -0.78,
-                (e.lateral || 0) * 0.1 - (e.c.hitSide || 0) * 0.11,
-              ),
-            )
-          : e.c.hitSide * 0.51;
+        const strikes = (this.previousStrike ??= new WeakMap());
+        const panel = panelResponse(e, now - (strikes.get(e.c) ?? -1));
+        const { pan, frequency, energy, recovery } = panel;
         const level = e.c.id ? 0.93 / (1 + distance * 0.013) : 1;
         const strike = (sample, gain, pitch, delay = 0, duration = 0.28) =>
           tap(
@@ -639,25 +633,65 @@ export class Audio {
           strike("rip", 0.34, 0.81, 0.03);
         } else {
           const heavy = e.kind === "twin";
+          const intensity = (0.54 + 0.46 * energy) * recovery;
+          const tone = Math.sqrt(frequency / 159);
+          // The initial pressure and two non-harmonic sheet modes decay
+          // independently. A breached panel loses its long ringing tail.
+          if (!e.c.id && recovery > 0.54) {
+            const stereo = this.ac.createStereoPanner?.();
+            if (stereo) {
+              stereo.pan.value = pan * 0.84;
+              stereo.connect(this.fx);
+            }
+            for (const [ratio, weight, tau] of [
+              [1, 0.182, 0.051],
+              [2.63, 0.066, 0.029],
+            ]) {
+              const t = now + 0.004,
+                osc = this.ac.createOscillator(),
+                amp = this.ac.createGain();
+              const hz = frequency * ratio * p;
+              osc.frequency.setValueAtTime(hz * 1.08, t);
+              osc.frequency.exponentialRampToValueAtTime(hz, t + 0.019);
+              amp.gain.setValueAtTime(0, t);
+              amp.gain.linearRampToValueAtTime(weight * intensity, t + 0.002);
+              amp.gain.setTargetAtTime(
+                0,
+                t + 0.002,
+                e.breach ? tau * 0.42 : tau,
+              );
+              osc.connect(amp);
+              amp.connect(stereo || this.fx);
+              osc.start(t);
+              osc.stop(t + 0.36);
+            }
+          }
+          strikes.set(e.c, now);
           strike(
             "pingPlate",
-            heavy ? 0.32 : 0.21,
-            heavy ? 0.56 : 0.95,
+            (heavy ? 0.28 : 0.18) * intensity,
+            (heavy ? 0.56 : 0.95) * tone,
             0.012,
             heavy ? 0.24 : 0.147,
           );
           strike(
             heavy ? "breach" : "hammer",
-            heavy ? 0.41 : 0.28,
-            heavy ? 0.91 : 1.14,
+            (heavy ? 0.37 : 0.24) * intensity,
+            (heavy ? 0.91 : 1.14) * tone,
             0,
             0.16,
           );
-          strike("smack", heavy ? 0.37 : 0.26, 1.02, 0.012, 0.115);
+          strike(
+            "smack",
+            (heavy ? 0.37 : 0.26) * intensity,
+            1.02 * tone,
+            0.012,
+            0.115,
+          );
           if (!e.c.id)
             strike(
               "shiftDog",
-              heavy ? 0.31 : 0.19,
+              (heavy ? 0.31 : 0.19) * intensity,
               e.part === "rear" ? 0.61 : 0.87,
               0.016,
               0.17,
