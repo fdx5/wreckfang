@@ -4,6 +4,12 @@ import { pulseBuffers } from "./pulse.js";
 import { reflections, mixTraffic } from "./acoustics.js";
 import { binaryAsset } from "./assets.js";
 import { builds } from "./race.js";
+import {
+  mixEngine,
+  mixTyres,
+  prepareEngines,
+  profiles,
+} from "./engine-voice.js";
 // Pre-mixed 32 kHz one-shots. Vite versions the files with the game.
 const ordnance = {
   phantom: new URL("./phantom-beam.wav", import.meta.url).href,
@@ -108,7 +114,14 @@ export class Audio {
     this.master = ac.createGain();
     this.master.connect(limiter);
     this.music = ac.createGain();
-    this.music.connect(this.master);
+    // Open a narrow space in the backing track while the exhaust is loud.
+    // The music and SFX controls remain independent.
+    this.pocket = ac.createBiquadFilter();
+    this.pocket.type = "peaking";
+    this.pocket.frequency.value = 320;
+    this.pocket.Q.value = 0.74;
+    this.music.connect(this.pocket);
+    this.pocket.connect(this.master);
     this.fx = ac.createGain();
     this.fx.connect(this.master);
     this.apply();
@@ -310,7 +323,15 @@ export class Audio {
         );
       }),
     };
-    this.motor = this.play("motor", 0, 1, true);
+    this.buffers.shiftDog = sample(0.162, (t, r, l, m) => {
+      const ring = Math.sin(tau * 128 * t) + 0.38 * Math.sin(tau * 326 * t);
+      const teeth = t < 0.034 ? 0 : Math.exp(-73 * (t - 0.034));
+      return Math.tanh(
+        (ring + 0.57 * m) * Math.exp(-41 * t) +
+          teeth * (0.6 * Math.sin(tau * 890 * t) + 1.24 * m),
+      );
+    });
+    this.engineReady = prepareEngines(this, loadShot);
     this.wind = this.play("wind", 0, 1, true);
     this.gravel = this.play("gravel", 0, 1, true);
     this.sandFilter = ac.createBiquadFilter();
@@ -343,10 +364,6 @@ export class Audio {
           if (!sample) return;
           const [name, data] = sample;
           this.buffers[name] = await ac.decodeAudioData(data);
-          if (
-            ["engine", "idle", "rev", "load", "power", "coast"].includes(name)
-          )
-            this[name] = this.play(name, 0, 1, true);
         })
         .catch(() => {});
   }
@@ -430,6 +447,14 @@ export class Audio {
         this.ping(990, 0.049, 0.087, 0.22);
         break;
       case "shift":
+        if (this.banks?.[e.c.kit]) {
+          const m = profiles[e.c.kit];
+          const pitch = 0.64 + 0.66 * Math.sqrt(m.limit / 9800);
+          tap("shiftDog", e.up ? 0.24 : 0.17, pitch, 0.01, 0, 0.154);
+          if (e.up && e.c.throttle > 0.5 && m.overrun)
+            tap("crackle", 0.058 * m.overrun, pitch, 0.047, -0.15, 0.124);
+          break;
+        }
         this.blip = now + (e.up ? 0.072 : 0.179);
         if (!e.up) {
           tap("coast", 0.39, 0.77 * builds[e.c.kit].engine, 0.025, -0.06, 0.36);
@@ -603,19 +628,27 @@ export class Audio {
           const heavy = e.kind === "twin";
           strike(
             "pingPlate",
-            heavy ? 0.41 : 0.33,
-            heavy ? 0.56 : 1.15,
+            heavy ? 0.32 : 0.21,
+            heavy ? 0.56 : 0.95,
             0.012,
             heavy ? 0.24 : 0.147,
           );
           strike(
             heavy ? "breach" : "hammer",
-            heavy ? 0.49 : 0.37,
-            heavy ? 0.91 : 1.42,
+            heavy ? 0.41 : 0.28,
+            heavy ? 0.91 : 1.14,
             0,
             0.16,
           );
-          strike("smack", heavy ? 0.41 : 0.31, 1.22, 0.012, 0.115);
+          strike("smack", heavy ? 0.37 : 0.26, 1.02, 0.012, 0.115);
+          if (!e.c.id)
+            strike(
+              "shiftDog",
+              heavy ? 0.31 : 0.19,
+              e.part === "rear" ? 0.61 : 0.87,
+              0.016,
+              0.17,
+            );
         }
         if (now - (this.lastPanel ?? -1) > 0.052) {
           this.lastPanel = now;
@@ -780,9 +813,11 @@ export class Audio {
     }
     const airborne = rolling && !!p.flight;
     mixStunt(this, g, rolling, now);
-    const dirt = rolling && !airborne && g.track.at(p.s).dirt;
-    mixTraffic(this, g, rolling, now);
+    const frame = rolling ? g.track.at(p.s) : null;
+    const dirt = !airborne && frame?.dirt;
+    mixTraffic(this, g, rolling, now, frame);
     const zone = g?.track.id;
+    mixTyres(this, rolling ? p : null, zone, dirt, now);
     const snow = zone === 3,
       forest = zone === 4,
       beach = zone === 5;
@@ -841,65 +876,91 @@ export class Audio {
     );
     const velocity = rolling ? p.v : 0,
       speed = velocity / 85;
-    const load = rolling ? (p.braking ? 0 : p.turbo ? 1 : p.throttle) : 0;
-    const stage = rolling
-      ? g.t < 0
-        ? 0.28 + 0.18 * Math.sin(now * 9)
-        : Math.max(0, (p.rev - 0.115) / 0.885)
-      : 0;
-    const ratio = rolling ? builds[p.kit].engine : 1;
-    // Match the two V8 recordings at the same crank speed before crossfading.
+    const custom = mixEngine(this, rolling ? p : null, g?.t, now);
+    const pocket =
+      rolling && this.s.sfx > 0
+        ? Math.min(1, this.s.sfx / 72) *
+          (0.26 + 0.51 * p.throttle + 0.23 * p.rev)
+        : 0;
+    this.pocket.gain.setTargetAtTime(-4.4 * pocket, now, 0.12);
+    this.pocket.frequency.setTargetAtTime(
+      custom ? this.voice.profile.intake * 0.78 : 320,
+      now,
+      0.19,
+    );
     const drive = rolling ? p.throttle * (p.braking ? 0 : 1) : 0;
-    const braking = rolling && p.braking;
-    const revMatch = this.blip > now ? Math.max(0, this.blip - now) : 0;
-    const rpmTarget =
-      ratio *
-      (0.257 +
-        (0.425 - 0.174 * speed) * stage +
-        0.329 * speed +
-        0.092 * drive +
-        (airborne
-          ? drive * 0.14 * (1 - Math.exp(-p.flight.elapsed * 9))
-          : rolling && p.impactTime > 0
-            ? -0.09 * p.landingLoad * Math.exp(-12 * (0.4 - p.impactTime))
-            : 0) +
-        0.057 * scrub +
-        (braking ? revMatch * 0.78 : 0));
-    this.spin =
-      (this.spin ?? rpmTarget) +
-      (rpmTarget - (this.spin ?? rpmTarget)) *
-        (1 -
-          Math.exp(
-            -Math.min(0.1, now - (this.lastMix ?? now)) *
-              (drive > 0.65 ? 20 : 9),
-          ));
-    this.lastMix = now;
-    const pitch = this.spin;
-    const clutch = airborne ? 0.58 : rolling && p.shift > 0.09 ? 0.49 : 1;
+    const thrust = rolling ? p.thrust : 0;
     const loop = (node, volume, rate, slew = 0.056) => {
       if (!node) return;
       node.gain.setTargetAtTime(rolling ? volume : 0, now, slew);
       node.src.playbackRate.setTargetAtTime(rate, now, slew);
     };
-    const thrust = rolling ? p.thrust : 0;
-    const up = Math.min(1, speed * 6);
-    loop(this.idle, 0.25 * (1 - up), pitch * 1.93);
-    loop(
-      this.power,
-      (0.083 + 0.38 * drive + 0.074 * thrust) * clutch * up,
-      pitch,
-      0.039,
-    );
-    loop(
-      this.coast,
-      (braking ? 0.49 : 0.397) * (1 - drive) * up * clutch,
-      pitch * 0.925,
-      0.048,
-    );
-    loop(this.engine, 0.149 * (1 - 0.49 * speed), pitch * 1.82);
-    loop(this.load, 0.148 * drive * clutch, pitch * 1.64);
-    loop(this.rev, 0.134 * speed * (drive + 0.12), pitch * 1.78);
-    loop(this.motor, 0.046, pitch * 2.15);
+    // Only build the legacy loop graph if the requested bank is missing.
+    // Retire its seven sources after the replacement has faded in.
+    if (rolling && !custom) {
+      const stage = rolling
+        ? g.t < 0
+          ? 0.28 + 0.18 * Math.sin(now * 9)
+          : Math.max(0, (p.rev - 0.115) / 0.885)
+        : 0;
+      const ratio = rolling ? builds[p.kit].engine : 1;
+      // Match the two V8 recordings at the same crank speed before crossfading.
+      const braking = rolling && p.braking;
+      const revMatch = this.blip > now ? Math.max(0, this.blip - now) : 0;
+      const rpmTarget =
+        ratio *
+        (0.257 +
+          (0.425 - 0.174 * speed) * stage +
+          0.329 * speed +
+          0.092 * drive +
+          (airborne
+            ? drive * 0.14 * (1 - Math.exp(-p.flight.elapsed * 9))
+            : rolling && p.impactTime > 0
+              ? -0.09 * p.landingLoad * Math.exp(-12 * (0.4 - p.impactTime))
+              : 0) +
+          0.057 * scrub +
+          (braking ? revMatch * 0.78 : 0));
+      this.spin =
+        (this.spin ?? rpmTarget) +
+        (rpmTarget - (this.spin ?? rpmTarget)) *
+          (1 -
+            Math.exp(
+              -Math.min(0.1, now - (this.lastMix ?? now)) *
+                (drive > 0.65 ? 20 : 9),
+            ));
+      this.lastMix = now;
+      const pitch = this.spin;
+      const clutch = airborne ? 0.58 : rolling && p.shift > 0.09 ? 0.49 : 1;
+      const up = Math.min(1, speed * 6);
+      const bank = (this.fallback ??= {});
+      const bed = (key, level, rate, slew) =>
+        loop((bank[key] ??= this.play(key, 0, rate, true)), level, rate, slew);
+      bed("idle", 0.25 * (1 - up), pitch * 1.93);
+      bed(
+        "power",
+        (0.083 + 0.38 * drive + 0.074 * thrust) * clutch * up,
+        pitch,
+        0.039,
+      );
+      bed(
+        "coast",
+        (braking ? 0.49 : 0.397) * (1 - drive) * up * clutch,
+        pitch * 0.925,
+        0.048,
+      );
+      bed("engine", 0.149 * (1 - 0.49 * speed), pitch * 1.82);
+      bed("load", 0.148 * drive * clutch, pitch * 1.64);
+      bed("rev", 0.134 * speed * (drive + 0.12), pitch * 1.78);
+      bed("motor", 0.046, pitch * 2.15);
+    } else if (this.fallback) {
+      for (const n of Object.values(this.fallback))
+        if (n) {
+          n.gain.setTargetAtTime(0, now, 0.025);
+          n.src.stop(now + 0.16);
+        }
+      this.fallback = null;
+      this.spin = this.lastMix = undefined;
+    }
     loop(this.jet, thrust * 0.36, 0.81 + speed * 0.58, 0.066);
     loop(
       this.torch,
@@ -909,11 +970,11 @@ export class Audio {
     );
     loop(
       this.wind,
-      (p?.draft ? 0.38 : 0.656) * speed ** 2,
+      (p?.draft ? 0.28 : 0.47) * Math.min(1.5, speed ** 2),
       0.72 + speed * 0.72,
       0.108,
     );
-    if (rolling && p.v > 27 && this.drive > 0.73 && drive <= 0.73) {
+    if (!custom && rolling && p.v > 27 && this.drive > 0.73 && drive <= 0.73) {
       this.play("crackle", 0.177, 0.742, false, now + 0.051);
       const release = this.play("jet", 0.189, 0.83, false, now);
       if (release) {

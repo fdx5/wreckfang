@@ -1,4 +1,5 @@
 import { builds } from "./race.js";
+import { profiles, demand } from "./engine-voice.js";
 import { spans } from "./regions.js";
 
 // Relative velocity projected onto the line from listener to emitter.
@@ -26,9 +27,9 @@ export function trafficMix(player, car, z) {
   return { pan, pitch, volume, doppler };
 }
 
-export function enclosure(track, s) {
+export function enclosure(track, s, frame = track.at(s)) {
   const m = ((s % track.length) + track.length) % track.length;
-  if (track.at(s).cave) return 0.59;
+  if (frame.cave) return 0.59;
   if (track.id === 2 && m >= 610 && m < 2440 && m % 610 < 72) return 0.36;
   return spans[track.id].some(([a, b]) => m >= a && m < b)
     ? 0.088
@@ -47,6 +48,7 @@ export function reflections(ac, fx, master) {
   wall.Q.value = 0.31;
   fx.connect(send);
   send.connect(wall);
+  const early = [];
   for (const [lag, pan, level] of [
     [0.037, -0.71, 0.56],
     [0.067, 0.78, 0.48],
@@ -58,6 +60,8 @@ export function reflections(ac, fx, master) {
       gain = ac.createGain();
     delay.delayTime.value = lag;
     gain.gain.value = level;
+    if (early.length < 2)
+      early.push({ delay: delay.delayTime, volume: gain.gain, level });
     wall.connect(delay);
     delay.connect(gain);
     if (ac.createStereoPanner) {
@@ -67,12 +71,39 @@ export function reflections(ac, fx, master) {
       stereo.connect(master);
     } else gain.connect(master);
   }
-  return send.gain;
+  return { gain: send.gain, early, tone: wall.frequency };
 }
 
-export function mixTraffic(audio, g, rolling, now) {
+// The first lateral returns travel to a wall and back. Preserve diffuse
+// late reflections while shifting the early pair toward the near wall.
+export function wallPath(x, side, halfWidth) {
+  const distance = Math.max(1.35, halfWidth - x * side);
+  return {
+    lag: Math.min(0.25, (2 * distance) / 343),
+    gain: Math.min(1.32, 13 / (distance + 3)),
+  };
+}
+
+export function mixTraffic(audio, g, rolling, now, frame) {
   const p = g?.player;
-  audio.room.setTargetAtTime(rolling ? enclosure(g.track, p.s) : 0, now, 0.103);
+  const room = audio.room;
+  const level = rolling ? enclosure(g.track, p.s, frame) : 0;
+  room.gain.setTargetAtTime(level, now, 0.103);
+  if (rolling) {
+    const width =
+      (level > 0.4 ? 11.6 : level > 0.1 ? 14 : 19) + (frame?.widthDelta || 0);
+    for (let j = 0; j < 2; j++) {
+      const { lag, gain } = wallPath(p.x ?? 0, j ? 1 : -1, width);
+      const tap = room.early[j];
+      tap.delay.setTargetAtTime(lag, now, 0.116);
+      tap.volume.setTargetAtTime(gain * tap.level, now, 0.088);
+    }
+    room.tone.setTargetAtTime(
+      level > 0.4 ? 3850 : g.track.id === 3 ? 1620 : 2770,
+      now,
+      0.1,
+    );
+  }
   for (
     let i = 1;
     i < Math.max(g?.vehicles.length || 0, audio.traffic.length);
@@ -82,6 +113,7 @@ export function mixTraffic(audio, g, rolling, now) {
     const z = rolling ? g.gap(p, car) : Infinity;
     let voice = audio.traffic[i];
     if (
+      !car ||
       Math.abs(z) > 58 ||
       car.dead ||
       car.ghost ||
@@ -95,8 +127,19 @@ export function mixTraffic(audio, g, rolling, now) {
       continue;
     }
     const mix = trafficMix(p, car, z);
-    const key = car.mass > 1.2 ? "power" : i % 2 ? "engine" : "rev";
-    if (voice?.fallback && audio.buffers[key]) {
+    const bank = !car.spec && audio.banks?.[car.kit];
+    const key = bank
+      ? "drive" + car.kit
+      : car.mass > 1.2
+        ? "power"
+        : i % 2
+          ? "engine"
+          : "rev";
+    if (bank) audio.buffers[key] = bank[1];
+    if (
+      voice &&
+      (voice.key !== key || (voice.fallback && audio.buffers[key]))
+    ) {
       voice.gain.setTargetAtTime(0, now, 0.04);
       voice.src.stop(now + 0.19);
       voice = null;
@@ -105,10 +148,13 @@ export function mixTraffic(audio, g, rolling, now) {
       const asset = audio.buffers[key] ? key : "motor";
       const pan = audio.ac.createStereoPanner?.();
       pan?.connect(audio.fx);
-      const rate = { power: 1, engine: 1.82, rev: 1.78, motor: 2.15 }[asset];
+      const rate = bank
+        ? 1
+        : { power: 1, engine: 1.82, rev: 1.78, motor: 2.15 }[asset];
       voice = audio.traffic[i] = {
         ...audio.play(asset, 0, mix.pitch * rate, true, 0, pan || audio.fx),
         rate,
+        key,
         fallback: asset === "motor",
         pan,
         z,
@@ -116,8 +162,15 @@ export function mixTraffic(audio, g, rolling, now) {
       };
     }
     voice.pan?.pan.setTargetAtTime(mix.pan, now, 0.035);
-    voice.gain.setTargetAtTime(mix.volume, now, 0.054);
-    voice.src.playbackRate.setTargetAtTime(mix.pitch * voice.rate, now, 0.048);
+    const engine = bank && profiles[car.kit];
+    const rate = engine
+      ? (demand(car, engine, g.t) / engine.mid) * mix.doppler
+      : mix.pitch * voice.rate;
+    const gain = engine
+      ? mix.volume * (0.62 + 0.45 * car.throttle)
+      : mix.volume;
+    voice.gain.setTargetAtTime(gain, now, 0.054);
+    voice.src.playbackRate.setTargetAtTime(rate, now, 0.048);
     const rel = Math.abs(car.v - p.v);
     if (
       voice.z > 0 !== z > 0 &&
