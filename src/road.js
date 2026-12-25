@@ -894,6 +894,17 @@ export function roadSurface(
  #if CHIP_BED
  roughnessFactor=clamp(roughnessFactor-.2*porous*mineral*(1.-puddle),.095,.97);
  #endif
+ #if TRACK_ID!=2 && TRACK_ID!=3
+ // The mip chain flattens subpixel stones. Carry their unresolved
+ // slope into the specular lobe instead of turning the road into glass.
+ float dryBed=(1.-smoothstep(.03,.52,puddle))*(1.-.78*markings);
+ float compacted=clamp(.46*trackWeight+.29*tarWear+.31*contactBed+.48*seal,0.,1.);
+ float textureSpread=clamp(1.72*(stones-.13)+.86*(grit-.13)+.42*aggregateHeight,-.48,.57);
+ float hiddenSlope=smoothstep(.012,.137,max(fwidth(s),fwidth(x)));
+ float dryRough=mix(.548-.141*compacted,.78-.107*erosion,dirt)
+    +.115*textureSpread+.079*hiddenSlope+.052*shoulder;
+ roughnessFactor=mix(roughnessFactor,max(roughnessFactor,dryRough),dryBed);
+ #endif
  `,
         )
         .replace(
@@ -979,6 +990,12 @@ export function roadSurface(
  #if TRACK_ID==2
  // Overcast hides the solar disc, so water has no hard glint to mirror.
  outgoingLight-=reflectedLight.directSpecular*.86;
+ #elif TRACK_ID!=3
+ // Micro-shadowing at grazing incidence: exposed grains occlude the
+ // binder between them. Retain brighter glints on rolled wheel tracks.
+ float skim=1.-smoothstep(.09,.51,abs(dot(normal,normalize(vViewPosition))));
+ float masked=clamp(.59+.27*dirt-.32*compacted-.36*textureSpread,.11,.83)*dryBed*skim;
+ outgoingLight-=masked*(reflectedLight.directSpecular+.35*reflectedLight.indirectSpecular);
  #endif
  float reflection=exp(-abs(abs(x)-5.65)*1.92)*(.52+.39*cos(s*1.047));
  if(zone==3.){

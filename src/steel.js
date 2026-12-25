@@ -190,7 +190,10 @@ export function steelwork() {
       roughness: 0.46,
       metalness: 0.48,
     });
+    const splice = textures.splice?.map;
+    if (splice) material.defines = { ...material.defines, STEEL_SPLICE: 1 };
     material.onBeforeCompile = (s) => {
+      if (splice) s.uniforms.spliceMap = { value: splice };
       s.vertexShader =
         "attribute float flangeWidth; varying float plateWidth;\n" +
         s.vertexShader.replace(
@@ -199,6 +202,7 @@ export function steelwork() {
         );
       s.fragmentShader =
         "varying float plateWidth;\n" +
+        (splice ? "uniform sampler2D spliceMap;\n" : "") +
         s.fragmentShader
           .replace("#include <map_fragment>", "")
           .replace(
@@ -220,15 +224,66 @@ export function steelwork() {
           diffuseColor.rgb*=1.-.57*joint*(1.-smoothstep(.025,.12,pixel));
           diffuseColor.rgb+=shoulder*.068*(1.-smoothstep(.023,.099,pixel));
           diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.071+.21*smoothstep(-.02,.02,bolt.y)),rivet);
+          #ifdef STEEL_SPLICE
+          // Centre the cover on the existing three metre seams. Only
+          // broad flat webs take a plate. Cables and cut ends retain the
+          // original paint, without wrapping bolts around their edges.
+          float width=max(.29,2.*plateWidth);
+          vec2 jointUV=vec2(metres.x/width,metres.y/3.)+.5;
+          vec2 footprint=fwidth(metres);
+          float fitted=smoothstep(.14,.285,plateWidth)*(1.-smoothstep(.065,.31,max(footprint.x,footprint.y)));
+          vec3 fitting=texture2D(spliceMap,jointUV).rgb;
+          float stud=fitted*smoothstep(.619,.77,fitting.b);
+          float occluded=fitted*(1.-smoothstep(.18,.535,fitting.b));
+          float flange=smoothstep(.36,.44,abs(jointUV.x-.5))*step(.14,plateWidth);
+          float drip=texture2D(map,metres*vec2(1.31,.049)).r;
+          float stain=smoothstep(.04,.24,drip)*(.38+.39*flange+.23*wear);
+          float runoff=exp(-2.75*mod(-metres.y-.22,3.))*stain*step(.14,plateWidth);
+          float patina=clamp(.16*stain+.57*runoff+.19*occluded,0.,1.);
+          diffuseColor.rgb*=1.-.79*occluded;
+          diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.285,.268,.241),stud*.87);
+          diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.119,.045,.016),patina*(1.-stud));
+          // The socket between a rolled edge and its face loses ambient
+          // light. Fade at distance before the returns are sub-pixel.
+          diffuseColor.rgb*=1.-.19*fitted*flange;
+          #endif
         `,
           )
           .replace(
             "#include <roughnessmap_fragment>",
-            "float roughnessFactor=.39+.44*wear-.11*shoulder;",
+            `float roughnessFactor=.39+.44*wear-.11*shoulder;
+             #ifdef STEEL_SPLICE
+             roughnessFactor=clamp(roughnessFactor+.12+.33*patina-.23*stud,.24,.93);
+             #endif`,
           )
           .replace(
             "#include <metalnessmap_fragment>",
-            "float metalnessFactor=.51+.18*shoulder-.42*wear;",
+            `float metalnessFactor=.51+.18*shoulder-.42*wear;
+             #ifdef STEEL_SPLICE
+             metalnessFactor=clamp(metalnessFactor-.38*patina+.35*stud,.07,.91);
+             #endif`,
+          )
+          .replace(
+            "#include <normal_fragment_maps>",
+            `
+            #include <normal_fragment_maps>
+            #ifdef STEEL_SPLICE
+            vec2 slope=(fitting.rg*2.-1.)*fitted;
+            slope.x*=clamp(1./width,.52,1.46);
+            normal=normalize(normal+tbn[0]*slope.x+tbn[1]*slope.y);
+            #endif`,
+          )
+          .replace(
+            "#include <lights_fragment_end>",
+            `
+            #include <lights_fragment_end>
+            #ifdef STEEL_SPLICE
+            // Downward returns on box legs see the road, not the sky.
+            float facingUp=dot(normal,viewMatrix[1].xyz);
+            float shade=smoothstep(-.75,.72,facingUp);
+            reflectedLight.indirectDiffuse*=mix(vec3(.43,.39,.34),vec3(.98,1.,1.05),shade);
+            reflectedLight.indirectSpecular*=mix(.27,.86,shade)*(1.-.47*occluded);
+            #endif`,
           );
     };
     const mesh = new T.Mesh(geometry, material);

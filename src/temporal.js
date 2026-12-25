@@ -188,8 +188,9 @@ export function temporalResolve(input, rivals = rivalHistory()) {
                         textureLod(depthMap,v-vec2(texel.x,0.),0.).r,
                         textureLod(depthMap,v+vec2(0.,texel.y),0.).r,
                         textureLod(depthMap,v-vec2(0.,texel.y),0.).r);
-       vec3 shade=occlusion(p,raw,depths);
-       gl_FragColor=vec4(raw*shade,-p.z);
+       vec3 bounce;
+       vec3 shade=occlusion(p,raw,depths,bounce);
+       gl_FragColor=vec4(raw*shade+bounce,-p.z);
        if(!validHistory)return;
        // Read the neighbourhood once: colour bounds, the nearest surface and
        // the reconstruction of this frame around the unjittered centre.
@@ -199,7 +200,7 @@ export function temporalResolve(input, rivals = rivalHistory()) {
        for(int j=-1;j<=1;j++)for(int i=-1;i<=1;i++){
          vec2 o=vec2(i,j);
          vec3 c=i==0&&j==0?raw:max(vec3(0.),textureLod(currentFrame,v+o*texel,0.).rgb);
-         c=pack(c*shade);
+         c=pack(c*shade+bounce);
          mean+=c;square+=c*c;lo=min(lo,c);hi=max(hi,c);
          vec2 r=o+jitter;
          float w=exp(-2.29*dot(r,r));

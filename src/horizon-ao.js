@@ -44,8 +44,9 @@ export const horizonAO = `
     return shadow*sunView.w*smoothstep(.035,.46,incidence)*
            (1.-smoothstep(17.,32.,-p.z))*(1.-smoothstep(.03,.065,pixel));
   }
-  float horizon(vec3 p,vec3 eye,vec2 axis,float ground,float limit,float px){
+  float horizon(vec3 p,vec3 eye,vec2 axis,float ground,float limit,float px,out vec2 source){
     float h=ground;
+    source=vec2(0.);
     for(int i=0;i<3;i++){
       float f=float(i)*.38+.16;
       vec2 offset=round(axis*(1.26+px*f*f));
@@ -55,7 +56,11 @@ export const horizonAO = `
       float front=max(0.,along);
       float attenuation=1.-smoothstep(.09,1.,(d2+.73*front*front)*limit);
       float angle=along*inversesqrt(d2);
-      h=max(h,mix(ground,angle,attenuation));
+      float candidate=mix(ground,angle,attenuation);
+      if(candidate>h){
+        h=candidate;
+        source=offset;
+      }
     }
     return clamp(h,-1.,1.);
   }
@@ -67,7 +72,19 @@ export const horizonAO = `
     float arc=tilt+asin(h);
     return max(0.,.5*(c*h*h+s*(arc+h*sqrt(max(0.,1.-h*h)))));
   }
-  vec3 occlusion(vec3 p,vec3 color,vec4 depths){
+  // Each newly hidden arc sees a neighbouring surface instead of open
+  // sky. Use only the winning depth sample, with an HDR shoulder to
+  // bound the energy from lamps, flashes and reflected solar highlights.
+  vec3 reflectedArc(vec2 source,float arc){
+    if(arc<.008)return vec3(0.);
+    vec2 uv=v+source*texel;
+    if(any(greaterThan(abs(uv-.5),vec2(.499))))return vec3(0.);
+    vec3 incoming=max(vec3(0.),textureLod(currentFrame,uv,0.).rgb);
+    float peak=max(incoming.r,max(incoming.g,incoming.b));
+    return incoming*(arc/(.85+1.18*peak));
+  }
+  vec3 occlusion(vec3 p,vec3 color,vec4 depths,out vec3 bounced){
+    bounced=vec3(0.);
     float z=-p.z;
     float emission=max(color.r,max(color.g,color.b));
     if(z>=155.||emission>=1.75)return vec3(1.);
@@ -87,12 +104,22 @@ export const horizonAO = `
       float s=clamp(projected.x/weight,-1.,1.);
       float c=projected.y/weight;
       float tilt=asin(s);
-      float a=horizon(p,eye,axis,-s,limit,px);
-      float b=horizon(p,eye,-axis,s,limit,px);
-      blocked+=weight*(blockedArc(a,s,c,tilt)+blockedArc(b,-s,c,-tilt));
+      vec2 srcA,srcB;
+      float a=horizon(p,eye,axis,-s,limit,px,srcA);
+      float b=horizon(p,eye,-axis,s,limit,px,srcB);
+      float arcA=weight*blockedArc(a,s,c,tilt);
+      float arcB=weight*blockedArc(b,-s,c,-tilt);
+      blocked+=arcA+arcB;
+      if(z<56.)bounced+=reflectedArc(srcA,arcA)+reflectedArc(srcB,arcB);
       axis=vec2(-axis.y,axis.x);
     }
-    float obscured=clamp((blocked-.038)*.44,0.,.66)*(1.-smoothstep(91.,155.,z));
+    float nearField=1.-smoothstep(28.,56.,z);
+    // Estimate diffuse reflectance from the receiver without lifting
+    // black rubber. A saturated door can tint nearby asphalt but cannot
+    // light itself recursively: currentFrame precedes this resolve.
+    vec3 receiver=sqrt(min(color,vec3(.67)));
+    bounced*=receiver*(.29*nearField/(1.+.37*blocked))*(1.-smoothstep(.48,1.4,emission));
+    float obscured=clamp((blocked-.038)*(.44+.112*nearField),0.,.73)*(1.-smoothstep(91.,155.,z));
     // Bright sources are self-lit. Preserve some colour bounce on saturated trim.
     obscured+=contactShade(p,n)*(.37-.27*obscured);
     obscured*=1.-smoothstep(.52,1.75,emission);

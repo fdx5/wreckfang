@@ -375,7 +375,7 @@ export const air = `
     vec3 bounce=vec3(.167,.103,.061)*pocket*valley;
     return (sky*direct+bounce)*(1.-occlusion*vec3(1.,.93,.83));
  }
- vec3 aerial(vec3 col,vec3 pos){
+ vec3 aerial(vec3 col,vec3 pos,float litAir){
     float distanceToCamera=length(pos);
     if(distanceToCamera>3800.)return col;
     // The air between the ridges is painted with them. Beyond the valley the
@@ -416,18 +416,19 @@ export const air = `
     // Thin, shaded air stays clear. The forward lobe scatters sunlight
     // through openings over the valley, leaving ridges in distinct layers.
     float path=1.-exp(-(distanceToCamera-18.)*.009);
-    float weight=low*mist*hazeStrength*path*(.46+.51*opening);
+    // Direct scattering depends on the illuminated path through a cut.
+    float weight=low*mist*hazeStrength*path*(.26+.68*opening)*(.42+.58*litAir);
     // Cool distant ridges recede even where a valley opens below them.
     float skyline=smoothstep(56.,295.,distanceToCamera)*(1.-smoothstep(430.,765.,distanceToCamera));
-    float veil=skyline*hazeStrength*(.21+.46*mist);
+    float veil=skyline*hazeStrength*(.17+.35*mist)*(.57+.43*litAir);
     vec3 skyAir=airTint*vec3(.59,.83,1.17);
     col=mix(col,skyAir,veil*(1.-shafts));
     vec3 light=mix(skyAir,vec3(.98,.73,.47),shafts*.89);
     col=mix(col,light,weight*(1.-smoothstep(390.,720.,distanceToCamera)));
     // Less air above the road on exposed ridges. In a low cutting
     // only illuminated pockets of mist scatter the warm key light.
-    float forward=shafts*weight*(.32+2.21*opening);
-    float rim=pow(facing,37.)*min(.34,weight*2.35);
+    float forward=shafts*weight*(.13+2.41*opening*litAir);
+    float rim=pow(facing,37.)*min(.34,weight*2.35)*litAir;
     return col+light*forward+vec3(1.,.786,.57)*rim;
  }
 `;
@@ -436,9 +437,12 @@ export const air = `
 export function sunlight(depth, compact = false) {
   const target = new T.WebGLRenderTarget(1, 1, { depthBuffer: false });
   const mat = new T.ShaderMaterial({
+    defines: { VALLEY_SHADOWS: compact ? 0 : 1 },
     uniforms: {
       depth: { value: depth },
       atlas: { value: null },
+      valleySun: { value: null },
+      valleyMatrix: { value: null },
       heightField: { value: null },
       clouds: { value: null },
       valleyLayer: { value: null },
@@ -454,6 +458,10 @@ export function sunlight(depth, compact = false) {
    varying vec2 coord;
    uniform sampler2D depth;
    uniform highp sampler2DShadow atlas;
+   #if VALLEY_SHADOWS
+   uniform highp sampler2DShadow valleySun;
+   uniform mat4 valleyMatrix;
+   #endif
    uniform sampler2D clouds,heightField;
    uniform vec3 valleyLayer;
    uniform float time;
@@ -488,7 +496,29 @@ export function sunlight(depth, compact = false) {
        density=smoothstep(.36,.71,bank+.13*textureLod(clouds,q*3.71+p.y*.024,0.).r);
        density*=smoothstep(-6.,.9,dy)*(1.-smoothstep(1.,valleyLayer.y+8.*bank,dy));
      }
-     gl_FragColor=vec4(flux*dist/(43.*float(steps)),dist/43.,density,1.);
+     float incoming=1.;
+     #if VALLEY_SHADOWS
+     // Continue past the live shadow frustum in the static circuit map.
+     // Weight near segments more heavily, where the suspended particles
+     // still show sharp shadows. The atlas is already resident.
+     if(hasField && distanceToEye>12. && distanceToEye<3800.){
+       vec3 origin=(valleyMatrix*cameraWorld[3]).xyz*.5+.5;
+       float extent=min(distanceToEye,168.);
+       vec3 span=mat3(valleyMatrix)*normalize(ray)*(.5*extent);
+       float lightSum=0.,weights=0.;
+       for(int i=0;i<10;i++){
+         float t=(float(i)+phase)*.1;
+         vec3 q=origin+span*t;
+         float edge=max(abs(q.x-.5),abs(q.y-.5));
+         float w=1.-t*.66;
+         float lit=textureLod(valleySun,q-vec3(0.,0.,.00019),0.);
+         lightSum+=w*mix(lit,1.,smoothstep(.472,.498,edge));
+         weights+=w;
+       }
+       incoming=mix(1.,lightSum/weights,smoothstep(12.,28.,extent));
+     }
+     #endif
+     gl_FragColor=vec4(flux*dist/(43.*float(steps)),dist/43.,density,incoming);
    }`,
   });
   const scene = new T.Scene();
@@ -517,6 +547,10 @@ export function sunlight(depth, compact = false) {
       uniforms.atlas.value = compact
         ? field.shadow
         : sun.shadow.map.depthTexture;
+      if (!compact) {
+        uniforms.valleySun.value = field?.shadow ?? uniforms.atlas.value;
+        uniforms.valleyMatrix.value = field?.matrix ?? sun.shadow.matrix;
+      }
       const scale = compact ? 5 : 3;
       target.setSize(
         Math.max(1, (w / scale) | 0),

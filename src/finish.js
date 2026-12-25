@@ -315,6 +315,25 @@ export function finishPass(gl) {
  vec3 col=resolveEdge(pixel.rgb);
  float z=distanceAt(v);
  vec3 point=viewAt(v,z);
+ #ifndef TABLET
+ vec4 airSample=vec4(0.,0.,0.,1.);
+ if(rayDensity>0. && z>6. && z<430.){
+   // Reject the sky behind thin geometry when upsampling the volume.
+   float localPath=min(1.,length(point)/43.);
+   vec4 sum=vec4(0.);
+   float weightSum=0.;
+   for(int i=0;i<4;i++){
+     vec2 offset=vec2(i<2?-1.:1.,i%2==0?-1.:1.);
+     vec4 sampleAir=textureLod(shaftMap,v+offset*stepUV*1.6,0.);
+     float diff=sampleAir.y-localPath;
+     float w=1./(1.+diff*diff*230.);
+     sum+=sampleAir*w;
+     weightSum+=w;
+   }
+   airSample=sum/weightSum;
+   airSample.a=mix(airSample.a,1.,smoothstep(245.,430.,z));
+ }
+ #endif
  if(focus.y>0.)col=rackFocus(col,z);
  #ifdef TABLET
  // The road writes water coverage to alpha. Resolve only the deep
@@ -442,7 +461,7 @@ export function finishPass(gl) {
  }
  if(accumulated)col*=sceneGain(v,pixel.rgb,clamp(log2(1./stepUV.y)-6.5,2.45,5.));
  col=exposeMotion(col,point,power,rush);
- col=aerial(col,point);
+ col=aerial(col,point,airSample.a);
  // From the suspended course the basin lies under several hundred metres of
  // air. Take out the grey veil the low layers add up to, keep the blue
  // falloff that gives distance, and restore the colour underneath.
@@ -478,9 +497,8 @@ export function finishPass(gl) {
    #ifdef TABLET
      vec3 flux=texture2D(shaftMap,v).rgb;
    #else
-     vec2 step2=stepUV*1.6;
-     vec3 flux=.25*(texture2D(shaftMap,v+step2).rgb+texture2D(shaftMap,v-step2).rgb+
-              texture2D(shaftMap,v+vec2(step2.x,-step2.y)).rgb+texture2D(shaftMap,v+vec2(-step2.x,step2.y)).rgb);
+     vec3 flux=airSample.rgb;
+     flux.z*=.39+.61*airSample.a;
    #endif
    float path=clamp(length(point)/43.,0.,1.);
    float exposure=flux.x*min(1.,path/max(.001,flux.y));

@@ -74,6 +74,40 @@ test("the suspension spans use one textured batch with normalized cable and plat
   }
 });
 
+test("Splice relief is optional and does not add bridge geometry", (t) => {
+  textures.bridgeSteel = { map: new T.Texture(), normalMap: new T.Texture() };
+  t.after(() => {
+    delete textures.splice;
+    delete textures.bridgeSteel;
+  });
+  const make = () => {
+    const part = steelwork();
+    part.bar(
+      new T.Vector3(),
+      new T.Vector3(0, 12, 0),
+      1.4,
+      1.4,
+      0x999999,
+      "column",
+    );
+    const mesh = part.finish();
+    const shader = { ...T.ShaderLib.standard, uniforms: {} };
+    mesh.material.onBeforeCompile(shader);
+    return { mesh, shader };
+  };
+  const fallback = make();
+  assert.equal(fallback.shader.uniforms.spliceMap, undefined);
+  assert.equal(fallback.mesh.material.defines.STEEL_SPLICE, undefined);
+  textures.splice = { map: new T.Texture() };
+  const fitted = make();
+  assert.equal(fitted.shader.uniforms.spliceMap.value, textures.splice.map);
+  assert.equal(fitted.mesh.material.defines.STEEL_SPLICE, 1);
+  assert.deepEqual(
+    fitted.mesh.geometry.index.array,
+    fallback.mesh.geometry.index.array,
+  );
+});
+
 test("swept cable rings close and the texture follows the arc length through a bend", (t) => {
   textures.concrete = { map: new T.Texture(), normalMap: new T.Texture() };
   t.after(() => {

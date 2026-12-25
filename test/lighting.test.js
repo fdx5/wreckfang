@@ -4,6 +4,51 @@ import * as T from "three";
 import { bakeIrradiance, lightCircuit } from "../src/irradiance.js";
 import { rivalHistory, temporalResolve } from "../src/temporal.js";
 import { eyeAdaptation } from "../src/adaptation.js";
+import { sunlight } from "../src/optics.js";
+
+test("Shaft pass separates live shadows from the course atlas and clears missing fields", () => {
+  const atmosphere = {
+    valleyLayer: { value: new T.Vector3() },
+    time: { value: 6 },
+    clouds: { value: new T.Texture() },
+  };
+  const field = {
+    matrix: new T.Matrix4().makeTranslation(4, 1, 0),
+    shadow: new T.DepthTexture(),
+    height: new T.Texture(),
+  };
+  const camera = new T.PerspectiveCamera(),
+    quad = new T.OrthographicCamera();
+  const sun = new T.DirectionalLight();
+  sun.shadow.map = { depthTexture: new T.DepthTexture() };
+  let target, mat;
+  const gl = {
+    setRenderTarget: (t) => {
+      target = t;
+    },
+    render: (layer) => {
+      mat = layer.children[0].material;
+    },
+  };
+  const rays = sunlight(new T.DepthTexture());
+  const args = [gl, quad, camera, sun, 1200, 750];
+  rays.draw(...args, field, atmosphere);
+  assert.equal(target.width, 400);
+  assert.equal(mat.uniforms.atlas.value, sun.shadow.map.depthTexture);
+  assert.equal(mat.uniforms.valleySun.value, field.shadow);
+  assert.equal(mat.uniforms.valleyMatrix.value, field.matrix);
+  assert.equal(mat.defines.VALLEY_SHADOWS, 1);
+  rays.draw(...args, null, atmosphere);
+  assert.equal(mat.uniforms.hasField.value, false);
+  assert.equal(mat.uniforms.valleySun.value, sun.shadow.map.depthTexture);
+  assert.equal(mat.uniforms.heightField.value, null);
+  const compact = sunlight(new T.DepthTexture(), true);
+  compact.draw(...args, field, atmosphere);
+  assert.equal(target.width, 240);
+  assert.equal(mat.defines.VALLEY_SHADOWS, 0);
+  assert.equal(mat.uniforms.atlas.value, field.shadow);
+  assert.equal(mat.uniforms.valleySun.value, null);
+});
 
 test("exposure keeps separate read and write pixels and resets after stalls", () => {
   const light = new T.Texture();
