@@ -355,12 +355,18 @@ function deckMaterial(id, noise, clock) {
     polygonOffsetFactor: -2,
     polygonOffsetUnits: -2,
   });
-  mat.defines = { ...mat.defines, REGION: id, PAVED: paving ? 1 : 0 };
+  mat.defines = {
+    ...mat.defines,
+    REGION: id,
+    PAVED: paving ? 1 : 0,
+    CHIP_BED: paving && textures.chips ? 1 : 0,
+  };
   mat.customProgramCacheKey = () => "skyway-deck-" + id;
   mat.onBeforeCompile = (s) => {
     s.uniforms.grain = { value: noise };
     s.uniforms.plate = { value: relief.normalMap };
     if (paving) s.uniforms.aggregate = { value: paving.map };
+    if (textures.chips) s.uniforms.chipsMap = { value: textures.chips.map };
     s.uniforms.jointTint = { value: new T.Color(joint) };
     s.uniforms.lampTint = { value: new T.Color(lamp) };
     s.uniforms.seconds = clock;
@@ -372,7 +378,7 @@ function deckMaterial(id, noise, clock) {
         "#include <begin_vertex>\nlane=deck;",
       );
     s.fragmentShader =
-      "varying vec3 lane;uniform sampler2D grain,plate,letters,aggregate;uniform vec3 jointTint,lampTint;uniform float seconds;\n" +
+      "varying vec3 lane;uniform sampler2D grain,plate,letters,aggregate,chipsMap;uniform vec3 jointTint,lampTint;uniform float seconds;\n" +
       s.fragmentShader
         .replace(
           "#include <color_fragment>",
@@ -479,6 +485,11 @@ function deckMaterial(id, noise, clock) {
         float wornRubber=clamp(rubber,0.,1.);
         diffuseColor.rgb*=1.+gritWeight*((mineral-1.)*.89+(patchTone-1.)*.52);
         diffuseColor.rgb*=1.-.29*wornRubber*(1.-strap);
+        #if CHIP_BED
+          vec3 chips=texture2D(chipsMap,lane.xy*.625+.14*broad.xy).rgb;
+          float porous=near*gritWeight*(.95-.57*wornRubber);
+          diffuseColor.rgb*=1.+porous*clamp((chips.b-.452)*2.7,-.8,1.);
+        #endif
       #endif
       // Less sky reaches the toe of the rail.
       diffuseColor.rgb*=1.-.47*smoothstep(8.27,9.03,abs(x));
@@ -521,6 +532,9 @@ function deckMaterial(id, noise, clock) {
         #if PAVED
           vec2 tilt=texture2D(plate,chipUV).rg*2.-1.;
           tilt*=mix(.14,1.65,gritWeight)*(1.-.32*wornRubber);
+          #if CHIP_BED
+            tilt+=(chips.xy*2.-1.)*porous*.66;
+          #endif
           #if REGION==2
             tilt*=1.-.85*film;
           #endif

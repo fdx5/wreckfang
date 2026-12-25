@@ -45,7 +45,12 @@ try {
     errors.push(e.message);
   });
   page.on("console", (m) => {
-    if (m.type() === "error") {
+    if (
+      m.type() === "error" ||
+      /GL_INVALID_|GL_OUT_OF_MEMORY|Trying to use \d+ texture units|WebGL: INVALID_/.test(
+        m.text(),
+      )
+    ) {
       if (!errors.length) console.error(m.text());
       errors.push(m.text().slice(0, 200));
     }

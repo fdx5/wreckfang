@@ -157,7 +157,7 @@ export const optics = `
    float low=.08;
    float stride=ocean?clamp(-pos.z*.027,.68,2.9):clamp(-pos.z*.027,.17,1.1);
    float travel=stride;
-   const int STEPS=16, REFINE=4;
+   const int STEPS=18, REFINE=5;
    #endif
    for(int i=0;i<STEPS;i++){
      vec3 nextPoint=pos+ray*travel;
@@ -205,7 +205,10 @@ export const optics = `
        }
        #endif
        if(ocean) return mix(fallback,min(bounce,vec3(1.6))*vec3(.73,.91,.96),fade*(.21+.49*fresnel));
-       return mix(fallback,min(bounce,vec3(3.)),fade*film*(.16+.76*fresnel));
+       // Replace the environment estimate at a confirmed hit, so the
+       // distant skyline cannot shine through the reflected vehicle.
+       float resolved=film*(.21+.79*fresnel);
+       return mix(fallback,mix(color,min(bounce,vec3(3.)),resolved),fade);
      }
      low=travel;
      stride*=STEPS==7?1.51:1.23;
@@ -222,24 +225,27 @@ export const optics = `
     vec3 body=(toChassis*vec4(pos,1.)).xyz;
     if(all(lessThan(abs(body-vec3(0.,1.22,0.)),vec3(1.38,1.18,3.18))))return col;
     vec4 old=motion*vec4(pos,1.);
+    #ifdef ADAPT_EYE
+    old=reprojectCars(pos,old);
+    #endif
     vec2 delta=(.5+.5*old.xy/max(.01,old.w)-v)*shutter;
     // Keep details at the vanishing point crisp. Limit exposure in pixels
     // so high-resolution views do not turn kerbs into long streaks.
     float span=length(delta/stepUV);
-    float amount=mix(.13,.55,smoothstep(.016,.46,power))+rush*.73;
-    amount=min(.94,amount)*smoothstep(1.1,5.2,span)*(1.-smoothstep(95.,190.,span));
+    float amount=mix(.25,.91,smoothstep(.014,.39,power))+rush*.58;
+    amount=min(.98,amount)*smoothstep(1.1,5.2,span)*(1.-smoothstep(110.,220.,span));
     if(span<1.1||amount<.02||old.w<0.)return col;
-    delta*=min(1.,(16.+9.*rush)/span);
-    vec3 sum=col;
-    float weights=1.;
+    delta*=min(1.,(21.+8.*rush)/span);
+    vec3 sum=vec3(0.);
+    float weights=0.;
     // Centre the shutter on the current pose. A tapered interval keeps
     // repeated rail posts from splitting into equally bright copies.
-    int taps=span<5.?2:span<10.?4:6;
+    int taps=span<5.?2:span<10.?4:8;
     for(int i=1;i<=taps;i++){
        float t=(float(i)-.5)/float(taps)-.5;
        vec2 uv=v+delta*t;
        float ratio=distanceAt(uv)/(-pos.z);
-       float weight=(1.-2.8*t*t)*smoothstep(.84,.985,ratio);
+       float weight=(1.-1.65*t*t)*smoothstep(.84,.985,ratio);
        // Prevent distant sky or road colours from bleeding into a
        // near silhouette. Occluders still replace their own background.
        weight*=1.-smoothstep(1.09,1.53,ratio);
@@ -249,7 +255,10 @@ export const optics = `
     // Keep the local exposure and water reflection computed for this
     // pixel. Only apply the motion difference from the ungraded source.
     vec3 center=textureLod(screen,v,0.).rgb;
-    return max(vec3(0.),col+(sum-col-(weights-1.)*center)*(amount/weights));
+    // Transfer radiance as a ratio on the wet road. Subtraction alone
+    // can punch black holes through dark reflected shapes.
+    vec3 diff=(sum-weights*center)*(amount/max(1.,weights));
+    return max(vec3(0.),col+diff*min(vec3(1.),(col+.012)/(center+.012)));
  }
  vec3 grade(vec3 rgb){
     #ifndef TABLET
@@ -287,6 +296,47 @@ export const air = `
  uniform vec3 towardSun,airTint;
  uniform float hazeStrength,time;
  uniform sampler2D clouds;
+ #ifndef TABLET
+ uniform float lensRain;
+ // Water pinned to the protective glass. Work in screen-height units so
+ // the caps stay round at any aspect ratio. The centre stays clear.
+ vec3 behindGlass(vec3 col,vec2 xy){
+    vec2 scale=vec2(stepUV.y/stepUV.x,1.);
+    vec2 p=(xy-.5)*scale;
+    float border=smoothstep(.36,.62,length(p*vec2(.84,1.22)));
+    if(border<=0.)return col;
+    vec2 grid=mat2(.93,.368,-.368,.93)*p*12.8;
+    vec3 seed=fract(floor(grid).xyx*vec3(.1031,.1089,.1379));
+    seed+=dot(seed,seed.yzx+23.17);
+    vec3 key=fract((seed.xxy+seed.yzz)*seed.zyx);
+    float cycle=time*(.32+.47*key.z)+key.y;
+    float t=fract(cycle);
+    vec2 place=fract(key.xy+floor(cycle)*vec2(.618,.373));
+    vec2 q=fract(grid)-(.26+.48*place);
+    q=mat2(.93,-.368,.368,.93)*q;
+    float size=.028+.119*key.z*key.z;
+    float travel=smoothstep(.22,1.,t)*key.z;
+    q.y+=.115*travel-.047;
+    q.x+=.013*sin(21.*q.y+key.x*17.);
+    q.y*=1.-.22*travel;
+    vec2 d=q/size;
+    float r2=dot(d,d);
+    if(r2>1.6||key.x>.39)return col;
+    float wet=border*lensRain*smoothstep(0.,.051,t)*(1.-smoothstep(.55,1.,t));
+    float edge=1.-smoothstep(.21,1.58,r2);
+    // Gather a defocused patch through the convex meniscus. The top
+    // edge reflects the sky while the opposing edge focuses that light.
+    vec2 tap=xy-.035*d/scale;
+    vec2 r=vec2(.003,-.004)/scale;
+    vec3 bend=.5*(textureLod(screen,tap+r,0.).rgb+textureLod(screen,tap-r,0.).rgb);
+    float rim=smoothstep(.13,.82,r2);
+    vec3 sky=textureLod(screen,vec2(xy.x,.92),0.).rgb;
+    vec3 sheen=min(sky,vec3(1.3))*rim*(.15+.73*max(0.,d.y));
+    float caustic=max(0.,1.-length(d+vec2(.18,.63))*2.8);
+    vec3 bead=bend*(.88-.54*rim)+sheen+caustic*vec3(.42,.5,.62);
+    return mix(col,bead,wet*edge*.78);
+ }
+ #endif
  uniform float coverStrength;
  uniform sampler2D terrainHeight;
  uniform highp sampler2DShadow terrainShadow;

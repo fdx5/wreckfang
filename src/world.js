@@ -769,6 +769,7 @@ export class World {
       track,
       this.post.vapour,
       largeSurfaces(this.gl),
+      this.sunVector,
     );
     this.ordnance = new Ordnance(this.scene, race, this.wake);
     this.shock = null;
@@ -2026,6 +2027,8 @@ export class World {
         this.leanGraphics,
         shot,
         this.models[0],
+        this.land.clock.rainfall,
+        this.models,
       );
     } finally {
       this.scene.matrixWorldAutoUpdate = updateWorld;

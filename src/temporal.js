@@ -15,7 +15,79 @@ const offsets = [
   [3, 7],
   [7, -7],
 ];
-export function temporalResolve(input) {
+// Share the same rigid-body reprojection between TAA and the shutter.
+// First reject a sphere in view space. The chassis box then excludes
+// ground between the tyres, even on the banked suspended circuit.
+export const rivalShader = `
+  uniform int movingCount;
+  uniform vec3 movingCentre[7];
+  uniform mat4 movingSpace[7],movingClip[7];
+  vec4 reprojectCars(vec3 view,vec4 background){
+    if(view.z< -113.)return background;
+    for(int i=0;i<7;i++){
+      if(i>=movingCount)break;
+      vec3 delta=view-movingCentre[i];
+      if(dot(delta,delta)>12.)continue;
+      vec4 p=movingSpace[i]*vec4(view,1.);
+      if(all(lessThan(abs(p.xyz-vec3(0.,1.22,0.)),vec3(1.28,1.14,2.95))))
+        return movingClip[i]*p;
+    }
+    return background;
+  }
+`;
+
+export function rivalHistory() {
+  const slots = (create) => Array.from({ length: 7 }, create);
+  const matrices = () => slots(() => new T.Matrix4());
+  const last = matrices();
+  const centres = slots(() => new T.Vector3());
+  const spaces = matrices(),
+    clips = matrices();
+  const known = slots(() => null);
+  const count = { value: 0 };
+  const point = new T.Vector3();
+  return {
+    uniforms: {
+      movingCount: count,
+      movingCentre: { value: centres },
+      movingSpace: { value: spaces },
+      movingClip: { value: clips },
+    },
+    update(models, camera, previous, continuous) {
+      count.value = 0;
+      for (let i = 0; i < last.length; i++) {
+        const model = models?.[i + 1];
+        if (!model?.visible || model.userData.fade > 0.25) {
+          known[i] = null;
+          continue;
+        }
+        const pose = (model.userData.shell || model).matrixWorld;
+        if (continuous && known[i] === model.id) {
+          const j = count.value;
+          point.setFromMatrixPosition(pose);
+          const gap = centres[j]
+            .setFromMatrixPosition(last[i])
+            .distanceToSquared(point);
+          centres[j]
+            .set(0, 1.22, 0)
+            .applyMatrix4(pose)
+            .applyMatrix4(camera.matrixWorldInverse);
+          // Respawns and camera cuts have no history at the new position.
+          if (gap < 144 && centres[j].z < 3 && centres[j].z > -109) {
+            spaces[j].copy(pose).invert().multiply(camera.matrixWorld);
+            clips[j].multiplyMatrices(previous, last[i]);
+            count.value++;
+          }
+        }
+        // Do not retain a retired car and its scene through the menu.
+        known[i] = model.id;
+        last[i].copy(pose);
+      }
+    },
+  };
+}
+
+export function temporalResolve(input, rivals = rivalHistory()) {
   const buffers = Array.from(
     { length: 2 },
     () =>
@@ -35,6 +107,7 @@ export function temporalResolve(input) {
     lastPosition = new T.Vector3();
   const scene = new T.Scene();
   const uniforms = {
+    ...rivals.uniforms,
     currentFrame: { value: input.texture },
     previousFrame: { value: null },
     depthMap: { value: input.depthTexture },
@@ -59,6 +132,7 @@ export function temporalResolve(input) {
      uniform float screenDoor;
      uniform sampler2D currentFrame,previousFrame,depthMap;
      ${horizonAO}
+     ${rivalShader}
      uniform vec2 jitter;
      // Luminance-weighted YCoCg. The clip box follows edges in brightness
      // rather than the red, green and blue axes, so it stays tight.
@@ -125,6 +199,7 @@ export function temporalResolve(input) {
        vec3 body=(carSpace*vec4(front,1.)).xyz;
        bool car=all(lessThan(abs(body-vec3(0.,1.19,0.)),vec3(1.33,1.14,3.19)));
        if(car) prior=previousCar*vec4(body,1.);
+       else prior=reprojectCars(front,prior);
        gl_FragColor=vec4(max(vec3(0.),unpack(now)),-front.z);
        vec2 travel=.5+.5*prior.xy/max(prior.w,.001)-at;
        vec2 old=v+travel;
@@ -153,7 +228,7 @@ export function temporalResolve(input) {
   scene.add(new T.Mesh(new T.PlaneGeometry(2, 2), mat));
   let frame = 0,
     lastWorld = null;
-  function render(gl, world, camera, quad, car, dt) {
+  function render(gl, world, camera, quad, car, dt, models) {
     const { width, height } = input;
     if (width !== buffers[0].width || height !== buffers[0].height) {
       for (const target of buffers) target.setSize(width, height);
@@ -189,6 +264,7 @@ export function temporalResolve(input) {
       gl.render(world, camera);
       grain.value = 0;
       uniforms.validHistory.value = continuous;
+      rivals.update(models, camera, previous, continuous);
       uniforms.previousFrame.value = buffers[1 - (frame & 1)].texture;
       // Accumulate around the unjittered pixel centre, including when
       // the camera is still. Only the scene raster uses the offset.

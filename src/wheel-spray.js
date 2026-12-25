@@ -73,8 +73,9 @@ export function wheelSpray(scene, track) {
      colour=vec3(.81,.91,1.)*(.82+.73*seed);
      opacity*=.84;
     #else
-     colour=vec3(.59,.76,.93)*(.65+1.61*seed*seed);
-     opacity*=.53;
+     colour=vec3(.59,.76,.93)*(.65+1.32*seed*seed);
+     // Fast, nearby drops distribute their light over the shutter path.
+     opacity*=.56*sqrt(width/lengthM);
     #endif
     if(ejection.w<0.)colour+=vec3(1.86,.067,.009)*(1.-smoothstep(0.,.18,age));
    }`,

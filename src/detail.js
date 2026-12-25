@@ -289,10 +289,23 @@ export async function loadDetail(id, renderer, terrain) {
       console.warn("Falling back to blade geometry");
     }
   }
+  async function aggregate() {
+    if (!large || textures.chips) return;
+    try {
+      const url = new URL("./chip-bed.png", import.meta.url).href;
+      const map = await loader.loadAsync(url);
+      map.wrapS = map.wrapT = T.RepeatWrapping;
+      map.anisotropy = 8;
+      textures.chips = { map };
+    } catch {
+      console.warn("Using base asphalt relief");
+    }
+  }
   const common = tablet
     ? shared("concrete", "concrete_wall_004")
     : Promise.all([
         understory(),
+        aggregate(),
         shared("paving", "asphalt_02"),
         shared("concrete", "concrete_wall_004"),
       ]);

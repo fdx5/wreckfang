@@ -17,6 +17,30 @@ import {
   dentQueue,
 } from "../src/salvage.js";
 
+test("Aggregate data has neutral mean slopes and visible ungraded mineral variation", () => {
+  const { width, height, data } = PNG.sync.read(
+    readFileSync(new URL("../src/chip-bed.png", import.meta.url)),
+  );
+  assert.equal(width, height);
+  let x = 0,
+    y = 0,
+    mineral = 0,
+    bright = 0,
+    dark = 0;
+  for (let i = 0; i < data.length; i += 4) {
+    x += data[i];
+    y += data[i + 1];
+    mineral += data[i + 2];
+    if (data[i + 2] > 155) bright++;
+    if (data[i + 2] < 80) dark++;
+  }
+  const pixels = width * height;
+  assert.ok(Math.abs(x / pixels - 127.5) < 1);
+  assert.ok(Math.abs(y / pixels - 127.5) < 1);
+  assert.ok(Math.abs(mineral / pixels / 255 - 0.452) < 0.015);
+  assert.ok(Math.min(bright, dark) > 0.02 * pixels);
+});
+
 test("Every mesh stays inside its chassis envelope, including after swapping all eight weapons", () => {
   // Decal painting needs a canvas. The geometry checks require no GL context.
   const paint = {

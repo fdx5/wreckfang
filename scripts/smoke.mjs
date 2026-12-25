@@ -22,7 +22,12 @@ try {
     });
     page.setDefaultTimeout(8000);
     page.on("console", (m) => {
-      if (m.type() === "error" || /GL_INVALID_|GL_OUT_OF_MEMORY/.test(m.text()))
+      if (
+        m.type() === "error" ||
+        /GL_INVALID_|GL_OUT_OF_MEMORY|Trying to use \d+ texture units|WebGL: INVALID_/.test(
+          m.text(),
+        )
+      )
         errors.push(m.text());
     });
     page.on("pageerror", (e) => errors.push(e.stack || e.message));

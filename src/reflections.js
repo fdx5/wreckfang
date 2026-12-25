@@ -121,7 +121,7 @@ export function bakeCourseLight(gl, sky, id, size = 256) {
 // diffuse illumination. Only track geometry is in layer 2. No car reflects
 // itself or samples the render target currently being written.
 export function trackProbe(gl, scene, land, models, high = false) {
-  const target = new T.WebGLCubeRenderTarget(tablet ? 128 : high ? 384 : 256, {
+  const target = new T.WebGLCubeRenderTarget(tablet ? 128 : high ? 512 : 256, {
     type: gl.extensions.has("EXT_color_buffer_float")
       ? T.HalfFloatType
       : T.UnsignedByteType,
@@ -273,8 +273,10 @@ float footprint=max(max(spread.x,spread.y),spread.z)*float(textureSize(localMap,
                 // The outer surface reflects daylight before it reaches
                 // the tinted interlayer. Keep grazing reflections neutral.
                 film=mix(film,vec3(.97,.985,1.),.19+.81*fresnel);
-                float reflectance=.116+.57*fresnel+.314*fr;
-                vec3 laminate=outgoingLight*.44+probeColor*film*reflectance*clarity;
+                float reflectance=.096+.6*fresnel+.30*fr;
+                // A steep pane shows more cabin than sky. The bright
+                // reflection attenuates the transmitted view underneath.
+                vec3 laminate=outgoingLight*(.72-.5*reflectance)+probeColor*film*reflectance*clarity;
                 outgoingLight=mix(outgoingLight,laminate,blend);
                 diffuseColor.a=mix(diffuseColor.a,1.,blend*clarity*fresnel);`
              : high
@@ -288,7 +290,11 @@ float footprint=max(max(spread.x,spread.y),spread.z)*float(textureSize(localMap,
                 // projected pixel footprint, even at a sharp crease.
                 float footprint=max(major*.48,minor);
                 float underLod=clamp(log2(max(footprint,pixels*max(.005,roughnessFactor*roughnessFactor)*1.18)),.6,5.9);
-                vec3 wideReflection=textureLod(localMap,directionWorld,underLod).rgb;
+                // The metallic base sees the unbroken painted panel under
+                // the water. Only the lacquer sees the raised bead normal.
+                vec3 substrate=inverseTransformDirection(reflect(-eyeVector,normal),viewMatrix);
+                vec3 baseRay=mix(directionWorld,substrate,rain*.93);
+                vec3 wideReflection=textureLod(localMap,baseRay,underLod).rgb;
                 vec3 pigmentF=mix(vec3(.04),diffuseColor.rgb,metalnessFactor);
                 vec3 baseF=mix(pigmentF,vec3(1.),fr*.84);
                 // Compensate for the compressed highlight range in the captured
@@ -296,21 +302,24 @@ float footprint=max(max(spread.x,spread.y),spread.z)*float(textureSize(localMap,
                 float brightSky=smoothstep(.55,1.7,max(probeColor.r,probeColor.g));
                 // Mid-grey sky must not veil the pigment; clouds, sun and the
                 // horizon stay as crisp shapes on top of it.
-                float coatReturn=mix(.67+.38*fr,1.25+.18*polishBand,brightSky);
+                float coatReturn=mix(.72+.38*fr,1.47+.24*polishBand,brightSky);
                 vec3 localCoat=probeColor*varnishF*coatReturn;
                 // Recover contrast on BOTH sides of the reflected skyline.
                 // The narrow lobe sees a dark rail against the bright sky
                 // even when the metallic base integrates them together.
                 vec3 contour=probeColor-wideReflection;
-                float edgeDetail=(.13+.13*fr+.075*rain)*polishBand*varnish;
+                float edgeDetail=(.18+.17*fr+.1*rain)*polishBand*varnish;
                 localCoat=max(vec3(0.),localCoat+contour*edgeDetail);
                 float roadSide=1.-smoothstep(-.18,.14,directionWorld.y);
-                vec3 baseReturn=wideReflection*(.49+.14*polishBand);
+                vec3 baseReturn=wideReflection*(.45+.18*polishBand);
                 baseReturn*=1.-.24*roadSide;
                 vec3 localBase=baseReturn*baseF*transmittance*transmittance;
                 vec3 oldSky=clearcoatSpecularIndirect*varnish+reflectedLight.indirectSpecular*transmittance;
                 float strength=blend*intact*(.54+.45*nearCar);
                 outgoingLight=max(vec3(0.),outgoingLight-strength*min(outgoingLight*.72,oldSky*.92));
+                // Strong edge reflections screen the pigment rather than
+                // adding a second complete layer of illumination on top.
+                outgoingLight*=1.-strength*varnish*(.095+.34*fr);
                 outgoingLight+=strength*(localCoat+localBase);`
                : `// Replace the broad sky reflection by local radiance, leaving
                 // the direct sun and light from the pigmented base intact.

@@ -59,10 +59,17 @@ test("Rain uses a lap-relative tunnel anchor and follows vehicle velocity", () =
   c.side = 0;
   clock.updateWeather(c);
   assert.ok(Math.abs(anchor.value.w - 640) < 1e-4);
+  assert.equal(clock.rainfall, 0);
+  clock.updateWeather(c, track.at(c.s), true);
+  assert.equal(clock.rainfall, 1);
   assert.ok(Math.abs(velocity.value.length() - 46) < 0.02);
   c.s = -1;
   clock.updateWeather(c);
   assert.ok(Math.abs(anchor.value.w - track.length + 1) < 1e-4);
+  assert.equal(clock.rainfall, 1);
+  c.v = 0;
+  clock.updateWeather(c);
+  assert.equal(clock.rainfall, 0);
   assert.equal(seconds, clock);
 });
 test("Panel water integrates airflow without jumping when the car stops", () => {

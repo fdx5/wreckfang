@@ -268,6 +268,6 @@ test("Fine reflection sweeps favour moving vehicles and keep the whole cube curr
     [0, 1, 2, 3, 4, 5].map((id) => rolling.filter((i) => i === id).length),
     [2, 2, 1, 1, 2, 2],
   );
-  assert.equal(probe.texture.image[0].width, 384);
+  assert.equal(probe.texture.image[0].width, 512);
   probe.dispose();
 });

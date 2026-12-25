@@ -5,7 +5,7 @@ import * as T from "three";
 // shutter travel of each volume element before expanding it to a quad.
 export function precipitation(scene, track, clock) {
   const snow = track.id === 3;
-  const count = snow ? 6400 : 8200;
+  const count = snow ? 8000 : 15600;
   const g = new T.InstancedBufferGeometry();
   const initial = new Float32Array(count * 4);
   let seed = 211;
@@ -41,7 +41,10 @@ export function precipitation(scene, track, clock) {
    varying vec2 spot;
    varying vec4 tint;
    void main(){
-    vec3 initial=fall.xyz*54.;
+    // Concentrate rain near the lens. Keep the distant layer soft and
+    // avoid repeating a visible streak when the camera crosses a cell.
+    float cell=SNOW==1?54.:39.;
+    vec3 initial=fall.xyz*cell;
     float radius=fall.w*fall.w;
     #if SNOW
       float phase=seconds*(1.03+.74*fall.w)+initial.y+initial.x;
@@ -52,13 +55,13 @@ export function precipitation(scene, track, clock) {
     #else
       vec3 wind=vec3(3.5+fall.z,-10.1-6.4*radius,1.52);
       vec3 swirl=vec3(0.);
-      float width=mix(.004,.011,radius);
-      float shutter=.009;
+      float width=mix(.003,.012,radius);
+      float shutter=.012;
     #endif
-    vec3 rel=mod(initial+wind*seconds+swirl-cameraPosition+27.,54.)-27.;
+    vec3 rel=mod(initial+wind*seconds+swirl-cameraPosition+.5*cell,cell)-.5*cell;
     vec3 worldPoint=cameraPosition+rel;
     float range=length(rel);
-    float visibility=smoothstep(1.1,4.8,range)*(1.-smoothstep(14.,26.,range));
+    float visibility=smoothstep(1.1,3.8,range)*(1.-smoothstep(.28*cell,.49*cell,range));
     #if !SNOW
       // Clip each drop separately at the tunnel mouth so the driver
       // still sees rain outside, looking forward or in the rear view.
@@ -80,7 +83,7 @@ export function precipitation(scene, track, clock) {
       float flutter=.77+.23*cos(phase*4.);
       tint=vec4(vec3(1.09,1.21,1.36)*flutter,visibility*min(1.,width/stroke)*.83/(1.+span*8.));
     #else
-      tint=vec4(.60,.78,1.02,visibility*min(1.,width/stroke)*(.25+.23*radius));
+      tint=vec4(.54,.68,.86,visibility*min(1.,width/stroke)*(.21+.26*radius));
     #endif
    }`,
     fragmentShader: `
@@ -111,6 +114,8 @@ export function precipitation(scene, track, clock) {
       ? 0
       : ((car.s % track.length) + track.length) % track.length;
     anchor.value.set(frame.p.x, frame.p.y, frame.p.z, s);
+    const covered = s >= 610 && s < 2440 && s % 610 < 72;
+    clock.rainfall = snow || covered ? 0 : T.MathUtils.smoothstep(car.v, 4, 46);
   };
   return clock;
 }

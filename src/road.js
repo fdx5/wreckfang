@@ -450,15 +450,19 @@ export function roadSurface(
     HAS_PAVING: textures.paving ? 1 : 0,
     SHELL_SAND: textures.local?.map.userData.surface === "beach" ? 1 : 0,
     MATCHED_PAVING: textures.paving?.aoMap ? 1 : 0,
+    CHIP_BED: textures.chips ? 1 : 0,
   };
   mat.onBeforeCompile = (shader) => {
     if (mask) shader.uniforms.sunMask = { value: mask };
     const maps = {
+      ...(textures.chips && { chipsMap: textures.chips.map }),
       traceMap: traces.map,
       macro,
       binder: textures.paving?.aoMap ?? textures.race.aoMap,
       worn: textures.wear || textures.race.map,
-      mud: textures.muddy_tracks.map,
+      // Retain the rut normal and reuse the local mineral colour below it.
+      // Reserve one of the sixteen texture units for the Cycles bake.
+      ...(!textures.chips && { mud: textures.muddy_tracks.map }),
       mudN: textures.muddy_tracks.normalMap,
       earth: (textures.local ?? textures.rally).map,
       earthN: (textures.local ?? textures.rally).normalMap,
@@ -628,7 +632,11 @@ export function roadSurface(
  // Packed clay, eroded gravel, tyre cuts and standing water have independent specular response.
  vec2 rutUV=vec2((x+.39*sin(.066*s))*.37,s*.227);
  vec3 bed=texture2D(earth,road*.18).rgb;
+ #if CHIP_BED
+ vec3 clay=texture2D(earth,rutUV).rgb*vec3(.73,.54,.38);
+ #else
  vec3 clay=texture2D(mud,rutUV).rgb;
+ #endif
  float erosion=clamp(field*.83+trackWeight*.62+rut*.26,.0,1.);
  vec3 soil=mix(bed*vec3(1.29,.86,.63),clay*vec3(1.86,2.41,2.8),erosion);
  float debris=clamp(.75-erosion+.67*shoulder,.07,1.);
@@ -743,7 +751,7 @@ export function roadSurface(
    float chipTone=1.;
  #endif
  float tarBase=zone==3.?.24:zone==2.?.066:zone==5.?.135:.115;
- float evenTar=tarBase*pow(max(tarGrey,.002)/tarBase,.3)*mix(1.,clamp(chipTone,.45,1.9),.72*closeUp);
+ float evenTar=tarBase*pow(max(tarGrey,.002)/tarBase,.43)*mix(1.,clamp(chipTone,.45,1.9),.82*closeUp);
  #if TRACK_ID!=3
  // Service life in lane coordinates: oil dripped between the wheels, rubber
  // pressed into the wheel paths, resurfaced lengths and a pale, dusty edge.
@@ -770,6 +778,21 @@ export function roadSurface(
  if(zone==4.)soil=mix(vec3(soilGrey)*vec3(1.1,1.,.82),soil,.3);
  if(zone==5.)soil=mix(vec3(soilGrey)*vec3(1.05,1.,.9),soil,.72);
  diffuseColor.rgb=mix(tar,soil,dirt)*(1.-.57*puddle);
+ #if CHIP_BED
+ // Use the same fragments for light, relief and drainage. Rotate the
+ // normals back into the road frame after sampling the oblique tile.
+ mat2 bedRotation=mat2(.96,.28,-.28,.96);
+ vec2 bedUV=bedRotation*road*.625+.14*vec2(cloud,drainage);
+ vec3 chips=texture2D(chipsMap,bedUV).rgb;
+ vec2 facets=transpose(bedRotation)*(chips.rg*2.-1.);
+ float exposedBed=closeUp*(1.-.82*markings)*(1.-.58*contactBed);
+ float porous=exposedBed*(.72+.42*looseEdge+.33*dirt-.26*tarWear);
+ float mineral=clamp((chips.b-.452)*2.6,-.78,1.);
+ diffuseColor.rgb*=1.+mineral*porous*(.89-.57*puddle);
+ #if TRACK_ID==2
+ puddle=clamp(puddle-mineral*porous*.27*(1.-standing),.1,.98);
+ #endif
+ #endif
  // Rubber laid on tarmac, compression and displaced grit in loose ground.
  // Read the same tyre history in the main camera and vehicle reflections.
  vec4 prints=texture2D(traceMap,vec2(.5+laneX/24.,s/lapMetres));
@@ -819,6 +842,9 @@ export function roadSurface(
  roughnessFactor=mix(roughnessFactor,.125,puddle);
  roughnessFactor+=.16*brokenEdge-.12*opening+milling*(.063-.19*glintMask);
  roughnessFactor=clamp(roughnessFactor-.17*printDepth+.096*printRim+.117*printSlip,.095,.97);
+ #if CHIP_BED
+ roughnessFactor=clamp(roughnessFactor-.2*porous*mineral*(1.-puddle),.095,.97);
+ #endif
  `,
         )
         .replace(
@@ -862,6 +888,9 @@ export function roadSurface(
  #endif
  mixedN.y+=dirt*.16*imprint*(tooth*8.-.8);
  mixedN.xy*=mix(.82,1.55,closeUp)*(1.-.965*puddle);
+ #if CHIP_BED
+ mixedN.xy+=facets*porous*(.67-.61*puddle);
+ #endif
  float waveHeight=0.;
  #if TRACK_ID == 2
  // A shallow impact has a steep lip and a softer, trailing trough.
@@ -965,7 +994,15 @@ export function roadSurface(
      float sheen=puddle*(.76+.24*grazing);
      float glint=exp(-(.78-.53*sheen)*abs(along)-(4.4+2.1*sheen)*streakWidth)*puddle;
      // Daylight outshines a lamp on dry ground. Only water and tunnels show it.
-     outgoingLight+=vec3(1.,.043,.012)*light.w*(halo*mix(.035,.26,vSurface.w)+glint*mix(.42,1.,vSurface.w)*(.41+field*.83+grit));
+     float lampPower=light.w;
+     #if TRACK_ID==2
+       // Wet lanes carry the red image beyond the lamp's diffuse halo.
+       lampPower=sqrt(lampPower);
+       glint+=sheen*exp(-.29*abs(along)-streakWidth*streakWidth*23.)
+              *smoothstep(-.43,.16,along)*(1.-smoothstep(4.8,7.6,along))
+              *(.55+grit*2.4+.43*waveHeight);
+     #endif
+     outgoingLight+=vec3(1.,.043,.012)*lampPower*(halo*mix(.035,.26,vSurface.w)+glint*mix(.42,1.,vSurface.w)*(.41+field*.83+grit));
      float jet=jetPower[j];
      if(jet>.05){
        float dx=abs(laneX-light.x+light.z*gap)-.69;

@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import * as T from "three";
 import { bakeIrradiance, lightCircuit } from "../src/irradiance.js";
-import { temporalResolve } from "../src/temporal.js";
+import { rivalHistory, temporalResolve } from "../src/temporal.js";
 import { eyeAdaptation } from "../src/adaptation.js";
 
 test("exposure keeps separate read and write pixels and resets after stalls", () => {
@@ -82,6 +82,49 @@ test("shared surfaces keep their local shader and detach the previous course", (
     assert.equal(material.onBeforeCompile, hook);
     assert.equal(material.customProgramCacheKey, key);
   }
+});
+
+test("rival reprojection follows a turning shell and drops stale or hidden poses", () => {
+  const history = rivalHistory();
+  const { movingCount, movingClip, movingSpace } = history.uniforms;
+  const camera = new T.PerspectiveCamera();
+  const car = new T.Group(),
+    shell = new T.Group();
+  car.add(shell);
+  car.userData.shell = shell;
+  const prior = camera.projectionMatrix.clone();
+  const step = (valid) => {
+    camera.updateMatrixWorld();
+    car.updateMatrixWorld();
+    history.update([null, car], camera, prior, valid);
+    return movingCount.value;
+  };
+  car.position.z = -24;
+  assert.equal(step(false), 0);
+  const lamp = new T.Vector3(0.82, 0.67, 2.15);
+  const start = lamp
+    .clone()
+    .applyMatrix4(shell.matrixWorld)
+    .applyMatrix4(prior);
+  camera.position.set(1, 2, -0.58);
+  car.position.x = 0.35;
+  shell.rotation.set(0.01, 0.16, -0.04);
+  assert.equal(step(true), 1);
+  const last = lamp
+    .clone()
+    .applyMatrix4(shell.matrixWorld)
+    .applyMatrix4(camera.matrixWorldInverse)
+    .applyMatrix4(movingSpace.value[0])
+    .applyMatrix4(movingClip.value[0]);
+  assert.ok(start.distanceTo(last) < 1e-6);
+  car.position.z -= 30;
+  assert.equal(step(true), 0);
+  car.visible = false;
+  assert.equal(step(true), 0);
+  car.visible = true;
+  assert.equal(step(true), 0);
+  assert.equal(step(true), 1);
+  assert.equal(step(false), 0);
 });
 
 test("temporal history follows continuous frames and rejects cuts, pauses and resizes", () => {

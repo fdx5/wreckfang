@@ -1,7 +1,7 @@
 import { eyeAdaptation, localExposure } from "./adaptation.js";
 import { tablet } from "./device.js";
 import { viewRange } from "./range-layout.js";
-import { temporalResolve } from "./temporal.js";
+import { rivalHistory, rivalShader, temporalResolve } from "./temporal.js";
 import {
   highlights,
   metering,
@@ -160,7 +160,8 @@ export function finishPass(gl) {
   const scene = new T.Scene(),
     camera = new T.OrthographicCamera(-1, 1, 1, -1, 0, 1);
   const glare = highlights(target.texture, hdr);
-  const temporal = !tablet && hdr ? temporalResolve(target) : null;
+  const rivals = !tablet && hdr ? rivalHistory() : null;
+  const temporal = rivals ? temporalResolve(target, rivals) : null;
   const adapt = temporal ? eyeAdaptation(glare.texture) : null;
   const rays = sunlight(target.depthTexture, tablet);
   const previous = new T.Matrix4();
@@ -169,6 +170,7 @@ export function finishPass(gl) {
     defines: tablet ? { TABLET: 1 } : adapt ? { ADAPT_EYE: 1 } : {},
     uniforms: {
       cameraWorld: { value: null },
+      ...rivals?.uniforms,
       localScene: { value: null },
       probeWeight: { value: 0 },
       towardSun: { value: null },
@@ -186,6 +188,7 @@ export function finishPass(gl) {
       terrainStrength: { value: 0 },
       volumeLight: { value: false },
       time: { value: 0 },
+      lensRain: { value: 0 },
       lean: { value: false },
       focus: { value: new T.Vector2() },
       shaftMap: { value: rays.texture },
@@ -217,6 +220,7 @@ export function finishPass(gl) {
  return ${0.15 * viewRange}.0/(${viewRange}.-z*${viewRange - 0.15});
  }
  uniform float clearAir; uniform vec4 concussion; uniform vec3 sunUv; uniform float rush,damage;uniform vec2 stepUV;
+ ${rivals ? rivalShader : ""}
  ${optics}
  ${air}
  uniform sampler2D shaftMap;
@@ -420,12 +424,20 @@ export function finishPass(gl) {
    col=reflectionAt(col,point,coastNormal,-1.,mat3(cameraWorld));
  }else if(filmAlpha>=0. && wetness>.07&&z<83.){
    if(z<48. && wetness>.2){
-     vec2 span=stepUV*clamp(43./z,2.,8.);
-     vec3 plane=cross(poolAxis(vec2(span.x,0.),point),poolAxis(vec2(0.,span.y),point));
+     // Depth uses NEAREST. A fractional lookup moves the reconstructed
+     // endpoint away from its actual texel centre and bands the reflection.
+     float reach=clamp(58./z,2.,13.);
+     vec2 stride=stepUV*floor(reach);
+     vec3 dx=poolAxis(vec2(stride.x,0.),point);
+     vec3 dy=poolAxis(vec2(0.,stride.y),point);
+     // Interpolate metric tangents, never the discontinuous depth itself.
+     dx=mix(dx,poolAxis(vec2(stride.x+stepUV.x,0.),point),fract(reach));
+     dy=mix(dy,poolAxis(vec2(0.,stride.y+stepUV.y),point),fract(reach));
+     vec3 plane=cross(dx,dy);
      plane*=inversesqrt(max(dot(plane,plane),1e-16));
      n=mix(n,plane,smoothstep(.84,.985,dot(plane,n))*(1.-smoothstep(31.,48.,z)));
    }
-   n.xy-=slope*vec2(.119,.068)*(1.-smoothstep(10.,32.,z));
+   n.xy-=slope*vec2(.192,.109)*(1.-smoothstep(10.,32.,z));
    col=reflectionAt(col,point,normalize(n),wetness,mat3(cameraWorld));
  }
  if(accumulated)col*=sceneGain(v,pixel.rgb,clamp(log2(1./stepUV.y)-6.5,2.45,5.));
@@ -457,6 +469,7 @@ export function finishPass(gl) {
  vec2 streak=vec2(stepUV.x*14.,0.);
  vec3 hot=textureLod(brightMap,v+streak,1.7).rgb+textureLod(brightMap,v-streak,1.7).rgb;
  col+=max(hot-vec3(.52),vec3(0.))*.036*vec3(.86,.96,1.08);
+ if(lensRain>.001)col=behindGlass(col,v);
  }
  #endif
  // Clip the low-resolution shaft integral against full-resolution
@@ -589,6 +602,8 @@ export function finishPass(gl) {
     lean = false,
     shot = null,
     player = null,
+    rainfall = 0,
+    models = null,
   ) => {
     if (!tablet && !enabled) {
       temporal?.reset();
@@ -633,6 +648,12 @@ export function finishPass(gl) {
         ) * [1, 0.68, 0.3, 0.46, 0.78, 0.54][course]
       : 0;
     mat.uniforms.lean.value = lean;
+    const wet = mat.uniforms.lensRain;
+    const goal = course === 2 && player && temporal ? rainfall : 0;
+    wet.value =
+      lastWorld === world.id
+        ? T.MathUtils.damp(wet.value, goal, goal > wet.value ? 3 : 1.4, dt)
+        : goal;
     mat.uniforms.focus.value.set(
       shot?.focus ?? 0,
       lean || !shot ? 0 : Math.min(6, height * 0.0044) * shot.weight,
@@ -640,10 +661,19 @@ export function finishPass(gl) {
     mat.uniforms.rush.value = rush;
     mat.uniforms.damage.value = damage;
     if (temporal && player && !lean) {
-      mat.uniforms.screen.value = temporal(gl, world, cam, camera, player, dt);
+      mat.uniforms.screen.value = temporal(
+        gl,
+        world,
+        cam,
+        camera,
+        player,
+        dt,
+        models,
+      );
       mat.uniforms.accumulated.value = true;
     } else {
       temporal?.reset();
+      if (rivals) rivals.uniforms.movingCount.value = 0;
       mat.uniforms.screen.value = target.texture;
       mat.uniforms.accumulated.value = false;
       gl.setRenderTarget(target);
@@ -710,7 +740,7 @@ export function finishPass(gl) {
         .multiply(cam.matrixWorld);
     mat.uniforms.shutter.value =
       player && lastWorld === world.id && dt > 0 && dt < 0.1
-        ? Math.min(0.93, 0.0068 / dt)
+        ? Math.min(0.95, 0.009 / dt)
         : 0;
     previous.multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse);
     if (!lean) {
