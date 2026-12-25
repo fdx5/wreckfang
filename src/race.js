@@ -904,10 +904,20 @@ export class Race {
         );
     }
   }
-  hit(c, amount, part, source, impact = null, kind = "contact") {
+  hit(c, amount, part, source, impact = null, kind = "contact", projectile) {
     if (c.dead || c.ghost || c.finish) return;
     if (source?.fang) amount = Math.round(amount * fangDamage);
-    if (c.spec) return trafficHit(this, c, amount, part, source, impact, kind);
+    if (c.spec)
+      return trafficHit(
+        this,
+        c,
+        amount,
+        part,
+        source,
+        impact,
+        kind,
+        projectile,
+      );
     if (c.shield) amount = this.absorb(c, amount, source, impact);
     if (!amount) return false;
     // A focused burst can strip a panel before the chassis itself is in danger.
@@ -942,7 +952,18 @@ export class Race {
     }
     if (c.hp === 0) c.side = 0;
     if (kind !== "burn") c.damage = 0.28;
-    this.emit("hit", { c, source, amount, part, impact, impactX, breach, kind });
+    this.emit("hit", {
+      c,
+      source,
+      amount,
+      part,
+      impact,
+      impactX,
+      breach,
+      kind,
+      pulseIndex: projectile?.pulseIndex,
+      special: projectile?.special,
+    });
     if (c.hp > 0 && c.wounds[part] >= 30 && !c.parts.includes(part)) {
       c.parts.push(part);
       this.emit("shed", { c, part, source });
@@ -1356,6 +1377,7 @@ export class Race {
           b.owner,
           b.p.clone(),
           b.kind,
+          b,
         );
         // Hits deal independent armour damage, but apply just one EMP
         // and speed loss per vehicle in the same burst.

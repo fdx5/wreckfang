@@ -170,6 +170,7 @@ function volley(g, c) {
       speed: weapon.speed + c.v * 0.79,
       socket: n,
       special: spec.id,
+      ...(rocket && { pulseIndex: s.shots - 1 }),
       target: rocket ? target : null,
       side: Math.sign(s.tips[n][0]) || 1,
     };

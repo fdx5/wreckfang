@@ -14,11 +14,13 @@ class Stream extends EventTarget {
     this.dispatchEvent(new Event("error"));
   }
 }
-test("Each round plays both tracks once, even across shuffle boundaries", () => {
+test("Each round plays all five tracks once, with no immediate repeats across shuffle boundaries", () => {
+  assert.equal(tracks.length, 5);
+  assert.equal(new Set(tracks.map((t) => t.url)).size, tracks.length);
   const first = new Set();
-  for (const seed of [0, 0.25, 0.42, 0.97]) {
+  for (let s = 0; s < 50; s++) {
     const stream = new Stream();
-    let value = seed;
+    let value = s / 50;
     const volume = playSoundtrack(stream, tracks, () => {
       const result = value;
       value = (value + 0.31) % 1;
@@ -27,20 +29,22 @@ test("Each round plays both tracks once, even across shuffle boundaries", () => 
     first.add(stream.src);
     assert.equal(stream.loop, false);
     for (let n = 0; n < 60; n++) {
+      const track = tracks.find((t) => t.url === stream.src);
+      assert.equal(stream.volume, 0.45 * track.gain);
       volume(true);
-      assert.ok(stream.volume >= 0.7 && stream.volume <= 0.8);
+      assert.equal(stream.volume, 0.7 * track.gain);
       volume(false);
       assert.ok(stream.volume >= 0.45 && stream.volume <= 0.5);
       if (n > 0) assert.notEqual(stream.src, stream.played[n - 1]);
-      if (n % 2 === 1)
+      if ((n + 1) % tracks.length === 0)
         assert.deepEqual(
-          new Set(stream.played.slice(-2)),
+          new Set(stream.played.slice(-tracks.length)),
           new Set(tracks.map((t) => t.url)),
         );
       stream.end();
     }
   }
-  assert.equal(first.size, 2);
+  assert.equal(first.size, tracks.length);
 });
 test("If a song fails, retry its mirror then skip it without an endless request loop", () => {
   const stream = new Stream();
@@ -56,6 +60,6 @@ test("If a song fails, retry its mirror then skip it without an endless request 
   );
   stream.fail();
   assert.equal(stream.src, playlist[1].url);
-  for (let n = 0; n < 2; n++) stream.fail();
-  assert.equal(stream.played.length, 4);
+  for (let n = 0; n < (tracks.length - 1) * 2; n++) stream.fail();
+  assert.equal(stream.played.length, tracks.length * 2);
 });

@@ -1,6 +1,7 @@
 import { playSoundtrack } from "./soundtrack.js";
 import { stuntBuffers, stuntCue, mixStunt } from "./stunt-sound.js";
 import { pulseBuffers } from "./pulse.js";
+import { decodeCues, weaponSound } from "./weapon-sound.js";
 import { reflections, mixTraffic, panelResponse } from "./acoustics.js";
 import { binaryAsset } from "./assets.js";
 import { builds } from "./race.js";
@@ -12,6 +13,7 @@ import {
 } from "./engine-voice.js";
 // Pre-mixed 32 kHz one-shots. Vite versions the files with the game.
 const ordnance = {
+  events: new URL("./weapon-events.mp3", import.meta.url).href,
   phantom: new URL("./phantom-beam.wav", import.meta.url).href,
   siege: new URL("./goliath-siege.wav", import.meta.url).href,
   ion: new URL("./ion-contact.wav", import.meta.url).href,
@@ -371,7 +373,10 @@ export class Audio {
         .then(async (sample) => {
           if (!sample) return;
           const [name, data] = sample;
-          this.buffers[name] = await ac.decodeAudioData(data);
+          const clip = await ac.decodeAudioData(data);
+          if (name === "events")
+            Object.assign(this.buffers, decodeCues(ac, clip));
+          else this.buffers[name] = clip;
         })
         .catch(() => {});
   }
@@ -410,6 +415,16 @@ export class Audio {
   }
   preview(key) {
     this.sample?.src.stop();
+    for (const shot of this.salvo ?? []) shot.src.stop();
+    this.salvo = [];
+    if (key === "swarm" && this.buffers?.["cue-swarm"]) {
+      this.sample = null;
+      for (let i = 0; i < 3; i++)
+        this.salvo.push(
+          this.play("cue-swarm", 1.11, 1, false, this.ac.currentTime + i / 3),
+        );
+      return;
+    }
     this.sample = this.play(key, 0.86);
     if (this.sample) this.sample.src.stop(this.ac.currentTime + 2.5);
     this.play(
@@ -439,6 +454,7 @@ export class Audio {
     if (!this.ac) return;
     const now = this.ac.currentTime;
     const p = 0.914 + Math.random() * 0.166;
+    if (weaponSound(this, k, e, now, p)) return;
     // Short attacks leave space for the following hit without stacking long tails.
     const tap = (key, gain, rate, delay = 0, pan = 0, len = 0.24) => {
       const start = now + delay;
@@ -811,6 +827,9 @@ export class Audio {
         tap("vent", 0.59, 1.04, 0, 0, 0.46);
         tap("boom", 0.59, 1.43, 0, 0, 0.45);
         tap("jet", 0.43, 1.24, 0.065, 0, 0.68);
+        break;
+      case "swarm":
+        this.preview("swarm");
         break;
       case "rocket":
         tap("bolt", 0.66, 0.54, 0, 0, 0.34);

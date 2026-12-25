@@ -46,6 +46,10 @@ test("A tap fires three real pulse rounds at 120 ms intervals with one cooldown 
     log("hit").map((e) => e.amount),
     [19, 19, 25],
   );
+  assert.deepEqual(
+    log("hit").map((e) => e.pulseIndex),
+    [0, 1, 2],
+  );
   assert.equal(log("jam").length, 1);
   assert.equal(p.pulseBurst, null);
   assert.ok(Math.abs(p.gun - 0.6) < 1e-6);

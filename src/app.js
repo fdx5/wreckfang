@@ -69,6 +69,7 @@ import { currentWeapon, leadPoint, nearestTarget } from "./auto-aim.js";
 if (tablet) document.documentElement.dataset.tablet = "";
 import { store } from "./storefront.js";
 import { difficulties, rates, rewardFor, startNumber } from "./catalog.js";
+import { rivalShot } from "./weapon-sound.js";
 import { Audio } from "./audio.js";
 import {
   builds,
@@ -747,6 +748,16 @@ function event(name, e) {
   if (name === "shed" && e.source === game.player && car.hp)
     feedback(car.name + tr("  /  외장 파손"), "#ff9a43");
   if (name === "shot") {
+    if (
+      e.owner.id &&
+      rivalShot(
+        audio,
+        e,
+        Math.abs(game.gap(game.player, e.owner)),
+        clamp((e.owner.x - game.player.x) * 0.125, -0.84, 0.84),
+      )
+    )
+      return;
     if (e.special) {
       if (e.owner.id) {
         if (!e.socket && e.owner.special.shots === 1) {
@@ -762,7 +773,7 @@ function event(name, e) {
           );
           if (sound) sound.src.stop(audio.ac.currentTime + 1.25);
         }
-      } else if (e.special === "swarm" && !e.socket) audio.preview("swarm");
+      } else if (e.special === "swarm" && !e.socket) audio.event("swarm", e);
       return;
     }
     if (!e.owner.id) audio.event(e.kind, e);
@@ -824,6 +835,8 @@ function event(name, e) {
   )
     audio.event("detonate", {
       kind: e.kind,
+      special: e.special,
+      pulseIndex: e.pulseIndex,
       dist: e.p.distanceTo(game.pos(game.player)),
       lateral: e.p
         .clone()

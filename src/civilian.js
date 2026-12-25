@@ -189,10 +189,28 @@ export function createTraffic(race, unreinforcedHP) {
   return cars;
 }
 
-export function trafficHit(race, c, amount, part, source, impact, kind) {
+export function trafficHit(
+  race,
+  c,
+  amount,
+  part,
+  source,
+  impact,
+  kind,
+  projectile,
+) {
   c.hp = max(0, c.hp - amount);
   c.damage = 0.28;
-  race.emit("hit", { c, amount, part, source, impact, kind });
+  race.emit("hit", {
+    c,
+    amount,
+    part,
+    source,
+    impact,
+    kind,
+    pulseIndex: projectile?.pulseIndex,
+    special: projectile?.special,
+  });
   if (!c.hp) {
     c.dead = 2.4;
     c.v *= 0.25;
