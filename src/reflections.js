@@ -1,5 +1,6 @@
 import { tablet } from "./device.js";
 import * as T from "three";
+import { equipmentMirror, fittingsGLSL } from "./equipment-mirror.js";
 
 // The workshop has a stationary capture. Sample its sharp highlights on
 // the original clear coat and laminate without rendering another camera.
@@ -118,8 +119,8 @@ export function bakeCourseLight(gl, sky, id, size = 256) {
 }
 
 // Local specular reflection, separate from the prefiltered HDR light used for
-// diffuse illumination. Only track geometry is in layer 2. No car reflects
-// itself or samples the render target currently being written.
+// diffuse illumination. Only track geometry is in layer 2. Nearby player
+// equipment is sampled separately, without feedback into the probe.
 export function trackProbe(gl, scene, land, models, high = false) {
   const target = new T.WebGLCubeRenderTarget(tablet ? 128 : high ? 512 : 256, {
     type: gl.extensions.has("EXT_color_buffer_float")
@@ -152,7 +153,12 @@ export function trackProbe(gl, scene, land, models, high = false) {
   const origin = new T.Vector3();
   const faces = Array.from({ length: 6 }, () => new T.Vector3());
   const weight = { value: 0 };
+  const equipment =
+    high && !tablet && models[0]?.userData.guns
+      ? equipmentMirror(models[0])
+      : null;
   for (const model of models) {
+    const mirror = model === models[0] && equipment;
     const { paint, glass } = model.userData.mats;
     for (const material of [paint, glass]) {
       // Modelled bodies sample the cube in their own lacquer.
@@ -162,17 +168,20 @@ export function trackProbe(gl, scene, land, models, high = false) {
       material.customProgramCacheKey = () =>
         key +
         (high ? "-fine" : "") +
+        (mirror ? "-equipment" : "") +
         (material === glass ? "-glass" : "-body") +
         "-local";
       material.onBeforeCompile = (shader, renderer) => {
         original(shader, renderer);
         shader.uniforms.localMap = { value: target.texture };
+        if (mirror) Object.assign(shader.uniforms, mirror.uniforms);
         if (!tablet)
           shader.uniforms.wfProbeDepth = { value: target.depthTexture };
         shader.uniforms.localMix = weight;
         shader.uniforms.localOrigin = { value: origin };
         shader.uniforms.faceOrigins = { value: faces };
         shader.fragmentShader =
+          (mirror ? fittingsGLSL : "") +
           (tablet ? "" : "uniform highp samplerCube wfProbeDepth;\n") +
           "uniform samplerCube localMap;uniform float localMix;uniform vec3 localOrigin; uniform vec3 faceOrigins[6];\n" +
           shader.fragmentShader.replace(
@@ -266,6 +275,16 @@ float footprint=max(max(spread.x,spread.y),spread.z)*float(textureSize(localMap,
          float knee=max(0.,probePeak-1.32);
          probeColor*=min(1.,(1.32+2.68*knee/(2.68+knee))/max(probePeak,.001));
          ${
+           mirror
+             ? `
+         vec4 nearHit=wfMirror(relative+localOrigin,inverseTransformDirection(screenRay,viewMatrix),level);
+         // A dark underside screens the bright sky even over metallic paint.
+         vec3 bounce=textureLod(localMap,vec3(.01,-1.,.01),4.).rgb;
+         vec3 fittingLight=nearHit.rgb*(.18+.74*bounce)+.09*bounce;
+         probeColor=mix(probeColor,fittingLight,nearHit.a);`
+             : ""
+         }
+         ${
            material === glass
              ? `float clarity=(1.-.32*band)*(1.-.65*splinters)*(1.-.92*seal);
                 // Soft film tint deepens toward the roof seal.
@@ -295,6 +314,7 @@ float footprint=max(max(spread.x,spread.y),spread.z)*float(textureSize(localMap,
                 vec3 substrate=inverseTransformDirection(reflect(-eyeVector,normal),viewMatrix);
                 vec3 baseRay=mix(directionWorld,substrate,rain*.93);
                 vec3 wideReflection=textureLod(localMap,baseRay,underLod).rgb;
+                ${mirror ? "wideReflection=mix(wideReflection,fittingLight,nearHit.a*.69);" : ""}
                 vec3 pigmentF=mix(vec3(.04),diffuseColor.rgb,metalnessFactor);
                 vec3 baseF=mix(pigmentF,vec3(1.),fr*.84);
                 // Compensate for the compressed highlight range in the captured
@@ -349,6 +369,7 @@ float footprint=max(max(spread.x,spread.y),spread.z)*float(textureSize(localMap,
   let captureCredit = 0;
   function capture(pos, frequency, dt = 1 / 60, mainCamera, busy = false) {
     origin.copy(pos);
+    equipment?.update();
     if (!frequency) {
       weight.value = 0;
       frame = 0;
@@ -417,6 +438,9 @@ float footprint=max(max(spread.x,spread.y),spread.z)*float(textureSize(localMap,
     capture,
     texture: target.texture,
     weight,
-    dispose: () => target.dispose(),
+    dispose: () => {
+      equipment?.dispose();
+      target.dispose();
+    },
   };
 }
