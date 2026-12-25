@@ -272,8 +272,7 @@ export function spectacle(scene, track, noise, compact = false, spill) {
     changed = true;
   }
 
-  // Travelling fronts: the ring of a magnetic drive, the cone of condensed
-  // air at launch and the pressure ring under a landing.
+  // Travelling fronts for tricks, launches and landings.
   const fronts = 8;
   const frontShape = quads(fronts);
   const centre = instanced(frontShape, "centre", fronts, 4),
@@ -361,7 +360,7 @@ export function spectacle(scene, track, noise, compact = false, spill) {
         float beat=floor(now*34.)+source.w*61.;
         float k=floor(t*12.+.5);
         vec3 n=vec3(h(k+beat),h(k*1.7+beat+9.),h(k*2.3+beat+21.));
-        return mix(source.xyz,target,t)+n*1.15*sin(3.1416*t);
+        return mix(source.xyz,target,t)+n*.19*sin(3.1416*t);
       }
       void main(){
         float t=position.y;
@@ -369,7 +368,7 @@ export function spectacle(scene, track, noise, compact = false, spill) {
         vec2 way=normalize(a.xy-b.xy+1e-5);
         live=charge*step(.38,h(floor(now*34.)+source.w*17.)+.75);
         if(live<.01||a.z>-.5){gl_Position=vec4(2.,2.,2.,1.);return;}
-        a.xy+=vec2(way.y,-way.x)*position.x*max(.055,-a.z*.0034);
+        a.xy+=vec2(way.y,-way.x)*position.x*max(.022,-a.z*.0018);
         c=position.x;gl_Position=projectionMatrix*vec4(a,1.);
       }`,
       `uniform vec3 tone;varying float c,live;
@@ -516,15 +515,7 @@ export function spectacle(scene, track, noise, compact = false, spill) {
     },
     stunt(name, { c, mega }, own) {
       const f = track.at(c.s);
-      if (name === "booster") {
-        const speed = v.copy(f.f).multiplyScalar(c.v * 0.72);
-        p.copy(track.point(c.s + 3, c.x, 1.1));
-        front(p, f.r, f.u, own ? 7.5 : 5, 0.62, lamp, false, speed);
-        if (own) {
-          speed.multiplyScalar(1.5);
-          front(p, f.r, f.u, 11, 0.85, lamp, false, speed);
-        }
-      } else if (name === "launch" && mega) {
+      if (name === "launch" && mega) {
         spray(c, (own ? 120 : 34) * less, 5, 5, 0.95);
         if (!own) return;
         v.copy(f.f).multiplyScalar(c.v * 0.55);
@@ -597,23 +588,21 @@ export function spectacle(scene, track, noise, compact = false, spill) {
         spill.count.value = count;
       }
 
-      // Arcs follow the car while the magnetic drive pulls it.
+      // Short discharges below the sills leave the driving line clear.
       const pull = me.dead ? 0 : clamp((me.launcher || 0) / 0.4);
-      charge.value = pull;
+      charge.value = pull * 0.42;
       bolts.visible = pull > 0.02;
       if (bolts.visible) {
         const f = track.at(me.s);
         for (let i = 0; i < arcs; i++) {
           const side = i % 2 ? 1 : -1,
             q = i / arcs;
+          const width = me.halfWidth ?? 0.95;
+          const station = me.s - 1.86 + 2.7 * q;
           p.copy(
-            track.point(
-              me.s + 5 + 13 * q,
-              side * 8.6,
-              0.6 + 3.4 * ((i * 0.37) % 1),
-            ),
+            track.point(station - 0.28, me.x + side * (width + 0.28), 0.05),
           );
-          a.copy(track.point(me.s - 1.6 + 3.2 * q, me.x + side * 0.85, 0.5));
+          a.copy(track.point(station, me.x + side * width, 0.21));
           from.setXYZW(i, p.x, p.y, p.z, q + 0.13);
           to.setXYZ(i, a.x, a.y, a.z);
         }

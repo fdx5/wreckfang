@@ -1,5 +1,6 @@
 import * as T from "three";
 import { softSpill } from "./reflections.js";
+import { deposits, splatter, depositShader } from "./deposits.js";
 
 // Shared seamless noise in linear space. Two channels of independent
 // value noise at different scales, plus fine grit, filtered by the GPU.
@@ -33,8 +34,8 @@ function impactGrain() {
           (grid[next + ix] * (1 - u) + grid[next + col] * u) * v;
       }
       pixels[i + 2] = grid[y * size + x];
-      pixels[i + 3] = 255;
     }
+  splatter(pixels, size, random);
   const grain = new T.DataTexture(pixels, size, size);
   grain.generateMipmaps = true;
   grain.minFilter = T.LinearMipmapLinearFilter;
@@ -82,7 +83,8 @@ const shoulderLight = [
   [0.69, 0.526, 0.284],
 ].map((rgb) => new T.Vector3(...rgb));
 const pavedLight = new T.Vector3(0.132, 0.141, 0.152);
-export function bodyFinish(mats, noiseMap, player = false) {
+export function bodyFinish(mats, noiseMap, player = false, wheels) {
+  const soil = deposits(wheels);
   const bounce = new T.Vector3(),
     up = new T.Vector3(0, 1, 0);
   const reflected = new T.Vector3();
@@ -95,7 +97,6 @@ export function bodyFinish(mats, noiseMap, player = false) {
   const wreckAge = { value: 0 };
   let next = 0;
   const count = { value: 0 },
-    grime = { value: 0 },
     rain = { value: 0 },
     travel = { value: 0 },
     airflow = { value: 0 };
@@ -169,6 +170,7 @@ export function bodyFinish(mats, noiseMap, player = false) {
       key = m.customProgramCacheKey();
     const streams = player && (part === "paint" || part === "glass");
     const coat = player && part === "paint";
+    const collects = part === "paint" || part === "trim";
     m.customProgramCacheKey = () =>
       key + "-impacts-" + part + (streams ? "-drops" : "");
     m.onBeforeCompile = (s, renderer) => {
@@ -179,7 +181,7 @@ export function bodyFinish(mats, noiseMap, player = false) {
         activeMarks: count,
         wreckSource: { value: wreckSource },
         wreckAge,
-        grime,
+        ...soil.uniforms,
         rain,
         airflow,
         travel,
@@ -249,6 +251,7 @@ export function bodyFinish(mats, noiseMap, player = false) {
          ${damageMasks(part)}
          ${stage}
          ${lit ? surfaceResponse : ""}
+         ${collects ? depositShader : ""}
       `,
       );
       if (part === "paint")
@@ -257,8 +260,8 @@ export function bodyFinish(mats, noiseMap, player = false) {
           `
          #include <lights_physical_fragment>
          #ifdef USE_CLEARCOAT
-         material.clearcoat*=1.-max(rupture,scorch);
-         material.clearcoatRoughness=max(material.clearcoatRoughness,.62*max(rupture,scorch));
+         material.clearcoat*=(1.-max(rupture,scorch))*(1.-mud*(1.-.56*soilLoad.w));
+         material.clearcoatRoughness=max(material.clearcoatRoughness,.62*max(max(rupture,scorch),mud*(1.-.71*soilLoad.w)));
          clearcoatNormal=normalize(clearcoatNormal+scarBend);
          #endif
       `,
@@ -272,24 +275,14 @@ export function bodyFinish(mats, noiseMap, player = false) {
        uniform vec4 energy[8];
        uniform vec4 wreckSource; uniform float wreckAge;
        uniform sampler2D bodyMap,scarMap;
+       ${part === "trim" ? "#define SOIL_HARDWARE" : ""}
        ${streams ? "#define MOVING_DROPS\n" + runoff : ""}
-       uniform float grime,rain,airflow;uniform float lampHits[4];
+       uniform vec4 soilLoad,soilAxle; uniform vec3 soilTint;
+       uniform float rain,airflow;uniform float lampHits[4];
      ` +
         s.fragmentShader.replace(
           "#include <opaque_fragment>",
           `
-       // The weather and accumulated dirt are uniform per vehicle.
-       // A dry, clean car needs neither of the two spray samples.
-       float mud=0.,flecks=0.,noise=0.;
-       if(grime>0.||rain>.01){
-         vec2 proj=vec2(panel.x+panel.z*.72,panel.y+.19*panel.x);
-         float filmNoise=texture2D(bodyMap,proj*vec2(.51,.7)).r;
-         noise=texture2D(bodyMap,proj*2.32).r;
-         float spray=1.-smoothstep(.26,1.03,panel.y+.32*(filmNoise-.39)-.155*abs(panel.x));
-         float speckle=1.-smoothstep(.17,.53,filmNoise*.53+noise*.47);
-         mud=grime*(spray*(.24+.61*speckle)+.18*speckle);
-         flecks=smoothstep(.62,.94,filmNoise+.22*noise);
-       }
        ${
          part === "trim" || part === "paint"
            ? `
@@ -304,6 +297,8 @@ export function bodyFinish(mats, noiseMap, player = false) {
        float groundView=apron*(1.-smoothstep(-.52,.59,horizon));
        outgoingLight+=roadReturn*groundView*(diffuseColor.rgb*.81+vec3(.021))*(1.-scorch);
        if(rain>.01){
+          vec2 proj=vec2(panel.x+panel.z*.72,panel.y+.19*panel.x);
+          float flecks=smoothstep(.62,.94,texture2D(bodyMap,proj*vec2(.51,.7)).r+.22*texture2D(bodyMap,proj*2.32).r);
           outgoingLight*=1.-rain*(.09+.08*flecks);
           ${
             coat
@@ -318,7 +313,6 @@ export function bodyFinish(mats, noiseMap, player = false) {
        `
            : ""
        }
-       outgoingLight=mix(outgoingLight,vec3(.19,.098,.047)*(.27+.82*noise),mud);
        ${part === "light" ? `if(abs(panel.z)>1.76&&abs(panel.x)>.35)outgoingLight*=1.-.985*smoothstep(9.,29.,lampHits[(panel.z>0.?2:0)+(panel.x>0.?1:0)]);` : ""}
        outgoingLight*=1.-.78*scorch;
        outgoingLight+=incandescence;
@@ -342,7 +336,8 @@ export function bodyFinish(mats, noiseMap, player = false) {
       return point.clone();
     },
     reset() {
-      count.value = next = travel.value = grime.value = 0;
+      count.value = next = travel.value = 0;
+      soil.reset();
       glow.fill(0);
       wreckSource.set(0, 0, 0, 0);
       wreckAge.value = 0;
@@ -365,8 +360,7 @@ export function bodyFinish(mats, noiseMap, player = false) {
       rain.value = wet ? 1 : 0;
       airflow.value = T.MathUtils.smoothstep(c.v, 5, 58);
       if (wet && player) travel.value += dt * (0.197 + 0.538 * airflow.value);
-      if (dirt && !c.dead)
-        grime.value = Math.min(1, grime.value + (dt * c.v) / 425);
+      soil.tick(c, dt, dirt, wet, frame, course);
       for (let i = 0; i < count.value; i++)
         energy[i].x = Math.max(
           0,

@@ -78,10 +78,7 @@ export function slipstream(scene, track, compact = false) {
     },
     update(car, frame, dt, still) {
       const pace = clamp((car.v - 52) / 58);
-      const drive = clamp((car.launcher || 0) / 0.55);
-      const goal = still
-        ? 0
-        : pace * pace * 0.8 + drive * 0.55 + (car.thrust || 0) * 0.3;
+      const goal = still ? 0 : pace * pace * 0.8 + (car.thrust || 0) * 0.3;
       level += (min(1.2, goal) - level) * (1 - exp(-dt * 6));
       uniforms.power.value = level;
       uniforms.velocity.value

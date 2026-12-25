@@ -5,7 +5,7 @@ const { sin, cos, PI, exp, sign, max, abs } = Math;
 // Every act of the skyway has its own shot. Weights come from track
 // distance, so a cut can never outlast a fast or a slow pass. All shots
 // blend from the chase mount and return to it before the driver has to steer.
-export function skyCamera(track, p, frame, point, origin, target, aspect, dt) {
+export function skyCamera(track, p, frame, point, origin, target, aspect) {
   const { sky } = track;
   if (!sky || !frame.sky) return null;
   const m = frame.station + (p.s - Math.floor(p.s));
@@ -153,10 +153,5 @@ export function skyCamera(track, p, frame, point, origin, target, aspect, dt) {
       zoom += 6 * w;
     }
   }
-  // The drive in a launch gate pushes the camera back in its mount.
-  const push = clamp((p.launcher || 0) / 0.55, 0, 1);
-  p.shove = (p.shove ?? 0) + (push - (p.shove ?? 0)) * clamp(dt * 7, 0, 1);
-  origin.addScaledVector(frame.f, -0.95 * p.shove);
-  zoom += 8.5 * p.shove;
   return { roll, zoom, weight };
 }

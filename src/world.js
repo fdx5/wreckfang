@@ -1,4 +1,5 @@
 import { cloudDeck } from "./cloud-deck.js";
+import { sediments } from "./deposits.js";
 import { chassisShadow } from "./chassis-shadow.js";
 import { bakeIrradiance, lightCircuit } from "./irradiance.js";
 import { stuntCamera } from "./stunt-camera.js";
@@ -132,9 +133,6 @@ function stuntHold(track, frame) {
   return hold;
 }
 const chassisUp = new T.Vector3();
-const tyrePigments = [
-  0x926345, 0x786354, 0x434952, 0xb5c6d4, 0x66563f, 0xa68a61,
-].map((c) => new T.Color(c));
 export class World {
   async init(kit = 0) {
     if (!tablet) crispMaps();
@@ -1275,22 +1273,16 @@ export class World {
     const g = this.race,
       own = c === g.player,
       frame = g.track.at(c.s);
-    this.spectacle.stunt(name, { c, mega }, own);
     if (name === "booster") {
+      // Keep the signal on the deck. The drive must not enqueue a
+      // pressure wave, shake the camera or retrigger nitro ignition.
       this.light.color.set(liveries[g.track.id].lamp);
-      this.light.position.copy(g.pos(c, 2.4)).addScaledVector(frame.f, 2);
-      this.light.intensity = own ? 74 : 34;
-      if (!own) return;
-      this.ignition = Math.max(this.ignition, 0.85);
-      this.kickRate = 9;
-      this.shake = Math.max(this.shake, 0.075);
-      this.shock = {
-        pos: g.pos(c, 0.7).addScaledVector(frame.f, 7),
-        age: 0,
-        life: 0.3,
-        strength: 0.62,
-      };
-    } else if (name === "launch" && mega) {
+      this.light.position.copy(g.pos(c, 0.42)).addScaledVector(frame.f, -1.65);
+      this.light.intensity = own ? 11 : 5;
+      return;
+    }
+    this.spectacle.stunt(name, { c, mega }, own);
+    if (name === "launch" && mega) {
       if (own) {
         this.kickRate = 14;
         this.shake = Math.max(this.shake, 0.12);
@@ -1563,10 +1555,10 @@ export class World {
         const wet = track.id === 2;
         const loose = dirt || c.off;
         if (loose) {
-          const pigment = tyrePigments[track.id];
-          roadFilm.x = pigment.r;
-          roadFilm.y = pigment.g;
-          roadFilm.z = pigment.b;
+          const pigment = sediments[track.id];
+          roadFilm.x = pigment.r * 0.65;
+          roadFilm.y = pigment.g * 0.65;
+          roadFilm.z = pigment.b * 0.65;
         }
         // Pick-up and cleaning follow distance travelled, including the
         // transition back onto tarmac. Frozen or airborne wheels keep it.
@@ -1678,7 +1670,14 @@ export class World {
     const opening = g.t < -0.5 && !look && !this.reducedMotion;
     const speed = clamp(p.v / 84),
       shakeSize = shake ? this.shake + speed * (f.dirt ? 0.032 : 0.006) : 0;
-    const thrust = clamp((p.v - this.lastV) / max(0.008, dt) / 20, -1, 1);
+    // Magnetic acceleration can double road speed in a few frames. Let
+    // the field of view catch up gradually without pitching the camera.
+    const onDrive = p.launcher > 0;
+    const thrust = clamp(
+      (p.v - this.lastV) / max(0.008, dt) / 20,
+      -1,
+      onDrive ? 0 : 1,
+    );
     this.lastV = p.v;
     // Critically damped chase mount, driven by measured longitudinal load.
     const response = 14 / Math.sqrt(p.mass);
@@ -1687,7 +1686,10 @@ export class World {
     const impulse = this.pullRate + response * delta;
     this.pull = thrust + (delta + dt * impulse) * decay;
     this.pullRate = (this.pullRate - response * dt * impulse) * decay;
-    this.rush += (speed * speed - this.rush) * clamp(dt * 4.5);
+    const lensRate = onDrive
+      ? 4.5 - 3.45 * T.MathUtils.smoothstep(p.launcher, 0, 0.36)
+      : 4.5;
+    this.rush += (speed * speed - this.rush) * clamp(dt * lensRate);
     this.ignition *= Math.exp(-dt * 5.3);
     const burst = shake && !look && p.turbo ? this.ignition * p.thrust : 0;
     const damp = Math.exp(-dt * 34),
@@ -1782,7 +1784,7 @@ export class World {
     }
     const stunt = cinematic
       ? f.sky
-        ? skyCamera(track, p, f, pos, origin, target, camera.aspect, dt)
+        ? skyCamera(track, p, f, pos, origin, target, camera.aspect)
         : stuntCamera(track, p, f, pos, origin, target, camera.aspect)
       : null;
     const shot = opening

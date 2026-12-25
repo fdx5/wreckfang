@@ -895,7 +895,7 @@ export function vehicle(
     mats.trim.onBeforeCompile = (shader) => {
       shader.uniforms.outlet = { value: outlet };
       shader.fragmentShader =
-        "uniform vec4 outlet;\n" +
+        "#define WF_TAILPIPE\nuniform vec4 outlet;\n" +
         shader.fragmentShader
           .replace(
             "#include <roughnessmap_fragment>",
@@ -1145,7 +1145,7 @@ export function vehicle(
   };
   lamps(root, kit, id === 0);
   if (!id && wear) livery(mats.paint, colorIndex, equipped);
-  root.userData.finish = bodyFinish(mats, wear, !id);
+  root.userData.finish = bodyFinish(mats, wear, !id, wheels);
   if (!modelled)
     tint(shell, mats, contacts[kit]?.[(fine ? 2 : 0) + (id ? 1 : 0)]);
   equip(spec.weapon);

@@ -14,8 +14,9 @@ import {
   Vector3,
 } from "three";
 import { jetStations, spectacle } from "../src/spectacle.js";
+import { skyCamera } from "../src/sky-camera.js";
 import { Circuit, Race } from "../src/race.js";
-import { flightPlan, groundView, skySection } from "../src/skyway.js";
+import { flightPlan, groundView, skySection, skyDrive } from "../src/skyway.js";
 import { radiusAt, rangeNames, viewRange } from "../src/range-layout.js";
 import { clearDeck } from "../src/skyway-mesh.js";
 import { decodePeaks } from "../src/peak-mesh.js";
@@ -264,6 +265,55 @@ test("Flame jets line the ramp, the landing and loop exits clear of the road", (
       const f = track.at(jet.s);
       assert.ok(!f.gap && !f.loop && !f.roll && f.u.y > 0.35);
     }
+  }
+});
+
+test("Drive pads still accelerate without pushing the camera or sending rings across the lane", () => {
+  for (const track of courses) {
+    const scene = new Scene(),
+      fx = spectacle(scene, track, new Texture());
+    let boosts = 0;
+    const r = new Race(
+      track,
+      0,
+      (name) => {
+        if (name === "booster") boosts++;
+      },
+      () => 0.5,
+    );
+    const p = r.player;
+    p.s = track.sky.start + track.sky.boosters[0].s + 1;
+    p.v = 48;
+    for (let i = 0; i < 3; i++) skyDrive(r, p, 1 / 60, {});
+    assert.ok(p.v > 48 && p.launcher > 0);
+    assert.equal(boosts, 1);
+    const frame = track.at(p.s);
+    function view(launcher) {
+      const eye = new Vector3(),
+        aim = new Vector3();
+      const shot = skyCamera(
+        track,
+        { ...p, launcher },
+        frame,
+        r.pos(p),
+        eye,
+        aim,
+        16 / 9,
+        1 / 60,
+      );
+      return { eye, aim, shot };
+    }
+    assert.deepEqual(view(0.55), view(0));
+    fx.stunt("booster", { c: p }, true);
+    fx.stunt("booster", { c: p }, false);
+    fx.update(
+      r,
+      r.cars.map(() => new Object3D()),
+      new Vector3(0, 1, 0),
+      1 / 60,
+    );
+    assert.equal(scene.getObjectByName("pressure-fronts").visible, false);
+    assert.ok(scene.getObjectByName("discharges").visible);
   }
 });
 

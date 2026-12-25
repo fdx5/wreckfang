@@ -425,6 +425,8 @@ export function dress(
   const surfaceFinish = bodyFinish(
     player ? { trim: paint } : { paint, glass },
     wear,
+    false,
+    wheels,
   );
   if (!player) {
     mats.paint.dispose();
