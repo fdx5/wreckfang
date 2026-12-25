@@ -8,7 +8,7 @@ import {
   mixEngine,
   mixTyres,
 } from "../src/engine-voice.js";
-import { wallPath, mixTraffic } from "../src/acoustics.js";
+import { wallPath, mixTraffic, sprayPressure } from "../src/acoustics.js";
 import { kits } from "../src/race.js";
 import { gearbox } from "../src/drivetrain.js";
 
@@ -170,4 +170,37 @@ test("a missing drivetrain download leaves the older engine available", async ()
     throw Error("offline");
   });
   assert.equal(mixEngine(audio, { kit: 0 }, 0, 0), false);
+});
+
+test("spray follows the wet wake of a grounded rival and retires with the race", () => {
+  assert.ok(sprayPressure(4, 0, 65) > sprayPressure(12, 0, 65));
+  assert.equal(sprayPressure(-3, 0, 50), 0);
+  assert.equal(sprayPressure(6, 0, 4), 0);
+  const audio = graph();
+  audio.banks[8] = [{}, {}, {}];
+  const p = { v: 55, side: 0, x: 0, s: 0, scrub: 0 };
+  const r = { ...p, gear: 4, rev: 0.83, throttle: 0.6, kit: 3, x: 2 };
+  const g = {
+    vehicles: [p, r],
+    player: p,
+    track: { id: 2, length: 900, at: () => ({}) },
+    t: 1,
+    gap: () => 7,
+  };
+  mixTraffic(audio, g, true, 1);
+  assert.ok(audio.sprayLeft < audio.sprayRight);
+  mixTyres(audio, p, 2, false, 1);
+  const pair = audio.spray;
+  assert.equal(pair.length, 2);
+  r.x = -2;
+  mixTraffic(audio, g, true, 2);
+  assert.ok(audio.sprayLeft > audio.sprayRight);
+  mixTyres(audio, p, 2, false, 2);
+  assert.equal(audio.spray, pair);
+  r.flight = {};
+  mixTraffic(audio, g, true, 3);
+  assert.equal(audio.sprayLeft + audio.sprayRight, 0);
+  mixTyres(audio, null, 2, false, 4);
+  assert.equal(audio.spray, null);
+  assert.equal(audio.stops.length, 5);
 });

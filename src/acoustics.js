@@ -84,6 +84,15 @@ export function wallPath(x, side, halfWidth) {
   };
 }
 
+// The spray plume broadens and loses energy behind the leading car.
+// Each shoulder of the plume is evaluated at its own lateral offset.
+export function sprayPressure(z, x, speed) {
+  if (z < -1 || z > 29 || speed <= 8) return 0;
+  const across = x / (1.65 + 0.132 * z);
+  const head = Math.min(1, (speed - 8) / 51) * Math.min(1, (z + 1) / 3);
+  return (head * (1 - z / 29) ** 2) / (1 + across ** 4);
+}
+
 export function mixTraffic(audio, g, rolling, now, frame) {
   const p = g?.player;
   const room = audio.room;
@@ -104,13 +113,15 @@ export function mixTraffic(audio, g, rolling, now, frame) {
       0.1,
     );
   }
+  const wet = rolling && g.track.id === 2 && !frame?.dirt && !p.flight;
+  audio.sprayLeft = audio.sprayRight = 0;
   for (
     let i = 1;
     i < Math.max(g?.vehicles.length || 0, audio.traffic.length);
     i++
   ) {
     const car = g?.vehicles[i];
-    const z = rolling ? g.gap(p, car) : Infinity;
+    const z = rolling && car ? g.gap(p, car) : Infinity;
     let voice = audio.traffic[i];
     if (
       !car ||
@@ -127,6 +138,17 @@ export function mixTraffic(audio, g, rolling, now, frame) {
       continue;
     }
     const mix = trafficMix(p, car, z);
+    if (wet && !car.flight && z > -1 && z < 29 && !g.track.at(car.s).dirt) {
+      const x = car.x - p.x;
+      audio.sprayLeft = Math.max(
+        audio.sprayLeft,
+        sprayPressure(z, x + 1.12, car.v),
+      );
+      audio.sprayRight = Math.max(
+        audio.sprayRight,
+        sprayPressure(z, x - 1.12, car.v),
+      );
+    }
     const bank = !car.spec && audio.banks?.[car.kit];
     const key = bank
       ? "drive" + car.kit

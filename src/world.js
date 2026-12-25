@@ -704,7 +704,13 @@ export class World {
     );
     this.scene.add(this.clouds);
     this.stream = slipstream(this.scene, track, tablet);
-    this.spectacle = spectacle(this.scene, track, assets.tar, tablet);
+    this.spectacle = spectacle(
+      this.scene,
+      track,
+      assets.tar,
+      tablet,
+      this.skyway.spill,
+    );
     this.altitude = 0;
     if (uploads) await uploads;
     this.land.cull = landscapeVisibility(this.scene, this.sun);

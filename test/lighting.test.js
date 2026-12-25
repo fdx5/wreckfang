@@ -110,6 +110,15 @@ test("rival reprojection follows a turning shell and drops stale or hidden poses
   car.position.x = 0.35;
   shell.rotation.set(0.01, 0.16, -0.04);
   assert.equal(step(true), 1);
+  const { movingMin, movingMax, movingCentre } = history.uniforms;
+  assert.ok(
+    movingMin.value.clone().addScalar(3.5).distanceTo(movingCentre.value[0]) <
+      1e-6,
+  );
+  assert.ok(
+    movingMax.value.clone().addScalar(-3.5).distanceTo(movingCentre.value[0]) <
+      1e-6,
+  );
   const last = lamp
     .clone()
     .applyMatrix4(shell.matrixWorld)

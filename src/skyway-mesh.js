@@ -335,7 +335,34 @@ function stencils(id) {
   map.anisotropy = 8;
   return map;
 }
-function deckMaterial(id, noise, clock) {
+// The burners are attached to the deck. Work in its local metric chart so
+// a loop overhead cannot receive a pool of light from another level.
+function firelight(shader, spill, wall) {
+  if (!spill) return;
+  shader.uniforms.wfBurners = spill.pairs;
+  shader.uniforms.wfBurnerCount = spill.count;
+  shader.fragmentShader =
+    "uniform vec2 wfBurners[8];uniform int wfBurnerCount;\n" +
+    shader.fragmentShader.replace(
+      "#include <emissivemap_fragment>",
+      `
+    #include <emissivemap_fragment>
+    if(wfBurnerCount>0){
+      float clearance=${wall ? "1.29-.55*clamp(lane.x,0.,1.)" : "9.93-abs(lane.x)"};
+      float irradiance=0.;
+      for(int i=0;i<8;i++){
+        if(i>=wfBurnerCount)break;
+        float alongJet=lane.y-wfBurners[i].x;
+        float r2=alongJet*alongJet+clearance*clearance;
+        irradiance+=wfBurners[i].y*max(0.,1.-r2*.009)/(3.2+r2);
+      }
+      vec3 warm=vec3(1.,.268,.042)*(vec3(.075)+diffuseColor.rgb*.88);
+      totalEmissiveRadiance+=warm*irradiance*${wall ? "13." : "17."};
+    }`,
+    );
+}
+
+function deckMaterial(id, noise, clock, spill) {
   const { deck, joint, lamp } = liveries[id];
   // Reuse the ground circuit's paired scan. Keep the concrete fallback for
   // compact devices and interrupted downloads.
@@ -567,11 +594,13 @@ function deckMaterial(id, noise, clock) {
             gl_FragColor.a=1.-.74*film*smoothstep(.66,.96,level)*(1.-gateLight);
           #endif`,
         );
+    firelight(s, spill, false);
   };
   return mat;
 }
 
-function shellMaterial(id, noise) {
+function shellMaterial(id, noise, spill) {
+  const formed = !tablet && textures.formed?.map;
   const mat = new T.MeshPhysicalMaterial({
     vertexColors: true,
     roughness: 0.38,
@@ -580,8 +609,9 @@ function shellMaterial(id, noise) {
     side: T.DoubleSide,
   });
   mat.customProgramCacheKey = () =>
-    "skyway-shell-" + (id === 3 ? "ice" : "dry");
+    "skyway-shell-" + (id === 3 ? "ice" : "dry") + (formed ? "-formed" : "");
   mat.onBeforeCompile = (s) => {
+    if (formed) s.uniforms.stamping = { value: formed };
     s.uniforms.grain = { value: noise };
     s.vertexShader =
       "attribute vec3 deck;varying vec3 lane;\n" +
@@ -590,6 +620,7 @@ function shellMaterial(id, noise) {
         "#include <begin_vertex>\nlane=deck;",
       );
     s.fragmentShader =
+      (formed ? "uniform sampler2D stamping;\n" : "") +
       "varying vec3 lane;uniform sampler2D grain;\n" +
       s.fragmentShader
         .replace(
@@ -621,14 +652,67 @@ function shellMaterial(id, noise) {
       diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.095,.098,.102),post*.87);
       diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.48,.46,.42),nut);
       float skid=close*smoothstep(.11,.23,fine.r+.16*broad.r)*(1.-smoothstep(.0,.074,abs(h-.34+.053*broad.r)));
-      diffuseColor.rgb*=1.-.56*skid;`,
+      diffuseColor.rgb*=1.-.56*skid;
+      ${
+        formed
+          ? `
+      // The joint is centred on the supporting upright. Sample once for
+      // material, ambient occlusion and the pressed profile on both faces.
+      vec3 plate=texture2D(stamping,vec2(z/3.+.5,h+.073)).rgb;
+      float panel=lane.z*(1.-smoothstep(.24,1.3,px));
+      float fastener=panel*smoothstep(.72,.88,plate.b);
+      float channel=panel*(1.-smoothstep(.24,.57,plate.b));
+      diffuseColor.rgb*=mix(1.,clamp(plate.b*1.58,.16,1.),panel);
+      diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.038,.042,.047),channel*.65);
+      diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.42,.398,.368),fastener);
+      // Long abrasions expose the primer at tyre and door height.
+      vec3 rub=texture2D(grain,vec2(z*.031,.7+h*4.3)).rgb;
+      float graze=panel*smoothstep(.21,.45,rub.r+.39*broad.b+.17*fine.r)
+        *(1.-smoothstep(.028,.094,abs(h-.48-.038*streak)));
+      diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.128,.129,.125),.78*graze);
+      diffuseColor.rgb*=1.-panel*.26*streak*(1.-h);
+      `
+          : ""
+      }`,
         )
         .replace(
           "#include <roughnessmap_fragment>",
           `
       #include <roughnessmap_fragment>
-      roughnessFactor=clamp(.32+.5*fine.g+.4*scuff+.17*skid-.16*nut,.16,.9);`,
+      roughnessFactor=clamp(.32+.5*fine.g+.4*scuff+.17*skid-.16*nut,.16,.9);
+      ${formed ? "roughnessFactor=clamp(roughnessFactor+.17*graze-.18*fastener,.18,.87);" : ""}`,
         );
+    if (formed)
+      s.fragmentShader = s.fragmentShader
+        .replace(
+          "#include <metalnessmap_fragment>",
+          `
+        #include <metalnessmap_fragment>
+        metalnessFactor=max(metalnessFactor,.77*fastener+.16*channel+.19*graze);`,
+        )
+        .replace(
+          "#include <normal_fragment_maps>",
+          `
+        #include <normal_fragment_maps>
+        // Derive a tangent frame in metres. The left and right rail UVs
+        // have opposite winding and the road can be fully inverted.
+        vec3 dpdx=dFdx(-vViewPosition),dpdy=dFdy(-vViewPosition);
+        vec2 dsdx=dFdx(lane.yx),dsdy=dFdy(lane.yx);
+        vec3 ax=cross(dpdy,normal),ay=cross(normal,dpdx);
+        vec3 along=ax*dsdx.x+ay*dsdy.x,upRail=ax*dsdx.y+ay*dsdy.y;
+        vec2 emboss=plate.rg*2.-1.;
+        float norm=inversesqrt(max(1.e-12,max(dot(along,along),dot(upRail,upRail))));
+        normal=normalize(normal+norm*panel*1.35*(along*emboss.x+upRail*emboss.y));`,
+        )
+        .replace(
+          "#include <clearcoat_normal_fragment_begin>",
+          `
+        #include <clearcoat_normal_fragment_begin>
+        #ifdef USE_CLEARCOAT
+        clearcoatNormal=normal;
+        #endif`,
+        );
+    firelight(s, spill, true);
   };
   return mat;
 }
@@ -849,8 +933,14 @@ export function buildSkyway(track, noise) {
   group.name = "skyway";
   const clock = { value: 0 };
   const paint = liveries[id];
-  const surface = deckMaterial(id, noise, clock),
-    shell = shellMaterial(id, noise),
+  const spill = tablet
+    ? null
+    : {
+        count: { value: 0 },
+        pairs: { value: Array.from({ length: 8 }, () => new T.Vector2()) },
+      };
+  const surface = deckMaterial(id, noise, clock, spill),
+    shell = shellMaterial(id, noise, spill),
     lamp = lampMaterial(clock);
   const tints = [
     new T.Color(paint.deck),
@@ -1909,6 +1999,7 @@ export function buildSkyway(track, noise) {
   group.updateMatrixWorld(true);
   return {
     group,
+    spill,
     update(seconds) {
       clock.value = seconds;
     },

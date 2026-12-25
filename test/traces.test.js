@@ -51,3 +51,69 @@ test("airborne, respawning and teleporting cars do not join unrelated tracks", (
   assert.equal(drive([1, 12]).updateRanges.length, 0);
   assert.equal(drive([1, [2, { x: 5 }]]).updateRanges.length, 0);
 });
+
+test("rain refills only older tyre paths, even across the phase wrap, without erasing rubber", () => {
+  const track = { id: 2, length: 48, at: () => ({ dirt: false }) };
+  const { update, map, phase } = wheelTraces(track, 4096, true);
+  const tick = (t, s, scrub = 0) =>
+    update({
+      t,
+      cars:
+        s == null
+          ? []
+          : [
+              {
+                id: 0,
+                kit: 0,
+                x: 0,
+                yaw: 0,
+                v: 36,
+                s: s + builds[0].axle,
+                scrub,
+              },
+            ],
+    });
+  const channel = (c) => map.image.data.filter((v, i) => i % 4 === c);
+  tick(7.7, 46);
+  tick(7.8, 2, 1);
+  assert.ok(phase.y < 0);
+  const rubber = channel(2),
+    initial = channel(3);
+  assert.ok(rubber.some(Boolean) && initial.some(Boolean));
+  tick(8.01);
+  assert.ok(phase.y > 0);
+  tick(9.8, 0);
+  tick(9.85, 2);
+  tick(10.4);
+  const partial = channel(3);
+  assert.ok(partial.some(Boolean));
+  assert.ok(partial.some((x, i) => x === 0 && initial[i] > 0));
+  tick(12.5);
+  tick(15.8);
+  assert.ok(channel(3).every((v) => v === 0));
+  assert.deepEqual(channel(2), rubber);
+});
+
+test("wet track mode leaves loose soil intact, and ignores air and stationary wheels", () => {
+  for (const dirt of [false, true]) {
+    const { update, map } = wheelTraces(
+      { id: 2, length: 48, at: () => ({ dirt }) },
+      4096,
+      true,
+    );
+    for (const [t, v, flight] of [
+      [1, 0, null],
+      [2, 25, {}],
+      [3, 25, null],
+      [4, 25, null],
+    ]) {
+      update({
+        t,
+        cars: [{ id: 0, kit: 0, x: 0, yaw: 0, v, s: t, flight, scrub: 0 }],
+      });
+      assert.equal(map.image.data.some(Boolean), t === 4);
+    }
+    update({ t: 18, cars: [] });
+    assert.equal(map.image.data.some(Boolean), dirt);
+  }
+});

@@ -310,6 +310,31 @@ export function mixEngine(audio, p, time, now) {
 export function mixTyres(audio, p, zone, dirt, now) {
   const bank = audio.banks?.[8];
   if (!bank) return;
+  if (
+    p &&
+    zone === 2 &&
+    audio.ac.createStereoPanner &&
+    (audio.sprayLeft || audio.sprayRight || audio.spray)
+  ) {
+    // Keep a single pair of decorrelated returns even on a full grid.
+    audio.spray ??= [-0.82, 0.82].map((side) => {
+      const pan = audio.ac.createStereoPanner();
+      pan.pan.value = side;
+      pan.connect(audio.fx);
+      const filter = audio.ac.createBiquadFilter();
+      filter.type = "highpass";
+      filter.frequency.value = 680;
+      filter.Q.value = -3;
+      filter.connect(pan);
+      return voiceNode(audio.ac, bank[1], filter, now);
+    });
+    const rate = 1.05 + 0.38 * sat(p.v / 83);
+    set(audio.spray[0], 0.32 * audio.sprayLeft, rate, now, 0.084);
+    set(audio.spray[1], 0.32 * audio.sprayRight, rate * 1.087, now, 0.084);
+  } else if (audio.spray) {
+    retire(audio.spray, now);
+    audio.spray = null;
+  }
   if (!p) {
     if (audio.tyres) retire(audio.tyres, now);
     audio.tyres = null;
@@ -328,7 +353,7 @@ export function mixTyres(audio, p, zone, dirt, now) {
     now,
     0.049,
   );
-  set(rain, wet ? 0.184 * surface * (0.52 + v) : 0, 0.72 + 0.34 * v, now, 0.12);
+  set(rain, wet ? 0.222 * surface * (0.52 + v) : 0, 0.72 + 0.34 * v, now, 0.12);
   set(
     dry,
     surface * (wet ? 0.054 : zone === 3 ? 0.062 : 0.104),

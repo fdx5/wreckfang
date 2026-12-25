@@ -14,7 +14,7 @@ export function footprint(c, side, out = []) {
 // The atlas is parameterized by road distance, not world coordinates.
 // This keeps the two levels of a loop separate and prevents floating decals.
 // RGBA holds compression, displaced soil, rubber and the signed tread offset.
-export function wheelTraces(track, maxTextureSize = 4096) {
+export function wheelTraces(track, maxTextureSize = 4096, clearWater = false) {
   const height = Math.min(
     maxTextureSize,
     track.length * (track.length * 2 <= maxTextureSize ? 2 : 1),
@@ -32,8 +32,54 @@ export function wheelTraces(track, maxTextureSize = 4096) {
   // upload per dirty row. Keep the upload within the row for WebGL.
   const previous = [];
   const dirty = new Map();
-  function stamp(y, x, loose, stress) {
+  const wet = clearWater && track.id === 2;
+  const phase = new T.Vector2(1, 0);
+  // Paved sections only use B for rubber. Encode the displaced water in
+  // the other channels as a premultiplied unit vector and its amplitude.
+  // A dot product fades the trail on the GPU, including across the seam.
+  // Retire each short span once, before its phase could come around again.
+  const queue = [];
+  let head = 0;
+  function change(row, first, end) {
+    const range = dirty.get(row);
+    if (range) {
+      range.first = Math.min(first, range.first);
+      range.end = Math.max(end, range.end);
+    } else dirty.set(row, { first, end });
+  }
+  function drain(now) {
+    const angle = (now * Math.PI) / 4;
+    phase.set(Math.cos(angle), Math.sin(angle));
+    while (
+      head < queue.length &&
+      (now - queue[head].time > 2.5 || now < queue[head].time)
+    ) {
+      const { time, row, first, end } = queue[head++];
+      if (track.at((row + 0.5) / density).dirt) continue;
+      let changed = false;
+      for (let j = first; j < end; j++) {
+        const k = 4 * (row * width + j),
+          a = pixels[k + 3];
+        if (!a) continue;
+        const dot =
+          (2 * pixels[k] - a) * phase.x + (2 * pixels[k + 1] - a) * phase.y;
+        if (now >= time && now - time < 5 && dot > -0.26 * a) continue;
+        pixels[k] = pixels[k + 1] = pixels[k + 3] = 0;
+        changed = true;
+      }
+      if (changed) change(row, first, end);
+    }
+    if (head > 1024) {
+      queue.splice(0, head);
+      head = 0;
+    }
+  }
+  function stamp(y, x, loose, stress, water, now) {
     const row = ((y % height) + height) % height;
+    if (wet) {
+      loose = track.at((row + 0.5) / density).dirt;
+      if (loose) water = 0;
+    }
     const mid = width * 0.5 + x * perMetre - 0.5;
     const radius = 0.127 + 0.058 * stress;
     const first = Math.max(0, Math.floor(mid - 5)),
@@ -58,6 +104,17 @@ export function wheelTraces(track, maxTextureSize = 4096) {
           )
         : 0;
       const rubber = Math.round(255 * core * stress);
+      // With less than 14 levels of coverage the quantized phase error
+      // can exceed the retirement margin. Omit that faint outer fringe.
+      const load = Math.round(core * water * 255);
+      if (load >= 14) {
+        pixels[k] = Math.round(load * (0.5 + 0.5 * phase.x));
+        pixels[k + 1] = Math.round(load * (0.5 + 0.5 * phase.y));
+        pixels[k + 2] = Math.max(pixels[k + 2], rubber);
+        pixels[k + 3] = load;
+        changed = true;
+        continue;
+      }
       if (
         pressure > pixels[k] ||
         lip > pixels[k + 1] ||
@@ -74,14 +131,13 @@ export function wheelTraces(track, maxTextureSize = 4096) {
       }
     }
     if (!changed) return;
-    const range = dirty.get(row);
-    if (range) {
-      range.first = Math.min(first, range.first);
-      range.end = Math.max(end, range.end);
-    } else dirty.set(row, { first, end });
+    if (water) queue.push({ time: now, row, first, end });
+    change(row, first, end);
   }
   function update(race) {
     dirty.clear();
+    const now = race.t ?? 0;
+    if (wet) drain(now);
     for (const c of race.cars) {
       const f = track.at(c.s);
       const stress = Math.max(
@@ -89,6 +145,8 @@ export function wheelTraces(track, maxTextureSize = 4096) {
         c.braking ? 0.21 : 0,
       );
       const loose = f.dirt || track.id === 3;
+      const water =
+        wet && !loose ? T.MathUtils.smoothstep(Math.abs(c.v), 3, 35) : 0;
       const rolling =
         !(c.flight || c.dead || c.ghost || f.gap) && Math.abs(c.v) > 1;
       for (let side = -1; side <= 1; side += 2) {
@@ -105,7 +163,7 @@ export function wheelTraces(track, maxTextureSize = 4096) {
         const oldS = prev[0],
           oldX = prev[1];
         const [s, x] = footprint(c, side, prev);
-        if (!loose && !stress) continue;
+        if (!loose && !stress && !water) continue;
         let ds = s - oldS;
         ds -= Math.round(ds / track.length) * track.length;
         if (!ds || Math.abs(ds) > 6 || Math.abs(x - oldX) > 2.4) continue;
@@ -118,7 +176,14 @@ export function wheelTraces(track, maxTextureSize = 4096) {
           y++
         ) {
           const t = ((y + 0.5) * dir - start) / (ds * density);
-          stamp(dir === 1 ? y : -1 - y, oldX + t * (x - oldX), loose, stress);
+          stamp(
+            dir === 1 ? y : -1 - y,
+            oldX + t * (x - oldX),
+            loose,
+            stress,
+            water,
+            now,
+          );
         }
       }
     }
@@ -128,5 +193,5 @@ export function wheelTraces(track, maxTextureSize = 4096) {
       map.needsUpdate = true;
     }
   }
-  return { map, update };
+  return { map, update, phase };
 }

@@ -21,9 +21,10 @@ const offsets = [
 export const rivalShader = `
   uniform int movingCount;
   uniform vec3 movingCentre[7];
+  uniform vec3 movingMin,movingMax;
   uniform mat4 movingSpace[7],movingClip[7];
   vec4 reprojectCars(vec3 view,vec4 background){
-    if(view.z< -113.)return background;
+    if(movingCount==0 || any(lessThan(view,movingMin)) || any(greaterThan(view,movingMax)))return background;
     for(int i=0;i<7;i++){
       if(i>=movingCount)break;
       vec3 delta=view-movingCentre[i];
@@ -46,15 +47,21 @@ export function rivalHistory() {
   const known = slots(() => null);
   const count = { value: 0 };
   const point = new T.Vector3();
+  const lower = new T.Vector3(),
+    upper = new T.Vector3();
   return {
     uniforms: {
       movingCount: count,
+      movingMin: { value: lower },
+      movingMax: { value: upper },
       movingCentre: { value: centres },
       movingSpace: { value: spaces },
       movingClip: { value: clips },
     },
     update(models, camera, previous, continuous) {
       count.value = 0;
+      lower.setScalar(1e6);
+      upper.setScalar(-1e6);
       for (let i = 0; i < last.length; i++) {
         const model = models?.[i + 1];
         if (!model?.visible || model.userData.fade > 0.25) {
@@ -74,6 +81,8 @@ export function rivalHistory() {
             .applyMatrix4(camera.matrixWorldInverse);
           // Respawns and camera cuts have no history at the new position.
           if (gap < 144 && centres[j].z < 3 && centres[j].z > -109) {
+            lower.min(centres[j]);
+            upper.max(centres[j]);
             spaces[j].copy(pose).invert().multiply(camera.matrixWorld);
             clips[j].multiplyMatrices(previous, last[i]);
             count.value++;
@@ -83,6 +92,9 @@ export function rivalHistory() {
         known[i] = model.id;
         last[i].copy(pose);
       }
+      // Both full-screen passes can skip the whole fleet outside this box.
+      lower.addScalar(-3.5);
+      upper.addScalar(3.5);
     },
   };
 }
@@ -112,6 +124,7 @@ export function temporalResolve(input, rivals = rivalHistory()) {
     previousFrame: { value: null },
     depthMap: { value: input.depthTexture },
     sliceAxis: { value: new T.Vector2() },
+    sunView: { value: new T.Vector4() },
     texel: { value: new T.Vector2() },
     invProjection: { value: new T.Matrix4() },
     previousClip: { value: new T.Matrix4() },
@@ -170,7 +183,12 @@ export function temporalResolve(input, rivals = rivalHistory()) {
          }
          raw=mix(raw,sum/total,smoothstep(.5,3.,holes));
        }
-       vec3 shade=occlusion(p,raw);
+       // The horizon plane and velocity dilation use the same cross.
+       vec4 depths=vec4(textureLod(depthMap,v+vec2(texel.x,0.),0.).r,
+                        textureLod(depthMap,v-vec2(texel.x,0.),0.).r,
+                        textureLod(depthMap,v+vec2(0.,texel.y),0.).r,
+                        textureLod(depthMap,v-vec2(0.,texel.y),0.).r);
+       vec3 shade=occlusion(p,raw,depths);
        gl_FragColor=vec4(raw*shade,-p.z);
        if(!validHistory)return;
        // Read the neighbourhood once: colour bounds, the nearest surface and
@@ -186,7 +204,7 @@ export function temporalResolve(input, rivals = rivalHistory()) {
          vec2 r=o+jitter;
          float w=exp(-2.29*dot(r,r));
          now+=c*w;total+=w;
-         float z=textureLod(depthMap,v+o*texel,0.).r;
+         float z=i==0?(j==0?d:(j==1?depths.z:depths.w)):j==0?(i==1?depths.x:depths.y):textureLod(depthMap,v+o*texel,0.).r;
          if(z<nearest){nearest=z;lead=o;}
        }
        now/=total;
@@ -228,7 +246,7 @@ export function temporalResolve(input, rivals = rivalHistory()) {
   scene.add(new T.Mesh(new T.PlaneGeometry(2, 2), mat));
   let frame = 0,
     lastWorld = null;
-  function render(gl, world, camera, quad, car, dt, models) {
+  function render(gl, world, camera, quad, car, dt, models, sun, energy = 0) {
     const { width, height } = input;
     if (width !== buffers[0].width || height !== buffers[0].height) {
       for (const target of buffers) target.setSize(width, height);
@@ -269,6 +287,13 @@ export function temporalResolve(input, rivals = rivalHistory()) {
       // Accumulate around the unjittered pixel centre, including when
       // the camera is still. Only the scene raster uses the offset.
       uniforms.invProjection.value.copy(inverse);
+      const light = uniforms.sunView.value;
+      if (sun)
+        light
+          .set(sun.x, sun.y, sun.z, 0)
+          .applyMatrix4(camera.matrixWorldInverse)
+          .normalize();
+      light.w = sun ? Math.min(1, Math.max(0, energy * 0.29)) : 0;
       uniforms.previousClip.value.multiplyMatrices(
         previous,
         camera.matrixWorld,

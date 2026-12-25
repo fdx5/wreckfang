@@ -1,5 +1,7 @@
 import * as T from "three";
 import { liveries } from "./skyway-mesh.js";
+import { turbulence } from "./fireball.js";
+import { plumeVertex, plumeFragment } from "./fire-volume.js";
 
 const V = T.Vector3;
 const { max, min, exp, floor, random: rand } = Math;
@@ -29,7 +31,7 @@ export function jetStations(track) {
 // Light, fire, vapour and debris for the big moments. Every effect is
 // advanced on the GPU; the CPU only writes the start of an event and the
 // newest point of each trail.
-export function spectacle(scene, track, noise, compact = false) {
+export function spectacle(scene, track, noise, compact = false, spill) {
   const lamp = new T.Color(liveries[track.id].lamp);
   const clock = { value: 0 };
   const group = new T.Group();
@@ -163,6 +165,13 @@ export function spectacle(scene, track, noise, compact = false) {
     "flame-jets",
   );
   let burning = never;
+  if (!compact) {
+    const field = turbulence();
+    fire.material.uniforms.curl = { value: field };
+    fire.material.vertexShader = plumeVertex;
+    fire.material.fragmentShader = plumeFragment;
+    fire.material.addEventListener("dispose", () => field.dispose());
+  }
 
   // Ballistic debris: hot streaks and tumbling foil.
   const capacity = compact ? 420 : 1500;
@@ -563,6 +572,30 @@ export function spectacle(scene, track, noise, compact = false) {
       }
       if (ignited) lit.needsUpdate = true;
       fire.visible = now - burning < 1.4;
+      // The two sides ignite together. Include the last pair behind the car.
+      if (spill) {
+        let count = 0;
+        if (fire.visible)
+          for (
+            let i = 0;
+            i < jets.length && count < spill.pairs.value.length;
+            i += 2
+          ) {
+            const age = now - lit.getX(i),
+              lead = jets[i].s - (me.s % track.length);
+            if (age >= 1.35 || lead < -22 || lead > 156) continue;
+            const strength = clamp(age / 0.085) * clamp((1.35 - age) / 0.62);
+            const flicker =
+              0.91 +
+              0.1 * Math.sin(now * 22 + i) +
+              0.066 * Math.sin(now * 38 - i);
+            spill.pairs.value[count++].set(
+              jets[i].s - track.sky.start,
+              strength * flicker,
+            );
+          }
+        spill.count.value = count;
+      }
 
       // Arcs follow the car while the magnetic drive pulls it.
       const pull = me.dead ? 0 : clamp((me.launcher || 0) / 0.4);

@@ -669,6 +669,8 @@ export function finishPass(gl) {
         player,
         dt,
         models,
+        sun,
+        keyLight?.intensity,
       );
       mat.uniforms.accumulated.value = true;
     } else {

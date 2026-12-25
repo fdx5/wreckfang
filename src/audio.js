@@ -123,7 +123,14 @@ export class Audio {
     this.music.connect(this.pocket);
     this.pocket.connect(this.master);
     this.fx = ac.createGain();
-    this.fx.connect(this.master);
+    // Some cannon and wreck transients contain large subsonic swings.
+    // Remove them before both the compressor and the wall reflections.
+    const rumble = ac.createBiquadFilter();
+    rumble.type = "highpass";
+    rumble.frequency.value = 24;
+    rumble.Q.value = -3.01;
+    this.fx.connect(rumble);
+    rumble.connect(this.master);
     this.apply();
     const sample = (duration, fn) => {
       const b = ac.createBuffer(
@@ -332,7 +339,8 @@ export class Audio {
       );
     });
     this.engineReady = prepareEngines(this, loadShot);
-    this.wind = this.play("wind", 0, 1, true);
+    this.wind = this.play("wind", 0, 1, true, 0, this.fx, -0.72);
+    this.windRight = this.play("wind", 0, 1, true, 0, this.fx, 0.72);
     this.gravel = this.play("gravel", 0, 1, true);
     this.sandFilter = ac.createBiquadFilter();
     this.sandFilter.type = "lowpass";
@@ -346,7 +354,7 @@ export class Audio {
     this.tyreFilter.Q.value = 0.24;
     this.tyreFilter.connect(this.fx);
     this.skid = this.play("skid", 0, 1, true, 0, this.tyreFilter);
-    this.room = reflections(ac, this.fx, this.master);
+    this.room = reflections(ac, rumble, this.master);
     this.traffic = [];
     const song = (this.song = new window.Audio());
     song.crossOrigin = "anonymous";
@@ -449,8 +457,13 @@ export class Audio {
       case "shift":
         if (this.banks?.[e.c.kit]) {
           const m = profiles[e.c.kit];
-          const pitch = 0.64 + 0.66 * Math.sqrt(m.limit / 9800);
-          tap("shiftDog", e.up ? 0.24 : 0.17, pitch, 0.01, 0, 0.154);
+          const pitch =
+            (0.64 + 0.66 * Math.sqrt(m.limit / 9800)) *
+            (0.94 + 0.017 * e.c.gear + 0.48 * (p - 1));
+          const bite = e.up
+            ? 0.125 + 0.097 * e.c.throttle
+            : 0.096 + 0.061 * e.c.rev;
+          tap("shiftDog", bite, pitch, 0.01, 0, 0.154);
           if (e.up && e.c.throttle > 0.5 && m.overrun)
             tap("crackle", 0.058 * m.overrun, pitch, 0.047, -0.15, 0.124);
           break;
@@ -968,12 +981,12 @@ export class Audio {
       0.713 + 0.028 * Math.sin(now * 15),
       0.051,
     );
-    loop(
-      this.wind,
-      (p?.draft ? 0.28 : 0.47) * Math.min(1.5, speed ** 2),
-      0.72 + speed * 0.72,
-      0.108,
-    );
+    // The two mirrors shed independent vortices. Side-slip exposes the
+    // windward side while drafting reduces pressure on both sides.
+    const buffeting = (p?.draft ? 0.197 : 0.318) * Math.min(1.5, speed ** 2);
+    const slip = Math.max(-0.41, Math.min(0.41, (p?.side || 0) / 32));
+    loop(this.wind, buffeting * (1 - slip), 0.72 + speed * 0.72, 0.108);
+    loop(this.windRight, buffeting * (1 + slip), 0.79 + speed * 0.69, 0.114);
     if (!custom && rolling && p.v > 27 && this.drive > 0.73 && drive <= 0.73) {
       this.play("crackle", 0.177, 0.742, false, now + 0.051);
       const release = this.play("jet", 0.189, 0.83, false, now);

@@ -1,8 +1,11 @@
 ﻿import * as T from "three";
 
+import { tablet } from "./device.js";
+import { burstVertex, burstFragment } from "./fire-volume.js";
+
 // A small repeating volume shared by every billow. Linear 3D filtering
 // replaces forty scalar noise hashes per fragment in the old fire shader.
-function turbulence() {
+export function turbulence() {
   const edge = 32,
     samples = new Uint8Array(edge ** 3);
   let seed = 337;
@@ -58,6 +61,11 @@ export function fireballs(pool) {
       #include <colorspace_fragment>
     }`,
   });
+  if (!tablet) {
+    material.vertexShader = burstVertex;
+    material.fragmentShader = burstFragment;
+    material.premultipliedAlpha = true;
+  }
   material.addEventListener("dispose", () => volume.dispose());
   const mesh = pool(new T.SphereGeometry(1, 24, 16), material, 52);
   mesh.renderOrder = 1;

@@ -393,7 +393,7 @@ export function roadSurface(
   mask,
   weather,
 ) {
-  const traces = wheelTraces(track, maxTextureSize);
+  const traces = wheelTraces(track, maxTextureSize, !tablet);
   if (tablet)
     return roadShade(tabletRoad(track, macro, traces, mask), mask, weather);
   const mat = stoneMaterial("race", 0xffffff, 0.82, 1);
@@ -483,6 +483,7 @@ export function roadSurface(
     shader.uniforms.lampCount = mat.userData.lampCount;
     shader.uniforms.lapMetres = { value: track.length };
     shader.uniforms.sunTime = clock;
+    if (track.id === 2) shader.uniforms.washPhase = { value: traces.phase };
     shader.vertexShader =
       "attribute vec4 surface; varying vec4 vSurface;attribute vec2 roadWidth;varying vec2 vWidth;\n" +
       shader.vertexShader.replace(
@@ -494,6 +495,9 @@ export function roadSurface(
       `
  const float zone=float(TRACK_ID),freshPaving=float(HAS_PAVING);
  uniform float climate,sunTime,lapMetres;
+ #if TRACK_ID==2
+ uniform vec2 washPhase;
+ #endif
  ${mask ? shadowCode : ""}
  ${pooling}
  uniform vec4 tailLamps[8];
@@ -822,7 +826,18 @@ export function roadSurface(
  float glintMask=detailMask*smoothstep(.13,.36,pavement.g*grit*3.2+.18*stones);
  diffuseColor.rgb*=1.+milling*(.39*glintMask-.116*trackWeight);
  // The wheel grooves break up reflected sky and cut through surface water.
- if(zone==2.)puddle*=1.-.46*printSlip-.17*contactBed;
+ #if TRACK_ID==2
+ // A passing tyre expels the film. The bead alongside the contact patch
+ // survives a little longer than the dry line across its middle.
+ float drained=dot(2.*prints.rg-prints.a,washPhase);
+ float refill=smoothstep(.04,.995,drained/max(.015,prints.a));
+ float cleared=trackFade*(1.-smoothstep(.03,.22,dirt))*refill;
+ float wakeEdge=4.*prints.a*(1.-prints.a);
+ float wetSweep=cleared*prints.a;
+ float beading=cleared*wakeEdge*(1.-.76*prints.a);
+ diffuseColor.rgb*=1.-.19*wetSweep+.059*beading;
+ puddle=clamp(puddle*(1.-.46*printSlip-.17*contactBed)*(1.-.69*wetSweep)+.16*beading,0.,1.);
+ #endif
  if(zone==3.)puddle=clamp(puddle+.15*printDepth-.11*printRim,0.,1.);
  float section=mod(s,610.);
  float roof=step(.52,climate)*smoothstep(604.,615.,s)*(1.-smoothstep(2410.,2440.,s));
