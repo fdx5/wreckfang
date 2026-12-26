@@ -1,3 +1,4 @@
+import { clearPortal, joinPortal } from "./cave-mouth.js";
 import { openWater } from "./water.js";
 import { precipitation } from "./precipitation.js";
 import * as T from "three";
@@ -165,13 +166,52 @@ export function region(scene, track, sun, horizon, detailed = false) {
 }
 // The retaining arch projects out of the rock. Keep the lining, keystone
 // and the two wing walls on the same track frame as the cave mouth.
-function tunnelPortal(s, sign, p, quad, concrete, lamps) {
+function tunnelPortal(s, sign, p, quad, concrete, lamps, bore) {
   const at = (x, y, z) => p(s + sign * z, x, y);
   const count = 27;
   const arc = (i, r, z) => {
     const a = (i * Math.PI) / count;
     return at((10.18 + r) * cos(a), 2.74 + (4.38 + r) * sin(a), z);
   };
+  const faceUV = (a, b, c, d, y, z) => [
+    8000 + a,
+    y,
+    8000 + b,
+    y,
+    8000 + c,
+    z,
+    8000 + d,
+    z,
+  ];
+  const inset = [];
+  for (let i = 0; i < 3; i++)
+    inset.push(at(10.18, [-0.42, 0.46, 2.42][i], 0.2));
+  for (let i = 0; i <= count; i++) inset.push(arc(i, 0, 0.2));
+  for (let i = 0; i < 3; i++)
+    inset.push(at(-10.18, [2.42, 0.46, -0.42][i], 0.2));
+  // Ring recessed into the rock. The annulus closes both the sides
+  // and the crown, keeping the existing drivable opening unchanged.
+  const inner = inset.map((v) => v.clone());
+  for (let i = 0; i <= count; i++) inner[i + 3] = arc(i, 0.15, -0.63);
+  for (let i = 0; i < 3; i++) {
+    const h = [-0.42, 0.46, 2.42][i];
+    inner[i] = at(10.33, h, -0.63);
+    inner[inner.length - i - 1] = at(-10.33, h, -0.63);
+  }
+  joinPortal(bore, inner, (a, b, c, d, uv) => {
+    quad(concrete, a, b, c, d, faceUV(...uv, -1.32, -0.63), 0x746859);
+  });
+  for (let i = 0; i < inner.length - 1; i++) {
+    quad(
+      concrete,
+      inner[i],
+      inner[i + 1],
+      inset[i + 1],
+      inset[i],
+      faceUV(i, i + 1, i + 1, i, -0.63, 0.2),
+      0x999489,
+    );
+  }
   function band(i, j, r1, r2, z1, z2, col) {
     quad(
       concrete,
@@ -179,7 +219,9 @@ function tunnelPortal(s, sign, p, quad, concrete, lamps) {
       arc(j, r1, z1),
       arc(j, r2, z2),
       arc(i, r2, z2),
-      undefined,
+      r1 === 0 && r2 === 0
+        ? faceUV(i + 3, j + 3, j + 3, i + 3, z1, z2)
+        : undefined,
       col,
     );
   }
@@ -192,7 +234,7 @@ function tunnelPortal(s, sign, p, quad, concrete, lamps) {
     const a = i + 0.018,
       b = i + 1 - 0.018;
     band(i, i + 1, 0, 1.95, 4.94, 4.94, 0x302e29);
-    band(i, i + 1, 0, 0, 0.2, 4.94, 0x41413c);
+    band(i, i + 1, 0, 0, 0.2, 4.94, 0x888476);
     band(a, b, 0, 0.102, 4.94, z, tone);
     band(a, b, 0.102, 1.43, z, z, tone);
     band(a, b, 1.43, 1.54, z, 4.94, 0x5d6158);
@@ -217,7 +259,7 @@ function tunnelPortal(s, sign, p, quad, concrete, lamps) {
     for (const [base, top, depth, col] of [
       [-0.42, 0.46, 5.39, 0x484a43],
       [0.46, 2.42, 5.17, 0x79766a],
-      [2.42, 2.76, 5.37, 0x54534e],
+      [2.42, 2.74, 5.37, 0x54534e],
     ]) {
       quad(
         concrete,
@@ -234,7 +276,7 @@ function tunnelPortal(s, sign, p, quad, concrete, lamps) {
         wall(10.18, base, depth),
         wall(10.18, top, depth),
         wall(10.18, top, 0.2),
-        undefined,
+        [8000, 0.2, 8000, depth, 8003, depth, 8003, 0.2],
         col,
       );
       quad(
@@ -378,13 +420,20 @@ export function cavern(i, p, quad, rock, glow, slab, rocks, concrete) {
   if (i === start || i === end - 1) {
     const s = i === start ? start : end,
       sign = i === start ? -1 : 1;
-    tunnelPortal(s, sign, p, quad, concrete, glow);
+    tunnelPortal(s, sign, p, quad, concrete, glow, rows[i === start ? 0 : cut]);
+    function ledge(side, key, station, x, h, yaw, sx, sy, sz) {
+      const limit = clearPortal(rocks.bounds(key), side, yaw, sx, sy, sz);
+      if (side) x = side * Math.max(Math.abs(x), limit);
+      else h = Math.max(h, limit);
+      rocks.add(key, station, x, h, yaw, sx, sy, sz);
+    }
     // Root the mouth in a stack of scanned ledges. The lowest lintel
     // starts above the truck clearance and outcrops stay outside the rails.
     for (const side of [-1, 1]) {
       for (let layer = 0; layer < 4; layer++) {
         const seed = s + side * 93 + layer * 17;
-        rocks.add(
+        ledge(
+          side,
           "crag",
           s + sign * (0.75 + noise(seed) * 1.4),
           side * (13.8 + noise(seed + 8) * 2.3),
@@ -394,7 +443,8 @@ export function cavern(i, p, quad, rock, glow, slab, rocks, concrete) {
           1.36 + noise(seed + 98) * 0.74,
           1.14,
         );
-        rocks.add(
+        ledge(
+          side,
           "granite",
           s + sign * (2 + noise(seed + 2) * 4.6),
           side * (11.92 + noise(seed + 11) * 1.68),
@@ -405,7 +455,8 @@ export function cavern(i, p, quad, rock, glow, slab, rocks, concrete) {
           1.07,
         );
       }
-      rocks.add(
+      ledge(
+        0,
         "bluff",
         // Keep the unlit back of the scan out of the vault behind it.
         s + sign * (tablet ? 0.86 : 3.5),
@@ -419,7 +470,8 @@ export function cavern(i, p, quad, rock, glow, slab, rocks, concrete) {
     }
     for (let j = -2; j <= 2; j++) {
       const seed = s + j * 71;
-      rocks.add(
+      ledge(
+        0,
         "crag",
         s + sign * ((tablet ? 1.08 : 3.1) + noise(seed) * 1.13),
         j * 4.47,
@@ -429,7 +481,8 @@ export function cavern(i, p, quad, rock, glow, slab, rocks, concrete) {
         0.82 + noise(seed + 38) * 0.34,
         tablet ? 1.12 : 0.5,
       );
-      rocks.add(
+      ledge(
+        0,
         "crag",
         s - sign * 1.45,
         j * 5.83,

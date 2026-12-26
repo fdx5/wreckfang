@@ -1,3 +1,4 @@
+import { echoGate } from "./cave-mouth.js";
 import {
   wayfinding,
   brakingBoards,
@@ -502,6 +503,28 @@ export async function buildCircuit(
     };
   plain.onBeforeCompile = (s, gl) => {
     finishFixture(s, gl);
+    if (id === 4) {
+      s.fragmentShader = s.fragmentShader.replace(
+        "#include <emissivemap_fragment>",
+        `
+        #include <emissivemap_fragment>
+        // Stone reveals receive forest skylight from outside and warm
+        // spill from the recessed fittings at every fourth voussoir.
+        if (concreteFace.x>=8000. && concreteFace.x<8100.) {
+          float bay=concreteFace.x-8000.-3.;
+          float depth=concreteFace.y;
+          float edge=abs(fract(bay)-.5);
+          float grout=smoothstep(.445,.497,edge);
+          float bulb=abs(mod(bay+.5,4.)-2.);
+          float reach=exp(-1.6*bulb*bulb-.45*(depth-4.)*(depth-4.));
+          float daylight=smoothstep(-1.,5.,depth);
+          diffuseColor.rgb*=1.-.54*grout;
+          totalEmissiveRadiance+=diffuseColor.rgb*(vec3(.30,.37,.41)*(.69+daylight)
+            +vec3(2.1,1.18,.42)*reach);
+        }
+      `,
+      );
+    }
     if (id === 2 && !tablet) {
       s.fragmentShader = s.fragmentShader.replace(
         "#include <emissivemap_fragment>",
@@ -2861,7 +2884,12 @@ export async function buildCircuit(
         }
       }
       // Keep overhead gantries out of the full takeoff and landing envelope.
-      const gate = id === 0 && i < 840 ? i === 480 : i % 560 === 0;
+      const gate =
+        id === 4
+          ? echoGate(i)
+          : id === 0 && i < 840
+            ? i === 480
+            : i % 560 === 0;
       if (i === 0 || (gate && track.length - i > 160)) {
         for (const s of [-1, 1]) {
           // Twin uprights on bolted concrete plinths.

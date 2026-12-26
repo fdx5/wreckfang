@@ -1,3 +1,4 @@
+import { caveShade } from "./cave-mouth.js";
 import { cloudDeck } from "./cloud-deck.js";
 import { sediments } from "./deposits.js";
 import { chassisShadow } from "./chassis-shadow.js";
@@ -1651,7 +1652,9 @@ export class World {
     this.stream.update(p, f, dt, !!(look || p.dead || p.finish));
     this.spectacle.update(g, this.models, this.sunVector, dt);
     if (track.id === 4) {
-      this.darkness += (Number(f.cave) - this.darkness) * clamp(dt * 5);
+      this.darkness +=
+        (caveShade(track.groundAt(p.s)) - this.darkness) *
+        (1 - Math.exp(-dt * 11));
       this.sun.intensity = T.MathUtils.lerp(
         tablet ? 3.22 : 3.7,
         0.09,

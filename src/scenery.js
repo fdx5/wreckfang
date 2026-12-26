@@ -787,6 +787,6 @@ export function terrainBatch(track) {
         group.add(mesh);
       }
     }
-    return { add, finish };
+    return { add, finish, bounds: (key) => scans[key].boundingBox };
   };
 }

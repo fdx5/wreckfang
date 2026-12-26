@@ -404,7 +404,12 @@ const blasted = `
      bedrock=mix(vec3(dot(bedrock,vec3(.3,.59,.11))),bedrock,.7);
      float run=textureLod(map,vec2(st.x*.31,st.y*.045),5.5).g;
      float seep=smoothstep(.12,.3,run+.25*(mass-.2));
-     diffuseColor.rgb*=bedrock*mix(vec3(.36,.38,.4),vec3(1.),seep);
+     // Water follows joints down each wall. Use an elongated sample of
+     // the existing rock, fading the thin runnels at a grazing angle.
+     float rivulet=texture2D(map,st*vec2(2.38,.19)+.073*fine.rg).g;
+     float film=(1.-smoothstep(.05,.24,rivulet+.17*fine.g))*(1.-.68*seep);
+     film*=1.-smoothstep(.05,.23,length(fwidth(st)));
+     diffuseColor.rgb*=bedrock*mix(vec3(.36,.38,.4),vec3(1.),seep)*(1.-.26*film);
      float skylight=pow(max(0.,sin(section*.087266)),2.);
    `;
 // Lamps stand on both verges every nine metres. Light the wall from the two
@@ -418,13 +423,24 @@ const lampLight = `
      float up=section<18.?section:36.-section;
      rise*=section<18.?1.:-1.;
      float gap=mod(station,9.);
-     float lit=0.;
+     float lit=0.,shine=0.;
+     vec3 view=normalize(vViewPosition);
      for(int i=0;i<3;i++){
        vec3 ray=(float(i)*9.-9.-gap+(gap>4.5?9.:0.))*along-(up-1.2)*1.11*rise+3.6*face;
-       lit+=max(0.,dot(normal,normalize(ray))+.12)/(1.+.105*dot(ray,ray));
+       vec3 l=normalize(ray);
+       float falloff=1./(1.+.105*dot(ray,ray));
+       float cosine=max(0.,dot(normal,l));
+       lit+=(cosine+.055)*falloff;
+       vec3 halfRay=normalize(l+view+1.e-6);
+       float lobe=clamp(dot(normal,halfRay),0.,1.);
+       shine+=pow(lobe,30.)*falloff*cosine;
      }
      float open=.35+.65*clamp(dot(normal,face),0.,1.);
-     outgoingLight+=diffuseColor.rgb*(vec3(4.5,2.85,1.5)*lit+vec3(.17,.2,.24)*(.35+.65*skylight)*open);
+     float recess=mix(.48,1.,open)*smoothstep(.025,.17,.07+mass+.36*fine.g);
+     outgoingLight*=1.-.36*film;
+     outgoingLight+=diffuseColor.rgb*(vec3(3.25,2.02,1.12)*lit*recess+
+       vec3(.14,.19,.26)*(.35+.65*skylight)*open);
+     outgoingLight+=vec3(1.,.64,.32)*shine*film*1.84;
      #include <opaque_fragment>
    `;
 
