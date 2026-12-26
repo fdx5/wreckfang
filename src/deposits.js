@@ -13,7 +13,10 @@ export function deposits(wheels) {
   const load = new T.Vector4(0, 0, 0, 0);
   const pigment = new T.Color();
   const axle = new T.Vector4(-1.36, 1.36, 0.91, 0.41);
-  let fitted = false;
+  // Traffic has a fixed axle measurement from the merged wheel mesh.
+  // Race cars use their individual wheel transforms once fitted.
+  if (wheels?.isVector4) axle.copy(wheels);
+  let fitted = !!wheels?.isVector4;
   return {
     uniforms: {
       soilLoad: { value: load },

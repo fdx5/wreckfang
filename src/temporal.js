@@ -19,19 +19,24 @@ const offsets = [
 // Share the same rigid-body reprojection between TAA and the shutter.
 // First reject a sphere in view space. The chassis box then excludes
 // ground between the tyres, even on the banked suspended circuit.
+// Reserve room for all seven competitors and the four nearest road vehicles.
+// The shader budget stays fixed even with eighteen cars on the ground route.
+const movingSlots = 11;
 export const rivalShader = `
   uniform int movingCount;
-  uniform vec3 movingCentre[7];
+  uniform vec3 movingCentre[${movingSlots}];
+  uniform vec4 movingExtent[${movingSlots}];
   uniform vec3 movingMin,movingMax;
-  uniform mat4 movingSpace[7],movingClip[7];
+  uniform mat4 movingSpace[${movingSlots}],movingClip[${movingSlots}];
   vec4 reprojectCars(vec3 view,vec4 background){
     if(movingCount==0 || any(lessThan(view,movingMin)) || any(greaterThan(view,movingMax)))return background;
-    for(int i=0;i<7;i++){
+    for(int i=0;i<${movingSlots};i++){
       if(i>=movingCount)break;
       vec3 delta=view-movingCentre[i];
-      if(dot(delta,delta)>12.)continue;
+      vec4 box=movingExtent[i];
+      if(dot(delta,delta)>box.w)continue;
       vec4 p=movingSpace[i]*vec4(view,1.);
-      if(all(lessThan(abs(p.xyz-vec3(0.,1.22,0.)),vec3(1.28,1.14,2.95))))
+      if(all(lessThan(abs(p.xyz-vec3(0.,box.y+.08,0.)),box.xyz)))
         return movingClip[i]*p;
     }
     return background;
@@ -39,63 +44,95 @@ export const rivalShader = `
 `;
 
 export function rivalHistory() {
-  const slots = (create) => Array.from({ length: 7 }, create);
-  const matrices = () => slots(() => new T.Matrix4());
-  const last = matrices();
+  const slots = (create) => Array.from({ length: movingSlots }, create);
   const centres = slots(() => new T.Vector3());
-  const spaces = matrices(),
-    clips = matrices();
-  const known = slots(() => null);
+  const extents = slots(() => new T.Vector4());
+  const spaces = slots(() => new T.Matrix4()),
+    clips = slots(() => new T.Matrix4());
   const count = { value: 0 };
-  const point = new T.Vector3();
   const lower = new T.Vector3(),
     upper = new T.Vector3();
+  const point = new T.Vector3(),
+    centre = new T.Vector3();
+  const history = new WeakMap();
+  const nearby = [];
+  let frame = 0;
+  function track(model, camera, previous, continuous, c) {
+    const pose = (model.userData.shell || model).matrixWorld;
+    let record = history.get(model);
+    if (!record) {
+      record = { last: new T.Matrix4(), frame: -1 };
+      history.set(model, record);
+    }
+    if (continuous && record.frame === frame - 1 && count.value < movingSlots) {
+      const width = c ? c.halfWidth + 0.12 : 1.28;
+      const height = c ? c.height * 0.5 : 1.14;
+      const length = c ? c.halfLength + 0.09 : 2.95;
+      const radius = c ? Math.hypot(width, height, length) : 3.5;
+      const gap = point
+        .setFromMatrixPosition(pose)
+        .distanceToSquared(centre.setFromMatrixPosition(record.last));
+      centre
+        .set(0, height + 0.08, 0)
+        .applyMatrix4(pose)
+        .applyMatrix4(camera.matrixWorldInverse);
+      // Reject respawns. The same pose drives both passes, even when a
+      // nearer car replaces a bus in the compact uniform arrays.
+      if (gap < 144 && centre.z < radius && centre.z > -109) {
+        const j = count.value++;
+        centres[j].copy(centre);
+        extents[j].set(width, height, length, radius * radius);
+        lower.min(point.copy(centre).addScalar(-radius));
+        upper.max(point.copy(centre).addScalar(radius));
+        spaces[j].copy(pose).invert().multiply(camera.matrixWorld);
+        clips[j].multiplyMatrices(previous, record.last);
+      }
+    }
+    record.frame = frame;
+    record.last.copy(pose);
+  }
   return {
     uniforms: {
       movingCount: count,
       movingMin: { value: lower },
       movingMax: { value: upper },
       movingCentre: { value: centres },
+      movingExtent: { value: extents },
       movingSpace: { value: spaces },
       movingClip: { value: clips },
     },
-    update(models, camera, previous, continuous) {
+    update(models, camera, previous, continuous, fleet) {
+      frame++;
       count.value = 0;
       lower.setScalar(1e6);
       upper.setScalar(-1e6);
-      for (let i = 0; i < last.length; i++) {
-        const model = models?.[i + 1];
-        if (!model?.visible || model.userData.fade > 0.25) {
-          known[i] = null;
-          continue;
-        }
-        const pose = (model.userData.shell || model).matrixWorld;
-        if (continuous && known[i] === model.id) {
-          const j = count.value;
-          point.setFromMatrixPosition(pose);
-          const gap = centres[j]
-            .setFromMatrixPosition(last[i])
-            .distanceToSquared(point);
-          centres[j]
-            .set(0, 1.22, 0)
-            .applyMatrix4(pose)
-            .applyMatrix4(camera.matrixWorldInverse);
-          // Respawns and camera cuts have no history at the new position.
-          if (gap < 144 && centres[j].z < 3 && centres[j].z > -109) {
-            lower.min(centres[j]);
-            upper.max(centres[j]);
-            spaces[j].copy(pose).invert().multiply(camera.matrixWorld);
-            clips[j].multiplyMatrices(previous, last[i]);
-            count.value++;
-          }
-        }
-        // Do not retain a retired car and its scene through the menu.
-        known[i] = model.id;
-        last[i].copy(pose);
+      for (let i = 1; i < (models?.length ?? 0); i++) {
+        const model = models[i];
+        if (model?.visible && !(model.userData.fade > 0.25))
+          track(model, camera, previous, continuous);
       }
-      // Both full-screen passes can skip the whole fleet outside this box.
-      lower.addScalar(-3.5);
-      upper.addScalar(3.5);
+      if (!fleet) return;
+      nearby.length = 0;
+      for (const vehicle of fleet) {
+        const { root, car } = vehicle;
+        if (!root.visible || car.material.opacity < 0.75) continue;
+        point
+          .setFromMatrixPosition(car.matrixWorld)
+          .applyMatrix4(camera.matrixWorldInverse);
+        if (point.z > 7 || point.z < -109) continue;
+        // Insertion by depth for the small visible subset. Keep histories
+        // for the overflow too so crossing the limit never swaps identities.
+        let i = nearby.length;
+        while (i && nearby[i - 1].depth > -point.z) {
+          nearby[i] = nearby[i - 1];
+          i--;
+        }
+        vehicle.depth = -point.z;
+        nearby[i] = vehicle;
+      }
+      for (const { car, c } of nearby)
+        track(car, camera, previous, continuous, c);
+      nearby.length = 0;
     },
   };
 }
@@ -267,7 +304,18 @@ export function temporalResolve(input, rivals = rivalHistory()) {
   scene.add(new T.Mesh(new T.PlaneGeometry(2, 2), mat));
   let frame = 0,
     lastWorld = null;
-  function render(gl, world, camera, quad, car, dt, models, sun, energy = 0) {
+  function render(
+    gl,
+    world,
+    camera,
+    quad,
+    car,
+    dt,
+    models,
+    sun,
+    energy = 0,
+    fleet,
+  ) {
     const { width, height } = input;
     if (width !== buffers[0].width || height !== buffers[0].height) {
       for (const target of buffers) target.setSize(width, height);
@@ -303,7 +351,7 @@ export function temporalResolve(input, rivals = rivalHistory()) {
       gl.render(world, camera);
       grain.value = 0;
       uniforms.validHistory.value = continuous;
-      rivals.update(models, camera, previous, continuous);
+      rivals.update(models, camera, previous, continuous, fleet);
       hubs.update(car, camera, previous, continuous, dt);
       uniforms.previousFrame.value = buffers[1 - (frame & 1)].texture;
       // Accumulate around the unjittered pixel centre, including when

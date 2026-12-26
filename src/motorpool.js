@@ -1,3 +1,4 @@
+import { trafficShadow, tyreFootprint } from "./traffic-contact.js";
 import { tablet } from "./device.js";
 import * as T from "three";
 import { cameraOcclusion, screenDoor } from "./motion.js";
@@ -7,7 +8,8 @@ import { passenger } from "./passenger.js";
 import { bodyFinish } from "./impact.js";
 import { texture } from "./car.js";
 import { fleet as catalog } from "./civilian.js";
-import { glazing, lacquer } from "./showroom.js";
+import { trafficLenses, updateLampPower } from "./traffic-lamps.js";
+import { garage, glazing, lacquer } from "./showroom.js";
 
 export function civilianBody(spec) {
   const b = builder(spec);
@@ -15,6 +17,7 @@ export function civilianBody(spec) {
   const geo = b.geometry();
   geo.setAttribute("skin", geo.attributes.position);
   geo.userData.radius = radius;
+  geo.userData.treads = b.treads;
   return geo;
 }
 
@@ -54,7 +57,7 @@ function decals() {
 
 // One physical material per body. Surface ids select base coat, trim, glass,
 // metal, tyre rubber, projector, stop light, marker or printed decal.
-function enamel(map, probe, state, spec) {
+function enamel(map, probe, state, spec, power) {
   const mat = new T.MeshPhysicalMaterial({
     map,
     vertexColors: true,
@@ -64,6 +67,7 @@ function enamel(map, probe, state, spec) {
   });
   mat.onBeforeCompile = (s) => {
     s.uniforms.dynamic = { value: state };
+    s.uniforms.lampVoltage = { value: power };
     s.uniforms.localMap = { value: probe.texture };
     s.uniforms.localMix = probe.weight;
     s.uniforms.cabin = {
@@ -121,6 +125,7 @@ function enamel(map, probe, state, spec) {
       varying vec3 cabinRay;
       varying vec3 panelCurve;
       float roadFilm=0.;
+      uniform vec4 lampVoltage;
       uniform vec4 cabin;
       uniform vec4 dynamic;
       uniform samplerCube localMap;
@@ -207,7 +212,10 @@ function enamel(map, probe, state, spec) {
           outgoingLight=mix(vec3(.009,.012,.015)+outgoingLight*.26,tinted,frame);
         }
       }
-      if(kind>4.5&&kind<7.5)outgoingLight+=diffuseColor.rgb*dynamic.z*(kind<5.5?5.:kind<6.5?dynamic.w:1.02);
+      if(kind>4.5&&kind<7.5){
+        int side=(panel.z>0.?2:0)+(panel.x>0.?1:0);
+        outgoingLight+=diffuseColor.rgb*lampVoltage[side]*(kind<5.5?5.:kind<6.5?dynamic.w:1.02);
+      }
       outgoingLight*=.22+.78*dynamic.z;
       #include <opaque_fragment>
     `,
@@ -255,6 +263,14 @@ function livery(name, atlas) {
     );
     sign.position.set(0, 1.44, 0.12);
     group.add(sign);
+  } else if (name === "City 32") {
+    const sign = new T.Mesh(
+      cell(new T.PlaneGeometry(0.908, 0.211), 2),
+      new T.MeshBasicMaterial({ map: atlas }),
+    );
+    sign.rotation.y = Math.PI;
+    sign.position.set(0, 2.593, -5.495);
+    group.add(sign);
   } else if (name === "Freight") {
     const material = new T.MeshStandardMaterial({
       map: atlas,
@@ -281,12 +297,15 @@ export function motorPool(scene, race, assets, probe, bodies = new Map()) {
       ? shareGeometry(body.geo, 0, body.geo.userData.near)
       : civilianBody(c.spec);
     const state = new T.Vector4();
+    const lenses = trafficLenses(geo, c.spec, body && garage[c.name][0]);
+    const power = new T.Vector4();
     const material = body
-      ? lacquer(body, probe, state)
-      : enamel(atlas, probe, state, c.spec);
+      ? lacquer(body, probe, state, false, { lenses, power })
+      : enamel(atlas, probe, state, c.spec, power);
     const paints = { paint: material };
     const car = new T.Mesh(geo, material);
-    let panes = null;
+    let panes = null,
+      extra = null;
     if (body) {
       const { near, glass } = body.geo.userData;
       if (glass) {
@@ -294,34 +313,26 @@ export function motorPool(scene, race, assets, probe, bodies = new Map()) {
         panes = new T.Mesh(shareGeometry(body.geo, near, glass), paints.glass);
         car.add(panes);
       }
-      const extra = livery(c.name, atlas);
+      extra = livery(c.name, atlas);
       if (extra) {
         // The lettering is a canvas; its first upload costs several frames.
         for (const part of extra.children) part.userData.launchDraw = true;
         car.add(extra);
       }
     }
-    const finish = bodyFinish(paints, assets.wearplate);
+    const { patches, spray } = tyreFootprint(geo);
+    const finish = bodyFinish(paints, assets.wearplate, false, spray, lenses);
     // A modelled body brings its own charts and buffers. Hand them to the
     // driver on the grid, not when the car first appears in the race.
     if (!index || body) car.userData.launchDraw = true;
     if (panes) panes.userData.launchDraw = true;
     car.name = c.name;
     car.receiveShadow = true;
-    const shadow = new T.Mesh(
-      new T.PlaneGeometry(c.spec.width * 1.62, c.spec.length * 1.37),
-      new T.MeshBasicMaterial({
-        map: assets.shadow,
-        transparent: true,
-        depthWrite: false,
-      }),
-    );
-    shadow.rotation.x = -Math.PI / 2;
-    shadow.position.y = 0.054;
+    const shadow = trafficShadow(c, patches);
     const root = new T.Group();
     root.add(car, shadow);
     scene.add(root);
-    return { root, car, panes, shadow, state, finish, c };
+    return { root, car, panes, extra, shadow, state, finish, c, lenses, power };
   });
   const { track, player } = race;
   function pose(root, c) {
@@ -354,7 +365,17 @@ export function motorPool(scene, race, assets, probe, bodies = new Map()) {
     finish.hit(point, e.kind, e.amount);
   }
   function draw(dt, look) {
-    for (const { root, car, panes, shadow, state, finish, c } of fleet) {
+    for (const {
+      root,
+      car,
+      panes,
+      extra,
+      shadow,
+      state,
+      finish,
+      c,
+      power,
+    } of fleet) {
       const delta = race.gap(player, c),
         range = Math.abs(delta);
       const behind = look ? delta : -delta;
@@ -368,10 +389,12 @@ export function motorPool(scene, race, assets, probe, bodies = new Map()) {
           ? cameraOcclusion(behind, player.x - c.x, c.halfWidth, c.halfLength)
           : 0;
       car.material.opacity = opacity * (1 - 0.855 * fade);
+      if (extra) extra.visible = car.material.opacity > 0.67 && !c.dead;
       if (range < 14 && opacity < 0.999) screenDoor.value = 1;
       car.castShadow = range < 52 && opacity > 0.65;
       car.rotation.z = c.roll;
-      shadow.material.opacity = opacity * 0.78;
+      shadow.material.opacity = opacity * 0.94;
+      shadow.userData.conform(track, root);
       const geo = car.geometry;
       const far = range > (geo.drawRange.start ? 53 : 61);
       const { near, distant, glass = 0 } = geo.userData;
@@ -388,11 +411,15 @@ export function motorPool(scene, race, assets, probe, bodies = new Map()) {
       );
       if (c.hp === c.maxHP && car.userData.damaged) finish.reset();
       car.userData.damaged = c.hp < c.maxHP;
+      updateLampPower(power, finish.glow, c.dead ? 0 : opacity);
+      const frame = track.at(c.s);
       finish.tick(
         { v: Math.abs(c.v), dead: c.dead },
         dt,
-        track.at(c.s).dirt,
+        frame.dirt && track.id !== 3,
         track.id === 2,
+        frame,
+        track.id,
       );
     }
   }

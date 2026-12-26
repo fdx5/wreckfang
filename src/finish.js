@@ -622,6 +622,7 @@ export function finishPass(gl) {
     player = null,
     rainfall = 0,
     models = null,
+    fleet = null,
   ) => {
     if (!tablet && !enabled) {
       temporal?.reset();
@@ -689,6 +690,7 @@ export function finishPass(gl) {
         models,
         sun,
         keyLight?.intensity,
+        fleet,
       );
       mat.uniforms.accumulated.value = true;
     } else {

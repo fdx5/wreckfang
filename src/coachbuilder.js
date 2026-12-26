@@ -303,6 +303,14 @@ export function wheels(b, spec, axles, r, sport) {
   const { box, rod, rotate, detail, grid } = b;
   const w = spec.width / 2;
   const thickness = spec.heavy ? 0.32 : sport ? 0.27 : 0.215;
+  // Only spokes rotate in the compact mesh. Keep the static rubber's
+  // width and axle stations for the contact shadow and road deposits.
+  b.treads = axles.map((z) => ({
+    z,
+    radius: r,
+    inside: w + 0.009 - thickness,
+    outside: w + 0.004,
+  }));
   const rim = r * (sport ? 0.79 : spec.heavy ? 0.58 : 0.68);
   const spokes = spec.heavy ? 8 : sport ? 5 : 7;
   for (const side of sides)

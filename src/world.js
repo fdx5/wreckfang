@@ -1645,7 +1645,7 @@ export class World {
     this.lastLook = look;
     this.traffic.draw(dt, look);
     this.items.update(dt);
-    this.land.line(g, this.models);
+    this.land.line(g, this.models, this.traffic.fleet);
     this.skyway.update(g.t);
     this.stream.update(p, f, dt, !!(look || p.dead || p.finish));
     this.spectacle.update(g, this.models, this.sunVector, dt);
@@ -2068,6 +2068,7 @@ export class World {
         this.models[0],
         this.land.clock.rainfall,
         this.models,
+        this.traffic.fleet,
       );
     } finally {
       this.scene.matrixWorldAutoUpdate = updateWorld;

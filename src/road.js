@@ -408,20 +408,30 @@ export function roadSurface(
   const tails = lamps.map(() => new T.Vector4());
   const power = lamps.map(() => new T.Vector4());
   const traffic = Array.from({ length: 4 }, () => new T.Vector4());
+  const civilHeads = traffic.map(() => new T.Vector4());
+  const civilTails = traffic.map(() => new T.Vector4());
+  const civilPower = traffic.map(() => new T.Vector4());
   const jets = new Float32Array(lamps.length);
   mat.addEventListener("dispose", () => traces.map.dispose());
-  mat.userData.lightRoad = (race, models) => {
+  mat.userData.lightRoad = (race, models, fleet) => {
     traces.update(race);
     let count = 0;
-    for (const c of race.traffic) {
+    for (let i = 0; i < race.traffic.length; i++) {
+      const c = race.traffic[i];
       if (c.dead || c.ghost || Math.abs(race.gap(race.player, c)) > 83)
         continue;
-      traffic[count++].set(
-        c.x,
-        c.s,
-        c.dir * c.halfLength,
-        c.braking ? 1 : 0.31,
-      );
+      const vehicle = fleet?.[i];
+      if (vehicle) {
+        const [head, tail] = vehicle.lenses;
+        civilHeads[count].copy(head).setW(0.42);
+        civilTails[count].copy(tail).setW(Math.cos(c.yaw));
+        civilPower[count].copy(vehicle.power);
+      } else {
+        civilHeads[count].set(0.74, 0.7, c.halfLength, 0.42);
+        civilTails[count].set(0.74, 0.7, c.halfLength, Math.cos(c.yaw));
+        civilPower[count].setScalar(c.alpha);
+      }
+      traffic[count++].set(c.x, c.s, Math.sin(c.yaw), c.braking ? 1 : 0.24);
       if (count === traffic.length) break;
     }
     mat.userData.civilCount.value = count;
@@ -512,6 +522,9 @@ export function roadSurface(
     shader.uniforms.lensPower = { value: power };
     shader.uniforms.jetPower = { value: jets };
     shader.uniforms.civilLights = { value: traffic };
+    shader.uniforms.civilHeads = { value: civilHeads };
+    shader.uniforms.civilTails = { value: civilTails };
+    shader.uniforms.civilPower = { value: civilPower };
     shader.uniforms.civilCount = mat.userData.civilCount;
     shader.uniforms.lampCount = mat.userData.lampCount;
     shader.uniforms.lapMetres = { value: track.length };
@@ -536,7 +549,7 @@ export function roadSurface(
  uniform vec4 tailLamps[8];
  uniform vec4 headLens[8],tailLens[8],lensPower[8];
  uniform float jetPower[8];
- uniform vec4 civilLights[4];
+ uniform vec4 civilLights[4],civilHeads[4],civilTails[4],civilPower[4];
  uniform int civilCount,lampCount;
  varying vec2 vWidth;
  varying vec4 vSurface;
@@ -1029,20 +1042,6 @@ export function roadSurface(
  }
  if(length(vViewPosition)<76.){
    outgoingLight+=reflector*vec3(1.,.58,.1)*(.67+2.8*grazing);
-   for(int j=0;j<4;j++){
-     if(j>=civilCount)break;
-     vec4 car=civilLights[j];
-     float ds=s-car.y;
-     ds=(ds-round(ds/lapMetres)*lapMetres)*sign(car.z);
-     float along=abs(ds)-abs(car.z);
-     if(along<-.18||along>15.)continue;
-     float dx=abs(laneX-car.x)-.74;
-     float tail=exp(-1.05*abs(along)-3.6*abs(dx));
-     float beam=exp(-.21*abs(along)-dx*dx/(.14+.095*along));
-     float streak=exp(-.37*abs(along)-7.*abs(dx+.07*(field-.5)))*puddle;
-     outgoingLight+=ds<0.?vec3(1.,.035,.006)*car.w*mix(.3,1.,vSurface.w)*(tail*mix(.12,.49,vSurface.w)+streak):
-       vec3(.7,.83,1.)*(beam*(.02+.09*climate+.38*vSurface.w)+streak*mix(.4,.83,vSurface.w));
-   }
    // Project the eye into the same cross-road / along-road frame as
    // the lights. The two UV derivatives have unequal lengths on bends.
    vec3 viewRay=normalize(vViewPosition);
@@ -1052,21 +1051,27 @@ export function roadSurface(
    vec2 lateral=vec2(azimuth.y,-azimuth.x);
    float film=puddle*(.76+.24*grazing);
    float breakup=clamp(.71+.68*(field-.5)+2.3*(grit-.12)+.39*waveHeight,.22,1.55);
-   for(int j=0;j<8;j++){
-     if(j>=lampCount)break;
-     vec4 light=tailLamps[j];
+   // Both fleets use the same reflection lobe. Only traffic also needs a
+   // diffuse headlight footprint (the player has physical spotlights).
+   for(int j=0;j<12;j++){
+     if(j>=lampCount+civilCount)break;
+     bool civil=j>=lampCount;
+     int k=civil?j-lampCount:j;
+     vec4 light=civil?civilLights[k]:tailLamps[k];
      float gap=light.y-s;
      gap-=round(gap/lapMetres)*lapMetres;
      vec2 delta=vec2(laneX-light.x,-gap);
      if(light.w<.01||dot(delta,delta)>324.)continue;
-     vec2 axis=vec2(light.z,tailLens[j].w);
+     vec4 tail=civil?civilTails[k]:tailLens[k];
+     vec2 axis=vec2(light.z,tail.w);
      vec2 across=vec2(axis.y,-axis.x);
      float reach=dot(delta,axis);
      bool rear=reach<0.;
-     vec4 lens=rear?tailLens[j]:headLens[j];
+     vec4 lens=rear?tail:(civil?civilHeads[k]:headLens[k]);
      float along=abs(reach)-lens.z;
      if(lens.y<0.||along<-.36)continue;
-     vec2 watts=rear?lensPower[j].zw:lensPower[j].xy;
+     vec4 outputPower=civil?civilPower[k]:lensPower[k];
+     vec2 watts=rear?outputPower.zw:outputPower.xy;
      vec3 hue=rear?vec3(1.,.025,.006)*sqrt(light.w):
        mix(vec3(.61,.82,1.),vec3(1.,.74,.37),lens.w);
      vec2 offset=delta+axis*(rear?lens.z:-lens.z);
@@ -1077,6 +1082,11 @@ export function roadSurface(
        float dist2=dot(ray,ray);
        float halo=1./(1.+3.6*dist2);
        float radiance=halo*(rear?.09:.065)*(.39+climate+2.6*vSurface.w);
+       if(civil && !rear){
+         float crossBeam=dot(ray,across);
+         float beam=exp(-.21*abs(along)-crossBeam*crossBeam/(.14+.095*along));
+         radiance+=beam*(.016+.068*climate+.29*vSurface.w);
+       }
        if(d>0. && film>.025){
          // Mirror constraint in the plane of incidence. The rough film
          // broadens the vertical lobe much more than the cross-slope lobe.
@@ -1090,7 +1100,8 @@ export function roadSurface(
        spill+=watts[side]*radiance;
      }
      outgoingLight+=hue*spill*smoothstep(-.36,.06,along)*(1.-smoothstep(13.,15.,along));
-     float jet=jetPower[j];
+     if(civil)continue;
+     float jet=jetPower[k];
      if(rear && jet>.05){
        float dx=abs(laneX-light.x+light.z*gap)-.69;
        float spread=abs(along-.63*jet);

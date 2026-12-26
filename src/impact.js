@@ -83,7 +83,7 @@ const shoulderLight = [
   [0.69, 0.526, 0.284],
 ].map((rgb) => new T.Vector3(...rgb));
 const pavedLight = new T.Vector3(0.132, 0.141, 0.152);
-export function bodyFinish(mats, noiseMap, player = false, wheels) {
+export function bodyFinish(mats, noiseMap, player = false, wheels, lenses) {
   const soil = deposits(wheels);
   const bounce = new T.Vector3(),
     up = new T.Vector3(0, 1, 0);
@@ -159,7 +159,15 @@ export function bodyFinish(mats, noiseMap, player = false, wheels) {
     }
     energy[id].set(type === 3 ? 0 : 1, type, tilt, severity);
     count.value = Math.max(count.value, id + 1);
-    if (Math.abs(p.z) > 1.69 && Math.abs(p.x) > 0.33 && p.y < 1.39) {
+    // On a bus a side impact two metres from the centre is still several
+    // metres away from either lamp. Test against the fitted housing.
+    const lens = lenses?.[p.z > 0 ? 1 : 0];
+    const nearLamp = lens
+      ? Math.abs(Math.abs(p.z) - lens.z) < 0.55 &&
+        Math.abs(Math.abs(p.x) - lens.x) < 0.42 &&
+        Math.abs(p.y - lens.y) < 0.47
+      : Math.abs(p.z) > 1.69 && Math.abs(p.x) > 0.33 && p.y < 1.39;
+    if (nearLamp) {
       const lamp = (p.z > 0 ? 2 : 0) + (p.x > 0 ? 1 : 0);
       glow[lamp] += amount;
     }

@@ -1059,7 +1059,7 @@ export async function buildCircuit(
     marks.push({ turn, mesh });
   }
   let onGround;
-  function line(full, models) {
+  function line(full, models, fleet) {
     onGround ??= groundView(full);
     const race = onGround();
     const aloft = full.track.groundAt(full.player.s) === null;
@@ -1067,7 +1067,7 @@ export async function buildCircuit(
     signals.value = startPhase(race.t);
     animateSites(race.t);
     clock.updateWeather?.(race.player, full.track.at(full.player.s), aloft);
-    road.userData.lightRoad(race, models);
+    road.userData.lightRoad(race, models, fleet);
     rotors.forEach((r, j) => {
       r.rotation.z = j + race.t * (0.66 + 0.039 * j);
     });

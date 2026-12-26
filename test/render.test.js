@@ -281,6 +281,41 @@ test("road light coordinates wrap before the grid, brighten on braking and shut 
   p.flight = { angle: 0.2 };
   road.userData.lightRoad(race, models);
   assert.equal(lamp.w, 0);
+
+  // The second vehicle becomes the first visible pair at the lap seam.
+  // Its damaged side and reversed heading must stay with its own lenses.
+  for (const c of race.traffic) c.ghost = true;
+  const bus = race.traffic[1];
+  Object.assign(bus, {
+    ghost: false,
+    s: course.length - 5,
+    yaw: Math.PI,
+    braking: true,
+  });
+  const fleet = [
+    null,
+    {
+      lenses: [
+        new T.Vector4(0.77, 0.78, 5.54, 0.145),
+        new T.Vector4(0.806, 1.16, 5.61, 0.064),
+      ],
+      power: new T.Vector4(0, 1, 0.5, 1),
+    },
+  ];
+  const { civilCount, civilLights, civilHeads, civilTails, civilPower } =
+    shader.uniforms;
+  road.userData.lightRoad(race, models, fleet);
+  assert.equal(civilCount.value, 1);
+  assert.equal(civilLights.value[0].w, 1);
+  assert.deepEqual(
+    civilHeads.value[0].toArray().slice(0, 3),
+    [0.77, 0.78, 5.54],
+  );
+  assert.deepEqual(civilTails.value[0].toArray(), [0.806, 1.16, 5.61, -1]);
+  assert.deepEqual(civilPower.value[0].toArray(), [0, 1, 0.5, 1]);
+  bus.dead = 1;
+  road.userData.lightRoad(race, models, fleet);
+  assert.equal(civilCount.value, 0);
 });
 
 test("Sun masking uses the same shader pass and releases its texture with the track", () => {

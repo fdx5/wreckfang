@@ -1,3 +1,4 @@
+import { trafficEmission } from "./traffic-lamps.js";
 import * as T from "three";
 import { handheld, webkit } from "./device.js";
 import { fracturePattern } from "./glazing.js";
@@ -236,7 +237,13 @@ const dither = `
 
 // One opaque material covers lacquer, moulded trim, rubber, bright metal and
 // lamp units; surface ids choose how the two charts are read.
-export function lacquer({ map, finishMap, coat }, probe, state, race = false) {
+export function lacquer(
+  { map, finishMap, coat },
+  probe,
+  state,
+  race = false,
+  traffic,
+) {
   const mat = new T.MeshPhysicalMaterial({
     map,
     side: T.DoubleSide,
@@ -248,6 +255,11 @@ export function lacquer({ map, finishMap, coat }, probe, state, race = false) {
   });
   mat.onBeforeCompile = (s) => {
     animate(s, state);
+    if (traffic) {
+      s.uniforms.frontHousing = { value: traffic.lenses[0] };
+      s.uniforms.rearHousing = { value: traffic.lenses[1] };
+      s.uniforms.lampVoltage = { value: traffic.power };
+    }
     s.uniforms.finishMap = { value: finishMap };
     s.uniforms.localMap = { value: probe.texture };
     s.uniforms.localMix = probe.weight;
@@ -258,6 +270,7 @@ export function lacquer({ map, finishMap, coat }, probe, state, race = false) {
       varying float cavity;
       uniform vec4 dynamic;
       uniform vec3 coat;
+      ${traffic ? "uniform vec4 frontHousing,rearHousing,lampVoltage;" : ""}
       uniform sampler2D finishMap;
       uniform samplerCube localMap;
       uniform float localMix;
@@ -401,7 +414,10 @@ export function lacquer({ map, finishMap, coat }, probe, state, race = false) {
             outgoingLight=mix(outgoingLight,env,amount*localMix);
           }
           if(coated)outgoingLight*=mix(1.,.62,1.-smoothstep(.16,.7,panel.y));
-          if(lamp){
+          ${
+            traffic
+              ? trafficEmission
+              : `          if(lamp){
             float lit=max(diffuseColor.r,max(diffuseColor.g,diffuseColor.b));
             // Filament and LED zones are the bright texels of the lens chart.
             vec3 glow=kind<5.5
@@ -409,13 +425,16 @@ export function lacquer({ map, finishMap, coat }, probe, state, race = false) {
               :diffuseColor.rgb*vec3(1.35,.8,.8)*dynamic.w*1.5;
             outgoingLight+=glow*dynamic.z;
           }
+`
+          }
           outgoingLight*=.22+.78*dynamic.z;
           #include <opaque_fragment>
         `,
         );
   };
   mat.userData.motor = true;
-  mat.customProgramCacheKey = () => "motor-lacquer";
+  mat.customProgramCacheKey = () =>
+    traffic ? "traffic-lacquer" : "motor-lacquer";
   return mat;
 }
 
