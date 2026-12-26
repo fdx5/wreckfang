@@ -1,10 +1,11 @@
+import { TrailHistory, lampEmitter, wingEmitter } from "./trail-history.js";
 import * as T from "three";
 import { liveries } from "./skyway-mesh.js";
 import { turbulence } from "./fireball.js";
 import { plumeVertex, plumeFragment } from "./fire-volume.js";
 
 const V = T.Vector3;
-const { max, min, exp, floor, random: rand } = Math;
+const { max, min, floor, random: rand } = Math;
 const clamp = (x) => max(0, min(1, x));
 const never = -1e3;
 
@@ -419,61 +420,78 @@ export function spectacle(scene, track, noise, compact = false, spill) {
         power*=smoothstep(1.2,5.5,-a.z);
         vec3 side=cross(b-a,a);
         side/=max(1e-5,length(side));
-        float width=kind>.5?.02+.16*age:.05*(1.-.6*age);
+        float width=kind>.5?.019+.21*age:.066*(1.-.76*age);
+        power*=min(1.,width/max(.001,-a.z*.0011));
         a+=side*c*max(width,-a.z*.0011);
         gl_Position=projectionMatrix*vec4(a,1.);
       }`,
       `varying float c,age,kind,power;
       void main(){
-        float d=1.-c*c,fade=(1.-age)*(1.-age)*smoothstep(0.,.06,age);
-        vec3 tone=kind>.5?vec3(.62,.7,.78)*.2:mix(vec3(1.,.02,.008),vec3(1.,.24,.09),pow(d,8.))*1.15;
-        gl_FragColor=vec4(tone*d*fade*power,1.);
+        float d=max(0.,1.-c*c);
+        float fade=pow(max(0.,1.-age),2.45);
+        vec3 tone;
+        if(kind>.5){
+          // A fine filament rolls up into a broader mist behind each tip.
+          float thread=exp(-c*c*16.)*(1.-smoothstep(.04,.47,age));
+          tone=vec3(.68,.78,.88)*(.28*d*d+.32*thread)*smoothstep(0.,.10,age);
+        }else {
+          float core=exp(-c*c*17.);
+          tone=vec3(1.,.022,.007)*(.53*d*d+.89*core)*smoothstep(0.,.042,age);
+        }
+        gl_FragColor=vec4(tone*fade*power,1.);
       }`,
     ),
     "light-trails",
   );
-  const heads = Array.from({ length: strands }, () => ({
-    history: Array.from({ length: samples }, () => new V()),
-    power: new Float32Array(samples),
-    fresh: true,
-    strength: 0,
-  }));
-  let sampled = 0;
+  const heads = Array.from(
+    { length: strands },
+    (_, i) => new TrailHistory(samples, i >= drivers * 2 ? 0.31 : 0.071),
+  );
   const p = new V(),
     v = new V(),
-    a = new V();
-  function strand(n, tip, goal, dt, shift) {
+    a = new V(),
+    offset = new V();
+  function strand(n, tip, goal, dt, off, frame) {
     const h = heads[n];
-    h.strength += (goal - h.strength) * (1 - exp(-dt * 7));
-    if (h.fresh || h.history[0].distanceToSquared(tip) > 900) {
-      h.history.forEach((q) => q.copy(tip));
-      h.power.fill(0);
-      h.fresh = false;
-    } else if (shift) {
-      const last = h.history.pop();
-      h.history.unshift(last);
-      h.power.copyWithin(1, 0);
+    const first = n * samples * 2;
+    if (off) {
+      if (!h.fresh) {
+        h.reset();
+        for (let k = first; k < first + samples * 2; k++) style[k * 4 + 2] = 0;
+      }
+      return false;
     }
-    h.history[0].copy(tip);
-    h.power[0] = h.strength;
+    h.push(tip, goal, dt);
     let seen = false;
     for (let i = 0; i < samples; i++) {
       const at = h.history[i],
-        to = h.history[min(samples - 1, i + 1)],
-        k = (n * samples + i) * 2;
-      // The last sample has no successor: keep the direction of the one before.
-      const back = i === samples - 1 ? h.history[i - 1] : null;
-      for (let j = 0; j < 2; j++) {
-        const o = (k + j) * 3;
-        points[o] = at.x;
-        points[o + 1] = at.y;
-        points[o + 2] = at.z;
-        ahead[o] = back ? 2 * at.x - back.x : to.x;
-        ahead[o + 1] = back ? 2 * at.y - back.y : to.y;
-        ahead[o + 2] = back ? 2 * at.z - back.z : to.z;
-        style[(k + j) * 4 + 2] = h.power[i];
+        k = first + i * 2;
+      const age = i === 0 ? 0 : (i - 1 + h.time / h.step) / (samples - 1);
+      offset.copy(at);
+      if (frame) {
+        const dir = n % 2 ? 1 : -1;
+        const roll = clock.value * 13 - age * 7 + dir * 0.52;
+        offset
+          .addScaledVector(frame.r, dir * age * (0.24 + 0.08 * Math.sin(roll)))
+          .addScaledVector(frame.u, age * (0.14 + 0.11 * Math.cos(roll)));
+      }
+      for (let j = k; j < k + 2; j++) {
+        here.setXYZ(j, offset.x, offset.y, offset.z);
+        style[j * 4 + 1] = age;
+        style[j * 4 + 2] = h.power[i];
       }
       if (h.power[i] > 0.004) seen = true;
+    }
+    // Use a central difference to prevent sharp twists around bends.
+    for (let i = 0; i < samples; i++) {
+      const k = first + 2 * i;
+      const prev = i === 0 ? k : k - 2,
+        after = i === samples - 1 ? k : k + 2;
+      for (let axis = 0; axis < 3; axis++) {
+        ahead[k * 3 + axis] = ahead[(k + 1) * 3 + axis] =
+          points[k * 3 + axis] +
+          (points[after * 3 + axis] - points[prev * 3 + axis]);
+      }
     }
     return seen;
   }
@@ -542,7 +560,7 @@ export function spectacle(scene, track, noise, compact = false, spill) {
       cannon(c, 34, 330 * less);
       cannon(c, 66, 330 * less);
     },
-    update(race, models, sun, dt) {
+    update(race, models, sun, dt, reducedMotion = false) {
       clock.value += dt;
       const now = clock.value,
         me = race.player;
@@ -619,52 +637,49 @@ export function spectacle(scene, track, noise, compact = false, spill) {
       }
 
       if (dt > 0) {
-        sampled += dt;
-        const shift = sampled >= 1 / 90;
-        if (shift) sampled %= 1 / 90;
         let seen = false;
         for (let k = 0; k < drivers; k++) {
           const c = race.cars[k],
             model = models[c?.id];
           if (!model) continue;
+          const off = !!(reducedMotion || c.dead || !model.visible);
+          const { shell, fade = 0 } = model.userData;
+          (shell ?? model).updateWorldMatrix(true, false);
           const pace = clamp((c.v - 58) / 42);
           const goal =
-            c.dead || !model.visible
-              ? 0
-              : pace *
-                (0.3 +
-                  0.7 *
-                    clamp(
-                      (c.launcher || 0) * 2 + c.thrust + (c.flight ? 0.5 : 0),
-                    ));
+            (1 - fade) *
+            pace *
+            (c.braking
+              ? 1.32
+              : 0.24 + 0.32 * clamp((c.launcher || 0) * 2 + c.thrust));
           for (const side of [0, 1]) {
-            p.set(
-              (side ? 1 : -1) * (c.halfWidth ?? 0.95) * 0.8,
-              c.height * 0.5,
-              2.18,
-            );
-            p.applyQuaternion(model.quaternion).add(model.position);
-            if (strand(c.id * 2 + side, p, goal, dt, shift)) seen = true;
+            const watts = lampEmitter(model, c, side, p);
+            if (
+              strand(
+                c.id * 2 + side,
+                p,
+                goal * watts,
+                dt,
+                off || watts <= 0.001,
+              )
+            )
+              seen = true;
             if (c !== me) continue;
-            // Condensation leaves the wing at speed, in the air and in dives.
             const f = track.at(c.s);
             const load =
-              clamp((c.v - 84) / 20) * 0.45 +
+              clamp((c.v - 78) / 25) * 0.61 +
               (c.flight ? 0.75 : 0) +
-              clamp(-f.f.y * 1.3) * 0.5;
-            p.set(
-              (side ? 1 : -1) * (c.halfWidth ?? 0.95) * 0.95,
-              c.height * 0.82,
-              2.0,
-            );
-            p.applyQuaternion(model.quaternion).add(model.position);
+              clamp(-f.f.y * 1.3) * 0.49;
+            const humidity = [0.39, 0.54, 1, 0.88, 0.92, 0.73][track.id];
+            const intact = wingEmitter(model, c, side, p);
             if (
               strand(
                 drivers * 2 + side,
                 p,
-                c.dead ? 0 : min(1, load),
+                min(1, load) * humidity,
                 dt,
-                shift,
+                off || !intact,
+                f,
               )
             )
               seen = true;

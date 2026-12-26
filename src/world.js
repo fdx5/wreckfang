@@ -1680,8 +1680,19 @@ export class World {
     this.items.update(dt);
     this.land.line(g, this.models, this.traffic.fleet);
     this.skyway.update(g.t);
-    this.stream.update(p, f, dt, !!(look || p.dead || p.finish));
-    this.spectacle.update(g, this.models, this.sunVector, dt);
+    this.stream.update(
+      p,
+      f,
+      dt,
+      !!(look || p.dead || p.finish || this.reducedMotion),
+    );
+    this.spectacle.update(
+      g,
+      this.models,
+      this.sunVector,
+      dt,
+      this.reducedMotion,
+    );
     if (track.id === 4) {
       this.darkness +=
         (caveShade(track.groundAt(p.s)) - this.darkness) *
@@ -2258,7 +2269,12 @@ export class World {
       c.globalAlpha = 1;
     }
     this.fx = this.fx.filter((f) => f.age < f.duration);
-    if (!p.dead && !p.finish && (p.thrust > 0.04 || p.v > 56)) {
+    if (
+      !this.reducedMotion &&
+      !p.dead &&
+      !p.finish &&
+      (p.thrust > 0.04 || p.v > 56)
+    ) {
       // Streaks originate outside the driving line. Fade at both ends of
       // their travel so a new streak never flashes across a corner marker.
       const power = p.thrust;
