@@ -187,6 +187,14 @@ export function wake(
     dirty++;
   }
   const centre = new T.Vector3();
+  // Match the damp approaches in the road shader. Suspended stations
+  // must not inherit a dry zone from the buried ground route.
+  function shelter(s) {
+    const station = track.groundAt ? track.groundAt(s) : s;
+    if (station == null || station < 610 || station >= 2440) return 0;
+    const d = station % 610;
+    return T.MathUtils.smoothstep(Math.min(d, 72 - d), 0, 23);
+  }
   function tyres(c, dt, model, vehicle, distance) {
     const frame = track.at(c.s);
     const anchors = model?.userData.lensAnchors;
@@ -223,11 +231,12 @@ export function wake(
     }
     const dirt = frame.dirt || c.off || (rear && track.id === 3);
     const rain = track.id === 2;
+    const enclosed = rain ? shelter(c.s) : 0;
     const speed = Math.abs(c.v);
     let load = dirt
       ? Math.min(1, speed / 41)
       : rain
-        ? Math.min(1, speed / 57)
+        ? Math.min(1, speed / 57) * (1 - 0.59 * enclosed)
         : c.scrub || 0;
     if (rear) {
       // A wider tread throws more water. Keep the existing pool for the
@@ -296,7 +305,7 @@ export function wake(
               : 0xd2d7e1,
           rain ? 0.45 : c.id ? 0.94 : 0.63,
           lamps && (anchors || rear) ? c.id * 2 + (side < 0 ? 1 : 2) : 0,
-          frame.cave ? 0 : 1,
+          frame.cave ? 0 : 1 - enclosed,
         );
       }
     }

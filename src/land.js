@@ -502,6 +502,31 @@ export async function buildCircuit(
     };
   plain.onBeforeCompile = (s, gl) => {
     finishFixture(s, gl);
+    if (id === 2 && !tablet) {
+      s.fragmentShader = s.fragmentShader.replace(
+        "#include <emissivemap_fragment>",
+        `
+        #include <emissivemap_fragment>
+        // Gallery lining, in ground metres. Baked diffuse bounce follows
+        // the actual 4 m fittings, including the 2 m gaps at the ribs.
+        if(concreteFace.x>=5000. && concreteFace.x<7500.) {
+          vec2 panel=concreteFace-vec2(5000.,0.);
+          float h=panel.y;
+          vec2 tile=abs(fract(panel*vec2(.66,2.4))-.5);
+          float joint=smoothstep(.454,.499,max(tile.x,tile.y))*(1.-smoothstep(9.,35.,length(vViewPosition)));
+          float band=smoothstep(.92,1.11,h)*(1.-smoothstep(4.08,4.24,h));
+          float bay=abs(mod(panel.x+1.,6.)-3.);
+          float lit=1.-smoothstep(1.44,3.4,bay);
+          float warm=exp(-.52*abs(h-6.87))*(.13+.87*lit);
+          float marker=exp(-1.55*length(vec2(3.-bay,h-1.71)));
+          vec3 finish=diffuseColor.rgb*mix(vec3(.82,.85,.9),vec3(1.35,1.43,1.51)*(1.-.49*joint),band);
+          diffuseColor.rgb=finish;
+          totalEmissiveRadiance+=finish*(vec3(1.,.83,.61)*(.04+.65*warm)+vec3(.78,.24,.033)*marker);
+          roughnessFactor=mix(roughnessFactor,.43+.19*grit,band);
+        }
+      `,
+      );
+    }
     if (castWall) s.uniforms.pour = { value: castWall };
     s.uniforms.flaws = { value: assets.weathering };
     s.vertexShader =

@@ -179,3 +179,49 @@ test("An oncoming truck throws spray behind its own axle and lights only the int
   assert.equal(drops.instanceCount, 0);
   cloud.material.dispose();
 });
+
+test("Storm tunnels taper spray at both portals without sheltering the skyway", () => {
+  const frame = {
+    f: new T.Vector3(0, 0, -1),
+    r: new T.Vector3(1, 0, 0),
+    u: new T.Vector3(0, 1, 0),
+  };
+  const track = {
+    id: 2,
+    at: () => frame,
+    point: (s, x, h) => new T.Vector3(x, h, -s),
+    groundAt: (s) => (s >= 1942 ? null : s),
+  };
+  function sample(s) {
+    const scene = new T.Scene();
+    const fx = wake(scene, track, new T.Texture());
+    const car = { id: 0, kit: 0, v: 45, x: 0, yaw: 0, side: 0, s };
+    for (let i = 0; i < 18; i++) {
+      fx.tyres(car, 1 / 60);
+      fx.draw(1 / 60);
+    }
+    const cloud = scene.getObjectByName("wake");
+    const { plume, props } = cloud.geometry.attributes;
+    assert.ok(cloud.geometry.instanceCount > 0);
+    const v = {
+      count: cloud.geometry.instanceCount,
+      sun: plume.getW(0),
+      opacity: props.getY(0),
+    };
+    cloud.material.dispose();
+    return v;
+  }
+  const open = sample(36),
+    mid = sample(646),
+    edge = sample(621.5);
+  assert.equal(open.sun, 1);
+  assert.equal(mid.sun, 0);
+  assert.equal(edge.sun, 0.5);
+  assert.ok(open.count > mid.count);
+  assert.ok(mid.opacity < edge.opacity && edge.opacity < open.opacity);
+  assert.deepEqual(sample(670.5), edge);
+  assert.deepEqual(sample(1256), mid);
+  assert.deepEqual(sample(1866), mid);
+  assert.deepEqual(sample(2476), open);
+  assert.deepEqual(sample(682), open);
+});

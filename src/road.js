@@ -887,8 +887,16 @@ export function roadSurface(
  #endif
  if(zone==3.)puddle=clamp(puddle+.15*printDepth-.11*printRim,0.,1.);
  float section=mod(s,610.);
- float roof=step(.52,climate)*smoothstep(604.,615.,s)*(1.-smoothstep(2410.,2440.,s));
- float shade=roof*smoothstep(0.,9.,section)*(1.-smoothstep(63.,72.,section));
+ float roof=step(.52,climate)*step(610.,s)*(1.-step(2440.,s));
+ float shade=roof*smoothstep(0.,15.,section)*(1.-smoothstep(57.,72.,section));
+ float interior=0.;
+ #if TRACK_ID==2
+ // Water carried in by traffic keeps the wheel paths darker. Beyond
+ // each portal the uncovered film narrows to patches and damp shoulders.
+ interior=roof*smoothstep(0.,23.,section)*(1.-smoothstep(49.,72.,section));
+ float runoff=clamp(.23+.39*shoulder+.32*trackWeight+.38*field,0.,1.);
+ puddle*=mix(1.,.48+.42*runoff,interior);
+ #endif
  diffuseColor.rgb*=1.-.74*shade;
  `,
         )
@@ -1010,7 +1018,6 @@ export function roadSurface(
  float masked=clamp(.59+.27*dirt-.32*compacted-.36*textureSpread,.11,.83)*dryBed*skim;
  outgoingLight-=masked*(reflectedLight.directSpecular+.35*reflectedLight.indirectSpecular);
  #endif
- float reflection=exp(-abs(abs(x)-5.65)*1.92)*(.52+.39*cos(s*1.047));
  if(zone==3.){
    // Cool the warm pit environment reflected in the ice, retaining the
    // high frequency relief and the highlights seen at grazing angles.
@@ -1019,7 +1026,9 @@ export function roadSurface(
    outgoingLight=mix(outgoingLight,cold,dirt*.72);
    outgoingLight*=vec3(.97,1.,1.03);
  }
- outgoingLight=mix(outgoingLight,outgoingLight*.51+vec3(.17,.124,.071)*reflection*(.32+field*1.41),shade);
+ #if TRACK_ID==2
+ outgoingLight=mix(outgoingLight,outgoingLight*vec3(.55,.54,.51),shade);
+ #endif
  // Cloud fronts and dappled light in metres, anchored to the circuit.
  vec2 castUV=vec2(x+.31*s,s);
  float mist=texture2D(macro,castUV*.009+sunTime*vec2(.002,.003)).r;
@@ -1032,14 +1041,40 @@ export function roadSurface(
     cover=smoothstep(.16,.36,crown*1.41+lace*.69+.063*shoulder)*(zone==4.?1.:.47);
  }
  ${tablet ? "vec3 day=mix(vec3(.81,.86,.94),vec3(1.22,1.14,1.04),sunlight);" : "vec3 day=vec3(1.04,1.02,1.);"}
- outgoingLight*=mix(day,vec3(.43,.55,.64),cover*(1.-vSurface.w));
+ outgoingLight*=mix(day,vec3(.43,.55,.64),cover*(1.-vSurface.w)*(1.-shade));
  float grazing=pow(1.-clamp(dot(normal,normalize(vViewPosition)),0.,1.),4.);
- outgoingLight+=mix(vec3(.39,.58,.78),vec3(.077,.141,.109),cover)*grazing*puddle*.21*(1.-vSurface.w);
+ outgoingLight+=mix(vec3(.39,.58,.78),vec3(.077,.141,.109),cover)*grazing*puddle*.21*(1.-vSurface.w)*(1.-.68*interior);
  ${mask ? "outgoingLight*=sunTransmission(road);" : ""}
  if(zone==4.){
    float lamp=exp(-abs(abs(x)-8.87)*.71-abs(mod(s+4.5,9.)-4.5)*.98);
    outgoingLight+=vSurface.w*vec3(1.,.41,.105)*lamp*(.41+2.3*puddle);
  }
+ #if TRACK_ID==2
+ // Mirror the eye ray onto the lamp rows at the crown. Bound the
+ // intersection by this portal pair, not by screen visibility, so
+ // off-camera fittings can leave highlights on the near road.
+ vec3 eye=normalize(vViewPosition);
+ vec2 incidence=vec2(dot(eye,normalize(tbn[0])),dot(eye,normalize(tbn[1])));
+ float slope=max(.058,abs(dot(eye,tbn[2])));
+ vec2 hitPoint=road-incidence*(6.87/slope);
+ vec2 footprintAA=min(vec2(2.,6.),fwidth(hitPoint));
+ if(shade>.001){
+    float reach=abs(hitPoint.y-s);
+    float lamp=hitPoint.y-s+section;
+    float inside=smoothstep(-2.,2.,lamp)*(1.-smoothstep(70.,74.,lamp));
+    float gap=abs(mod(hitPoint.y+1.,6.)-3.);
+    float blend=smoothstep(.34,2.5,footprintAA.y+.041*reach);
+    float stripLight=mix(1.-smoothstep(1.56,2.48,gap),.6667,blend);
+    float spread=.25+.018*reach+.37*footprintAA.x+.52*(1.-puddle);
+    float roughBreak=.34*(field-.5)+.95*(grit-.13);
+    float miss=(abs(hitPoint.x)-5.705+roughBreak)/spread;
+    float spec=1./(1.+miss*miss);
+    float wetness=clamp(.47+field*.5+grit*1.33,.22,1.32)*puddle;
+    float beam=spec*spec*stripLight*inside*wetness*.62/spread;
+    float fill=exp(-.45*abs(abs(x)-5.705))*(.014+.017*field);
+    outgoingLight+=shade*vec3(1.,.796,.522)*(beam+fill);
+ }
+ #endif
  if(length(vViewPosition)<76.){
    outgoingLight+=reflector*vec3(1.,.58,.1)*(.67+2.8*grazing);
    // Project the eye into the same cross-road / along-road frame as
