@@ -2085,6 +2085,7 @@ export class World {
         this.land.clock.rainfall,
         this.models,
         this.traffic.fleet,
+        this.reducedMotion,
       );
     } finally {
       this.scene.matrixWorldAutoUpdate = updateWorld;

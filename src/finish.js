@@ -1,3 +1,4 @@
+import { projectHeat } from "./exhaust.js";
 import { eyeAdaptation, localExposure } from "./adaptation.js";
 import { tablet } from "./device.js";
 import { viewRange } from "./range-layout.js";
@@ -205,6 +206,8 @@ export function finishPass(gl) {
       accumulated: { value: false },
       depthTex: { value: target.depthTexture },
       concussion: { value: new T.Vector4(0, 0, 0, 1) },
+      heatPower: { value: 0 },
+      plumeEnds: { value: Array.from({ length: 4 }, () => new T.Vector4()) },
       sunUv: { value: new T.Vector3() },
       rush: { value: 0 },
       damage: { value: 0 },
@@ -219,6 +222,10 @@ export function finishPass(gl) {
  float z=textureLod(depthTex,uv,0.).r;
  return ${0.15 * viewRange}.0/(${viewRange}.-z*${viewRange - 0.15});
  }
+ #ifndef TABLET
+ uniform float heatPower;
+ uniform vec4 plumeEnds[4];
+ #endif
  uniform float clearAir; uniform vec4 concussion; uniform vec3 sunUv; uniform float rush,damage;uniform vec2 stepUV;
  ${rivals ? rivalShader : ""}
  ${optics}
@@ -316,6 +323,30 @@ export function finishPass(gl) {
  float z=distanceAt(v);
  vec3 point=viewAt(v,z);
  #ifndef TABLET
+ // Restrict refraction to the expanding projection of each exhaust.
+ // Compare eye depths before sampling so foreground occluders stay solid.
+ if(heatPower>.05 && z<60.){
+   vec2 metric=vec2(stepUV.y/stepUV.x,1.);
+   float haze=0.;
+   for(int j=0;j<4;j+=2){
+     vec4 a=plumeEnds[j],b=plumeEnds[j+1];
+     vec2 delta=(v-a.xy)*metric;
+     vec2 span=(b.xy-a.xy)*metric;
+     float phase=clamp(dot(delta,span)/max(1.e-6,dot(span,span)),0.,1.);
+     vec2 miss=delta-span*phase;
+     float size=mix(a.w,b.w,phase);
+     float attenuation=1.-smoothstep(.0,size*size,dot(miss,miss));
+     float plane=1./mix(1./a.z,1./b.z,phase);
+     haze+=attenuation*smoothstep(plane-.09,plane+.19,z)*
+       smoothstep(.02,.28,phase)*(1.-smoothstep(.73,1.,phase));
+   }
+   if(haze>.006){
+     vec2 bend=sin(v.yx*vec2(315.,202.)+time*vec2(17.,-12.)+
+       2.1*cos(v*vec2(127.,82.)+time*9.));
+     vec2 shift=stepUV*bend*min(2.4,heatPower*haze*3.);
+     col=mix(col,textureLod(screen,v+shift,0.).rgb,.72*min(1.,haze));
+   }
+ }
  vec4 airSample=vec4(0.,0.,0.,1.);
  if(rayDensity>0. && z>6. && z<430.){
    // Reject the sky behind thin geometry when upsampling the volume.
@@ -623,6 +654,7 @@ export function finishPass(gl) {
     rainfall = 0,
     models = null,
     fleet = null,
+    reducedMotion = false,
   ) => {
     if (!tablet && !enabled) {
       temporal?.reset();
@@ -633,6 +665,14 @@ export function finishPass(gl) {
     const { width, height } = frameSize();
     if (width !== target.width || height !== target.height)
       resize(width, height);
+    mat.uniforms.heatPower.value =
+      tablet || lean || reducedMotion
+        ? 0
+        : projectHeat(
+            player?.userData?.exhaustHeat,
+            cam,
+            mat.uniforms.plumeEnds.value,
+          );
     const pulse = mat.uniforms.concussion.value;
     pulse.z = 0;
     if (shock && shock.age < shock.life) {

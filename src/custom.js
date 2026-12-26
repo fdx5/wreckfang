@@ -352,6 +352,7 @@ function performanceParts(
               level("bumper") ? fit.tail + 0.269 : 0,
             )
           : 2.5 + 0.055 * turbo;
+      root.userData.bore = r;
       root.userData.nozzle = z + 0.012;
       const color = [0, 0xff8816, 0x2dbeff, 0x8f58ff][turbo];
       if (detailed) {

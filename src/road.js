@@ -1,3 +1,4 @@
+import { exhaustFit } from "./exhaust.js";
 import * as T from "three";
 import { tablet } from "./device.js";
 import { crisp } from "./crisp.js";
@@ -120,6 +121,7 @@ function tabletRoad(track, macro, traces, mask) {
   });
   const lamps = Array.from({ length: 4 }, () => new T.Vector4());
   const exhaust = new Float32Array(lamps.length);
+  const outlets = lamps.map(() => new T.Vector4());
   mat.addEventListener("dispose", () => traces.map.dispose());
   mat.userData.lightRoad = (race, models, fleet) => {
     traces.update(race, fleet);
@@ -133,6 +135,7 @@ function tabletRoad(track, macro, traces, mask) {
       )
         continue;
       exhaust[i] = c.thrust;
+      if (c.thrust > 0.06) exhaustFit(c, models?.[c.id]?.userData, outlets[i]);
       lamps[i++].set(c.x, c.s, Math.sin(c.yaw), c.braking ? 1 : 0.32);
       if (i === lamps.length) break;
     }
@@ -145,6 +148,7 @@ function tabletRoad(track, macro, traces, mask) {
       climate: { value: [0.015, 0.24, 0.91, 0.18, 0.43, 0.095][track.id] },
       tailLamps: { value: lamps },
       exhaustPower: { value: exhaust },
+      pipes: { value: outlets },
       macro: { value: macro },
       traceMap: { value: traces.map },
       earth: { value: (textures.local || textures.rally).map },
@@ -173,7 +177,7 @@ function tabletRoad(track, macro, traces, mask) {
  ${mask ? shadowCode : ""}
  ${resealing}
  ${pooling}
- uniform vec4 tailLamps[4];
+ uniform vec4 tailLamps[4],pipes[4];
  uniform float exhaustPower[4];
  ` +
       shader.fragmentShader
@@ -366,9 +370,14 @@ function tabletRoad(track, macro, traces, mask) {
      float glint=wet*exp(-.46*along-7.4*dx)*(.45+grain*3.);
      outgoingLight+=vec3(1.,.035,.012)*lamp.w*(.27*tail+glint);
      if(exhaustPower[j]>.06){
-       float jet=abs(gap-2.85);
-       float lightPool=exp(-1.87*jet-5.1*dx*dx);
-       outgoingLight+=vec3(.015,.29,1.04)*exhaustPower[j]*(.54*lightPool+1.52*glint);
+       // Fold the two lobes into one symmetric footprint on tablet.
+       vec4 fit=pipes[j];
+       float span=abs(abs(lane-lamp.x+lamp.z*gap)-fit.x);
+       float dist=abs(gap-fit.z-.61*exhaustPower[j]);
+       float radius=.15+.48*fit.y+fit.w;
+       float lightPool=exp(-1.87*dist-span*span/(radius*radius));
+       float trail=wet*exp(-.54*dist-7.4*span)*(.45+grain*3.);
+       outgoingLight+=vec3(.022,.31,1.16)*exhaustPower[j]*(.57*lightPool+1.42*trail)/(.82+1.6*fit.y);
      }
    }
  }
@@ -412,6 +421,7 @@ export function roadSurface(
   const civilTails = traffic.map(() => new T.Vector4());
   const civilPower = traffic.map(() => new T.Vector4());
   const jets = new Float32Array(lamps.length);
+  const outlets = lamps.map(() => new T.Vector4());
   mat.addEventListener("dispose", () => traces.map.dispose());
   mat.userData.lightRoad = (race, models, fleet) => {
     traces.update(race, fleet);
@@ -444,6 +454,7 @@ export function roadSurface(
       const s = ((c.s % track.length) + track.length) % track.length;
       const active = !c.dead && !c.flight && (!c.finish || c.runout < 8);
       jets[lit] = active ? c.thrust : 0;
+      exhaustFit(c, models?.[c.id]?.userData, outlets[lit]);
       const data = models?.[c.id]?.userData;
       const anchors = data?.lensAnchors;
       // Each pair consists of two four-vertex flares. The positive side
@@ -521,6 +532,7 @@ export function roadSurface(
     shader.uniforms.tailLens = { value: tails };
     shader.uniforms.lensPower = { value: power };
     shader.uniforms.jetPower = { value: jets };
+    shader.uniforms.pipes = { value: outlets };
     shader.uniforms.civilLights = { value: traffic };
     shader.uniforms.civilHeads = { value: civilHeads };
     shader.uniforms.civilTails = { value: civilTails };
@@ -549,6 +561,7 @@ export function roadSurface(
  uniform vec4 tailLamps[8];
  uniform vec4 headLens[8],tailLens[8],lensPower[8];
  uniform float jetPower[8];
+ uniform vec4 pipes[8];
  uniform vec4 civilLights[4],civilHeads[4],civilTails[4],civilPower[4];
  uniform int civilCount,lampCount;
  varying vec2 vWidth;
@@ -1138,11 +1151,22 @@ export function roadSurface(
      if(civil)continue;
      float jet=jetPower[k];
      if(rear && jet>.05){
-       float dx=abs(laneX-light.x+light.z*gap)-.69;
-       float spread=abs(along-.63*jet);
-       float pool=exp(-spread*1.72-dx*dx*4.35);
-       float trail=exp(-.49*spread-6.6*abs(dx+.21*(field-.5)))*puddle;
-       outgoingLight+=vec3(.019,.37,1.18)*jet*(pool*.54+trail*1.7);
+       // Work in the car's yaw frame, including closely spaced
+       // centre exits. The pool widens with outlet height and bore.
+       vec4 pipeFit=pipes[k];
+       float distanceBack=-reach-pipeFit.z;
+       float width=.15+.48*pipeFit.y+pipeFit.w;
+       float spread=abs(distanceBack-.61*jet);
+       float halo=0.;
+       for(int side=0;side<2;side++){
+         float dx=dot(delta,across)+(side==0?-pipeFit.x:pipeFit.x);
+         float radial=dx/width;
+         float pool=exp(-spread*1.86-radial*radial);
+         float trail=exp(-.59*spread-6.6*abs(dx+.21*(field-.5)))*puddle;
+         halo+=pool*.57+trail*1.42;
+       }
+       float falloff=1./(.82+1.6*pipeFit.y);
+       outgoingLight+=vec3(.022,.31,1.16)*jet*halo*falloff;
      }
    }
  }

@@ -524,6 +524,7 @@ export function roadKit(root, spec, kit, level, tools) {
         fit.tail - 0.038 - backCurve * (offset / width) ** 2,
       );
       const socket = fit.exhaustZ - 0.372;
+      root.userData.bore = r;
       root.userData.nozzle = z + 0.01;
       cylinder(
         at,

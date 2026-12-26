@@ -1,5 +1,5 @@
+import { exhaustFit } from "./exhaust.js";
 import * as T from "three";
-import { builds } from "./race.js";
 const V = T.Vector3;
 // Emission is measured in puffs per second. Keep the driver's sightline
 // clearer and leave most of the shared wake pool for tyres and projectiles.
@@ -62,7 +62,7 @@ function smokeTrail(race, wake) {
 export function combustion(scene, race, wake) {
   const smoke = smokeTrail(race, wake);
   const capacity = 170;
-  const shape = new T.SphereGeometry(1, 16, 11);
+  const shape = new T.SphereGeometry(1, 16, 14).rotateX(Math.PI / 2);
   const fx = new T.InstancedBufferAttribute(
     new Float32Array(4 * capacity),
     4,
@@ -85,8 +85,19 @@ export function combustion(scene, race, wake) {
  p.xy*=1.+.13*wave+.14*sin(13.*p.y+clock*31.+fx.x);
  p.xy+=vec2(wave,cos(clock*23.+p.z*5.))*.23*tip;
  if(fx.z>.5){
-   p.xy*=1.14-.63*tip;
-   p.xy+=.047*tip*vec2(sin(clock*38.+p.z*8.),cos(clock*29.+fx.x));
+   // Reuse the stream batch, but anchor the inlet cap to the
+   // aperture. Only the downstream part curls in the slipstream.
+   float inner=step(.8,fx.y);
+   vec2 radial=position.xy/max(.045,length(position.xy));
+   float scale=mix(1.,.68,inner);
+   float phase=tip*mix(22.,14.,inner)+fx.x*.73+.22*sin(clock*19.);
+   float open=1.-smoothstep(.15,1.,tip);
+   float spread=(.89+1.32*smoothstep(.0,.38,tip))*(.91+.105*cos(phase))*open;
+   float flutter=tip*tip;
+   p.xy=radial*spread*scale;
+   p.xy+=vec2(wave,.87*cos(clock*23.+p.z*5.+fx.x))*flutter*.46;
+   p.z=position.z/1.22;
+   local.xy=radial;
  }
  gl_Position=projectionMatrix*modelViewMatrix*instanceMatrix*vec4(p,1.);
  }`,
@@ -109,10 +120,19 @@ export function combustion(scene, race, wake) {
  c=mix(c,vec3(3.,1.88,.63),smoothstep(.91,1.,t));
  if(props.z>.5){
    float axial=local.z*.5+.5;
-   float cells=pow(.5+.5*cos(axial*24.-clock*7.+n*2.),3.);
-   float core=smoothstep(.42,1.04,t+.23*cells-.32*axial);
-   c=mix(vec3(.072,.043,.87),vec3(.026,.86,2.82),t);
-   c+=vec3(1.18,1.5,1.72)*core*(.62+.68*cells);
+   float inner=step(.8,props.y);
+   float phase=axial*mix(22.,14.,inner)+props.x*.73+.26*sin(clock*17.);
+   float cells=pow(.5+.5*cos(phase+.9*n),3.);
+   float hot=clamp(1.04-.91*axial+.48*(n-.47)+.24*cells,0.,1.);
+   vec3 border=mix(vec3(.12,.017,.58),vec3(.018,.41,1.91),hot);
+   vec3 core=mix(vec3(.024,.53,2.16),vec3(1.65,2.47,3.06),
+      smoothstep(.49,1.,hot+.18*cells));
+   c=mix(border,core,inner);
+   float breakup=smoothstep(.12,.55,n+.61-.92*axial);
+   float transmission=mix(.56,.87,inner)*(.55+.41*hot+.31*cells);
+   gl_FragColor=vec4(c,props.w*transmission*breakup*(1.-smoothstep(.57,.99,axial)));
+   #include <colorspace_fragment>
+   return;
  }
  gl_FragColor=vec4(c,props.w*smoothstep(.035,.49,t));
  #include <colorspace_fragment>
@@ -145,6 +165,8 @@ export function combustion(scene, race, wake) {
     fx.setXYZW(i, seed, heat, hue, opacity);
     mesh.count++;
   }
+  const fit = new T.Vector4();
+  const heat = { power: 0, points: Array.from({ length: 4 }, () => new V()) };
   const streams = new Map();
   function event(name, e) {
     if (name === "shot" && e.kind === "flame") {
@@ -176,6 +198,7 @@ export function combustion(scene, race, wake) {
     mesh.count = 0;
     const time = (material.uniforms.clock.value += dt);
     pilot.intensity = fire.intensity = 0;
+    heat.power = 0;
     for (const [owner, fuel] of streams) {
       if (owner.dead || !models[owner.id].visible) {
         streams.delete(owner);
@@ -223,22 +246,20 @@ export function combustion(scene, race, wake) {
     for (const c of race.cars) {
       const obj = models[c.id];
       if (!obj.visible || c.dead) continue;
-      const f = race.track.at(c.s),
-        spec = builds[c.kit];
+      const f = race.track.at(c.s);
       if (c.thrust > 0.06) {
         const burn = c.thrust;
         // At distance the inner cone is narrower than a pixel. Keep
         // both outlets, and fold the blue core into the outer flame.
         const distant = c.id && Math.abs(race.gap(race.player, c)) > 36;
         const nozzle = obj.userData.nozzle;
+        exhaustFit(c, obj.userData, fit);
         if (nozzle) obj.userData.shell.updateWorldMatrix(true, false);
         const plume =
-          (0.95 + 0.53 * burn + 0.11 * Math.sin(time * 41 + c.id)) * burn;
+          (0.99 + 0.62 * burn + 0.11 * Math.sin(time * 41 + c.id)) * burn;
         const sweep = Math.min(0.36, Math.max(-0.36, c.side * 0.016));
         for (const s of [-1, 1]) {
-          const [offset, y] = spec.exhaust;
-          const x = nozzle ? offset : offset * spec.breadth;
-          const z = nozzle || 2.405;
+          const { x, y, z, w: bore } = fit;
           const start = tail.set(x * s, y, z);
           const end = head.set(
             x * s - sweep * plume,
@@ -255,26 +276,31 @@ export function combustion(scene, race, wake) {
           jet(
             start,
             end,
-            0.164,
+            bore,
             1,
             distant ? 0.67 : 0.449,
             0.94 * burn,
-            time + s,
+            s + c.id * 0.97,
           );
           if (!distant)
             jet(
               start,
               inner.lerpVectors(start, end, 0.64),
-              0.105,
+              bore,
               1,
               0.91,
               Math.min(1, 1.65 * burn),
-              s,
+              s + c.id * 0.97,
             );
           if (!c.id) {
+            const first = s < 0 ? 0 : 2;
+            heat.points[first].copy(start);
+            heat.points[first + 1].lerpVectors(start, end, 1.41);
+            heat.power = burn;
+            obj.userData.exhaustHeat = heat;
             if (s < 0) pilot.position.copy(start);
             else pilot.position.lerp(start, 0.5).addScaledVector(f.f, -0.47);
-            pilot.intensity = (9 + 1.6 * Math.sin(time * 33)) * burn;
+            pilot.intensity = (5.8 + 0.83 * Math.sin(time * 33)) * burn;
           }
         }
       }
