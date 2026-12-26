@@ -878,7 +878,7 @@ export class Race {
         if (weapon === c.pickupWeapon) continue;
         c.pickupWeapon = weapon;
         if (c.id || c.weapon !== builds[c.kit].weapon) c.weapon = weapon;
-        this.emit("pickup", { c, type: "weapon", weapon });
+        this.emit("pickup", { c, type: "weapon", weapon, pad });
         if (!c.id)
           this.message(
             arsenal[weapon].name +
@@ -892,7 +892,7 @@ export class Race {
       const perfect = abs(c.x - pad.x) < 0.72;
       if (perfect) c.boost = min(100, c.boost + 10);
       c.item = pad.type;
-      this.emit("pickup", { c, type: c.item });
+      this.emit("pickup", { c, type: c.item, pad });
       if (!c.id)
         this.message(
           {

@@ -1,3 +1,4 @@
+import { drawSpark, flySpark, strokeMaterial } from "./spark-stroke.js";
 import { fireballs } from "./fireball.js";
 import { blastMarks } from "./scorch.js";
 import { combustion } from "./combustion.js";
@@ -93,6 +94,9 @@ export class Ordnance {
       new T.MeshStandardMaterial({ metalness: 0.72, roughness: 0.39 }),
       400,
     );
+    this.strokes = this.pool(new T.PlaneGeometry(2, 2), strokeMaterial(), 680);
+    this.strokes.name = "spark-strokes";
+    this.strokes.userData.skipProbe = true;
     this.fires = fireballs(this.pool);
     this.flare = new T.PointLight(0xff8b29, 0, 9, 1.75);
     scene.add(this.flare);
@@ -417,7 +421,8 @@ export class Ordnance {
     this.flare.intensity *= Math.exp(-dt * 33);
     const bright = this.bright,
       shard = this.shard;
-    this.beams.count =
+    this.strokes.count =
+      this.beams.count =
       this.aura.count =
       this.ring.count =
       this.missiles.count =
@@ -663,6 +668,11 @@ export class Ordnance {
     }
     for (const b of this.chips) {
       b.t += dt;
+      if (b.type === "spark" || b.type === "pickup") {
+        flySpark(b, dt, this.track);
+        drawSpark(b, stamp, this.strokes);
+        continue;
+      }
       b.v.y -= dt * 19;
       b.p.addScaledVector(b.v, dt);
       const f = this.track.at(b.s);
@@ -714,16 +724,6 @@ export class Ordnance {
           0.08,
           b.k > 0.5 ? 0xa7bdc2 : 0x477079,
         );
-      } else if (b.type === "pickup") {
-        stamp(
-          bright,
-          b.p,
-          b.v,
-          0.054 * (1 - t),
-          0.054 * (1 - t),
-          0.45 * (1 - t),
-          b.tint,
-        );
       } else if (b.type === "hit") {
         const r = (b.life > 0.12 ? 0.73 : 0.42) * (1 - t);
         stamp(this.aura, b.p, b.v, r * 2.61, r * 2.61, r * 2.61, b.tint);
@@ -738,21 +738,6 @@ export class Ordnance {
           size,
           0.5 * (1 - t),
           t < 0.55 ? 0xfff6bf : 0xff8c20,
-        );
-      } else if (b.type === "spark") {
-        stamp(
-          bright,
-          b.p,
-          b.v,
-          0.028 * (1 - t),
-          0.028 * (1 - t),
-          Math.min(0.72, b.v.length() * 0.025),
-          b.tint ||
-            (t < 0.23
-              ? new T.Color(4.1, 2.15, 0.71)
-              : t < 0.61
-                ? 0xff8016
-                : 0xd73705),
         );
       } else {
         const size = b.type === "brass" ? 0.035 : 0.085;
@@ -771,6 +756,7 @@ export class Ordnance {
     for (const m of [
       bright,
       shard,
+      this.strokes,
       this.aura,
       this.beams,
       this.ring,

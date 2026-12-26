@@ -969,8 +969,11 @@ export class World {
       strike(this.bodies[c.id], c, e.part, e.amount);
     if (name === "activate") this.items.activate(c, e.type);
     if (name === "pickup") {
-      const frame = g.track.at(c.s),
-        pos = g.pos(c, 1.1);
+      // Launch from the actual rim, including an off-centre pickup.
+      const station = e.pad?.s ?? c.s;
+      const x = e.pad?.x ?? c.x;
+      const frame = g.track.at(station),
+        pos = g.track.point(station, x, 0.28);
       const tint = {
         weapon: 0xffad2f,
         repair: 0x64f990,
@@ -978,15 +981,31 @@ export class World {
         emp: 0xb886ff,
       }[e.type];
       this.light.color.set(tint);
-      this.light.position.copy(pos).addScaledVector(frame.u, 1.6);
-      this.light.intensity = 29;
-      for (let i = 0; i < 16; i++) {
+      this.light.position.copy(pos).addScaledVector(frame.u, 0.46);
+      this.light.intensity = 19;
+      const count = this.reducedMotion ? 8 : 28;
+      for (let i = 0; i < count; i++) {
+        const angle = ((i + 0.4 * rand()) * Math.PI * 2) / count;
+        const lateral = cos(angle),
+          ahead = sin(angle);
+        const pos = g.track.point(
+          station + ahead * 1.04,
+          x + lateral * 1.04,
+          0.12,
+        );
         const v = frame.f
           .clone()
-          .multiplyScalar(c.v * 0.56)
-          .addScaledVector(frame.u, rand() * 6)
-          .addScaledVector(frame.r, (i % 2 ? -1 : 1) * (4 + rand() * 5));
-        this.ordnance.chip(pos, v, c.s, "pickup", 0.32 + rand() * 0.22, tint);
+          .multiplyScalar(c.v * (0.47 + 0.3 * rand()) + ahead * 3)
+          .addScaledVector(frame.u, 2.1 + rand() * 5.3)
+          .addScaledVector(frame.r, lateral * (4.1 + rand() * 4.7));
+        this.ordnance.chip(
+          pos,
+          v,
+          station + ahead * 1.04,
+          "pickup",
+          0.24 + rand() * 0.21,
+          tint,
+        );
       }
     }
     if (name === "block") {
