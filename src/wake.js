@@ -2,6 +2,8 @@ import { wheelSpray } from "./wheel-spray.js";
 import * as T from "three";
 import { footprint } from "./traces.js";
 import { turbulence } from "./fireball.js";
+import { trafficCount } from "./civilian.js";
+const tyreSlots = 8 + trafficCount;
 
 // Dust, burnt rubber and exhaust share one depth-tested draw. Project each puff
 // in view space, keeping the point of emission and the advected trail in 3D.
@@ -15,8 +17,15 @@ export function wake(
   const spray = detailed ? wheelSpray(scene, track) : null;
   const volume = detailed ? turbulence() : null;
   const lamps = detailed
-    ? Array.from({ length: 16 }, () => new T.Vector4(0, 0, 0, 0))
+    ? Array.from({ length: tyreSlots * 2 }, () => new T.Vector4(0, 0, 0, 0))
     : null;
+  // Changing the number of nearby wheels must not consume random draws
+  // from the simulation (or change the grid on the following race).
+  let seed = 15839;
+  function sample() {
+    seed = (Math.imul(1664525, seed) + 1013904223) >>> 0;
+    return seed / 4294967296;
+  }
   const capacity = 340;
   const color = new T.Color(),
     time = { value: 0 };
@@ -56,7 +65,7 @@ export function wake(
  uniform vec3 keyDir;
  varying vec3 lighting;
  #if SCATTER
- uniform vec4 tail[16];
+ uniform vec4 tail[${tyreSlots * 2}];
  #endif
  varying vec2 local;
  varying vec3 tint;
@@ -162,7 +171,7 @@ export function wake(
   geo.instanceCount = 0;
   cloud.renderOrder = 2;
   scene.add(cloud);
-  const accum = new Float32Array(8);
+  const accum = new Float32Array(tyreSlots);
   let cursor = 0,
     dirty = 0,
     until = 0;
@@ -172,15 +181,28 @@ export function wake(
     origins.setXYZW(cursor, p.x, p.y, p.z, time.value);
     speeds.setXYZW(cursor, v.x, v.y, v.z, life);
     colors.setXYZW(cursor, color.r, color.g, color.b, sunlit);
-    props.setXYZW(cursor, r, opacity, Math.random() * 30, lamp);
+    props.setXYZW(cursor, r, opacity, sample() * 30, lamp);
     until = Math.max(until, time.value + life);
     cursor = (cursor + 1) % capacity;
     dirty++;
   }
   const centre = new T.Vector3();
-  function tyres(c, dt, model) {
+  function tyres(c, dt, model, vehicle, distance) {
     const frame = track.at(c.s);
     const anchors = model?.userData.lensAnchors;
+    const rear = vehicle?.rear;
+    if (lamps && rear) {
+      const { root, lenses, power } = vehicle;
+      const lens = lenses[1];
+      for (let i = 0; i < 2; i++) {
+        centre
+          .set(i ? lens.x : -lens.x, lens.y, lens.z)
+          .applyQuaternion(root.quaternion)
+          .add(root.position);
+        const strength = (c.braking ? 2.05 : 0.22) * (i ? power.w : power.z);
+        lamps[2 * c.id + i].set(centre.x, centre.y, centre.z, strength);
+      }
+    }
     if (lamps && anchors) {
       // Re-light even old parcels when the brakes are released or a lens
       // breaks. Use the current vehicle transform, never a frozen red tint.
@@ -199,36 +221,54 @@ export function wake(
         );
       }
     }
-    const dirt = frame.dirt || c.off;
+    const dirt = frame.dirt || c.off || (rear && track.id === 3);
     const rain = track.id === 2;
-    const load = dirt
-      ? Math.min(1, c.v / 41)
+    const speed = Math.abs(c.v);
+    let load = dirt
+      ? Math.min(1, speed / 41)
       : rain
-        ? Math.min(1, c.v / 57)
-        : c.scrub;
-    if (c.dead || c.flight || load < 0.089 || c.v < 7) return;
+        ? Math.min(1, speed / 57)
+        : c.scrub || 0;
+    if (rear) {
+      // A wider tread throws more water. Keep the existing pool for the
+      // whole field and taper emission well before the traffic LOD switch.
+      load *=
+        vehicle.car.material.opacity *
+        (1 - T.MathUtils.smoothstep(distance, 27, 56));
+      load = Math.min(1, load * (0.82 + 1.84 * rear.z));
+    }
+    if (c.dead || c.flight || load < 0.089 || speed < 7 || dt <= 0) return;
     // The far wake stays a low-frequency mist. Near wheels also eject
     // individual particles without adding any sprites to the CPU pool.
-    if (spray) spray.emit(c, dt, Math.min(1, load + 0.22 * (c.scrub || 0)));
-    accum[c.id] += dt * (c.id ? 16 : 52) * Math.sqrt(load);
+    if (spray)
+      spray.emit(
+        c,
+        dt,
+        Math.min(1, load + 0.22 * (c.scrub || 0)),
+        rear,
+        vehicle?.power,
+      );
+    accum[c.id] +=
+      Math.min(dt, 0.075) * (rear ? 16 : c.id ? 16 : 52) * Math.sqrt(load);
     while (accum[c.id] >= 1) {
       accum[c.id]--;
       for (const side of [-1, 1]) {
-        const [s, x] = footprint(c, side);
+        const [s, x] = footprint(c, side, [], rear);
         const pos = track.point(s, x, 0.119);
         const v = frame.f
           .clone()
           .multiplyScalar(c.v * (c.id ? 0.21 : 0.51))
           .addScaledVector(
             frame.r,
-            side * (1.42 + Math.random() * 2) + c.side * 0.34,
+            side * (rear ? Math.cos(c.yaw) : 1) * (1.42 + sample() * 2) +
+              c.side * 0.34,
           )
-          .addScaledVector(frame.u, 0.86 + Math.random() * 1.6);
+          .addScaledVector(frame.u, 0.86 + sample() * 1.6);
         puff(
           pos,
           v,
           (rain ? (detailed ? 1.98 : 1.28) : dirt ? 2.03 : 1.47) +
-            Math.random() * 0.81,
+            sample() * 0.81,
           load *
             (rain
               ? c.id
@@ -255,10 +295,25 @@ export function wake(
               ? 0xadc2d4
               : 0xd2d7e1,
           rain ? 0.45 : c.id ? 0.94 : 0.63,
-          lamps && anchors ? c.id * 2 + (side < 0 ? 1 : 2) : 0,
+          lamps && (anchors || rear) ? c.id * 2 + (side < 0 ? 1 : 2) : 0,
           frame.cave ? 0 : 1,
         );
       }
+    }
+  }
+  function traffic(fleet, player, dt) {
+    for (const vehicle of fleet) {
+      const { c, root, rear } = vehicle;
+      const range = root.visible
+        ? root.position.distanceToSquared(player.position)
+        : Infinity;
+      if (!rear || c.ghost || c.dead || range > 3600) {
+        if (lamps) lamps[c.id * 2].w = lamps[c.id * 2 + 1].w = 0;
+        accum[c.id] = 0;
+        spray?.reset(c.id);
+        continue;
+      }
+      tyres(c, dt, null, vehicle, Math.sqrt(range));
     }
   }
   function draw(dt) {
@@ -283,5 +338,5 @@ export function wake(
     }
     dirty = 0;
   }
-  return { tyres, puff, draw };
+  return { tyres, traffic, puff, draw };
 }

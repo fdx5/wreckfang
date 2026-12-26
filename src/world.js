@@ -1644,6 +1644,7 @@ export class World {
     }
     this.lastLook = look;
     this.traffic.draw(dt, look);
+    this.wake.traffic(this.traffic.fleet, this.models[0], dt);
     this.items.update(dt);
     this.land.line(g, this.models, this.traffic.fleet);
     this.skyway.update(g.t);

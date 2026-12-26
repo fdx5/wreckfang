@@ -117,3 +117,32 @@ test("wet track mode leaves loose soil intact, and ignores air and stationary wh
     assert.equal(map.image.data.some(Boolean), dirt);
   }
 });
+
+test("Traffic displaces a tread-width strip in reverse and leaves gaps after fading", () => {
+  const c = { s: 12, x: 0, yaw: Math.PI, v: -26, id: 25, alpha: 1 };
+  const race = { cars: [], traffic: [c], gap: () => 3, t: 0 };
+  const rear = { x: 1, y: 2, z: 0.29 },
+    fleet = [{ rear }];
+  const track = { id: 2, length: 48, at: () => ({ dirt: false }) };
+  const { map, update } = wheelTraces(track, 4096, true);
+  update(race, fleet);
+  c.s = 10;
+  update(race, fleet);
+  const { data, width } = map.image;
+  const wet = (row, x) =>
+    data[4 * (row * width + Math.floor(width / 2 + x * 14)) + 3];
+  assert.ok(wet(25, 1) && wet(25, -1.2));
+  assert.equal(wet(25, 0), 0);
+  assert.equal(wet(20, 1), 0);
+  c.alpha = 0;
+  c.s = 9;
+  update(race, fleet);
+  c.alpha = 1;
+  c.s = 8;
+  update(race, fleet);
+  assert.equal(wet(22, 1), 0);
+  c.dead = 1;
+  race.t = 4;
+  update(race, fleet);
+  assert.ok(data.every((v) => v === 0));
+});

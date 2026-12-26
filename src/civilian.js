@@ -88,7 +88,7 @@ export const fleet = [
 
 const { abs, min, max, sign } = Math;
 const bound = (n, a, b) => min(b, max(a, n));
-const trafficCount = 18;
+export const trafficCount = 18;
 const wreckSeconds = 1.5;
 
 function laneX(c, frame) {

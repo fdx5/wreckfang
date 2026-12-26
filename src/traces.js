@@ -2,9 +2,9 @@ import * as T from "three";
 import { builds } from "./race.js";
 
 // Rear contact points rotated with the body. Smoke and rubber use the same anchors.
-export function footprint(c, side, out = []) {
-  const x = side * builds[c.kit].width,
-    axle = builds[c.kit].axle;
+export function footprint(c, side, out = [], rear) {
+  const x = side * (rear?.x ?? builds[c.kit].width),
+    axle = rear?.y ?? builds[c.kit].axle;
   const cos = Math.cos(c.yaw),
     sin = Math.sin(c.yaw);
   out[0] = c.s - axle * cos - x * sin;
@@ -74,16 +74,17 @@ export function wheelTraces(track, maxTextureSize = 4096, clearWater = false) {
       head = 0;
     }
   }
-  function stamp(y, x, loose, stress, water, now) {
+  function stamp(y, x, loose, stress, water, now, halfWidth) {
     const row = ((y % height) + height) % height;
     if (wet) {
       loose = track.at((row + 0.5) / density).dirt;
       if (loose) water = 0;
     }
     const mid = width * 0.5 + x * perMetre - 0.5;
-    const radius = 0.127 + 0.058 * stress;
-    const first = Math.max(0, Math.floor(mid - 5)),
-      end = Math.min(width, Math.ceil(mid + 6));
+    const radius = halfWidth + 0.058 * stress;
+    const span = Math.max(5, Math.ceil((radius + 0.123) * perMetre));
+    const first = Math.max(0, Math.floor(mid - span)),
+      end = Math.min(width, Math.ceil(mid + span + 1));
     if (first >= end) return;
     let changed = false;
     for (let j = first; j < end; j++) {
@@ -134,14 +135,28 @@ export function wheelTraces(track, maxTextureSize = 4096, clearWater = false) {
     if (water) queue.push({ time: now, row, first, end });
     change(row, first, end);
   }
-  function update(race) {
+  function update(race, fleet) {
     dirty.clear();
     const now = race.t ?? 0;
     if (wet) drain(now);
-    for (const c of race.cars) {
+    // Ground view remaps stations across the skyway. Read the projected
+    // car, using the render model only for its fixed tyre dimensions.
+    const racers = race.cars.length;
+    const total = racers + (fleet?.length ?? 0);
+    for (let i = 0; i < total; i++) {
+      const traffic = i >= racers;
+      const c = traffic ? race.traffic[i - racers] : race.cars[i];
+      const rear = traffic ? fleet[i - racers]?.rear : null;
+      if (
+        traffic &&
+        (!rear || c.alpha < 0.65 || Math.abs(race.gap(race.player, c)) > 90)
+      ) {
+        previous[2 * c.id] = previous[2 * c.id + 1] = null;
+        continue;
+      }
       const f = track.at(c.s);
       const stress = Math.max(
-        T.MathUtils.smoothstep(c.scrub, 0.11, 0.82),
+        T.MathUtils.smoothstep(c.scrub ?? 0, 0.11, 0.82),
         c.braking ? 0.21 : 0,
       );
       const loose = f.dirt || track.id === 3;
@@ -157,12 +172,12 @@ export function wheelTraces(track, maxTextureSize = 4096, clearWater = false) {
         }
         const prev = previous[key];
         if (!prev) {
-          previous[key] = footprint(c, side);
+          previous[key] = footprint(c, side, [], rear);
           continue;
         }
         const oldS = prev[0],
           oldX = prev[1];
-        const [s, x] = footprint(c, side, prev);
+        const [s, x] = footprint(c, side, prev, rear);
         if (!loose && !stress && !water) continue;
         let ds = s - oldS;
         ds -= Math.round(ds / track.length) * track.length;
@@ -183,6 +198,7 @@ export function wheelTraces(track, maxTextureSize = 4096, clearWater = false) {
             stress,
             water,
             now,
+            rear ? T.MathUtils.clamp(rear.z, 0.092, 0.31) : 0.127,
           );
         }
       }

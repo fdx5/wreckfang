@@ -111,3 +111,71 @@ test("Smoke and dust share a bounded ring with exact wrapped uploads", () => {
     ]);
   }
 });
+
+test("An oncoming truck throws spray behind its own axle and lights only the intact side", (t) => {
+  const scene = new T.Scene();
+  const frame = {
+    f: new T.Vector3(0, 0, -1),
+    r: new T.Vector3(1, 0, 0),
+    u: new T.Vector3(0, 1, 0),
+  };
+  const track = {
+    id: 2,
+    at: () => frame,
+    point: (s, x, h) => new T.Vector3(x, h, -s),
+  };
+  const fx = wake(scene, track, new T.Texture(), true);
+  const c = {
+    id: 25,
+    s: 15,
+    x: 1,
+    side: 0,
+    yaw: Math.PI,
+    v: -28,
+    braking: true,
+  };
+  const root = new T.Group(),
+    player = new T.Group();
+  root.position.set(1, 0, -15);
+  root.rotation.y = -Math.PI;
+  const fleet = [
+    {
+      c,
+      root,
+      car: { material: { opacity: 1 } },
+      rear: new T.Vector4(0.89, 2.8, 0.23, 0.51),
+      lenses: [null, new T.Vector4(0.86, 1.04, 4, 0)],
+      power: new T.Vector4(1, 1, 0, 1),
+    },
+  ];
+  const random = t.mock.method(Math, "random");
+  for (let j = 0; j < 12; j++) {
+    fx.traffic(fleet, player, 1 / 60);
+    fx.draw(1 / 60);
+  }
+  const cloud = scene.getObjectByName("wake");
+  const { birth, props, drift } = cloud.geometry.attributes;
+  assert.ok(cloud.geometry.instanceCount >= 2);
+  assert.ok(Math.abs(birth.getX(0) - 1.89) < 0.001);
+  assert.ok(Math.abs(birth.getZ(0) + 17.8) < 0.001);
+  assert.ok(drift.getX(0) > 0 && drift.getX(1) < 0 && drift.getZ(0) > 0);
+  assert.deepEqual([props.getW(0), props.getW(1)], [51, 52]);
+  const lamps = cloud.material.uniforms.tail.value;
+  assert.equal(lamps[50].w, 0);
+  assert.ok(lamps[51].w > 1);
+  const drops = scene.getObjectByName("wheel-spray").geometry;
+  assert.ok(drops.instanceCount > 0);
+  const { startPoint, ejection } = drops.attributes;
+  for (let i = 0; i < drops.instanceCount; i++) {
+    assert.ok(ejection.getZ(i) > 0);
+    assert.equal(ejection.getW(i) < 0, startPoint.getX(i) < 1);
+  }
+  assert.equal(random.mock.callCount(), 0);
+  root.visible = false;
+  fx.traffic(fleet, player, 1 / 60);
+  fx.draw(1);
+  assert.equal(lamps[51].w, 0);
+  assert.equal(cloud.visible, false);
+  assert.equal(drops.instanceCount, 0);
+  cloud.material.dispose();
+});

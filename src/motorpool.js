@@ -332,7 +332,19 @@ export function motorPool(scene, race, assets, probe, bodies = new Map()) {
     const root = new T.Group();
     root.add(car, shadow);
     scene.add(root);
-    return { root, car, panes, extra, shadow, state, finish, c, lenses, power };
+    return {
+      root,
+      car,
+      panes,
+      extra,
+      shadow,
+      state,
+      finish,
+      c,
+      lenses,
+      power,
+      rear: patches.at(-1),
+    };
   });
   const { track, player } = race;
   function pose(root, c) {

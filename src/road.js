@@ -121,8 +121,8 @@ function tabletRoad(track, macro, traces, mask) {
   const lamps = Array.from({ length: 4 }, () => new T.Vector4());
   const exhaust = new Float32Array(lamps.length);
   mat.addEventListener("dispose", () => traces.map.dispose());
-  mat.userData.lightRoad = (race) => {
-    traces.update(race);
+  mat.userData.lightRoad = (race, models, fleet) => {
+    traces.update(race, fleet);
     let i = 0;
     for (const c of race.cars) {
       if (
@@ -414,7 +414,7 @@ export function roadSurface(
   const jets = new Float32Array(lamps.length);
   mat.addEventListener("dispose", () => traces.map.dispose());
   mat.userData.lightRoad = (race, models, fleet) => {
-    traces.update(race);
+    traces.update(race, fleet);
     let count = 0;
     for (let i = 0; i < race.traffic.length; i++) {
       const c = race.traffic[i];

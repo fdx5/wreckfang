@@ -1,5 +1,6 @@
 import * as T from "three";
 import { footprint } from "./traces.js";
+import { trafficCount } from "./civilian.js";
 
 // Emit from actual tyre positions. Store initial conditions once, rather
 // than recalculating every droplet on the CPU on every frame.
@@ -94,7 +95,7 @@ export function wheelSpray(scene, track) {
   mesh.renderOrder = 3;
   mesh.frustumCulled = false;
   scene.add(mesh);
-  const credit = new Float32Array(8);
+  const credit = new Float32Array(8 + trafficCount);
   const foot = [],
     velocity = new T.Vector3();
   let cursor = 0,
@@ -107,21 +108,26 @@ export function wheelSpray(scene, track) {
     state = (Math.imul(state, 1664525) + 1013904223) >>> 0;
     return state / 4294967296;
   }
-  function emit(c, dt, load) {
-    if (dt <= 0 || load < 0.07 || c.dead || c.flight || c.v < 9) return;
+  function emit(c, dt, load, rear, lamps) {
+    if (dt <= 0 || load < 0.07 || c.dead || c.flight || Math.abs(c.v) < 9)
+      return;
     const frame = track.at(c.s);
-    const rate = (c.id ? 194 : 585) * (snow ? 0.87 : 1) * load;
+    const rate = (rear ? 142 : c.id ? 194 : 585) * (snow ? 0.87 : 1) * load;
     credit[c.id] += Math.min(0.05, dt) * rate;
     const pairs = Math.floor(credit[c.id]);
     if (!pairs) return;
     credit[c.id] -= pairs;
     for (const side of [-1, 1]) {
-      const [s, x] = footprint(c, side, foot);
+      const [s, x] = footprint(c, side, foot, rear);
+      const outward = rear ? side * Math.cos(c.yaw) : side;
+      const lit =
+        c.braking && (!lamps || (side < 0 ? lamps.z : lamps.w) > 0.45);
       const p = track.point(s, x, 0.105);
       for (let j = 0; j < pairs; j++) {
         const seed = 0.001 + sample() * 0.998;
         const age = (Math.min(0.05, dt) * (j + sample())) / pairs;
-        const lateral = side * (sample() - 0.32) * 0.265;
+        const lateral =
+          outward * (sample() - 0.32) * (rear ? 2 * rear.z : 0.265);
         const trailing = -c.v * age;
         const rise = (0.88 + sample() * 3.31) * (0.52 + 0.64 * load);
         velocity
@@ -130,7 +136,7 @@ export function wheelSpray(scene, track) {
           .addScaledVector(frame.u, rise)
           .addScaledVector(
             frame.r,
-            side * (0.7 + 3.9 * sample()) + (c.side || 0) * 0.21,
+            outward * (0.7 + 3.9 * sample()) + (c.side || 0) * 0.21,
           );
         origins.setXYZW(
           cursor,
@@ -144,7 +150,7 @@ export function wheelSpray(scene, track) {
           velocity.x,
           velocity.y,
           velocity.z,
-          c.braking ? -seed : seed,
+          lit ? -seed : seed,
         );
         cursor = (cursor + 1) % capacity;
         alive = Math.min(capacity, alive + 1);
@@ -172,5 +178,11 @@ export function wheelSpray(scene, track) {
     }
     dirty = 0;
   }
-  return { emit, draw };
+  return {
+    emit,
+    draw,
+    reset(id) {
+      credit[id] = 0;
+    },
+  };
 }
