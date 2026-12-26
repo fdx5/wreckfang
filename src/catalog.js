@@ -49,7 +49,10 @@ export const specials = [
 labelFields(specials, ["name", "info"]);
 // Every decal is a team scheme with its own start number. The seven rivals
 // run 16, 88, 31, 07, 44, 63 and 92, which stay out of this list.
-const startNumbers = [27, 8, 11, 66, 24, 19, 36, 99, 52, 77, 10];
+const startNumbers = [
+  27, 8, 11, 66, 24, 19, 36, 99, 52, 77, 10, 13, 39, 89, 45, 75, 23, 54, 86, 69,
+  80,
+];
 export const startNumber = (equipped) =>
   String(startNumbers[byId[equipped?.decal]?.level ?? 0] ?? 27).padStart(
     2,
@@ -62,7 +65,11 @@ onLanguage(() => {
       tr("데칼"),
       tr(
         "레이싱 체커|더블 스트라이프|플레임|그리드|사선 절개|벌집|스피드 스타|리플|타이거|피니시 라인",
-      ),
+      ) +
+        "|" +
+        tr(
+          "인페르노|도깨비불|불사조|썬더 볼트|샤크 바이트|벚꽃 폭풍|거센 파도|애시드 스컬|킹 코브라|네온 선셋",
+        ),
       250,
       75,
     ],

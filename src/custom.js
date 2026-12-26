@@ -2,6 +2,7 @@ import { rolledOutlet, rackMount, aeroBrackets } from "./fitments.js";
 import * as T from "three";
 import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
 import { byId, finishAt, startNumber } from "./catalog.js";
+import { illustrated, drawVinyl } from "./vinyl-art.js";
 import { sockets } from "./special.js";
 import { roadKit } from "./road-kit.js";
 import { roofModule } from "./roof-module.js";
@@ -15,38 +16,40 @@ import {
   workshopSheet,
 } from "./hardware.js";
 
-// Paint and graphics share the factory panel coordinates. Wounds, grime
-// and chipped edges therefore stay on top of the artwork after a crash.
-export function livery(mat, index, kit) {
-  const finish = index >= 8 ? finishAt(index) : null;
-  const mode = finish?.mode || 0;
-  mat.metalness =
-    mode === 3 ? 0.94 : mode === 5 ? 0.69 : mode === 4 ? 0.38 : mat.metalness;
-  mat.roughness =
-    mode === 3 ? 0.133 : mode === 1 ? 0.18 : mode === 4 ? 0.275 : mat.roughness;
-  if (mode >= 4) {
-    mat.iridescence = mode === 5 ? 0.87 : 0.33;
-    mat.iridescenceIOR = 1.55;
-  }
-  const compile = mat.onBeforeCompile,
-    key = mat.customProgramCacheKey();
-  mat.customProgramCacheKey = () => key + "-livery";
-  mat.onBeforeCompile = (s, r) => {
-    compile(s, r);
-    s.uniforms.paintMode = { value: mode };
-    s.uniforms.tailHue = { value: new T.Color(finish?.end || 0xffffff) };
-    s.uniforms.graphic = { value: byId[kit.decal]?.level || 0 };
-    s.fragmentShader =
-      "uniform int paintMode,graphic; uniform vec3 tailHue;\n" +
-      s.fragmentShader.replace(
-        "// Keep the automotive",
-        `
-    float lateral=abs(panel.x);
-    float zed=panel.z,band=panel.y+.09*zed;
-    float facing=1.-abs(dot(normalize(vViewPosition),normalize(vNormal)));
-    if(paintMode==2)diffuseColor.rgb=mix(diffuseColor.rgb,tailHue,smoothstep(-1.82,1.72,zed)*.96);
-    if(paintMode==3)diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.84,.91,1.),.38);
-    if(paintMode>=4)diffuseColor.rgb=mix(diffuseColor.rgb,tailHue,pow(facing,paintMode==4?2.6:1.25)*.95);
+// Door centre, print height, shoulder width and half-length in metres.
+const printFit = [
+  [0.62, 0.78, 0.82, 2.38],
+  [0.88, 1.1, 0.79, 2.39],
+  [0.58, 0.81, 0.8, 2.44],
+  [0.49, 0.73, 0.52, 2.3],
+  [0.63, 0.86, 0.57, 2.23],
+  [0.71, 0.97, 0.65, 2.34],
+  [1.29, 1.98, 0.89, 2.57],
+  [0.61, 0.88, 0.78, 2.1],
+];
+const printed = `
+    // Read both charts with continuous derivatives. Switching UVs at
+    // the shoulder before sampling would bleed distant mips across it.
+    float sideV=(printFit.x-panel.y)/printFit.y;
+    vec2 flank=vec2(768.+750.*zed/printFit.w,850.+300.*clamp(sideV,-.54,.54));
+    vec2 top=vec2(768.+300.*zed,320.-300.*panel.x);
+    vec4 flankInk=texture2D(vinylMap,flank/vec2(1536.,1024.));
+    vec4 roofInk=texture2D(vinylMap,clamp(top,vec2(1.),vec2(1535.,640.))/vec2(1536.,1024.));
+    float wrap=smoothstep(printFit.z-.06,printFit.z+.04,lateral);
+    float door=wrap*(1.-smoothstep(.45,.54,abs(sideV)));
+    vec3 deckColor=mix(diffuseColor.rgb,roofInk.rgb,roofInk.a);
+    vec3 doorColor=mix(diffuseColor.rgb,flankInk.rgb,flankInk.a);
+    diffuseColor.rgb=mix(deckColor,doorColor,door);
+    // Fold a smaller copy of the side art around the two bumper
+    // corners. Use the undeformed surface to keep paint on loose parts.
+    vec3 area=abs(cross(dFdx(panel),dFdy(panel)));
+    float rear=smoothstep(1.42,1.84,zed)*smoothstep(.27,.51,lateral);
+    rear*=smoothstep(.34,.85,area.z/max(.000000001,length(area)));
+    vec2 tail=vec2(18.+1500.*clamp((1.11-lateral)/.86,0.,1.),850.+300.*clamp(sideV*1.34+.08,-.54,.54));
+    vec4 tailInk=texture2D(vinylMap,tail/vec2(1536.,1024.));
+    diffuseColor.rgb=mix(diffuseColor.rgb,tailInk.rgb,rear*tailInk.a);
+`;
+const patterns = `
     if(graphic>0){
      float m=0.,x=panel.x;
      vec2 uv=vec2(zed,lateral>.78?panel.y:x);
@@ -63,6 +66,59 @@ export function livery(mat, index, kit) {
      vec3 ink=dot(diffuseColor.rgb,vec3(.21,.71,.08))>.37?vec3(.009,.015,.024):vec3(.99,.86,.61);
      diffuseColor.rgb=mix(diffuseColor.rgb,ink,m*.92);
     }
+`;
+
+// Paint and graphics share the factory panel coordinates. Wounds, grime
+// and chipped edges therefore stay on top of the artwork after a crash.
+export function livery(mat, index, kit, body = 0) {
+  const finish = index >= 8 ? finishAt(index) : null;
+  const mode = finish?.mode || 0;
+  mat.metalness =
+    mode === 3 ? 0.94 : mode === 5 ? 0.69 : mode === 4 ? 0.38 : mat.metalness;
+  mat.roughness =
+    mode === 3 ? 0.133 : mode === 1 ? 0.18 : mode === 4 ? 0.275 : mat.roughness;
+  if (mode >= 4) {
+    mat.iridescence = mode === 5 ? 0.87 : 0.33;
+    mat.iridescenceIOR = 1.55;
+  }
+  const compile = mat.onBeforeCompile,
+    key = mat.customProgramCacheKey();
+  const graphic = byId[kit.decal]?.level || 0;
+  let vinyl;
+  if (illustrated(graphic)) {
+    const canvas = document.createElement("canvas");
+    drawVinyl(canvas, graphic, body);
+    vinyl = new T.CanvasTexture(canvas);
+    vinyl.colorSpace = T.SRGBColorSpace;
+    vinyl.anisotropy = 4;
+    vinyl.flipY = false;
+    mat.addEventListener("dispose", () => vinyl.dispose());
+  }
+  mat.customProgramCacheKey = () => key + (vinyl ? "-vinyl" : "-livery");
+  mat.onBeforeCompile = (s, r) => {
+    compile(s, r);
+    s.uniforms.paintMode = { value: mode };
+    s.uniforms.tailHue = { value: new T.Color(finish?.end || 0xffffff) };
+    s.uniforms.graphic = { value: graphic };
+    if (vinyl) {
+      s.uniforms.vinylMap = { value: vinyl };
+      s.uniforms.printFit = { value: new T.Vector4(...printFit[body]) };
+      s.fragmentShader =
+        "uniform sampler2D vinylMap; uniform vec4 printFit;\n" +
+        s.fragmentShader;
+    }
+    s.fragmentShader =
+      "uniform int paintMode,graphic; uniform vec3 tailHue;\n" +
+      s.fragmentShader.replace(
+        "// Keep the automotive",
+        `
+    float lateral=abs(panel.x);
+    float zed=panel.z,band=panel.y+.09*zed;
+    float facing=1.-abs(dot(normalize(vViewPosition),normalize(vNormal)));
+    if(paintMode==2)diffuseColor.rgb=mix(diffuseColor.rgb,tailHue,smoothstep(-1.82,1.72,zed)*.96);
+    if(paintMode==3)diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.84,.91,1.),.38);
+    if(paintMode>=4)diffuseColor.rgb=mix(diffuseColor.rgb,tailHue,pow(facing,paintMode==4?2.6:1.25)*.95);
+    ${vinyl ? printed : patterns}
     // Keep the automotive`,
       );
   };

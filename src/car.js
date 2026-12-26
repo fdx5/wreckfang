@@ -1144,7 +1144,7 @@ export function vehicle(
     equip,
   };
   lamps(root, kit, id === 0);
-  if (!id && wear) livery(mats.paint, colorIndex, equipped);
+  if (!id && wear) livery(mats.paint, colorIndex, equipped, kit);
   root.userData.finish = bodyFinish(mats, wear, !id, wheels);
   if (!modelled)
     tint(shell, mats, contacts[kit]?.[(fine ? 2 : 0) + (id ? 1 : 0)]);

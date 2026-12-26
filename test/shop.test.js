@@ -166,8 +166,8 @@ test("A saved legacy build remains on its original car without bypassing ownersh
   );
 });
 test("Catalog entries, paints and fitted parts carry into the player vehicle only", () => {
-  assert.equal(parts.length, 53);
-  assert.equal(new Set(catalog.map((i) => i.id)).size, 56);
+  assert.equal(parts.length, 63);
+  assert.equal(new Set(catalog.map((i) => i.id)).size, 66);
   assert.equal(paintCount, 368);
   for (let i = 8; i < paintCount; i++)
     assert.doesNotMatch(finishAt(i).preview, /undefined|NaN/);

@@ -13,7 +13,7 @@ test("Every decal carries its own start number, never one of the rivals'", () =>
   ];
   assert.equal(numbers[0], "27");
   assert.equal(numbers[1], "27");
-  assert.equal(new Set(numbers).size, 11);
+  assert.equal(new Set(numbers).size, 21);
   for (const n of numbers) {
     assert.match(n, /^\d\d$/);
     assert.ok(!rivals.includes(n));

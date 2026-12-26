@@ -1,6 +1,8 @@
+import { drawBadge, illustrated } from "./vinyl-art.js";
 import { tr } from "./language.js";
 import { recoilPercent } from "./special.js";
 import {
+  startNumber,
   carPrices,
   carId,
   ownsCar,
@@ -14,6 +16,15 @@ import {
 } from "./catalog.js";
 import { kits, paint, arsenal, builds } from "./race.js";
 import { trade, flush } from "./drivers.js";
+// Showcase the illustrated collection first without changing saved IDs.
+function wares(slot) {
+  const items = parts.filter((item) => item.slot === slot);
+  if (slot === "decal")
+    items.sort(
+      (a, b) => Number(illustrated(b.level)) - Number(illustrated(a.level)),
+    );
+  return items;
+}
 const gold = (n) => n.toLocaleString("ko-KR") + " G";
 export function store(main, view, driver, opts, save, audio) {
   let shown = "",
@@ -140,8 +151,7 @@ export function store(main, view, driver, opts, save, audio) {
         }).join("") +
         "</div>";
     } else {
-      const list =
-        tab === "special" ? specials : parts.filter((a) => a.slot === slot);
+      const list = tab === "special" ? specials : wares(slot);
       if (tab !== "special")
         content =
           '<div class="swatches">' +
@@ -160,7 +170,15 @@ export function store(main, view, driver, opts, save, audio) {
           .map((a, i) => {
             const owned = driver.owned.includes(a.id),
               using = driver.equipped[slot] === a.id;
-            return `<button data-choice="${a.id}"${selected(choice.id, a.id)}><small>0${i + 1}</small><span>${a.name}<em>${a.duration !== undefined ? (a.id === "swarm" ? tr("4발 × 3회") : a.duration + tr("초 연속")) + tr(" · 위력 ×") + a.mult + tr(" · 대기 30초") : a.info}</em></span><b>${using ? tr("장착 중") : owned ? tr("보유") : gold(a.price)}</b></button>`;
+            const number =
+              slot === "decal"
+                ? "#" + startNumber({ decal: a.id })
+                : String(i + 1).padStart(2, "0");
+            const icon =
+              slot === "decal" && illustrated(a.level)
+                ? `<canvas aria-hidden="true" width="128" height="128" data-crest="${a.level}"></canvas>`
+                : "";
+            return `<button data-choice="${a.id}"${selected(choice.id, a.id)}>${icon}<small>${number}</small><span>${a.name}<em>${a.duration !== undefined ? (a.id === "swarm" ? tr("4발 × 3회") : a.duration + tr("초 연속")) + tr(" · 위력 ×") + a.mult + tr(" · 대기 30초") : a.info}</em></span><b>${using ? tr("장착 중") : owned ? tr("보유") : gold(a.price)}</b></button>`;
           })
           .join("") +
         "</div>";
@@ -176,6 +194,8 @@ export function store(main, view, driver, opts, save, audio) {
       action = `<div class="checkout">${tab === "special" ? tr("<button data-listen>소리 듣기</button>") : ""}<button data-action="${actionId}" ${!owned && driver.gold < choice.price ? "disabled" : ""}>${using ? tr("장착 해제") : owned ? tr("장착하기") : driver.gold < choice.price ? gold(choice.price - driver.gold) + tr(" 부족") : gold(choice.price) + tr(" 구매 · 장착")}</button></div>`;
     }
     shelf.innerHTML = content;
+    for (const badge of shelf.querySelectorAll("canvas[data-crest]"))
+      drawBadge(badge, Number(badge.dataset.crest));
     shelf.scrollTop = scroll;
     if (reset)
       shelf
@@ -191,10 +211,7 @@ export function store(main, view, driver, opts, save, audio) {
       tab === "kit" || tab === "color"
         ? null
         : driver.equipped[slot] ||
-            (slot === "special"
-              ? specials[0]
-              : parts.find((p) => p.slot === slot)
-            ).id,
+            (slot === "special" ? specials[0] : wares(slot)[0]).id,
     );
   }
   panel.onclick = async (e) => {
@@ -216,7 +233,7 @@ export function store(main, view, driver, opts, save, audio) {
       previewCar = opts.kit;
     } else if (d.slot) {
       slot = d.slot;
-      pick(driver.equipped[slot] || parts.find((p) => p.slot === slot).id);
+      pick(driver.equipped[slot] || wares(slot)[0].id);
     } else if (d.choice) pick(d.choice);
     else if (d.mode) finish = +d.mode;
     else if (d.car || d.color) {
@@ -259,6 +276,7 @@ export function store(main, view, driver, opts, save, audio) {
       draw(!!(d.tab || d.slot || d.mode || d.filter));
       if (d.slot || d.tab || d.choice) {
         const target = {
+          decal: 2.27,
           engine: 2.51,
           tire: 1.26,
           spring: 1.7,
@@ -270,7 +288,7 @@ export function store(main, view, driver, opts, save, audio) {
         }[slot];
         if (target !== undefined && choice) {
           view.orbit = target;
-          view.lift = slot === "engine" ? 0.26 : 0.12;
+          view.lift = slot === "decal" ? 0.42 : slot === "engine" ? 0.26 : 0.12;
           view.inspectTime = 2.3;
         }
       }
