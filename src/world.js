@@ -1,3 +1,4 @@
+import { groundWreck, plantShadow, scrape } from "./rollover.js";
 import { caveShade } from "./cave-mouth.js";
 import { cloudDeck } from "./cloud-deck.js";
 import { sediments } from "./deposits.js";
@@ -526,6 +527,7 @@ export class World {
       shadow.geometry.computeBoundingSphere();
       shadow.geometry.boundingSphere.radius += 4;
     }
+    shadow.userData.tumble = new T.Vector2();
     shadow.material.customProgramCacheKey = () =>
       project ? "sun-contact" : "contact";
     shadow.material.onBeforeCompile = (shader) => {
@@ -555,10 +557,11 @@ export class World {
            float body=1.-smoothstep(.07,.46,length(max(mid,vec2(0.))));
            diffuseColor.a=max(diffuseColor.a,sunCast.z*max(roof*.87,body));`;
       }
+      shader.uniforms.tumble = { value: shadow.userData.tumble };
       shader.uniforms.axles = { value: positions };
       shader.uniforms.hull = { value: hull };
       shader.fragmentShader =
-        "uniform vec2 axles[3];uniform vec4 hull;\n" +
+        "uniform vec2 tumble;uniform vec2 axles[3];uniform vec4 hull;\n" +
         shader.fragmentShader.replace(
           "#include <map_fragment>",
           `
@@ -587,6 +590,15 @@ export class World {
         diffuseColor.a*=.84;`
         }
         diffuseColor.a=max(max(.91*diffuseColor.a,underbody*.83),contactShade*.985);
+        if(tumble.x>0.){
+          // Turn four separate tyre contacts into a narrower roof patch.
+          // A tumbling chassis casts a softer penumbra above the ground.
+          float spread=clamp(tumble.y*.56,0.,1.);
+          vec2 rim=max(abs(local)-vec2(.396,.91),vec2(0.));
+          float roof=exp(-dot(rim,rim)*(3.1-1.82*spread));
+          float penumbra=roof*(.88-.59*spread);
+          diffuseColor.a=mix(diffuseColor.a,penumbra,smoothstep(0.,.26,tumble.x));
+        }
         ${
           project
             ? ""
@@ -1455,8 +1467,8 @@ export class World {
       );
       if (c.dead) {
         const t = 2.25 - c.dead;
-        obj.position.addScaledVector(a.u, bodyPose.lift);
-        obj.rotateZ(c.hitSide * bodyPose.roll * Math.PI);
+        groundWreck(obj, c);
+        scrape(obj, c, track, this.ordnance, this.wake);
         if (t > 0.42 && !obj.userData.secondary) {
           obj.userData.secondary = true;
           this.ordnance.event("impact", {
@@ -1589,8 +1601,7 @@ export class World {
           heave,
         );
       }
-      contact.position.y =
-        (contact.userData.rest ??= contact.position.y) - heave;
+      if (!c.dead) plantShadow(obj, heave);
       for (const w of wheels) {
         w.rotation.order = "YXZ";
         w.rotation.y =

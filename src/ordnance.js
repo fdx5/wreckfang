@@ -97,7 +97,7 @@ export class Ordnance {
     this.flare = new T.PointLight(0xff8b29, 0, 9, 1.75);
     scene.add(this.flare);
   }
-  chip(p, v, s, type, life, tint) {
+  chip(p, v, s, type, life, tint, seed) {
     if (this.chips.length < 680)
       this.chips.push({
         p: p.clone(),
@@ -106,7 +106,7 @@ export class Ordnance {
         type,
         life,
         t: 0,
-        k: rand(),
+        k: seed ?? rand(),
         tint,
       });
   }
