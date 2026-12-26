@@ -520,12 +520,35 @@ function deckMaterial(id, noise, clock, spill) {
       #endif
       // Less sky reaches the toe of the rail.
       diffuseColor.rgb*=1.-.47*smoothstep(8.27,9.03,abs(x));
-      // Launch pads: chevrons run up the deck ahead of the car.
+      // Fixed glass modules over the running lamps. Only the wave
+      // travels. The steel lips and gaskets stay locked to the deck.
+      float glazing=0.,rail=0.,rimSlope=0.;
       if(lane.z>.001){
-        float cell=fract((z+abs(x)*.72-seconds*21.)/4.4);
-        float arrow=smoothstep(.0,.04,cell)*(1.-smoothstep(.34,.4,cell))*(1.-smoothstep(5.9,6.1,abs(x)));
-        diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.018,.02,.024),lane.z*(1.-smoothstep(6.3,6.4,abs(x)))*.86);
-        gateLight=arrow*lane.z;
+        float edge=abs(x);
+        float frame=abs(edge-6.17);
+        float spread=min(.52,px+.72*pw);
+        float panel=lane.z*(1.-smoothstep(5.98-pw,5.98+pw,edge));
+        rail=lane.z*(1.-smoothstep(.14-pw,.14+pw,frame));
+        float slot=abs(mod(x+.75,1.5)-.75);
+        float crossbar=abs(mod(z+.625,1.25)-.625);
+        float vertical=(1.-smoothstep(.018,.028+pw,slot))*.034/(pw+.034);
+        float horizontal=(1.-smoothstep(.021,.032+px,crossbar))*.04/(px+.04);
+        float joint=max(max(vertical,horizontal),strap*.75);
+        float scuff=clamp(.94+.58*grit.g-.27*rubber-.18*grime,.56,1.2);
+        glazing=panel*(1.-joint);
+        vec3 glass=vec3(.025,.034,.048)*scuff;
+        diffuseColor.rgb=mix(diffuseColor.rgb,glass,panel*.89);
+        diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.007,.009,.012),panel*joint);
+        diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.235,.25,.26)*scuff,rail*.9);
+        rimSlope=rail*sign(edge-6.17)*smoothstep(.065,.12,frame)*sign(x);
+        float phase=mod(z+edge*.72-seconds*21.+1.35,4.4)-2.2;
+        float bandEdge=abs(phase);
+        float beam=1.-smoothstep(.53-spread,.64+spread,bandEdge);
+        float core=1.-smoothstep(.16-spread,.27+spread,bandEdge);
+        float fall=1.-smoothstep(.27,1.42,bandEdge);
+        float strip=1.-smoothstep(.018,.03+pw,frame);
+        gateLight=(.58*beam+.39*core+.11*fall)*glazing*scuff
+          +.082*panel*fall+.31*strip*rail*.046/(.046+pw);
       }
       `,
         )
@@ -544,12 +567,14 @@ function deckMaterial(id, noise, clock, spill) {
         diffuseColor.rgb*=1.-.36*film;
       #elif REGION==3
         roughnessFactor=mix(roughnessFactor,.72,rime);
-      #endif`,
+      #endif
+      roughnessFactor=mix(roughnessFactor,.29+.13*grit.g+.16*clamp(rubber,0.,1.),glazing);
+      roughnessFactor=mix(roughnessFactor,.29+.19*grit.g,rail);`,
         )
         .replace(
           "#include <metalnessmap_fragment>",
           `#include <metalnessmap_fragment>
-      metalnessFactor=mix(metalnessFactor,.68,strap*(1.-groove));`,
+      metalnessFactor=mix(metalnessFactor,.68,max(rail,strap*(1.-groove)));`,
         )
         .replace(
           "#include <normal_fragment_maps>",
@@ -574,6 +599,8 @@ function deckMaterial(id, noise, clock, spill) {
         float unitLength=inversesqrt(max(1e-9,max(dot(tx,tx),dot(tz,tz))));
         float bevel=(seam*.46-.17*(1.-smoothstep(.0,.026+px,abs(bay-.19))))*sign(mod(z+6.,12.)-6.);
         tilt+=vec2(stud.y,stud.x*sign(mod(z+6.,12.)-6.))*(bolt*15.);
+        tilt*=1.-.82*glazing;
+        tilt.x+=.52*rimSlope;
         tilt.y+=bevel;
         normal=normalize(normal+(tx*tilt.x+tz*tilt.y)*sign(s0.x*s1.y-s1.x*s0.y)*unitLength*near);
       }`,
@@ -591,7 +618,7 @@ function deckMaterial(id, noise, clock, spill) {
             // Continue the road film across the suspended sections.
             // Shed water on steep banks, vertical loops and boost pads.
             float level=dot(normal,mat3(viewMatrix)*vec3(0.,1.,0.));
-            gl_FragColor.a=1.-.74*film*smoothstep(.66,.96,level)*(1.-gateLight);
+            gl_FragColor.a=1.-.74*film*smoothstep(.66,.96,level)*(1.-clamp(gateLight,0.,1.));
           #endif`,
         );
     firelight(s, spill, false);

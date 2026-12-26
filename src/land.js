@@ -1042,70 +1042,6 @@ export async function buildCircuit(
     rotors.push(rotor);
     scene.add(pole, rotor, hub);
   }
-  const mark = new T.MeshBasicMaterial({
-    side: T.DoubleSide,
-    transparent: true,
-    opacity: 0.77,
-    depthWrite: false,
-  });
-  mark.forceSinglePass = true;
-  // All chevrons share one draw and one braking point. Metres are
-  // relative to the apex, including when a bend crosses the lap seam.
-  const approach = new T.Vector3();
-  mark.onBeforeCompile = (shader) => {
-    shader.uniforms.approach = { value: approach };
-    shader.vertexShader =
-      "attribute float toApex; varying float metres;\n" +
-      shader.vertexShader.replace(
-        "#include <begin_vertex>",
-        "#include <begin_vertex>\nmetres=toApex;",
-      );
-    shader.fragmentShader =
-      "uniform vec3 approach; varying float metres;\n" +
-      shader.fragmentShader.replace(
-        "#include <color_fragment>",
-        `
-        float ahead=approach.x-metres;
-        float warning=smoothstep(approach.y+14.,approach.y+23.,metres);
-        float brake=1.-smoothstep(approach.y-3.,approach.y+3.,metres);
-        vec3 green=vec3(.063,.89,.61);
-        vec3 heat=mix(vec3(1.,.47,.024),vec3(1.,.042,.008),brake);
-        float zone=smoothstep(-5.,1.,metres)*approach.z;
-        diffuseColor.rgb=mix(green,heat,zone*(1.-warning));
-        diffuseColor.a*=smoothstep(-2.,6.,ahead)*(1.-smoothstep(78.,132.,ahead));
-      `,
-      );
-  };
-  const marks = [];
-  for (const turn of track.turns) {
-    const vertices = [],
-      distances = [];
-    for (let j = -90; j <= 26; j += 5) {
-      const s = turn.s + j,
-        x = turn.dir * (5.85 * Math.exp(-((j / 27) ** 2)) - 2.45);
-      for (const side of [-1, 1]) {
-        for (const [offset, width] of [
-          [1, 0],
-          [0, 0.92],
-          [-0.56, 0.92],
-          [1, 0],
-          [-0.56, 0.92],
-          [0.44, 0],
-        ]) {
-          distances.push(-j);
-          vertices.push(
-            ...track.point(s + offset, x + side * width, 0.086).toArray(),
-          );
-        }
-      }
-    }
-    const geo = new T.BufferGeometry();
-    geo.setAttribute("position", new T.Float32BufferAttribute(vertices, 3));
-    geo.setAttribute("toApex", new T.Float32BufferAttribute(distances, 1));
-    const mesh = new T.Mesh(geo, mark);
-    scene.add(mesh);
-    marks.push({ turn, mesh });
-  }
   let onGround;
   function line(full, models, fleet) {
     onGround ??= groundView(full);
@@ -1120,17 +1056,7 @@ export async function buildCircuit(
       r.rotation.z = j + race.t * (0.66 + 0.039 * j);
     });
     const next = !aloft && !race.player.finish && race.corner(race.player);
-    const [leave, join] = track.bypass ?? [0, 0];
-    const a = next && (next.s < leave - 20 || next.s > join) ? next : null;
-    for (const { turn, mesh } of marks)
-      mesh.visible =
-        !!a && turn.s === a.s && a.distance < 139 && a.distance > -18;
-    if (a)
-      approach.set(
-        a.distance,
-        a.brakeDist,
-        T.MathUtils.smoothstep(race.player.v - a.speed, 2, 5),
-      );
+    road.userData.showLine(next, race.player.v, track.bypass);
   }
 
   // Wider ribbons enclose the banked course. Chunk culling keeps distant cliffs off the GPU.

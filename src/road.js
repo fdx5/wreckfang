@@ -1,3 +1,4 @@
+import { racingLine } from "./racing-line.js";
 import { exhaustFit } from "./exhaust.js";
 import * as T from "three";
 import { tablet } from "./device.js";
@@ -142,6 +143,7 @@ function tabletRoad(track, macro, traces, mask) {
     while (i < lamps.length) lamps[i++].w = 0;
   };
   mat.defines = { ...mat.defines, TRACK_ID: track.id };
+  const guide = racingLine(mat);
   mat.onBeforeCompile = (shader) => {
     if (mask) shader.uniforms.sunMask = { value: mask };
     Object.assign(shader.uniforms, {
@@ -381,6 +383,7 @@ function tabletRoad(track, macro, traces, mask) {
      }
    }
  }
+ paintGuide(outgoingLight,vec2(lane,s),lapMetres,grain,rubber,wet);
  #include <opaque_fragment>
  gl_FragColor.a=1.-wet*(1.-.53*dirt)*(.94-.26*rubber);
  #if TRACK_ID==2 || TRACK_ID==4 || TRACK_ID==1
@@ -388,6 +391,7 @@ function tabletRoad(track, macro, traces, mask) {
  #endif
  `,
         );
+    guide(shader);
   };
   return mat;
 }
@@ -503,6 +507,7 @@ export function roadSurface(
     MATCHED_PAVING: textures.paving?.aoMap ? 1 : 0,
     CHIP_BED: textures.chips ? 1 : 0,
   };
+  const guide = racingLine(mat);
   mat.onBeforeCompile = (shader) => {
     if (mask) shader.uniforms.sunMask = { value: mask };
     const maps = {
@@ -1170,6 +1175,7 @@ export function roadSurface(
      }
    }
  }
+ paintGuide(outgoingLight,vec2(laneX,s),lapMetres,grit,rubber,puddle);
  #include <opaque_fragment>
  // The opaque road owns alpha in the offscreen HDR buffer.
  gl_FragColor.a=1.-.89*clamp(puddle*(.87+.16*grit)+.24*waveHeight,0.,1.);
@@ -1181,6 +1187,7 @@ export function roadSurface(
  `,
         );
     shader.fragmentShader = crisp(shader.fragmentShader);
+    guide(shader);
   };
   return roadShade(mat, mask, weather);
 }
