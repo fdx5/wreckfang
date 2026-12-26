@@ -1,3 +1,4 @@
+import { pickupCase, pickupClearance } from "./pickup-case.js";
 import { deflector, pulseRing } from "./deflector.js";
 import { labelFields } from "./language.js";
 import * as T from "three";
@@ -12,7 +13,8 @@ export const supplies = {
 labelFields(supplies, [0]);
 function label(type) {
   const ink = "#" + supplies[type][1].toString(16);
-  return texture(176, 176, (c) => {
+  return texture(352, 352, (c) => {
+    c.scale(2, 2);
     c.lineJoin = "round";
     c.lineCap = "round";
     c.lineWidth = 9;
@@ -44,6 +46,13 @@ function label(type) {
       c.fillStyle = "#909fa8";
       c.fill();
     }
+    const reflection = c.createLinearGradient(30, 12, 109, 142);
+    reflection.addColorStop(0, "#c9e5ff6b");
+    reflection.addColorStop(0.29, "#accbe518");
+    reflection.addColorStop(0.3, "#abc9ea05");
+    reflection.addColorStop(1, "#00000017");
+    c.fillStyle = reflection;
+    c.fillRect(0, 0, 176, 176);
     c.restore();
     c.shadowColor = ink;
     c.shadowBlur = 8;
@@ -73,7 +82,11 @@ function projector(color, cycle) {
     depthWrite: false,
     side: T.DoubleSide,
     forceSinglePass: true,
-    uniforms: { cycle, ink: { value: new T.Color(color) } },
+    uniforms: {
+      cycle,
+      ink: { value: new T.Color(color) },
+      footprint: { value: new T.Vector4(1, 0, 1, 1.35) },
+    },
     vertexShader: `
       varying vec2 road;
       void main(){
@@ -84,6 +97,7 @@ function projector(color, cycle) {
       varying vec2 road;
       uniform float cycle;
       uniform vec3 ink;
+      uniform vec4 footprint;
       void main(){
         float r=length(road);
         float aa=clamp(fwidth(r),.01,.15);
@@ -97,7 +111,20 @@ function projector(color, cycle) {
           smoothstep(.43,.58,z)*(1.-smoothstep(3.16,3.27,z));
         float beam=max(lit,max(marks*.91,pulse*(1.-cycle)*fade*.71));
         float glow=fade*(.09+.2/(1.+42.*(r-1.09)*(r-1.09)));
-        float contact=.62*(1.-smoothstep(.15,1.12,length(road*vec2(.91,1.48))));
+        // The physical projector stays put while the case pivots and
+        // lowers into it. Keep the occlusion beneath the current housing.
+        vec2 local=mat2(footprint.x,footprint.y,-footprint.y,footprint.x)*road;
+        float h=footprint.w;
+        vec2 size=footprint.z*vec2(.86,.29)+h*vec2(.23,.42);
+        float contact=(.76-.18*h)*(1.-smoothstep(.14,1.,length(local/size)));
+        // Recessed dark lip around the annular light, with short lens
+        // segments that merge to a continuous ring in the distance.
+        float lens=1.-smoothstep(.008,.025+aa,abs(r-.936));
+        float angle=atan(road.x,road.y+.0001);
+        float segment=smoothstep(-.24,.18,cos(angle*36.));
+        beam=max(beam,lens*segment*.77*(1.-smoothstep(.022,.108,aa)));
+        float seat=1.-smoothstep(.09,.18+aa,abs(r-1.03));
+        contact+=.4*seat*(1.-lit);
         float alpha=clamp(beam*.83+glow+contact,0.,.95);
         gl_FragColor=vec4(ink*(beam*.94+glow*.84)/max(alpha,.01),alpha);
         #include <colorspace_fragment>
@@ -111,14 +138,29 @@ export function suppliesFX(scene, g, models, sun = new T.Vector3(0, 1, 0)) {
     Object.keys(supplies).map((k) => [k, label(k)]),
   );
   const prepared = new Set();
+  const housing = pickupCase();
+  const alloy = new T.MeshStandardMaterial({
+    vertexColors: true,
+    metalness: 0.7,
+    roughness: 0.31,
+  });
+  const lip = new T.TorusGeometry(0.945, 0.016, 5, 6);
+  const screen = new T.PlaneGeometry(1.98, 1.98);
   const pads = g.pads.map((p) => {
     const color = supplies[p.type][1];
     const group = new T.Group();
     const base = projector(color, cycle);
     const icon = new T.Mesh(
-      new T.PlaneGeometry(1.98, 1.98),
-      new T.MeshBasicMaterial({
-        // Flat signs have no overlapping front and back surfaces.
+      screen,
+      new T.MeshStandardMaterial({
+        // Keep the backlit symbol legible in shade. The clear front
+        // still picks up sky and light sources as the case rotates.
+        emissiveMap: icons[p.type],
+        emissive: 0xffffff,
+        emissiveIntensity: 0.87,
+        roughness: 0.32,
+        color: 0x747d8a,
+        metalness: 0.13,
         map: icons[p.type],
         forceSinglePass: true,
         transparent: true,
@@ -129,50 +171,52 @@ export function suppliesFX(scene, g, models, sun = new T.Vector3(0, 1, 0)) {
     group.position.copy(g.track.point(p.s, p.x, 0.067));
     group.quaternion.copy(g.track.at(p.s).q);
     const dock = new T.Group();
-    const alloy = new T.MeshStandardMaterial({
-      color: 0x5d6369,
-      metalness: 0.72,
-      roughness: 0.28,
-    });
-    const lit = new T.MeshBasicMaterial({ color });
-    // A chamfered armoured case with a three-dimensional insert and a luminous rim.
-    const path = new T.Shape();
-    for (let i = 0; i < 6; i++) {
-      const a = (i * Math.PI) / 3;
-      path[i ? "lineTo" : "moveTo"](Math.sin(a) * 0.918, Math.cos(a) * 0.918);
-    }
-    path.closePath();
-    const body = new T.Mesh(
-      new T.ExtrudeGeometry(path, {
-        depth: 0.42,
-        bevelSegments: 2,
-        bevelSize: 0.067,
-        bevelThickness: 0.065,
-      }),
-      alloy,
-    );
-    body.position.z = -0.21;
+    const body = new T.Mesh(housing, alloy);
     body.castShadow = true;
-    const bezel = new T.Mesh(new T.TorusGeometry(0.936, 0.024, 5, 6), lit);
+    const lit = new T.MeshBasicMaterial({ color });
+    const bezel = new T.Mesh(lip, lit);
     bezel.rotation.z = Math.PI / 6;
-    bezel.position.z = 0.25;
+    bezel.position.z = 0.273;
     icon.position.z = 0.288;
     dock.add(body, bezel, icon);
     group.add(dock, base);
+    let plate;
     if (p.type === "weapon") {
       const paintLabel = (ctx) => {
-        ctx.fillStyle = "#140e08fa";
-        ctx.fillRect(0, 0, 320, 88 * g.laps);
-        ctx.fillStyle = "#ffc465";
-        ctx.font = "900 53px KR, sans-serif";
+        ctx.clearRect(0, 0, 320, 88 * g.laps);
         ctx.textAlign = "center";
-        for (let i = 0; i < g.laps; i++)
-          ctx.fillText(
-            arsenal[g.crate(g.player, p, i + 1)].name,
-            160,
-            88 * i + 63,
-            304,
-          );
+        ctx.font = "900 53px KR, sans-serif";
+        for (let i = 0; i < g.laps; i++) {
+          ctx.save();
+          ctx.translate(0, 88 * i);
+          ctx.beginPath();
+          ctx.moveTo(3, 20);
+          for (const [x, y] of [
+            [19, 5],
+            [301, 5],
+            [317, 20],
+            [317, 68],
+            [301, 83],
+            [19, 83],
+            [3, 68],
+          ])
+            ctx.lineTo(x, y);
+          ctx.closePath();
+          const finish = ctx.createLinearGradient(0, 5, 0, 83);
+          finish.addColorStop(0, "#442f22");
+          finish.addColorStop(0.46, "#191714");
+          finish.addColorStop(1, "#0d0c0a");
+          ctx.fillStyle = finish;
+          ctx.fill();
+          ctx.strokeStyle = "#d59951";
+          ctx.lineWidth = 2.5;
+          ctx.stroke();
+          ctx.fillStyle = "#ffc465";
+          ctx.fillRect(9, 30, 4, 28);
+          ctx.fillRect(307, 30, 4, 28);
+          ctx.fillText(arsenal[g.crate(g.player, p, i + 1)].name, 160, 63, 280);
+          ctx.restore();
+        }
       };
       const map = texture(320, 88 * g.laps, paintLabel);
       group.userData.refreshLabel = () => {
@@ -180,7 +224,7 @@ export function suppliesFX(scene, g, models, sun = new T.Vector3(0, 1, 0)) {
         map.needsUpdate = true;
       };
       map.repeat.y = 1 / g.laps;
-      const plate = new T.Mesh(
+      plate = new T.Mesh(
         new T.PlaneGeometry(3.5, 0.96),
         new T.MeshBasicMaterial({
           map,
@@ -201,7 +245,13 @@ export function suppliesFX(scene, g, models, sun = new T.Vector3(0, 1, 0)) {
       });
     }
     scene.add(group);
-    return { group, dock, p };
+    return {
+      group,
+      dock,
+      p,
+      plate,
+      footprint: base.material.uniforms.footprint.value,
+    };
   });
   // First contact can happen immediately after the lights go out. Bind the
   // shared shield and pulse layouts during staging, before update hides them.
@@ -243,7 +293,10 @@ export function suppliesFX(scene, g, models, sun = new T.Vector3(0, 1, 0)) {
     },
     update(dt) {
       cycle.value = (g.t * 1.38) % 1;
-      for (const { group, dock, p } of pads) {
+      for (const { group, dock, p, plate, footprint } of pads) {
+        const gap =
+          wrap(p.s - g.player.s + g.track.length / 2, g.track.length) -
+          g.track.length / 2;
         group.visible =
           !g.player.finish &&
           (p.type === "weapon"
@@ -251,17 +304,25 @@ export function suppliesFX(scene, g, models, sun = new T.Vector3(0, 1, 0)) {
             : // Unclaimed pickups are already in place on the grid.
               // Keep the actual acquisition and respawn clocks in Race.
               p.ready === 0 || g.t >= p.ready) &&
-          Math.abs(
-            wrap(p.s - g.player.s + g.track.length / 2, g.track.length) -
-              g.track.length / 2,
-          ) < 186;
-        if (group.visible && p.type === "weapon")
-          dock.children[3].material.map.offset.y = 1 - g.player.lap / g.laps;
+          Math.abs(gap) < 186;
         if (!group.visible) continue;
         const phase = g.t * 2.4 + p.s;
-        dock.position.y = 1.35 + 0.14 * Math.sin(phase);
+        const clear = pickupClearance(gap, p.x - g.player.x);
+        if (plate) {
+          plate.material.map.offset.y = 1 - g.player.lap / g.laps;
+          plate.material.opacity = T.MathUtils.smoothstep(clear, 0.18, 0.84);
+          plate.visible = plate.material.opacity > 0.01;
+        }
+        dock.scale.setScalar(0.42 + 0.58 * clear);
+        dock.position.y = 0.48 + clear * (0.87 + 0.14 * Math.sin(phase));
         dock.rotation.y = 0.48 * Math.sin(phase * 0.67);
         dock.rotation.x = -0.15 + 0.052 * Math.cos(phase);
+        footprint.set(
+          Math.cos(dock.rotation.y),
+          Math.sin(dock.rotation.y),
+          dock.scale.x,
+          dock.position.y,
+        );
       }
       shields.forEach((fx, i) => {
         const { wave } = fx;
