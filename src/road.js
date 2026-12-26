@@ -6,6 +6,46 @@ import { crisp } from "./crisp.js";
 import { wheelTraces } from "./traces.js";
 import { stoneMaterial, textures } from "./scenery.js";
 
+// Paint in the same road chart as the tyre history. Calculate pixel
+// coverage before branching or wrapping the lap and the grid cells.
+const gridPaint = `
+ vec3 gridColour(vec3 base, vec2 xy, float grit, float wet, out float filmBreak) {
+   filmBreak=0.;
+   vec2 pixel=max(.55*fwidth(xy),vec2(.001));
+   if(xy.y>3. && xy.y<lapMetres-41.)return base;
+   float lane=abs(xy.x);
+   float wheel=abs(abs(lane-2.35)-.94);
+   float scrub=(1.-smoothstep(.03,.34,wheel))*(.17+.25*smoothstep(.08,.26,grit));
+   float flake=smoothstep(.17,.34,grit)*(1.-smoothstep(.04,.21,pixel.y));
+   float coverage=0.;
+   vec3 paint=vec3(.83,.77,.62);
+   if(xy.y<3.){
+     vec2 span=min(pixel,vec2(.5));
+     float row=smoothstep(1.-span.y,1.+span.y,xy.y);
+     float col=smoothstep(.5-span.x,.5+span.x,abs(mod(xy.x-.5,2.)-1.));
+     float white=mix(col,1.-col,row);
+     white=mix(white,.5,smoothstep(.35,.94,max(pixel.x,pixel.y)));
+     paint=mix(vec3(.009,.012,.018),paint,white);
+     coverage=(1.-smoothstep(2.-span.y,2.+span.y,xy.y))*
+              (1.-smoothstep(9.-span.x,9.+span.x,lane));
+   }else{
+     // Box-filter the short strokes as they approach subpixel width.
+     float x=abs(lane-2.35);
+     float y=mod(xy.y+1.,4.)-1.;
+     vec2 d=abs(vec2(x-1.38,y-.0675));
+     vec2 halfSize=vec2(.05,.0675);
+     vec2 line=clamp((halfSize+pixel-d)/max(2.*pixel,vec2(.001)),vec2(0.),min(vec2(1.),halfSize/pixel));
+     float side=line.x*(1.-smoothstep(.5-pixel.y,.5+pixel.y,abs(y-.5)));
+     float front=line.y*(1.-smoothstep(1.43-pixel.x,1.43+pixel.x,x));
+     coverage=max(side,front)*step(lapMetres-40.,xy.y);
+   }
+   paint*=clamp(.84+grit*1.16,.79,1.13)*(1.-.42*wet);
+   // Anti-skid aggregate scatters the reflected sky even on the wet grid.
+   filmBreak=coverage*(.96-scrub-.38*flake);
+   return mix(base,paint,filmBreak);
+ }
+`;
+
 // Smooth the asphalt scan over a wider footprint before finding pools.
 // The two scales trace irregular basins in road space. Fine grit only
 // breaks the waterline, so shallow pools don't shimmer in motion.
@@ -179,6 +219,7 @@ function tabletRoad(track, macro, traces, mask) {
  ${mask ? shadowCode : ""}
  ${resealing}
  ${pooling}
+ ${gridPaint}
  uniform vec4 tailLamps[4],pipes[4];
  uniform float exhaustPower[4];
  ` +
@@ -323,7 +364,9 @@ function tabletRoad(track, macro, traces, mask) {
  wet*=1.-.45*looseGrit;
  wear*=1.-smoothstep(24.,65.,vViewPosition.z);
  wet*=1.-.43*marks.b;
- diffuseColor.rgb*=mix(asphalt,soil*(.89+grain-.21*rubber),dirt)*(1.-wear);
+ vec3 coat=mix(asphalt,soil*(.89+grain-.21*rubber),dirt);
+ float paintBed;
+ diffuseColor.rgb*=gridColour(coat,vec2(lane,s),grain,wet,paintBed)*(1.-wear);
  diffuseColor.rgb*=1.-.48*smoothstep(8.3,9.47,abs(x));
  `,
         )
@@ -389,6 +432,7 @@ function tabletRoad(track, macro, traces, mask) {
  #if TRACK_ID==2 || TRACK_ID==4 || TRACK_ID==1
  gl_FragColor.a=min(gl_FragColor.a,1.-pool*(.97-.17*trackBed-.14*pebbles-.18*marks.b));
  #endif
+ gl_FragColor.a=mix(gl_FragColor.a,1.,.65*paintBed);
  `,
         );
     guide(shader);
@@ -563,6 +607,7 @@ export function roadSurface(
  #endif
  ${mask ? shadowCode : ""}
  ${pooling}
+ ${gridPaint}
  uniform vec4 tailLamps[8];
  uniform vec4 headLens[8],tailLens[8],lensPower[8];
  uniform float jetPower[8];
@@ -862,6 +907,8 @@ export function roadSurface(
  puddle=clamp(puddle-mineral*porous*.27*(1.-standing),.1,.98);
  #endif
  #endif
+ float paintBed;
+ diffuseColor.rgb=gridColour(diffuseColor.rgb,vec2(laneX,s),grit,puddle,paintBed);
  // Rubber laid on tarmac, compression and displaced grit in loose ground.
  // Read the same tyre history in the main camera and vehicle reflections.
  vec4 prints=texture2D(traceMap,vec2(.5+laneX/24.,s/lapMetres));
@@ -1061,7 +1108,7 @@ export function roadSurface(
  ${tablet ? "vec3 day=mix(vec3(.81,.86,.94),vec3(1.22,1.14,1.04),sunlight);" : "vec3 day=vec3(1.04,1.02,1.);"}
  outgoingLight*=mix(day,vec3(.43,.55,.64),cover*(1.-vSurface.w)*(1.-shade));
  float grazing=pow(1.-clamp(dot(normal,normalize(vViewPosition)),0.,1.),4.);
- outgoingLight+=mix(vec3(.39,.58,.78),vec3(.077,.141,.109),cover)*grazing*puddle*.21*(1.-vSurface.w)*(1.-.68*interior);
+ outgoingLight+=mix(vec3(.39,.58,.78),vec3(.077,.141,.109),cover)*grazing*puddle*.21*(1.-.72*paintBed)*(1.-vSurface.w)*(1.-.68*interior);
  ${mask ? "outgoingLight*=sunTransmission(road);" : ""}
  if(zone==4.){
    float lamp=exp(-abs(abs(x)-8.87)*.71-abs(mod(s+4.5,9.)-4.5)*.98);
@@ -1178,7 +1225,7 @@ export function roadSurface(
  paintGuide(outgoingLight,vec2(laneX,s),lapMetres,grit,rubber,puddle);
  #include <opaque_fragment>
  // The opaque road owns alpha in the offscreen HDR buffer.
- gl_FragColor.a=1.-.89*clamp(puddle*(.87+.16*grit)+.24*waveHeight,0.,1.);
+ gl_FragColor.a=1.-.89*clamp(puddle*(.87+.16*grit)+.24*waveHeight,0.,1.)*(1.-.65*paintBed);
  #if TRACK_ID==3
  // Frosted ice scatters even in the polished tracks. Keep the relief in
  // the BRDF but give the reflection pass a smaller coherent fraction.

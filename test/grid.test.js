@@ -9,7 +9,7 @@ import {
   crowdBatch,
   spectators,
 } from "../src/grandstand.js";
-import { startPhase, timingLights } from "../src/timing.js";
+import { signalHoods, startPhase, timingLights } from "../src/timing.js";
 import { primeDraws } from "../src/finish.js";
 
 test("Three red banks light in sync with the countdown, then show green only at launch", () => {
@@ -33,6 +33,33 @@ test("Three red banks light in sync with the countdown, then show green only at 
   assert.equal(shader.uniforms.startPhase, phase);
   phase.value = startPhase(0.02);
   assert.equal(shader.uniforms.startPhase.value, 4);
+});
+test("Each signal rim meets its lens and the sun visor clears low sight lines", () => {
+  const centres = [181, 245, 309, 715, 779, 843].map((u) => (u - 512) / 64);
+  const rims = new Set(),
+    hoods = new Set();
+  signalHoods(
+    (s, x, h) => new T.Vector3(x, h, s),
+    (a, b, c, d) => {
+      const n = new T.Vector3().crossVectors(
+        b.clone().sub(a),
+        c.clone().sub(a),
+      );
+      assert.ok(n.lengthSq() > 1e-10);
+      for (const { x, y, z } of [a, b, c, d]) {
+        const centre = centres.find((cx) => Math.abs(cx - x) < 0.5);
+        const radius = Math.hypot(x - centre, (y - 6.62) / 0.93);
+        assert.ok(radius > 0.37 && radius < 0.47);
+        if (z === -0.54) rims.add(centre);
+        if (z < -0.64) {
+          assert.ok(y >= 6.62);
+          hoods.add(centre);
+        }
+      }
+    },
+  );
+  assert.deepEqual([...rims], centres);
+  assert.deepEqual([...hoods], centres);
 });
 test("All pit bays align across the lap seam and rows remain outside the track", () => {
   for (const id of circuits.keys()) {

@@ -6,7 +6,7 @@ import {
   markers,
   direction,
 } from "./wayfinding.js";
-import { timingFace, timingLights, startPhase } from "./timing.js";
+import { signalHoods, timingFace, timingLights, startPhase } from "./timing.js";
 import {
   gridBay,
   grandstand,
@@ -1649,28 +1649,9 @@ export async function buildCircuit(
         for (let n = -39; n < 40; n++)
           piece(i, n, deck + 0.52, 0.23, 0.19, 2.93, 0x43332a);
       }
-      if (i >= track.length - 40 && i % 4 === 0) {
-        for (let side of [-1, 1]) {
-          const x = 2.35 * side;
-          strip(plain, x - 1.43, x - 1.33, 0.027, 0xe9e3cc);
-          strip(plain, x + 1.33, x + 1.43, 0.027, 0xe9e3cc);
-          quad(
-            plain,
-            p(i, x - 1.43, 0.029),
-            p(i, x + 1.43, 0.029),
-            p(i + 0.135, x + 1.43, 0.029),
-            p(i + 0.135, x - 1.43, 0.029),
-            undefined,
-            0xe9e3cc,
-          );
-        }
-      }
       if (id === 2 && i > 110 && i % 610 < 72 && track.length - i > 90)
         gallery(i, p, slab, quad, plain, tunnelLight, earth, rocks);
       if (id === 4) cavern(i, p, quad, vault, tunnelLight, slab, rocks, plain);
-      if (i < 2)
-        for (let a = -9; a < 9; a++)
-          strip(plain, a, a + 1, 0.019, (a + i) % 2 ? 0xe8e0c9 : 0x15191e);
       for (const side of [-1, 1]) {
         const x = side * 9.3;
         if (
@@ -2841,6 +2822,9 @@ export async function buildCircuit(
         if (i === 0) {
           // Bolted top walkway and cable railing, on the far face of
           // the beam. All hard parts join the existing fixture batch.
+          signalHoods(p, (a, b, c, d, col) =>
+            quad(plain, a, b, c, d, metalUV, col),
+          );
           for (const h of [7.74, 8.38])
             slab(i + 0.52, 0, h, 19.58, 0.053, 0.071, 0x515864);
           for (let j = -6; j <= 6; j++)
