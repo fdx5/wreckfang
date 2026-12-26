@@ -883,7 +883,7 @@ export class World {
       this.reflection,
       await motors,
     );
-    this.items = suppliesFX(this.scene, race, this.models);
+    this.items = suppliesFX(this.scene, race, this.models, this.sunVector);
     if (!tablet && this.skylight) {
       this.volume = bakeIrradiance(
         this.gl,
@@ -978,6 +978,7 @@ export class World {
       }
     }
     if (name === "block") {
+      this.items.block(c, e.impact, e.source);
       this.light.color.set(0x53bcff);
       this.light.position.copy(e.impact || g.pos(c, 1.9));
       this.light.intensity = 21;

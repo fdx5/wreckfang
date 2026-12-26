@@ -1,3 +1,4 @@
+import { deflector, pulseRing } from "./deflector.js";
 import { labelFields } from "./language.js";
 import * as T from "three";
 import { texture } from "./car.js";
@@ -104,7 +105,7 @@ function projector(color, cycle) {
   });
   return new T.Mesh(geometry, mat);
 }
-export function suppliesFX(scene, g, models) {
+export function suppliesFX(scene, g, models, sun = new T.Vector3(0, 1, 0)) {
   const cycle = { value: 0 };
   const icons = Object.fromEntries(
     Object.keys(supplies).map((k) => [k, label(k)]),
@@ -205,54 +206,40 @@ export function suppliesFX(scene, g, models) {
   // First contact can happen immediately after the lights go out. Bind the
   // shared shield and pulse layouts during staging, before update hides them.
   const dome = new T.SphereGeometry(1, 40, 24);
-  const ring = new T.RingGeometry(0.934, 1, 80);
+  const ring = new T.RingGeometry(0.74, 1, 80);
   const shields = models.map((obj, index) => {
-    const mat = new T.ShaderMaterial({
-      transparent: true,
-      depthWrite: false,
-      blending: T.AdditiveBlending,
-      uniforms: { pulse: { value: 0 }, ink: { value: new T.Color(0x42bfff) } },
-      vertexShader: `varying vec3 n;varying vec2 v;
- void main(){v=uv;n=normalMatrix*normal;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}`,
-      fragmentShader: `varying vec3 n;varying vec2 v;uniform float pulse;uniform vec3 ink;
- void main(){
- vec2 p=v*vec2(26.,13.);
- p.x+=mod(floor(p.y),2.)*.5;
- float line=step(.944,max(fract(p.x),fract(p.y)));
- float edge=pow(1.-abs(normalize(n).z),2.);
- gl_FragColor=vec4(ink,.032+.14*line+.71*edge+pulse*(.27+.72*line));
- #include <colorspace_fragment>
- }`,
-    });
-    const bubble = new T.Mesh(dome, mat);
-    bubble.position.y = 0.87;
-    bubble.scale.set(1.58, 1.53, 3.05);
-    const wave = new T.Mesh(
-      ring,
-      new T.MeshBasicMaterial({
-        transparent: true,
-        color: 0xc78bff,
-        blending: T.AdditiveBlending,
-        depthWrite: false,
-        side: T.DoubleSide,
-      }),
-    );
+    const shell = deflector(dome, sun);
+    const { bubble } = shell;
+    const wave = pulseRing(ring);
     if (!index) bubble.userData.launchDraw = wave.userData.launchDraw = true;
     wave.rotation.x = -Math.PI / 2;
     obj.add(bubble);
     scene.add(wave);
-    return { bubble, wave, life: 0 };
+    return { ...shell, wave, life: 0 };
   });
   return {
     refreshLabels() {
       for (const { group } of pads) group.userData.refreshLabel?.();
     },
+    block(c, impact, source) {
+      // Ramming and EMP supply an attacker but no projectile. Barrier
+      // strikes have neither, so locate them on the outside flank.
+      const contact =
+        impact ??
+        (source && source !== c
+          ? g.pos(source)
+          : g.pos(c).addScaledVector(g.track.at(c.s).r, c.x < 0 ? -1 : 1));
+      shields[c.id].block(g.pos(c, 0), contact, g.t);
+    },
     activate(c, type) {
       const fx = shields[c.id];
       fx.life = type === "emp" ? 0.48 : 0.32;
       fx.type = type;
+      if (type === "shield") fx.arm(g.t);
+      fx.wave.quaternion.copy(g.track.at(c.s).q);
+      fx.wave.rotateX(-Math.PI / 2);
       fx.wave.position.copy(g.pos(c, 0.64));
-      fx.wave.material.color.set(supplies[type][1]);
+      fx.wave.material.uniforms.hue.value.set(supplies[type][1]);
     },
     update(dt) {
       cycle.value = (g.t * 1.38) % 1;
@@ -277,23 +264,14 @@ export function suppliesFX(scene, g, models) {
         dock.rotation.x = -0.15 + 0.052 * Math.cos(phase);
       }
       shields.forEach((fx, i) => {
-        const { bubble, wave } = fx,
-          c = g.cars[i];
-        bubble.visible =
-          !c.dead &&
-          !(models[i].userData.fade > 0.28) &&
-          !!(c.shield || c.deflect || c.jam);
-        if (bubble.visible) {
-          bubble.material.uniforms.ink.value.set(c.jam ? 0xc47aff : 0x42caff);
-          bubble.material.uniforms.pulse.value =
-            c.deflect * 3 + (c.jam ? 0.12 * Math.sin(46 * g.t) : 0);
-        }
+        const { wave } = fx;
+        fx.update(g.cars[i], g.t, models[i].userData.fade > 0.28);
         fx.life = Math.max(0, fx.life - dt);
         wave.visible = !!fx.life;
         if (fx.life) {
           const t = fx.life / (fx.type === "emp" ? 0.48 : 0.32);
           wave.scale.setScalar((1 - t) * (fx.type === "emp" ? 22 : 4));
-          wave.material.opacity = t;
+          wave.material.uniforms.life.value = t;
         }
       });
     },
